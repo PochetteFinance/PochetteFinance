@@ -268,7 +268,7 @@ export async function getBiometricCapability(): Promise<BiometricCapability> {
 }
 
 export async function authenticateBiometrics(
-  promptMessage = 'Unlock Mizan',
+  promptMessage = 'Unlock Pochette',
 ): Promise<AuthResult> {
   if (Platform.OS === 'web') {
     return { success: false, error: 'Biometric authentication is not supported on Web.' };

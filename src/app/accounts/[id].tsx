@@ -3,9 +3,9 @@ import {
   Pressable,
   StyleSheet,
   Switch,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/components/Typography';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   Archive,
@@ -602,7 +602,7 @@ export default function AccountDetailScreen() {
             <Switch
               value={editIncludeNetWorth}
               onValueChange={setEditIncludeNetWorth}
-              trackColor={{ false: colors.surfaceSubtle, true: colors.accent }}
+              trackColor={{ false: colors.borderStrong, true: colors.accent }}
             />
           </View>
 

@@ -3,9 +3,9 @@ import {
   AppState,
   Pressable,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/components/Typography';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -88,7 +88,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
     bioPromptInFlightRef.current = true;
     setErrorText(null);
     try {
-      const res = await authenticateBiometrics('Unlock Mizan');
+      const res = await authenticateBiometrics('Unlock Pochette');
       if (res.success) {
         haptics.success();
         setPin('');
@@ -243,7 +243,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
                 <BrandLogo size={38} />
               </View>
               <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary, marginTop: SPACING.md }]}>
-                Mizan is Locked
+                Pochette is Locked
               </Text>
               <Text
                 style={[

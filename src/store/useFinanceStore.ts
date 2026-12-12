@@ -45,7 +45,7 @@ import {
   mergeBalanceDeltas,
   recalculateAccountBalance,
 } from '@/db/ledger';
-import { getSupabaseUser, isSupabaseConfigured } from '@/services/sync/supabaseClient';
+import { isSupabaseConfigured } from '@/services/sync/supabaseClient';
 import {
   createOutboxItem,
   runSyncCycle,
@@ -138,7 +138,6 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       await db.init();
       const snapshot = await db.loadActiveSnapshot();
       const configured = isSupabaseConfigured();
-      const user = configured ? await getSupabaseUser() : null;
 
       set({
         isHydrated: true,
@@ -160,7 +159,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
           pendingCount: snapshot.syncOutbox.length,
           lastSyncedAt: snapshot.settings.lastSyncedAt,
           lastError: null,
-          userEmail: user?.email ?? null,
+          // RootLayout observes auth changes independently of local database startup.
+          userEmail: get().syncStatus.userEmail,
         },
       });
 
@@ -1589,7 +1589,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
   triggerSync: async () => {
     const state = get();
-    if (state.syncStatus.isSyncing) return;
+    if (state.syncStatus.isSyncing || state.settings.isDemoMode) return;
 
     set((s) => ({
       syncStatus: {
@@ -1603,6 +1603,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     const result = await runSyncCycle({
       db,
       lastSyncedAt: state.settings.lastSyncedAt,
+      ownerId: state.settings.syncOwnerId,
+      bindOwner: syncOwnerId => get().updateSettings({ syncOwnerId }),
     });
 
     if (result.pulled > 0) {

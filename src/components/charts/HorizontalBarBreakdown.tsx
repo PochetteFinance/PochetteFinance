@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '@/components/Typography';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
@@ -120,7 +121,7 @@ export function HorizontalBarBreakdown({
               </View>
             </View>
 
-            <View style={[styles.track, { backgroundColor: colors.surfaceSubtle }]}>
+            <View style={[styles.track, { backgroundColor: colors.accentSoft }]}>
               <View
                 style={[
                   styles.fill,

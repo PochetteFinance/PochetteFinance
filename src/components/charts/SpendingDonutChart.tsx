@@ -1,10 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '@/components/Typography';
 import Svg, { Circle, G } from 'react-native-svg';
 import type { CategoryBreakdownItem } from '@/types/analytics';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { formatMoney, formatPercentage } from '@/utils/money';
+
+// Web needs DOM click events on SVG shapes instead of native responders.
+const Segment = Platform.OS === 'web' ? 'circle' : Circle;
 
 export interface SpendingDonutChartProps {
   items: readonly CategoryBreakdownItem[];
@@ -110,7 +114,7 @@ export function SpendingDonutChart({
               const isSelected = activeId === seg.item.categoryId;
               const isDimmed = activeId !== null && !isSelected;
               return (
-                <Circle
+                <Segment
                   key={seg.item.categoryId}
                   cx={center}
                   cy={center}
@@ -121,9 +125,10 @@ export function SpendingDonutChart({
                   strokeDasharray={`${seg.dashLength} ${circumference}`}
                   strokeLinecap="butt"
                   opacity={isDimmed ? 0.3 : 1}
-                  origin={`${center}, ${center}`}
-                  rotation={seg.rotationDeg}
-                  onPress={() => handleToggleSelect(seg.item)}
+                  transform={`rotate(${seg.rotationDeg} ${center} ${center})`}
+                  {...(Platform.OS === 'web'
+                    ? { onClick: () => handleToggleSelect(seg.item) }
+                    : { onPress: () => handleToggleSelect(seg.item) })}
                 />
               );
             })}
@@ -180,7 +185,7 @@ export function SpendingDonutChart({
           return (
             <Pressable
               key={seg.item.categoryId}
-              onPress={() => handleToggleSelect(seg.item)}
+              onPress={() => isSelected && onPressCategoryDetail ? onPressCategoryDetail(seg.item) : handleToggleSelect(seg.item)}
               onLongPress={() => {
                 if (onPressCategoryDetail) {
                   haptics.light();
@@ -226,16 +231,9 @@ export function SpendingDonutChart({
                   {formatMoney(seg.item.amountMinor, currencyCode, { masked: hideBalances })}
                 </Text>
                 {onPressCategoryDetail && isSelected ? (
-                  <Pressable
-                    onPress={() => {
-                      haptics.light();
-                      onPressCategoryDetail(seg.item);
-                    }}
-                    hitSlop={8}
-                    style={[styles.drillBadge, { backgroundColor: colors.accentSoft }]}
-                  >
+                  <View style={[styles.drillBadge, { backgroundColor: colors.accentSoft }]}>
                     <Text style={[TYPOGRAPHY.caption, { color: colors.accent }]}>View</Text>
-                  </Pressable>
+                  </View>
                 ) : null}
               </View>
             </Pressable>

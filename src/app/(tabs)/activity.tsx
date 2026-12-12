@@ -6,11 +6,10 @@ import {
   ScrollView,
   SectionList,
   StyleSheet,
-  Text,
-  TextInput,
   View,
   type SectionListRenderItemInfo,
 } from 'react-native';
+import { Text, TextInput } from '@/components/Typography';
 import { router } from 'expo-router';
 import {
   CheckSquare,
@@ -330,25 +329,10 @@ export default function ActivityScreen() {
   const renderItem = useCallback(
     ({ item, index, section }: SectionListRenderItemInfo<Transaction, TransactionSection>) => {
       const isSelected = selectedIds.has(item.id);
-      const isFirst = index === 0;
       const isLast = index === section.data.length - 1;
 
       return (
-        <View
-          style={[
-            styles.rowFrame,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              borderTopLeftRadius: isFirst ? RADII.lg : 0,
-              borderTopRightRadius: isFirst ? RADII.lg : 0,
-              borderBottomLeftRadius: isLast ? RADII.lg : 0,
-              borderBottomRightRadius: isLast ? RADII.lg : 0,
-              borderTopWidth: isFirst ? StyleSheet.hairlineWidth : 0,
-              borderBottomWidth: isLast ? StyleSheet.hairlineWidth : 0,
-            },
-          ]}
-        >
+        <View style={styles.rowFrame}>
           <TransactionRow
             transaction={item}
             category={item.categoryId ? categoryMap.get(item.categoryId) : null}
@@ -387,8 +371,6 @@ export default function ActivityScreen() {
     },
     [
       selectedIds,
-      colors.surface,
-      colors.border,
       categoryMap,
       accountMap,
       baseCurrency,
@@ -402,7 +384,7 @@ export default function ActivityScreen() {
   const renderSectionHeader = useCallback(
     ({ section }: { section: TransactionSection }) => (
       <View style={[styles.sectionHeader, { backgroundColor: colors.background }]}>
-        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+        <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}>
           {section.title}
         </Text>
         <View style={styles.sectionTotals}>
@@ -419,7 +401,7 @@ export default function ActivityScreen() {
         </View>
       </View>
     ),
-    [colors.background, colors.textSecondary, colors.income, colors.textTertiary, baseCurrency, masked],
+    [colors.background, colors.textPrimary, colors.income, colors.textTertiary, baseCurrency, masked],
   );
 
   return (
@@ -427,7 +409,7 @@ export default function ActivityScreen() {
       {/* Header */}
       <View style={styles.header}>
         <View>
-          <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary }]}>Activity</Text>
+          <Text style={[selectionMode ? TYPOGRAPHY.title2 : TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Activity</Text>
           <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}>
             {filteredTransactions.length}{' '}
             {filteredTransactions.length === 1 ? 'entry' : 'entries'}
@@ -479,7 +461,7 @@ export default function ActivityScreen() {
           <TextInput
             value={search}
             onChangeText={setSearch}
-            placeholder="Search merchants, notes, tags..."
+            placeholder="Search transactions"
             placeholderTextColor={colors.textTertiary}
             selectionColor={colors.accent}
             style={[styles.searchInput, TYPOGRAPHY.body, { color: colors.textPrimary }]}
@@ -530,8 +512,6 @@ export default function ActivityScreen() {
       {/* Active filter chips */}
       {activeFilterCount > 0 ? (
         <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.activeChipsRow}
           style={styles.activeChipsScroll}
         >
@@ -889,7 +869,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     height: 46,
-    borderRadius: RADII.md,
+    borderRadius: RADII.pill,
     borderWidth: 1,
     paddingHorizontal: SPACING.sm,
   },
@@ -901,7 +881,7 @@ const styles = StyleSheet.create({
   filterBtn: {
     width: 46,
     height: 46,
-    borderRadius: RADII.md,
+    borderRadius: RADII.pill,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -924,10 +904,13 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   activeChipsScroll: {
+    maxHeight: 110,
     flexGrow: 0,
     marginBottom: SPACING.xs,
   },
   activeChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     paddingHorizontal: SPACING.md,
     gap: 8,
     alignItems: 'center',
@@ -944,9 +927,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: SPACING.md,
+    paddingTop: SPACING.xl,
     paddingBottom: SPACING.xs,
-    paddingHorizontal: 4,
   },
   sectionTotals: {
     flexDirection: 'row',
@@ -959,8 +941,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   rowFrame: {
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    borderRightWidth: StyleSheet.hairlineWidth,
+    marginHorizontal: -SPACING.md,
     overflow: 'hidden',
   },
   sheetFooter: {

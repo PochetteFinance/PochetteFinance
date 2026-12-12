@@ -5,9 +5,9 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -107,7 +107,7 @@ export default function NotificationsSettingsScreen() {
         setSyncMessage(
           res.status === 'unsupported'
             ? 'Local notifications are only available on iOS and Android devices.'
-            : 'Notification permission was denied. Enable notifications for Mizan in system settings.',
+            : 'Notification permission was denied. Enable notifications for Pochette in system settings.',
         );
       }
     } finally {
@@ -236,7 +236,7 @@ export default function NotificationsSettingsScreen() {
             <Switch
               value={settings.hideNotificationAmounts}
               onValueChange={handleHideAmounts}
-              trackColor={{ false: colors.surfaceSubtle, true: colors.accent }}
+              trackColor={{ false: colors.borderStrong, true: colors.accent }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -380,7 +380,7 @@ function ToggleRow({ icon: IconComp, title, subtitle, value, onValueChange }: To
       <Switch
         value={value}
         onValueChange={onValueChange}
-        trackColor={{ false: colors.surfaceSubtle, true: colors.accent }}
+        trackColor={{ false: colors.borderStrong, true: colors.accent }}
         thumbColor="#FFFFFF"
       />
     </View>

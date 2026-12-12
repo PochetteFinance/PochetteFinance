@@ -5,9 +5,9 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -128,11 +128,11 @@ export default function SecuritySettingsScreen() {
       return;
     }
 
-    const res = await authenticateBiometrics(`Enable ${bioCap.label} for Mizan`);
+    const res = await authenticateBiometrics(`Enable ${bioCap.label} for Pochette`);
     if (res.success) {
       haptics.success();
       await updateSettings({ biometricsEnabled: true, appLockEnabled: true });
-      setStatusMessage(`${bioCap.label} enabled for unlocking Mizan.`);
+      setStatusMessage(`${bioCap.label} enabled for unlocking Pochette.`);
     } else if (res.error) {
       setStatusMessage(res.error);
     }
@@ -223,13 +223,13 @@ export default function SecuritySettingsScreen() {
             <View style={styles.rowCopy}>
               <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Require Unlock</Text>
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                Lock Mizan when returning from background
+                Lock Pochette when returning from background
               </Text>
             </View>
             <Switch
               value={settings.appLockEnabled}
               onValueChange={handleToggleAppLock}
-              trackColor={{ false: colors.surfaceSubtle, true: colors.accent }}
+              trackColor={{ false: colors.borderStrong, true: colors.accent }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -264,7 +264,7 @@ export default function SecuritySettingsScreen() {
               value={settings.biometricsEnabled}
               onValueChange={handleToggleBiometrics}
               disabled={!bioCap.enrolled}
-              trackColor={{ false: colors.surfaceSubtle, true: colors.accent }}
+              trackColor={{ false: colors.borderStrong, true: colors.accent }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -355,7 +355,7 @@ export default function SecuritySettingsScreen() {
                 haptics.selection();
                 updateSettings({ hideBalances: val });
               }}
-              trackColor={{ false: colors.surfaceSubtle, true: colors.accent }}
+              trackColor={{ false: colors.borderStrong, true: colors.accent }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -374,7 +374,7 @@ export default function SecuritySettingsScreen() {
           </View>
           <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: SPACING.xs, lineHeight: 20 }]}>
             • PIN verification uses a unique random salt and 4,096-round SHA-256 key stretching stored in {Platform.OS === 'web' ? 'browser localStorage (web fallback — use iOS/Android for hardware Keychain/Keystore)' : 'iOS Keychain / Android Keystore via Expo SecureStore'}.
-            {'\n'}• Biometric authentication runs exclusively through OS hardware APIs; Mizan never reads biometric data.
+            {'\n'}• Biometric authentication runs exclusively through OS hardware APIs; Pochette never reads biometric data.
             {'\n'}• Your local ledger is stored in the app-sandboxed SQLite database protected by OS device encryption. Export password-encrypted JSON backups when storing files off-device.
           </Text>
         </Card>

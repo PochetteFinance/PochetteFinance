@@ -499,6 +499,8 @@ const SYNC_TABLE_ORDER: readonly SyncEntityType[] = [
 export async function runSyncCycle(params: {
   db?: DatabaseRepository;
   lastSyncedAt: string | null;
+  ownerId?: string;
+  bindOwner?: (userId: string) => Promise<void>;
 }): Promise<SyncCycleResult> {
   const db = params.db ?? getDatabase();
   const outbox = await db.getOutboxItems();
@@ -531,6 +533,42 @@ export async function runSyncCycle(params: {
       userEmail: null,
       error: 'Sign in to your sync account to synchronize.',
     };
+  }
+
+  const stopped = (error: string): SyncCycleResult => ({
+    ok: false, skipped: true, isConfigured: true, pushed: 0, pulled: 0,
+    pendingCount: outbox.length, syncedAt: params.lastSyncedAt, userEmail: user.email, error,
+  });
+  if (params.ownerId && params.ownerId !== user.id) {
+    return stopped('This ledger belongs to another account. Sign in to the original account to sync.');
+  }
+
+  // Data entered before sync was enabled has no outbox record. Seed missing
+  // rows in dependency order, leaving existing cloud copies untouched.
+  if (!params.lastSyncedAt || !params.ownerId) {
+    try {
+      const local = await db.loadFullSnapshot();
+      if (local.settings.isDemoMode) return stopped('Demo data stays on this device.');
+      if (!params.ownerId) await params.bindOwner?.(user.id);
+      const tables: Record<SyncEntityType, readonly { id: string }[]> = {
+        accounts: local.accounts, categories: local.categories, vehicles: local.vehicles,
+        transactions: local.transactions, budgets: local.budgets, exchange_rates: local.exchangeRates,
+        savings_goals: local.savingsGoals, goal_contributions: local.goalContributions,
+        recurring_rules: local.recurringRules, recurring_occurrences: local.recurringOccurrences,
+      };
+      for (const table of SYNC_TABLE_ORDER) {
+        const rows = tables[table];
+        for (let i = 0; i < rows.length; i += 250) {
+          const batch = rows.slice(i, i + 250).map(item => toRemoteRow(table, user.id, { ...item }));
+          const { error } = await client.from(table).upsert(batch, {
+            onConflict: 'user_id,id', ignoreDuplicates: true,
+          });
+          if (error) return stopped(table + ': ' + error.message);
+        }
+      }
+    } catch (error) {
+      return stopped(error instanceof Error ? error.message : 'Could not start sync.');
+    }
   }
 
   let pushed = 0;
@@ -566,7 +604,7 @@ export async function runSyncCycle(params: {
         } else {
           const payload = JSON.parse(item.payloadJson) as Record<string, unknown>;
           const row = toRemoteRow(table, user.id, payload);
-          const { error } = await client.from(table).upsert(row, { onConflict: 'id' });
+          const { error } = await client.from(table).upsert(row, { onConflict: 'user_id,id' });
           if (error) throw new Error(error.message);
         }
         pushed += 1;
@@ -599,15 +637,18 @@ export async function runSyncCycle(params: {
   try {
     for (const table of SYNC_TABLE_ORDER) {
       const tsColumn = table === 'recurring_occurrences' ? 'created_at' : 'updated_at';
-      let query = client.from(table).select('*').eq('user_id', user.id);
+      let query = client.from(table).select('*').eq('user_id', user.id).order('id');
       if (params.lastSyncedAt) {
         query = query.gte(tsColumn, params.lastSyncedAt);
       }
-      const { data, error } = await query;
-      if (error) throw new Error(`${table}: ${error.message}`);
-      if (Array.isArray(data)) {
-        remoteRows[table] = data as Record<string, unknown>[];
+      const pageSize = 500;
+      for (let start = 0; ; start += pageSize) {
+        const { data, error } = await query.range(start, start + pageSize - 1);
+        if (error) throw new Error(table + ': ' + error.message);
+        if (!data?.length) break;
+        remoteRows[table].push(...data);
         pulled += data.length;
+        if (data.length < pageSize) break;
       }
     }
 

@@ -1,15 +1,16 @@
+import { CategoryPicker } from '@/components/CategoryPicker';
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Platform,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
-  TextInput,
   View,
 } from 'react-native';
+import { Text, TextInput } from '@/components/Typography';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   AlertTriangle,
@@ -182,6 +183,7 @@ export default function NewTransactionScreen() {
 
   // Picker modals
   const [currencyPickerOpen, setCurrencyPickerOpen] = useState(false);
+  const [categoryPickerOpen, setCategoryPickerOpen] = useState(false);
   const [accountPickerTarget, setAccountPickerTarget] = useState<'from' | 'to' | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -476,9 +478,62 @@ export default function NewTransactionScreen() {
     }
   };
 
+  const quickCategories = visibleCategories.slice(0, 4);
+  const selected = visibleCategories.find(cat => cat.id === effectiveCategoryId);
+  if (selected && !quickCategories.includes(selected)) quickCategories[3] = selected;
+
+  const renderCategory = (cat: (typeof visibleCategories)[number]) => {
+    const active = cat.id === effectiveCategoryId;
+    return (
+      <Pressable
+        key={cat.id}
+        accessibilityRole="button"
+        accessibilityState={{ selected: active }}
+        onPress={() => {
+          haptics.selection();
+          setCategoryId(cat.id);
+          setSubcategoryId(null);
+          setCategoryPickerOpen(false);
+        }}
+        style={[
+          styles.quickCatChip,
+          {
+            backgroundColor: active ? colors.accentSoft : colors.surface,
+            borderColor: active ? colors.accent : colors.border,
+          },
+        ]}
+      >
+        <AppIcon
+          name={cat.icon}
+          size={16}
+          color={active ? colors.accent : cat.color}
+        />
+        <Text
+          style={[
+            TYPOGRAPHY.caption,
+            { flexShrink: 1, color: active ? colors.accent : colors.textPrimary },
+          ]}
+          numberOfLines={1}
+        >
+          {cat.name}
+        </Text>
+      </Pressable>
+    );
+  };
+
+  const dismissSwipe = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_event, gesture) =>
+      Platform.OS !== 'ios' && !submitting && gesture.dy > 14 && gesture.dy > Math.abs(gesture.dx) * 1.5,
+    onPanResponderRelease: (_event, gesture) => {
+      if (gesture.dy > 60 || (gesture.dy > 22 && gesture.vy > 0.6)) router.back();
+    },
+  }), [submitting]);
+
   return (
     <ScreenContainer keyboardAvoiding padded={false}>
-      {/* Modal Header */}
+      <View {...dismissSwipe.panHandlers} style={styles.dragHandleArea}>
+        <View style={[styles.dragHandle, { backgroundColor: colors.borderStrong }]} />
+      </View>
       <View style={[styles.topHeader, { borderBottomColor: colors.hairline }]}>
         <Pressable
           onPress={() => {
@@ -523,208 +578,178 @@ export default function NewTransactionScreen() {
       {mode === 'quick' ? (
         /* ========================== QUICK MODE (3-5s) ========================== */
         <View style={styles.quickRoot}>
-          <View style={styles.quickTopStage}>
-          {/* Hero Amount + Currency Pill */}
-          <View style={styles.heroAmountWrap}>
-            <Pressable
-              onPress={() => {
-                haptics.selection();
-                setCurrencyPickerOpen(true);
-              }}
-              style={[
-                styles.currencyPill,
-                { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700' }]}>
-                {currencyCode.toUpperCase()}
-              </Text>
-            </Pressable>
-
-            <Text
-              style={[
-                styles.heroInputDisplay,
-                {
-                  color:
-                    txType === 'income'
-                      ? colors.income
-                      : txType === 'transfer'
-                        ? colors.transfer
-                        : colors.textPrimary,
-                },
-              ]}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.55}
-            >
-              {formattedHeroAmount}
-            </Text>
-
-            {isForeignCurrency && previewBaseMinor !== null ? (
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}>
-                ≈ {formatMoney(previewBaseMinor, baseCurrency)}
-              </Text>
-            ) : null}
-          </View>
-
-          {/* Inline missing exchange rate prompt — NEVER guesses! */}
-          {isForeignCurrency && !resolvedRateObj ? (
-            <View
-              style={[
-                styles.fxAlertBox,
-                { backgroundColor: colors.warningSoft, borderColor: colors.warning },
-              ]}
-            >
-              <View style={styles.fxAlertTop}>
-                <AlertTriangle size={15} color={colors.warning} strokeWidth={2} />
-                <Text style={[TYPOGRAPHY.caption, { color: colors.warning, flex: 1 }]}>
-                  No {currencyCode}→{baseCurrency} rate saved. Enter rate to convert:
-                </Text>
-              </View>
-              <InputField
-                placeholder={
-                  isInverseNaturalRate
-                    ? `1 ${baseCurrency} in ${currencyCode} (e.g. 89500)`
-                    : `1 ${currencyCode} in ${baseCurrency}`
-                }
-                keyboardType="decimal-pad"
-                value={customRateInput}
-                onChangeText={setCustomRateInput}
-              />
-            </View>
-          ) : null}
-
-          {errorMsg ? (
-            <Text style={[TYPOGRAPHY.caption, { color: colors.expense, textAlign: 'center', marginBottom: 4 }]}>
-              {errorMsg}
-            </Text>
-          ) : null}
-
-          {/* Account Pill Selector */}
-          <View style={styles.quickAccountRow}>
-            <Pressable
-              onPress={() => {
-                haptics.selection();
-                setAccountPickerTarget('from');
-              }}
-              style={[
-                styles.accountChip,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <AppIcon
-                name={selectedAccount?.icon ?? 'wallet'}
-                size={15}
-                color={colors.accent}
-              />
-              <Text
-                style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flexShrink: 1 }]}
-                numberOfLines={1}
+          <ScrollView contentContainerStyle={styles.quickTopStage} keyboardShouldPersistTaps="handled">
+            {/* Hero Amount + Currency Pill */}
+            <View style={styles.heroAmountWrap}>
+              <Pressable
+                onPress={() => {
+                  haptics.selection();
+                  setCurrencyPickerOpen(true);
+                }}
+                style={[
+                  styles.currencyPill,
+                  { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                ]}
               >
-                {selectedAccount?.name ?? 'Select Account'}
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700' }]}>
+                  {currencyCode.toUpperCase()}
+                </Text>
+              </Pressable>
+
+              <Text
+                style={[
+                  styles.heroInputDisplay,
+                  {
+                    color:
+                      txType === 'income'
+                        ? colors.income
+                        : txType === 'transfer'
+                          ? colors.transfer
+                          : colors.textPrimary,
+                  },
+                ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.55}
+              >
+                {formattedHeroAmount}
               </Text>
-            </Pressable>
 
-            {txType === 'transfer' ? (
-              <>
-                <ArrowRight size={16} color={colors.textTertiary} />
-                <Pressable
-                  onPress={() => {
-                    haptics.selection();
-                    setAccountPickerTarget('to');
-                  }}
-                  style={[
-                    styles.accountChip,
-                    { backgroundColor: colors.surface, borderColor: colors.border },
-                  ]}
-                >
-                  <AppIcon
-                    name={selectedToAccount?.icon ?? 'landmark'}
-                    size={15}
-                    color={colors.transfer}
-                  />
-                  <Text
-                    style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flexShrink: 1 }]}
-                    numberOfLines={1}
-                  >
-                    {selectedToAccount?.name ?? 'To Account'}
+              {isForeignCurrency && previewBaseMinor !== null ? (
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}>
+                  ≈ {formatMoney(previewBaseMinor, baseCurrency)}
+                </Text>
+              ) : null}
+            </View>
+
+            {/* Inline missing exchange rate prompt — NEVER guesses! */}
+            {isForeignCurrency && !resolvedRateObj ? (
+              <View
+                style={[
+                  styles.fxAlertBox,
+                  { backgroundColor: colors.warningSoft, borderColor: colors.warning },
+                ]}
+              >
+                <View style={styles.fxAlertTop}>
+                  <AlertTriangle size={15} color={colors.warning} strokeWidth={2} />
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.warning, flex: 1 }]}>
+                    No {currencyCode}→{baseCurrency} rate saved. Enter rate to convert:
                   </Text>
-                </Pressable>
-              </>
+                </View>
+                <InputField
+                  placeholder={
+                    isInverseNaturalRate
+                      ? `1 ${baseCurrency} in ${currencyCode} (e.g. 89500)`
+                      : `1 ${currencyCode} in ${baseCurrency}`
+                  }
+                  keyboardType="decimal-pad"
+                  value={customRateInput}
+                  onChangeText={setCustomRateInput}
+                />
+              </View>
             ) : null}
-          </View>
 
-          {/* Compact optional merchant/note pill */}
-          <View style={styles.quickNoteWrap}>
-            <TextInput
-              value={merchant}
-              onChangeText={setMerchant}
-              placeholder={
-                txType === 'transfer'
-                  ? 'Add transfer note (optional)'
-                  : 'Add merchant or note (optional)'
-              }
-              placeholderTextColor={colors.textTertiary}
-              selectionColor={colors.accent}
-              returnKeyType="done"
-              style={[
-                styles.quickNoteInput,
-                TYPOGRAPHY.subheadline,
-                {
-                  color: colors.textPrimary,
-                  backgroundColor: colors.surfaceSubtle,
-                  borderColor: colors.border,
-                },
-              ]}
-            />
-          </View>
+            {errorMsg ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.expense, textAlign: 'center', marginBottom: 4 }]}>
+                {errorMsg}
+              </Text>
+            ) : null}
 
-          {/* Horizontal Quick Category Picker (recently used first) */}
-          {txType !== 'transfer' ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.quickCatRow}
-              style={styles.quickCatScroll}
-            >
-              {visibleCategories.map((cat) => {
-                const active = cat.id === effectiveCategoryId;
-                return (
+            {/* Account Pill Selector */}
+            <View style={styles.quickAccountRow}>
+              <Pressable
+                onPress={() => {
+                  haptics.selection();
+                  setAccountPickerTarget('from');
+                }}
+                style={[
+                  styles.accountChip,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <AppIcon
+                  name={selectedAccount?.icon ?? 'wallet'}
+                  size={15}
+                  color={colors.accent}
+                />
+                <Text
+                  style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flexShrink: 1 }]}
+                  numberOfLines={1}
+                >
+                  {selectedAccount?.name ?? 'Select Account'}
+                </Text>
+              </Pressable>
+
+              {txType === 'transfer' ? (
+                <>
+                  <ArrowRight size={16} color={colors.textTertiary} />
                   <Pressable
-                    key={cat.id}
                     onPress={() => {
                       haptics.selection();
-                      setCategoryId(cat.id);
-                      setSubcategoryId(null);
+                      setAccountPickerTarget('to');
                     }}
                     style={[
-                      styles.quickCatChip,
-                      {
-                        backgroundColor: active ? colors.accentSoft : colors.surface,
-                        borderColor: active ? colors.accent : colors.border,
-                      },
+                      styles.accountChip,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
                     ]}
                   >
                     <AppIcon
-                      name={cat.icon}
-                      size={16}
-                      color={active ? colors.accent : cat.color}
+                      name={selectedToAccount?.icon ?? 'landmark'}
+                      size={15}
+                      color={colors.transfer}
                     />
                     <Text
-                      style={[
-                        TYPOGRAPHY.caption,
-                        { color: active ? colors.accent : colors.textPrimary },
-                      ]}
+                      style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flexShrink: 1 }]}
                       numberOfLines={1}
                     >
-                      {cat.name}
+                      {selectedToAccount?.name ?? 'To Account'}
                     </Text>
                   </Pressable>
-                );
-              })}
-            </ScrollView>
-          ) : null}
-          </View>
+                </>
+              ) : null}
+            </View>
+
+            {/* Compact optional merchant/note pill */}
+            <View style={styles.quickNoteWrap}>
+              <TextInput
+                value={merchant}
+                onChangeText={setMerchant}
+                placeholder={
+                  txType === 'transfer'
+                    ? 'Add transfer note (optional)'
+                    : 'Add merchant or note (optional)'
+                }
+                placeholderTextColor={colors.textTertiary}
+                selectionColor={colors.accent}
+                returnKeyType="done"
+                style={[
+                  styles.quickNoteInput,
+                  TYPOGRAPHY.subheadline,
+                  {
+                    color: colors.textPrimary,
+                    backgroundColor: colors.surfaceSubtle,
+                    borderColor: colors.border,
+                  },
+                ]}
+              />
+            </View>
+
+            {txType !== 'transfer' ? (
+              <View style={styles.quickCatRow}>
+                {quickCategories.map(renderCategory)}
+                {visibleCategories.length > 0 && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="All categories"
+                    onPress={() => setCategoryPickerOpen(true)}
+                    style={[styles.quickCatChip, { borderColor: colors.borderStrong }]}
+                  >
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.accent }]}>All categories</Text>
+                  </Pressable>
+                )}
+              </View>
+            ) : null}
+          </ScrollView>
 
           {/* Custom Fintech Numeric Keypad */}
           <NumericKeypad
@@ -854,7 +879,7 @@ export default function NewTransactionScreen() {
                     <Switch
                       value={saveCustomRate}
                       onValueChange={setSaveCustomRate}
-                      trackColor={{ false: colors.surfaceSubtle, true: colors.accent }}
+                      trackColor={{ false: colors.borderStrong, true: colors.accent }}
                     />
                   </View>
                 </View>
@@ -1007,42 +1032,8 @@ export default function NewTransactionScreen() {
           {txType === 'expense' || txType === 'income' ? (
             <Card style={{ gap: SPACING.sm }}>
               <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Category</Text>
-              <View style={styles.catGrid}>
-                {visibleCategories.map((cat) => {
-                  const active = cat.id === effectiveCategoryId;
-                  return (
-                    <Pressable
-                      key={cat.id}
-                      onPress={() => {
-                        haptics.selection();
-                        setCategoryId(cat.id);
-                        setSubcategoryId(null);
-                      }}
-                      style={[
-                        styles.catChip,
-                        {
-                          backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                          borderColor: active ? colors.accent : colors.border,
-                        },
-                      ]}
-                    >
-                      <AppIcon
-                        name={cat.icon}
-                        size={15}
-                        color={active ? colors.accent : cat.color}
-                      />
-                      <Text
-                        style={[
-                          TYPOGRAPHY.caption,
-                          { color: active ? colors.accent : colors.textPrimary },
-                        ]}
-                      >
-                        {cat.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <Button title={selected?.name ?? 'Choose category'} variant="secondary"
+                onPress={() => setCategoryPickerOpen(true)} />
 
               {subcategories.length > 0 ? (
                 <View style={{ gap: 6, marginTop: 4 }}>
@@ -1275,7 +1266,7 @@ export default function NewTransactionScreen() {
                         <Switch
                           value={isFullTank}
                           onValueChange={setIsFullTank}
-                          trackColor={{ false: colors.surfaceSubtle, true: colors.accent }}
+                          trackColor={{ false: colors.borderStrong, true: colors.accent }}
                         />
                       </View>
                     </>
@@ -1346,7 +1337,7 @@ export default function NewTransactionScreen() {
                 <Switch
                   value={saveAsRecurring}
                   onValueChange={setSaveAsRecurring}
-                  trackColor={{ false: colors.surfaceSubtle, true: colors.accent }}
+                  trackColor={{ false: colors.borderStrong, true: colors.accent }}
                 />
               </View>
 
@@ -1408,6 +1399,15 @@ export default function NewTransactionScreen() {
           </View>
         </ScrollView>
       )}
+
+      <CategoryPicker visible={categoryPickerOpen} categories={visibleCategories} selectedId={effectiveCategoryId}
+        onClose={() => setCategoryPickerOpen(false)}
+        onSelect={id => {
+          haptics.selection();
+          setCategoryId(id);
+          setSubcategoryId(null);
+          setCategoryPickerOpen(false);
+        }} />
 
       {/* Currency Picker Sheet */}
       <BottomSheet
@@ -1507,6 +1507,8 @@ export default function NewTransactionScreen() {
 }
 
 const styles = StyleSheet.create({
+  dragHandleArea: { height: 26, alignItems: 'center', justifyContent: 'center' },
+  dragHandle: { width: 38, height: 4, borderRadius: 2 },
   flex: {
     flex: 1,
   },
@@ -1535,7 +1537,7 @@ const styles = StyleSheet.create({
     paddingBottom: SPACING.md,
   },
   quickTopStage: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: 'center',
     gap: SPACING.xs,
     paddingBottom: SPACING.sm,
@@ -1603,15 +1605,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     maxWidth: '46%',
   },
-  quickCatScroll: {
-    flexGrow: 0,
-    marginBottom: SPACING.sm,
-  },
   quickCatRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     paddingHorizontal: SPACING.md,
     gap: 8,
   },
   quickCatChip: {
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,

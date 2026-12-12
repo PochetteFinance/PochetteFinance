@@ -37,7 +37,7 @@ async function ensureAndroidChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
   try {
     await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
-      name: 'Mizan Finance Reminders',
+      name: 'Pochette Finance Reminders',
       importance: AndroidImportance.DEFAULT,
       vibrationPattern: [0, 150],
       lightColor: '#34C796',
@@ -164,7 +164,7 @@ export async function syncScheduledNotifications(
       await Notifications.scheduleNotificationAsync({
         content: {
           title: 'Daily Finance Check-In',
-          body: 'Take 10 seconds to log today’s expenses in Mizan.',
+          body: 'Take 10 seconds to log today’s expenses in Pochette.',
           data: { route: '/transaction/new' },
         },
         trigger: {

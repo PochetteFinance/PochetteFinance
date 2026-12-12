@@ -4,9 +4,9 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -327,7 +327,7 @@ export default function BudgetsScreen() {
                   </Text>
                 </View>
 
-                <View style={[styles.track, { backgroundColor: colors.surfaceSubtle }]}>
+                <View style={[styles.track, { backgroundColor: colors.accentSoft }]}>
                   <View
                     style={[
                       styles.fill,
@@ -407,7 +407,7 @@ export default function BudgetsScreen() {
 
           <View>
             <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>Scope</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               <Pressable
                 onPress={() => setCategoryId(null)}
                 style={[
@@ -442,7 +442,7 @@ export default function BudgetsScreen() {
                   </Pressable>
                 );
               })}
-            </ScrollView>
+            </View>
           </View>
 
           <InputField

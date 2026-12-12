@@ -8,13 +8,12 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   type TextInputProps,
   View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { Text, TextInput } from '@/components/Typography';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -203,10 +202,10 @@ export function Card({
   const cardStyle: ViewStyle = {
     backgroundColor: elevated ? colors.surfaceElevated : colors.surface,
     borderColor: colors.border,
-    borderWidth: StyleSheet.hairlineWidth < 1 ? 1 : StyleSheet.hairlineWidth,
+    borderWidth: isDark ? 1 : 0,
     borderRadius: RADII.lg,
     padding: CARD_PADDING[padding],
-    ...(elevated ? getElevation(1, isDark) : {}),
+    ...(elevated || !isDark ? getElevation(1, isDark) : {}),
   };
 
   if (onPress || onLongPress) {

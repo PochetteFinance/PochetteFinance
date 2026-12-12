@@ -584,7 +584,7 @@ export function previewBackup(
   }
 
   if (parsed.app !== BACKUP_APP_ID) {
-    return baseFail(['This file is not a valid Mizan backup archive.']);
+    return baseFail(['This file is not a valid Pochette backup archive.']);
   }
 
   const formatVersion = typeof parsed.formatVersion === 'number' ? parsed.formatVersion : null;
@@ -593,7 +593,7 @@ export function previewBackup(
   if (formatVersion == null || formatVersion < 1 || formatVersion > BACKUP_FORMAT_VERSION) {
     return baseFail(
       [
-        `Unsupported backup format version (${String(parsed.formatVersion)}). Please update Mizan to restore this archive.`,
+        `Unsupported backup format version (${String(parsed.formatVersion)}). Please update Pochette to restore this archive.`,
       ],
       { formatVersion, exportedAt },
     );
@@ -939,7 +939,7 @@ export async function exportBackupFile(
     content,
     filename,
     mimeType: 'application/json',
-    dialogTitle: 'Export Mizan Backup',
+    dialogTitle: 'Export Pochette Backup',
   });
 }
 

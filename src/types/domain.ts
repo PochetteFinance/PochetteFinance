@@ -287,8 +287,10 @@ export interface AppSettings {
   hideNotificationAmounts: boolean;
   notifications: NotificationSettings;
   aiConsentGranted: boolean;
+  aiLedgerConsentGranted?: boolean;
   aiProviderEndpoint: string | null;
   cloudSyncEnabled: boolean;
+  syncOwnerId?: string;
   lastSyncedAt: string | null;
   lastUsedAccountId: string | null;
   lastUsedCurrency: string | null;

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
@@ -15,7 +16,7 @@ const GUIDE_CARDS = [
   {
     icon: Coins,
     title: 'Multi-Currency & Historical Rates',
-    body: 'Transactions lock in the exchange rate active when they occurred so past reports never rewrite themselves if a rate changes later. Current Net Worth always values live account balances using your latest exchange rates. Mizan never invents or hardcodes exchange rates — if a rate is missing, it tells you honestly.',
+    body: 'Transactions lock in the exchange rate active when they occurred so past reports never rewrite themselves if a rate changes later. Current Net Worth always values live account balances using your latest exchange rates. Pochette never invents or hardcodes exchange rates — if a rate is missing, it tells you honestly.',
   },
   {
     icon: Car,
@@ -25,7 +26,7 @@ const GUIDE_CARDS = [
   {
     icon: Shield,
     title: 'Offline First & Backups',
-    body: 'Mizan works completely offline with zero account required. Use Settings → Backup & Export to save encrypted JSON backups or CSV spreadsheets anytime, or connect optional Supabase Cloud Sync.',
+    body: 'Pochette works completely offline with zero account required. Use Settings → Backup & Export to save encrypted JSON backups or CSV spreadsheets anytime, or connect optional Supabase Cloud Sync.',
   },
 ] as const;
 
@@ -59,7 +60,7 @@ export default function HelpScreen() {
             Financial Integrity Rules
           </Text>
           <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 4 }]}>
-            How Mizan keeps every balance, chart, and conversion mathematically transparent.
+            How Pochette keeps every balance, chart, and conversion mathematically transparent.
           </Text>
         </View>
 

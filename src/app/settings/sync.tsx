@@ -1,12 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -17,7 +17,6 @@ import {
   CloudOff,
   LogOut,
   RefreshCw,
-  ShieldCheck,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useFinanceStore } from '@/store/useFinanceStore';
@@ -26,16 +25,12 @@ import {
   Button,
   Card,
   Divider,
-  InputField,
-  SegmentedControl,
 } from '@/components/ui';
 import {
-  getSupabaseUser,
   isSupabaseConfigured,
-  signInWithSupabase,
   signOutSupabase,
-  signUpWithSupabase,
 } from '@/services/sync/supabaseClient';
+import { Welcome } from '@/components/Welcome';
 import { formatFullDate, formatTime } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 
@@ -50,63 +45,19 @@ export default function CloudSyncSettingsScreen() {
 
   const configured = isSupabaseConfigured() || syncStatus.isConfigured;
 
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [userEmail, setUserEmail] = useState<string | null>(syncStatus.userEmail);
+  const userEmail = syncStatus.userEmail;
   const [authBusy, setAuthBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
-
-  useEffect(() => {
-    if (!configured) return;
-    getSupabaseUser().then((user) => {
-      setUserEmail(user?.email ?? syncStatus.userEmail ?? null);
-    });
-  }, [configured, syncStatus.userEmail]);
-
-  const handleAuthSubmit = async () => {
-    if (!email.trim() || password.length < 6) {
-      setFeedback({ ok: false, text: 'Enter a valid email and password (at least 6 characters).' });
-      return;
-    }
-    setAuthBusy(true);
-    setFeedback(null);
-    try {
-      const result =
-        authMode === 'signin'
-          ? await signInWithSupabase(email, password)
-          : await signUpWithSupabase(email, password);
-
-      if (!result.ok) {
-        haptics.error();
-        setFeedback({ ok: false, text: result.error ?? 'Authentication failed.' });
-        return;
-      }
-
-      haptics.success();
-      if (result.needsEmailConfirmation) {
-        setFeedback({
-          ok: true,
-          text: 'Account created! Please confirm your email address, then sign in to begin syncing.',
-        });
-      } else {
-        setUserEmail(result.email ?? email.trim());
-        await updateSettings({ cloudSyncEnabled: true });
-        setPassword('');
-        setFeedback({ ok: true, text: 'Signed in. You can now sync your encrypted ledger across devices.' });
-        await triggerSync();
-      }
-    } finally {
-      setAuthBusy(false);
-    }
-  };
 
   const handleSignOut = async () => {
     setAuthBusy(true);
     try {
-      await signOutSupabase();
+      const result = await signOutSupabase();
+      if (!result.ok) {
+        setFeedback({ ok: false, text: result.error || 'Unable to sign out.' });
+        return;
+      }
       await updateSettings({ cloudSyncEnabled: false });
-      setUserEmail(null);
       haptics.selection();
       setFeedback({ ok: true, text: 'Signed out. Your local ledger remains safely stored on this device.' });
     } finally {
@@ -132,7 +83,7 @@ export default function CloudSyncSettingsScreen() {
         <View style={styles.navSpacer} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Status Banner */}
         {feedback ? (
           <Card
@@ -159,28 +110,15 @@ export default function CloudSyncSettingsScreen() {
                 <CloudOff size={20} color={colors.textSecondary} strokeWidth={1.9} />
               </View>
               <View style={styles.copyCol}>
-                <View style={styles.titleRow}>
-                  <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                    Offline-Only Mode
-                  </Text>
-                  <Badge label="Not Configured" tone="neutral" />
-                </View>
-                <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 2 }]}>
-                  This build does not have Supabase environment variables configured. Mizan works 100% offline with local SQLite storage and encrypted JSON backups.
+                <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Saved on this device</Text>
+                <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                  Cloud sign-in isn’t set up in this build. You can still export a backup of your ledger.
                 </Text>
               </View>
             </View>
 
-            <View style={[styles.codeBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                To enable optional cloud sync, configure:{'\n'}
-                • EXPO_PUBLIC_SUPABASE_URL{'\n'}
-                • EXPO_PUBLIC_SUPABASE_ANON_KEY
-              </Text>
-            </View>
-
             <Button
-              title="Open Backup & Export Instead"
+              title="Backup & export"
               variant="secondary"
               onPress={() => router.push('/settings/backup' as never)}
               fullWidth
@@ -195,7 +133,7 @@ export default function CloudSyncSettingsScreen() {
                 </View>
                 <View style={styles.copyCol}>
                   <View style={styles.titleRow}>
-                    <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]} numberOfLines={1}>
+                    <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, flexShrink: 1 }]} numberOfLines={1}>
                       {userEmail}
                     </Text>
                     <Badge
@@ -204,7 +142,7 @@ export default function CloudSyncSettingsScreen() {
                     />
                   </View>
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    Supabase Cloud Sync · Row-Level Security Active
+                    {settings.isDemoMode ? 'Sync paused in demo mode' : 'Pochette account'}
                   </Text>
                 </View>
               </View>
@@ -217,23 +155,25 @@ export default function CloudSyncSettingsScreen() {
                     Automatic Background Sync
                   </Text>
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    Queue edits offline and push automatically on reconnect
+                    Sync this ledger now and queue future changes for reconnect.
                   </Text>
                 </View>
                 <Switch
                   value={settings.cloudSyncEnabled}
-                  onValueChange={(val) => {
+                  disabled={settings.isDemoMode || syncStatus.isSyncing}
+                  onValueChange={async (val) => {
                     haptics.selection();
-                    updateSettings({ cloudSyncEnabled: val });
+                    await updateSettings({ cloudSyncEnabled: val });
+                    if (val) await triggerSync();
                   }}
-                  trackColor={{ false: colors.surfaceSubtle, true: colors.accent }}
+                  trackColor={{ false: colors.borderStrong, true: colors.accent }}
                   thumbColor="#FFFFFF"
                 />
               </View>
 
               <View style={[styles.statsBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
                 <View style={styles.statRow}>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Pending Outbox Items</Text>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Pending changes</Text>
                   <Text style={[TYPOGRAPHY.amountSm, { color: colors.textPrimary }]}>
                     {syncStatus.pendingCount}
                   </Text>
@@ -258,6 +198,7 @@ export default function CloudSyncSettingsScreen() {
               <View style={styles.btnRow}>
                 <Button
                   title="Sync Now"
+                  disabled={settings.isDemoMode}
                   onPress={handleSyncNow}
                   loading={syncStatus.isSyncing}
                   leftElement={<RefreshCw size={15} color={colors.onAccent} />}
@@ -265,6 +206,7 @@ export default function CloudSyncSettingsScreen() {
                 />
                 <Button
                   title="Sign Out"
+                  disabled={syncStatus.isSyncing}
                   variant="secondary"
                   onPress={handleSignOut}
                   loading={authBusy}
@@ -275,72 +217,12 @@ export default function CloudSyncSettingsScreen() {
             </Card>
           </>
         ) : (
-          <Card style={styles.cardBody}>
-            <View style={styles.headerLine}>
-              <View style={[styles.iconBox, { backgroundColor: colors.accentSoft }]}>
-                <Cloud size={20} color={colors.accent} strokeWidth={1.9} />
-              </View>
-              <View style={styles.copyCol}>
-                <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                  Optional Cloud Sync
-                </Text>
-                <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                  Sign in or create an account to synchronize across devices. Completely optional.
-                </Text>
-              </View>
-            </View>
-
-            <SegmentedControl
-              options={[
-                { value: 'signin', label: 'Sign In' },
-                { value: 'signup', label: 'Create Account' },
-              ]}
-              value={authMode}
-              onChange={setAuthMode}
-              size="sm"
-            />
-
-            <InputField
-              label="Email"
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              placeholder="you@example.com"
-            />
-
-            <InputField
-              label="Password"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              placeholder="Minimum 6 characters"
-            />
-
-            <Button
-              title={authMode === 'signin' ? 'Sign In & Sync' : 'Create Account'}
-              onPress={handleAuthSubmit}
-              loading={authBusy}
-              fullWidth
-            />
-          </Card>
+          <Welcome onSignedIn={() => setFeedback({ ok: true, text: 'Signed in. Enable automatic sync to queue future changes.' })} />
         )}
 
-        {/* Conflict & Privacy Policy Card */}
-        <Card style={styles.cardBody}>
-          <View style={styles.infoTitle}>
-            <ShieldCheck size={17} color={colors.accent} />
-            <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-              Sync Conflict Policy & Isolation
-            </Text>
-          </View>
-          <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, lineHeight: 20 }]}>
-            • Local-First Outbox: Edits are saved to local SQLite immediately and synced incrementally when online.
-            {'\n'}• Deterministic Conflict Resolution: Records compare monotonically increasing `version` numbers and `updatedAt` timestamps so newer edits win consistently without duplicating transactions.
-            {'\n'}• Deletion Tombstones: Deleted items propagate cleanly across devices via `deletedAt` tombstones.
-            {'\n'}• Strict User Isolation: Database tables enforce PostgreSQL Row-Level Security (`auth.uid() = user_id`).
-          </Text>
-        </Card>
+        <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+          This device keeps one local ledger, even after sign-out. Only sync with your own account. Use App Lock to protect your local data.
+        </Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -371,11 +253,6 @@ const styles = StyleSheet.create({
   },
   copyCol: { flex: 1, gap: 2 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  codeBox: {
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    padding: SPACING.sm,
-  },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   statsBox: {
     borderRadius: RADII.md,
@@ -390,5 +267,4 @@ const styles = StyleSheet.create({
   },
   btnRow: { flexDirection: 'row', gap: SPACING.xs },
   flexBtn: { flex: 1 },
-  infoTitle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 });

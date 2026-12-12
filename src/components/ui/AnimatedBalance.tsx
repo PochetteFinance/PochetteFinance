@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useWindowDimensions, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text } from '@/components/Typography';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -36,6 +37,7 @@ export function AnimatedBalance({
   const opacity = useSharedValue(1);
   const scale = useSharedValue(1);
 
+  const { width } = useWindowDimensions();
   const formatted = formatMoney(amountMinor, currencyCode, { showSign, masked });
 
   useEffect(() => {
@@ -62,11 +64,19 @@ export function AnimatedBalance({
         ? TYPOGRAPHY.display
         : TYPOGRAPHY.amountLg;
 
+  const stacked = size === 'hero' && (width < 375 || formatted.length > 11);
+  // React Native Web doesn't scale single-line balances with adjustsFontSizeToFit.
+  const availableWidth = width - (stacked ? 72 : 170);
+  const amountSize = Math.min(
+    typoStyle.fontSize ?? 40,
+    Math.max(18, availableWidth / (formatted.length * 0.6)),
+  );
+
   return (
-    <View style={[styles.row, style]}>
-      <Animated.View style={[styles.valueWrap, animatedTextStyle]}>
+    <View style={[stacked ? styles.stacked : styles.row, style]}>
+      <Animated.View style={[!stacked && styles.valueWrap, animatedTextStyle]}>
         <Text
-          style={[typoStyle, { color: colors.textPrimary }]}
+          style={[typoStyle, { fontSize: amountSize, color: colors.textPrimary }]}
           numberOfLines={1}
           adjustsFontSizeToFit
           minimumFontScale={0.62}
@@ -117,6 +127,7 @@ export function AnimatedBalance({
 }
 
 const styles = StyleSheet.create({
+  stacked: { gap: 4, alignItems: 'flex-start' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

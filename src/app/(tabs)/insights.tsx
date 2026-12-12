@@ -3,9 +3,11 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { SpendingPatterns } from '@/components/charts/SpendingPatterns';
+import { AssistantMark } from '@/components/AssistantMark';
+import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -13,7 +15,6 @@ import {
   Car,
   ChevronRight,
   Lightbulb,
-  Sparkles,
   TrendingUp,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
@@ -27,7 +28,6 @@ import {
   EmptyState,
   MetricPill,
   PeriodSelector,
-  SegmentedControl,
   TransactionRow,
   type SelectablePeriodPreset,
 } from '@/components/ui';
@@ -46,7 +46,6 @@ import {
 } from '@/services/analytics/engine';
 import { formatMoney, formatPercentage } from '@/utils/money';
 import { getPeriodRange } from '@/utils/date';
-import { haptics } from '@/utils/haptics';
 
 type InsightsTab = 'overview' | 'trends' | 'breakdown' | 'insights';
 
@@ -253,36 +252,14 @@ export default function InsightsScreen() {
       >
         {/* Top Header */}
         <View style={styles.headerRow}>
-          <View>
-            <Text style={[TYPOGRAPHY.display, { color: colors.textPrimary }]}>Insights</Text>
-            <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 2 }]}>
-              Analytics, trends & offline intelligence
-            </Text>
-          </View>
-          <Pressable
-            onPress={() => {
-              haptics.selection();
-              router.push('/assistant' as never);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Open AI Financial Assistant"
-            style={({ pressed }) => [
-              styles.assistantBtn,
-              {
-                backgroundColor: pressed ? colors.surfacePressed : colors.surface,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Sparkles size={15} color={colors.accent} strokeWidth={2} />
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
-              Ask AI
-            </Text>
-          </Pressable>
+          <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Insights</Text>
+          <Pressable onPress={() => router.push('/assistant')} accessibilityRole="button" accessibilityLabel="Ask Pochette"
+            style={[styles.askButton, { borderColor: colors.border }]}><AssistantMark size={20} /></Pressable>
         </View>
 
         {/* Period Selector */}
         <PeriodSelector
+          variant="plain"
           preset={preset}
           onPresetChange={setPreset}
           label={range.label}
@@ -304,16 +281,17 @@ export default function InsightsScreen() {
         ) : null}
 
         {/* Progressive Disclosure Tabs */}
-        <SegmentedControl
-          options={[
-            { value: 'overview', label: 'Overview' },
-            { value: 'trends', label: 'Trends' },
-            { value: 'breakdown', label: 'Breakdown' },
-            { value: 'insights', label: 'Insights' },
-          ]}
-          value={activeTab}
-          onChange={setActiveTab}
-        />
+        <View style={[styles.sections, { borderBottomColor: colors.border }]}>
+          {(['overview', 'trends', 'breakdown', 'insights'] as const).map(tab => (
+            <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: activeTab === tab }}
+              onPress={() => setActiveTab(tab)}
+              style={[styles.sectionTab, { borderBottomColor: activeTab === tab ? colors.accent : 'transparent' }]}>
+              <Text style={[TYPOGRAPHY.callout, { color: activeTab === tab ? colors.textPrimary : colors.textSecondary }]}>
+                {tab === 'insights' ? 'Findings' : tab[0].toUpperCase() + tab.slice(1)}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
 
         {/* TAB 1: OVERVIEW */}
         {activeTab === 'overview' && (
@@ -417,8 +395,9 @@ export default function InsightsScreen() {
         {/* TAB 2: TRENDS */}
         {activeTab === 'trends' && (
           <View style={styles.sectionStack}>
+            <SpendingPatterns key={range.startIso} transactions={transactions} range={range} base={base} masked={masked} />
             <ChartCard
-              title="Daily Spending Pace"
+              title="Spending over time"
               subtitle="Drag across the line to inspect exact dates"
               isEmpty={bundle.dailySpending.every((p) => p.valueMinor === 0)}
             >
@@ -432,7 +411,7 @@ export default function InsightsScreen() {
 
             <ChartCard
               title="Cumulative Spending"
-              subtitle={`Total outflow buildup during ${range.label}`}
+              subtitle={`Total spent in ${range.label}`}
               isEmpty={bundle.cumulativeSpending.every((p) => p.valueMinor === 0)}
             >
               <ScrubLineChart
@@ -444,7 +423,7 @@ export default function InsightsScreen() {
             </ChartCard>
 
             <ChartCard
-              title="Net Worth Trajectory"
+              title="Net worth"
               subtitle="Historical assets minus liabilities across accounts"
               isEmpty={bundle.netWorthHistory.length < 2}
             >
@@ -457,20 +436,20 @@ export default function InsightsScreen() {
             </ChartCard>
 
             <ChartCard
-              title="Cumulative Net Savings"
-              subtitle="Income minus expenses compounded across period buckets"
+              title="Savings over time"
+              subtitle="Running total of income minus expenses"
               isEmpty={bundle.savingsGrowth.length === 0}
             >
               <ScrubLineChart
                 data={bundle.savingsGrowth}
                 currencyCode={base}
                 hideBalances={masked}
-                lineColor={colors.transfer}
+                lineColor={colors.accent}
               />
             </ChartCard>
 
             <ChartCard
-              title="Spending Intensity Calendar"
+              title="Spending calendar"
               subtitle="Tap any day to see exact spend and transaction count"
               isEmpty={bundle.heatmap.length === 0}
             >
@@ -563,14 +542,14 @@ export default function InsightsScreen() {
             >
               <View style={styles.aiPromptBanner}>
                 <View style={[styles.aiIconBox, { backgroundColor: colors.accentSoft }]}>
-                  <Sparkles size={19} color={colors.accent} strokeWidth={2} />
+                  <AssistantMark size={20} />
                 </View>
                 <View style={styles.vehicleCopy}>
                   <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                    Ask Mizan Financial Assistant
+                    Ask Pochette
                   </Text>
                   <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                    Interactive Q&A over your spending, subscriptions & goals
+                    Speak or type a question about spending, subscriptions or goals.
                   </Text>
                 </View>
                 <ChevronRight size={18} color={colors.accent} />
@@ -582,23 +561,16 @@ export default function InsightsScreen() {
                 <EmptyState
                   icon="sparkles"
                   title="Building Your Financial Picture"
-                  description="Mizan only surfaces insights backed by sufficient real data. Record a few transactions to see facts, projections, and suggestions."
+                  description="Pochette only surfaces insights backed by sufficient real data. Record a few transactions to see facts, projections, and suggestions."
                 />
               </Card>
             ) : (
               bundle.insights.map((insight) => {
                 const hasTx = (insight.relatedTransactionIds?.length ?? 0) > 0;
-                const borderAccent =
-                  insight.severity === 'warning'
-                    ? colors.warning
-                    : insight.severity === 'positive'
-                      ? colors.income
-                      : colors.border;
-
                 return (
                   <Card
                     key={insight.id}
-                    style={[styles.insightCard, { borderLeftWidth: 3, borderLeftColor: borderAccent }]}
+                    style={styles.insightCard}
                     onPress={
                       hasTx
                         ? () =>
@@ -682,6 +654,9 @@ export default function InsightsScreen() {
 }
 
 const styles = StyleSheet.create({
+  askButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  sections: { flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth },
+  sectionTab: { paddingHorizontal: 5, minHeight: 44, justifyContent: 'center', borderBottomWidth: 2 },
   container: { flex: 1 },
   scrollContent: {
     paddingHorizontal: SPACING.md,
@@ -694,16 +669,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
-  },
-  assistantBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 13,
-    paddingVertical: 9,
-    borderRadius: RADII.pill,
-    borderWidth: 1,
-    minHeight: 38,
   },
   warnRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sectionStack: { gap: SPACING.md },

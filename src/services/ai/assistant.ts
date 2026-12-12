@@ -1,8 +1,11 @@
+import { getSupabaseClient } from '@/services/sync/supabaseClient';
 import type { AssistantMessage } from '@/types/analytics';
 import type {
   Account,
   Budget,
   Category,
+  GoalContribution,
+  RecurringOccurrence,
   ExchangeRate,
   RecurringRule,
   SavingsGoal,
@@ -33,6 +36,8 @@ export interface AssistantContext {
   vehicles: readonly Vehicle[];
   exchangeRates: readonly ExchangeRate[];
   baseCurrency: string;
+  goalContributions?: readonly GoalContribution[];
+  recurringOccurrences?: readonly RecurringOccurrence[];
   now?: Date;
 }
 
@@ -49,9 +54,14 @@ export const SUGGESTED_ASSISTANT_PROMPTS: readonly string[] = [
   'Summarize my financial situation',
 ];
 
+function supabaseProxyEndpoint(): string | null {
+  const url = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, '');
+  return url?.startsWith('https://') ? url + '/functions/v1/ai-assistant' : null;
+}
+
 function resolveProxyEndpoint(customEndpoint?: string | null): string | null {
   const raw = (customEndpoint ?? process.env.EXPO_PUBLIC_AI_PROXY_URL ?? '').trim();
-  if (!raw) return null;
+  if (!raw) return supabaseProxyEndpoint();
   if (!/^https?:\/\/.+/i.test(raw)) return null;
   return raw;
 }
@@ -939,10 +949,28 @@ export function answerFinancialQuestionOffline(
   return buildOfflineMessage(lines.join('\n'), monthExpenseIds, now);
 }
 
+function buildLedgerContext(ctx: AssistantContext) {
+  return {
+    baseCurrency: ctx.baseCurrency,
+    asOf: (ctx.now ?? new Date()).toISOString(),
+    accounts: ctx.accounts.filter(item => !item.deletedAt).map(({ notes: _notes, ...item }) => item),
+    categories: ctx.categories.filter(item => !item.deletedAt),
+    transactions: ctx.transactions.filter(item => !item.deletedAt).map(({ notes: _notes, ...item }) => item),
+    budgets: ctx.budgets.filter(item => !item.deletedAt),
+    savingsGoals: ctx.savingsGoals.filter(item => !item.deletedAt),
+    goalContributions: ctx.goalContributions?.filter(item => !item.deletedAt).map(({ note: _note, ...item }) => item),
+    vehicles: ctx.vehicles.filter(item => !item.deletedAt),
+    recurringRules: ctx.recurringRules.filter(item => !item.deletedAt).map(({ notes: _notes, ...item }) => item),
+    recurringOccurrences: ctx.recurringOccurrences,
+    exchangeRates: ctx.exchangeRates,
+  };
+}
+
 export interface AskFinancialAssistantParams {
   question: string;
   ctx: AssistantContext;
   consentGranted: boolean;
+  ledgerConsentGranted?: boolean;
   customEndpoint?: string | null;
   authToken?: string | null;
   timeoutMs?: number;
@@ -952,7 +980,7 @@ export interface AskFinancialAssistantParams {
  * Provider-independent AI financial assistant entry point.
  * - Always works offline using deterministic financial calculations.
  * - Only contacts the secure backend proxy when explicit user consent is granted AND an endpoint is configured.
- * - Sends ONLY minimal aggregated financial summaries (never account numbers or raw private notes).
+ * - Sends a summary by default and ledger details only when explicitly enabled for the hosted proxy.
  * - Gracefully falls back to the offline engine with an honest notice on network/proxy errors.
  */
 export async function askFinancialAssistant(
@@ -962,6 +990,7 @@ export async function askFinancialAssistant(
     question,
     ctx,
     consentGranted,
+    ledgerConsentGranted,
     customEndpoint,
     authToken,
     timeoutMs = 12000,
@@ -974,9 +1003,20 @@ export async function askFinancialAssistant(
     return offlineReply;
   }
 
+  const hostedProxy = endpoint === supabaseProxyEndpoint();
+  const client = hostedProxy ? getSupabaseClient() : null;
+  let token = authToken;
+  if (hostedProxy && !token) {
+    const session = await client?.auth.getSession().catch(() => null);
+    token = session?.data.session?.access_token;
+    if (!token) return { ...offlineReply, disclaimer: 'Sign in to use cloud AI. This answer was calculated on your device.' };
+  }
+
   const payload = {
     question: question.trim(),
     summary: buildSafeFinancialSummaryPayload(ctx),
+    ...(hostedProxy && ledgerConsentGranted ? { ledger: buildLedgerContext(ctx) } : {}),
+
   };
 
   const controller = new AbortController();
@@ -987,10 +1027,13 @@ export async function askFinancialAssistant(
       'Content-Type': 'application/json',
       Accept: 'application/json',
     };
-    if (authToken) {
-      headers.Authorization = `Bearer ${authToken}`;
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
     }
 
+    if (hostedProxy && process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY) {
+      headers.apikey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+    }
     const response = await fetch(endpoint, {
       method: 'POST',
       headers,
@@ -1028,7 +1071,7 @@ export async function askFinancialAssistant(
       disclaimer:
         typeof data.disclaimer === 'string' && data.disclaimer.trim().length > 0
           ? data.disclaimer.trim()
-          : 'Generated via your configured Cloud AI proxy from aggregated summary figures only.',
+          : 'Generated via your configured Cloud AI proxy using the financial context you authorized.',
     };
   } catch {
     return {

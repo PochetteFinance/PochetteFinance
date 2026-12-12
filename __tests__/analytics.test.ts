@@ -1,5 +1,6 @@
 /// <reference types="jest" />
 import {
+  spendingPatterns,
   computeAccountBalanceHistory,
   computeAnalyticsBundle,
   computeBudgetStatuses,
@@ -546,4 +547,18 @@ describe('Analytics Engine — Financial Accuracy', () => {
     expect(va.averageFuelPricePerLiterMinor).toBe(100);
     expect(va.costPerKmMinor).toBe(14); // 14,000 / (41,000 - 40,000)
   });
+});
+
+test('weekday means include zero days and rolling averages cross month boundaries', () => {
+  const expense = (day: number, extra: Partial<Transaction> = {}) => makeTx({
+    occurredAt: new Date(2026, 5, day, 10).toISOString(), type: 'expense', amountMinor: 700, ...extra,
+  });
+  const result = spendingPatterns([
+    expense(0), expense(1), expense(2, { type: 'transfer' }), expense(3, { isExcludedFromReports: true }),
+    expense(4, { deletedAt: NOW.toISOString() }), expense(5, { currencyCode: 'EUR', convertedBaseAmountMinor: null }),
+    expense(9),
+  ], JUNE_RANGE, 'USD', new Date(2026, 5, 8, 12));
+  expect(result.weekdays[0]).toMatchObject({ days: 2, average: 350 });
+  expect(result.weekdays.slice(1).every(day => !day.total)).toBe(true);
+  expect(result.rolling.map(p => p.valueMinor)).toEqual([200, 200, 200, 200, 200, 200, 100, 0]);
 });

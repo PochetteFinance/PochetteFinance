@@ -2,10 +2,10 @@ import React, { useMemo, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
-  Text,
   View,
   type LayoutChangeEvent,
 } from 'react-native';
+import { Text } from '@/components/Typography';
 import Svg, { Line, Rect } from 'react-native-svg';
 import type { IncomeExpenseBarPoint } from '@/types/analytics';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';

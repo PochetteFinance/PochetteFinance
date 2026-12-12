@@ -3,9 +3,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -329,7 +329,7 @@ export default function CategoriesSettingsScreen() {
             <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>
               Parent Category (Optional)
             </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.parentRow}>
+            <View style={styles.parentRow}>
               <Pressable
                 onPress={() => setParentId(null)}
                 style={[
@@ -364,7 +364,7 @@ export default function CategoriesSettingsScreen() {
                   </Pressable>
                 );
               })}
-            </ScrollView>
+            </View>
           </View>
 
           {/* Color Swatches */}
@@ -475,7 +475,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sheetBody: { gap: SPACING.md, paddingBottom: SPACING.sm },
-  parentRow: { gap: 8, paddingVertical: 2 },
+  parentRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 2 },
   parentChip: {
     paddingHorizontal: 12,
     paddingVertical: 8,

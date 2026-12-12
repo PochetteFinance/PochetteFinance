@@ -1,10 +1,21 @@
-# Mizan
+# Pochette
 
-**Mizan** is an offline-first personal finance, expense tracking, multi-currency wallet, vehicle ownership, and analytics mobile application built with **Expo SDK 58**, **React Native 0.88**, **Expo Router**, **TypeScript (strict)**, and **SQLite**.
+**Pochette** is an offline-first personal finance, expense tracking, multi-currency wallet, vehicle ownership, and analytics mobile application built with **Expo SDK 58**, **React Native 0.88**, **Expo Router**, **TypeScript (strict)**, and **SQLite**.
 
-Designed with an Apple Wallet / Apple Finance inspired monochromatic aesthetic, Mizan runs 100% locally with zero mandatory login, integer minor-unit financial accounting, deterministic offline insights, and optional encrypted backup, Supabase cloud sync, and privacy-preserving AI assistance.
+Pochette stores the ledger locally. It uses Montserrat ExtraBold for main titles and DM Sans for balances, inputs and transaction rows. Email sign-in, cloud sync and external AI are optional.
 
 ---
+
+## Gemini setup
+
+Set `GEMINI_API_KEY` in the Supabase project’s Edge Function secrets and deploy `ai-assistant` using `npx supabase functions deploy ai-assistant --no-verify-jwt`. The function verifies the Supabase user session itself. Optionally set `GEMINI_MODEL` to a model available to your project. In Ask Pochette, open Privacy and enable cloud AI with ledger access after signing in.
+
+## Sign-in and voice
+
+- Copy `.env.example` to `.env`. Set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` to your project URL and public client key. Enable email authentication in Supabase. Restart Metro after changes and configure the same variables for builds.
+- Sign in on the welcome screen or through **More → Sign in**. If email confirmation is enabled, confirm the email first. To use sync, apply `supabase/migrations/001_initial_schema.sql` to a fresh project before enabling it. Signing in alone does not enable automatic sync. The first sync sends existing ledger records and links this installation to the signed-in user. The app uses one ledger per installation. Signing out keeps local records. Use App Lock for access control.
+- Tap **Ask Pochette** below the Home balance, then tap the microphone. English dictation uses the system or browser speech service, which may process audio remotely. Check the transcript before sending. No AI proxy key is needed to dictate.
+- Use a new development build for native speech recognition. Run `npx eas-cli@latest build --platform ios --profile development` or substitute `android`, then run `npx expo start --dev-client`. Expo Go supports typing only. Web dictation requires a compatible browser on localhost or HTTPS.
 
 ## Key Capabilities
 
@@ -62,7 +73,7 @@ money-expenses-tracker/
     │   └── settings/                # Appearance, categories, FX, security, notifications, sync, backup, privacy, help
     ├── components/
     │   ├── AppLockGate.tsx          # Biometric + 6-digit PIN gate
-    │   ├── BrandLogo.tsx            # Mizan vector mark
+    │   ├── BrandLogo.tsx            # Pochette vector mark
     │   ├── charts/                  # Interactive SVG charts (react-native-svg + Reanimated)
     │   └── ui/                      # Primitives, FloatingDock, WalletCard, NumericKeypad, BottomSheet
     ├── db/                          # SQLite schema, platform database adapter, ledger rules, backup/CSV, demoSeed
@@ -98,7 +109,7 @@ npm install
 
 ### 2. Optional Environment Configuration
 
-Mizan works 100% offline with **no `.env` file**. To enable optional cloud sync, custom FX endpoint, or an external AI proxy, copy `.env.example` to `.env`:
+Pochette works 100% offline with **no `.env` file**. To enable optional cloud sync, custom FX endpoint, or an external AI proxy, copy `.env.example` to `.env`:
 
 ```bash
 cp .env.example .env
@@ -141,10 +152,10 @@ npm run web
 | Mode | How to Run | Native Modules | Best For |
 | --- | --- | --- | --- |
 | **Expo Go** | `npx expo start` / `--tunnel` | Expo Go bundled SDK 58 modules (`expo-sqlite`, `expo-secure-store`, `expo-local-authentication`, `expo-notifications`, `react-native-reanimated`, `react-native-svg`) | Fast UI/UX iteration and instant QR preview on phones |
-| **Development Build** | `npx eas-cli@latest build --profile development` (after installing `expo-dev-client`) or `npx expo run:android` / `npx expo run:ios` | Full custom native binary with your exact `app.json` plugins, Face ID prompt, bundle ID (`com.mizan.finance`), and icon | Testing real Face ID prompts, custom URL scheme (`mizan://`), local notifications, and native Splash/Icons |
+| **Development Build** | `npx eas-cli@latest build --profile development` or `npx expo run:android` / `npx expo run:ios` | Full custom native binary with your exact `app.json` plugins, Face ID prompt, bundle ID (`com.mizan.finance`), and icon | Testing real Face ID prompts, custom URL scheme (`mizan://`), local notifications, and native Splash/Icons |
 | **Standalone Preview / Release** | Local Gradle `:app:assembleRelease` or EAS `android-apk`, `ios-internal`, `production-android`, `production-ios` | Fully self-contained signed binary with bundled Hermes JS bytecode (zero Metro dependency) | Offline sideloading (Android APK), internal QA, TestFlight, Google Play, App Store |
 
-> **Note:** On iOS, Expo Go runs under Expo Go's own bundle ID, so `NSFaceIDUsageDescription` and production notification icons only reflect Mizan's branding inside a **Development Build** or **Standalone Build**.
+> **Note:** On iOS, Expo Go runs under Expo Go's own bundle ID, so `NSFaceIDUsageDescription` and production notification icons only reflect Pochette's branding inside a **Development Build** or **Standalone Build**.
 
 ---
 
@@ -190,7 +201,7 @@ npx eas-cli@latest build --platform ios --profile production-ios
 
 ## Security & Privacy
 
-See **[docs/SECURITY.md](docs/SECURITY.md)** for a transparent breakdown of Mizan's actual security implementation (SQLite local persistence, hardware-backed SecureStore + salted key-stretched PIN, biometrics, encrypted JSON backups, Supabase RLS, AI proxy isolation) as well as honest limitations and threat-model notes.
+See **[docs/SECURITY.md](docs/SECURITY.md)** for a transparent breakdown of Pochette's actual security implementation (SQLite local persistence, hardware-backed SecureStore + salted key-stretched PIN, biometrics, encrypted JSON backups, Supabase RLS, AI proxy isolation) as well as honest limitations and threat-model notes.
 
 ---
 

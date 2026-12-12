@@ -2,25 +2,27 @@ import React, { useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
+  useWindowDimensions,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/components/Typography';
 import { router } from 'expo-router';
 import {
   AlertTriangle,
   Check,
   ChevronRight,
   Search,
-  Sparkles,
+  Mic,
+  Settings2,
 } from 'lucide-react-native';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import { computeAnalyticsBundle } from '@/services/analytics/engine';
+import { computeAnalyticsBundle, computeNetWorthHistory } from '@/services/analytics/engine';
 import { formatMoney, formatPercentage } from '@/utils/money';
 import { formatShortDate, getPeriodRange } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
-import { BrandLogo } from '@/components/BrandLogo';
+import { AssistantMark } from '@/components/AssistantMark';
 import { ScrubLineChart } from '@/components/charts';
 import {
   AnimatedBalance,
@@ -100,6 +102,11 @@ export default function HomeDashboardScreen() {
     ],
   );
 
+  const history = useMemo(() => balanceMode === 'net_worth'
+    ? bundle.netWorthHistory
+    : computeNetWorthHistory({ accounts, transactions, exchangeRates, baseCurrency, range, availableOnly: true }),
+  [balanceMode, bundle.netWorthHistory, accounts, transactions, exchangeRates, baseCurrency, range]);
+
   const activeAccounts = useMemo(
     () =>
       accounts
@@ -164,6 +171,9 @@ export default function HomeDashboardScreen() {
   const missingRateCount =
     summary.unconvertedAccountIds.length + summary.unconvertedTransactionCount;
 
+  const { width } = useWindowDimensions();
+  const cardWidth = Math.min(width - (activeAccounts.length > 1 ? 56 : 32), 390);
+
   const handleConfirmRecurring = async (ruleId: string, dueDate: string) => {
     setConfirmingRuleId(ruleId);
     try {
@@ -178,12 +188,10 @@ export default function HomeDashboardScreen() {
 
   return (
     <ScreenContainer scroll hasTabBar>
-      {/* Minimal Executive Header */}
       <View style={styles.header}>
         <View style={styles.brandGroup}>
-          <BrandLogo size={28} />
-          <Text style={[TYPOGRAPHY.title2, { color: colors.textPrimary, letterSpacing: -0.4 }]}>
-            Mizan
+          <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary, fontSize: width < 365 ? 24 : 30, letterSpacing: -1.3 }]}>
+            Pochette
           </Text>
           {settings.isDemoMode ? (
             <Pressable
@@ -198,19 +206,12 @@ export default function HomeDashboardScreen() {
 
         <View style={styles.headerActions}>
           <Pressable
-            onPress={() => {
-              haptics.selection();
-              router.push('/assistant');
-            }}
-            hitSlop={8}
+            onPress={() => { haptics.selection(); router.push('/settings'); }}
             accessibilityRole="button"
-            accessibilityLabel="Open AI financial assistant"
-            style={[
-              styles.headerBtn,
-              { backgroundColor: colors.accentSoft, borderColor: colors.border },
-            ]}
+            accessibilityLabel="Settings"
+            style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
           >
-            <Sparkles size={17} color={colors.accent} strokeWidth={2} />
+            <Settings2 size={20} color={colors.textPrimary} strokeWidth={1.8} />
           </Pressable>
 
           <Pressable
@@ -226,15 +227,15 @@ export default function HomeDashboardScreen() {
               { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
-            <Search size={17} color={colors.textPrimary} strokeWidth={2} />
+            <Search size={20} color={colors.textPrimary} strokeWidth={2} />
           </Pressable>
         </View>
       </View>
 
-      {/* Hero Balance & Sparkline Card */}
-      <Card padding="lg" elevated style={styles.heroCard}>
+      {/* Balance and matching account history */}
+      <Card padding="lg" elevated>
         <View style={styles.heroTopRow}>
-          <View style={{ width: 176 }}>
+          <View style={{ width: 176, maxWidth: '100%' }}>
             <SegmentedControl
               options={BALANCE_MODE_OPTIONS}
               value={balanceMode}
@@ -243,12 +244,7 @@ export default function HomeDashboardScreen() {
             />
           </View>
 
-          {summary.expenseDeltaPct !== null ? (
-            <Badge
-              label={`${formatPercentage(summary.expenseDeltaPct, 0, true)} spend`}
-              tone={summary.expenseDeltaPct <= 0 ? 'income' : 'expense'}
-            />
-          ) : null}
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>{range.label}</Text>
         </View>
 
         <View style={{ marginTop: SPACING.md }}>
@@ -285,13 +281,9 @@ export default function HomeDashboardScreen() {
         {/* Interactive Net Worth / Spending Sparkline */}
         <View style={styles.sparklineWrap}>
           <ScrubLineChart
-            data={
-              balanceMode === 'net_worth'
-                ? bundle.netWorthHistory
-                : bundle.cumulativeSpending
-            }
+            data={history}
             currencyCode={baseCurrency}
-            height={112}
+            height={90}
             compact
             showGrid={false}
             showHeaderReadout
@@ -301,6 +293,60 @@ export default function HomeDashboardScreen() {
           />
         </View>
       </Card>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Ask Pochette"
+        onPress={() => { haptics.selection(); router.push('/assistant'); }}
+        style={({ pressed }) => [styles.ask, { backgroundColor: pressed ? colors.accentSoft : colors.surface, borderColor: colors.borderStrong }]}
+      >
+        <AssistantMark size={24} />
+        <Text style={[TYPOGRAPHY.bodyMedium, { flex: 1, color: colors.textPrimary }]}>Ask Pochette</Text>
+        <Mic size={19} strokeWidth={1.8} color={colors.textSecondary} />
+      </Pressable>
+
+      {/* Apple-Wallet Horizontal Carousel */}
+      <View style={styles.section}>
+        <SectionHeader
+          title="Accounts"
+          actionLabel="Manage"
+          onAction={() => router.push('/accounts')}
+        />
+        {activeAccounts.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon="wallet"
+              title="Add your first wallet"
+              description="Track cash, bank accounts, savings, and credit cards in one place."
+              actionLabel="Add Account"
+              onAction={() => router.push('/accounts')}
+              style={{ paddingVertical: SPACING.lg }}
+            />
+          </Card>
+        ) : (
+          <ScrollView
+            horizontal
+            snapToInterval={cardWidth + 12}
+            decelerationRate="fast"
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.walletCarousel}
+            style={styles.carouselEdgeBleed}
+          >
+            {activeAccounts.map((acc) => (
+              <WalletCard
+                key={acc.id}
+                account={acc}
+                masked={masked}
+                fullWidth
+                style={{ width: cardWidth }}
+                onPress={() =>
+                  router.push({ pathname: '/accounts/[id]', params: { id: acc.id } })
+                }
+              />
+            ))}
+          </ScrollView>
+        )}
+      </View>
 
       {/* Period Selector */}
       <PeriodSelector
@@ -368,47 +414,6 @@ export default function HomeDashboardScreen() {
         </View>
       </View>
 
-      {/* Apple-Wallet Horizontal Carousel */}
-      <View style={styles.section}>
-        <SectionHeader
-          title="Wallets"
-          subtitle={`${activeAccounts.length} active`}
-          actionLabel="Manage"
-          onAction={() => router.push('/accounts')}
-        />
-        {activeAccounts.length === 0 ? (
-          <Card onPress={() => router.push('/accounts')}>
-            <EmptyState
-              icon="wallet"
-              title="Add your first wallet"
-              description="Track cash, bank accounts, savings, and credit cards in one place."
-              actionLabel="Add Account"
-              onAction={() => router.push('/accounts')}
-              style={{ paddingVertical: SPACING.lg }}
-            />
-          </Card>
-        ) : (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.walletCarousel}
-            style={styles.carouselEdgeBleed}
-          >
-            {activeAccounts.map((acc) => (
-              <WalletCard
-                key={acc.id}
-                account={acc}
-                masked={masked}
-                compact
-                onPress={() =>
-                  router.push({ pathname: '/accounts/[id]', params: { id: acc.id } })
-                }
-              />
-            ))}
-          </ScrollView>
-        )}
-      </View>
-
       {/* Monthly Budget Status Preview */}
       {primaryBudget ? (
         <View style={styles.section}>
@@ -448,7 +453,7 @@ export default function HomeDashboardScreen() {
               />
             </View>
 
-            <View style={[styles.progressTrack, { backgroundColor: colors.surfaceSubtle }]}>
+            <View style={[styles.progressTrack, { backgroundColor: colors.accentSoft }]}>
               <View
                 style={[
                   styles.progressFill,
@@ -503,8 +508,8 @@ export default function HomeDashboardScreen() {
                       name={item.icon}
                       size={28}
                       iconSize={14}
-                      color={item.color}
-                      backgroundColor={`${item.color}1C`}
+                      color={colors.textSecondary}
+                      backgroundColor={colors.hairline}
                     />
                     <Text
                       style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flexShrink: 1 }]}
@@ -527,13 +532,13 @@ export default function HomeDashboardScreen() {
                     </Text>
                   </View>
                 </View>
-                <View style={[styles.miniBarTrack, { backgroundColor: colors.surfaceSubtle }]}>
+                <View style={[styles.miniBarTrack, { backgroundColor: colors.accentSoft }]}>
                   <View
                     style={[
                       styles.miniBarFill,
                       {
                         width: `${Math.min(100, Math.max(4, item.sharePct))}%`,
-                        backgroundColor: item.color,
+                        backgroundColor: colors.accent,
                       },
                     ]}
                   />
@@ -548,7 +553,7 @@ export default function HomeDashboardScreen() {
       {topInsight ? (
         <View style={styles.section}>
           <SectionHeader
-            title="Financial Insight"
+            title="Worth a look"
             actionLabel="All Insights"
             onAction={() => router.push('/(tabs)/insights')}
           />
@@ -673,7 +678,7 @@ export default function HomeDashboardScreen() {
                       {masked ? '••%' : `${pct}%`}
                     </Text>
                   </View>
-                  <View style={[styles.miniBarTrack, { backgroundColor: colors.surfaceSubtle }]}>
+                  <View style={[styles.miniBarTrack, { backgroundColor: colors.accentSoft }]}>
                     <View
                       style={[
                         styles.miniBarFill,
@@ -744,7 +749,13 @@ export default function HomeDashboardScreen() {
 }
 
 const styles = StyleSheet.create({
+  ask: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52,
+    borderWidth: StyleSheet.hairlineWidth, borderRadius: 26, paddingHorizontal: 17, marginTop: SPACING.md,
+  },
   header: {
+    flexWrap: 'wrap',
+    gap: 6,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -762,17 +773,15 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   headerBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroCard: {
-    overflow: 'hidden',
-  },
   heroTopRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

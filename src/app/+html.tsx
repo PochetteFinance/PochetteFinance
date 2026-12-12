@@ -12,7 +12,7 @@ export default function RootHtml({ children }: { children: React.ReactNode }) {
           content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover"
         />
         <meta name="theme-color" content="#000000" />
-        <title>Mizan — Precision Personal Finance</title>
+        <title>Pochette — Precision Personal Finance</title>
         <ScrollViewStyleReset />
         <style
           dangerouslySetInnerHTML={{
@@ -27,7 +27,7 @@ export default function RootHtml({ children }: { children: React.ReactNode }) {
               }
               @media (prefers-color-scheme: light) {
                 html, body, #root {
-                  background-color: #F6F6F8;
+                  background-color: #FFFFFF;
                 }
               }
             `,

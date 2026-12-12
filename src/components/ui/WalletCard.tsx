@@ -1,5 +1,7 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text } from '@/components/Typography';
+import Svg, { Path, Rect } from 'react-native-svg';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -11,6 +13,11 @@ import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY, WALLET_CARD_PALETTES, get
 import { formatMoney } from '@/utils/money';
 import { AppIcon } from '@/utils/icons';
 import { haptics } from '@/utils/haptics';
+
+// A single vector path keeps the engraving inexpensive in scrolling lists.
+const engraving = Array.from({ length: 32 }, (_, i) =>
+  'M' + (124 + i * 7) + ' 240 C410 120 ' + (42 + i * 8) + ' 96 388 ' + (-70 + i * 6)
+).join(' ');
 
 const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   cash: 'Cash',
@@ -71,19 +78,11 @@ export function WalletCard({
         getElevation(2, isDark),
       ]}
     >
-      {/* Subtle architectural sheen highlight */}
-      <View
-        pointerEvents="none"
-        style={[
-          styles.sheen,
-          {
-            backgroundColor:
-              account.cardStyle === 'porcelain'
-                ? 'rgba(9,9,11,0.025)'
-                : 'rgba(255,255,255,0.04)',
-          },
-        ]}
-      />
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <Svg width="100%" height="100%" viewBox="0 0 340 208" preserveAspectRatio="none">
+          <Path d={engraving} fill="none" stroke={palette.text} strokeOpacity={0.17} strokeWidth={0.7} />
+        </Svg>
+      </View>
 
       {/* Top Row: Icon + Type badge + Currency */}
       <View style={styles.topRow}>
@@ -123,6 +122,13 @@ export function WalletCard({
           </View>
         </View>
       </View>
+
+      {!compact && ['credit_card', 'bank', 'debit'].includes(account.type) && (
+        <Svg width={40} height={30} viewBox="0 0 40 30" style={{ marginTop: 16 }}>
+          <Rect width={40} height={30} rx={6} fill="#E7C991" />
+          <Path d="M12 0v7q0 3 3 3h10q3 0 3-3V0M12 30v-7q0-3 3-3h10q3 0 3 3v7M0 10h15v10H0M40 10H25v10h15" stroke="#87662D" strokeWidth={0.85} fill="none" />
+        </Svg>
+      )}
 
       {/* Middle / Bottom: Account Name + Tabular Balance */}
       <View style={styles.bottomSection}>
@@ -234,8 +240,9 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   cardStandard: {
-    width: 248,
-    minHeight: 146,
+    width: 314,
+    minHeight: 198,
+    padding: SPACING.lg,
   },
   cardCompact: {
     width: 212,
@@ -243,15 +250,7 @@ const styles = StyleSheet.create({
   },
   cardFullWidth: {
     width: '100%',
-    minHeight: 158,
-  },
-  sheen: {
-    position: 'absolute',
-    top: -40,
-    right: -30,
-    width: 150,
-    height: 150,
-    borderRadius: 75,
+    minHeight: 214,
   },
   topRow: {
     flexDirection: 'row',
@@ -296,9 +295,9 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   balanceText: {
-    fontSize: 24,
-    lineHeight: 30,
-    fontWeight: '700',
+    fontFamily: 'DMSansBold',
+    fontSize: 29,
+    lineHeight: 36,
     letterSpacing: -0.6,
   },
   creditBarWrap: {

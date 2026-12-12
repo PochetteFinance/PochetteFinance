@@ -13,7 +13,7 @@ export interface AccentPalette {
 
 export const ACCENT_PRESETS: Record<AccentPreset, AccentPalette> = {
   jade: {
-    light: '#1F8A65',
+    light: '#087654',
     dark: '#34C796',
     lightSoft: 'rgba(31, 138, 101, 0.10)',
     darkSoft: 'rgba(52, 199, 150, 0.14)',
@@ -130,39 +130,31 @@ export function buildThemeColors(isDark: boolean, preset: AccentPreset): ThemeCo
       chartSecondary: '#D4D4D8',
       chartMuted: '#3F3F46',
       chartGrid: 'rgba(255, 255, 255, 0.07)',
-      chartSeries: [
-        accent,
-        '#E4E4E7',
-        '#A1A1AA',
-        '#64A8D1',
-        '#C79E68',
-        '#8F88D8',
-        '#6E7278',
-      ],
+      chartSeries: [accent, '#D7EAE6', '#73AFB1', '#93B6A4', '#698995', '#98CED4', '#527574'],
       scrim: 'rgba(0, 0, 0, 0.72)',
     };
   }
 
   return {
     isDark: false,
-    background: '#F6F6F8',
+    background: '#FFFFFF',
     surface: '#FFFFFF',
     surfaceElevated: '#FFFFFF',
-    surfaceSubtle: '#EFEFF2',
+    surfaceSubtle: '#FFFFFF',
     surfacePressed: '#E6E6EB',
-    dockBackground: 'rgba(255, 255, 255, 0.90)',
+    dockBackground: '#FFFFFF',
     dockBorder: 'rgba(9, 9, 11, 0.08)',
     border: 'rgba(9, 9, 11, 0.07)',
     borderStrong: 'rgba(9, 9, 11, 0.14)',
     hairline: 'rgba(9, 9, 11, 0.055)',
     textPrimary: '#09090B',
     textSecondary: '#52525B',
-    textTertiary: '#8E8E93',
+    textTertiary: '#707078',
     textInverse: '#FAFAFA',
     accent,
     accentSoft,
     onAccent,
-    income: '#1F8A65',
+    income: '#087654',
     incomeSoft: 'rgba(31, 138, 101, 0.10)',
     expense: '#CE3B3B',
     expenseSoft: 'rgba(206, 59, 59, 0.10)',
@@ -174,15 +166,7 @@ export function buildThemeColors(isDark: boolean, preset: AccentPreset): ThemeCo
     chartSecondary: '#27272A',
     chartMuted: '#D4D4D8',
     chartGrid: 'rgba(9, 9, 11, 0.06)',
-    chartSeries: [
-      accent,
-      '#18181B',
-      '#71717A',
-      '#3B78A8',
-      '#A67B43',
-      '#6861B5',
-      '#A1A1AA',
-    ],
+    chartSeries: [accent, '#183D40', '#57928B', '#477084', '#89B6AB', '#688C98', '#ACCAC2'],
     scrim: 'rgba(9, 9, 11, 0.44)',
   };
 }
@@ -220,24 +204,30 @@ export const TABULAR_NUMS: TextStyle = {
 };
 
 export const TYPOGRAPHY: Record<string, TextStyle> = {
+  pageTitle: {
+    fontFamily: 'MontserratExtraBold',
+    fontSize: 30,
+    lineHeight: 38,
+    letterSpacing: -1.1,
+  },
   heroBalance: {
     fontSize: 40,
     lineHeight: 46,
-    fontWeight: '700',
+    fontFamily: 'DMSansBold',
     letterSpacing: -1.4,
     fontVariant: ['tabular-nums'],
   },
   display: {
-    fontSize: 28,
-    lineHeight: 34,
-    fontWeight: '700',
+    fontSize: 32,
+    lineHeight: 40,
+    fontFamily: 'DMSansBold',
     letterSpacing: -0.7,
     fontVariant: ['tabular-nums'],
   },
   title1: {
     fontSize: 22,
     lineHeight: 28,
-    fontWeight: '700',
+    fontFamily: 'DMSansBold',
     letterSpacing: -0.45,
   },
   title2: {
@@ -281,13 +271,12 @@ export const TYPOGRAPHY: Record<string, TextStyle> = {
     fontSize: 11,
     lineHeight: 14,
     fontWeight: '600',
-    letterSpacing: 0.9,
-    textTransform: 'uppercase',
+    letterSpacing: 0.15,
   },
   amountLg: {
     fontSize: 20,
     lineHeight: 24,
-    fontWeight: '700',
+    fontFamily: 'DMSansBold',
     letterSpacing: -0.4,
     fontVariant: ['tabular-nums'],
   },
@@ -360,25 +349,25 @@ export const WALLET_CARD_PALETTES = {
     border: 'rgba(255,255,255,0.14)',
   },
   jade: {
-    bg: ['#164436', '#0D2920'] as const,
+    bg: ['#17725B', '#0D2920'] as const,
     text: '#F2FBF7',
     muted: 'rgba(242,251,247,0.68)',
     border: 'rgba(52,199,150,0.28)',
   },
   porcelain: {
-    bg: ['#FFFFFF', '#F1F1F4'] as const,
+    bg: ['#FFFFFF', '#FFFFFF'] as const,
     text: '#09090B',
     muted: 'rgba(9,9,11,0.58)',
     border: 'rgba(9,9,11,0.10)',
   },
   slate: {
-    bg: ['#1E2A3B', '#111824'] as const,
+    bg: ['#355982', '#111824'] as const,
     text: '#F5F8FC',
     muted: 'rgba(245,248,252,0.65)',
     border: 'rgba(130,170,235,0.22)',
   },
   bronze: {
-    bg: ['#3A2D1E', '#1F170F'] as const,
+    bg: ['#855336', '#1F170F'] as const,
     text: '#FCF8F2',
     muted: 'rgba(252,248,242,0.66)',
     border: 'rgba(212,161,94,0.25)',

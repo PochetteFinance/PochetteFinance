@@ -1,5 +1,6 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '@/components/Typography';
 import { router } from 'expo-router';
 import { useTheme, SPACING, TYPOGRAPHY } from '@/theme';
 import { BrandLogo } from '@/components/BrandLogo';

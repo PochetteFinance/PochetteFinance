@@ -574,6 +574,7 @@ function buildTimeBuckets(range: DateRange, clampEndAtNow?: Date): TimeBucket[] 
 }
 
 export interface ComputeNetWorthHistoryParams {
+  availableOnly?: boolean;
   accounts: readonly Account[];
   transactions: readonly Transaction[];
   exchangeRates: readonly ExchangeRate[];
@@ -591,7 +592,8 @@ export function computeNetWorthHistory(params: ComputeNetWorthHistoryParams): Ti
   let currentNetWorthMinor = 0;
 
   for (const acc of accounts) {
-    if (acc.deletedAt != null || acc.isArchived || !acc.includeInNetWorth) continue;
+    if (acc.deletedAt != null || acc.isArchived) continue;
+    if (params.availableOnly ? !LIQUID_ACCOUNT_TYPES.has(acc.type) : !acc.includeInNetWorth) continue;
     const rateObj = resolveExchangeRate(acc.currencyCode, baseCurrency, exchangeRates);
     const converted = convertMinorAmount(
       acc.currentBalanceMinor,
@@ -1357,4 +1359,44 @@ export function computeAnalyticsBundle(
     ...partialBundle,
     insights,
   };
+}
+
+// Calendar days (including zero-spend days) keep weekday averages comparable.
+// Include the six days before the range solely to seed the first rolling window.
+export function spendingPatterns(transactions: readonly Transaction[], range: DateRange, base: string, now = new Date()) {
+  const start = new Date(range.startIso);
+  const end = Math.min(now.getTime(), Date.parse(range.endIso));
+  const cursor = new Date(start);
+  cursor.setDate(cursor.getDate() - 6);
+  const totals = new Map<string, number>();
+  for (const tx of transactions) {
+    if (tx.type !== 'expense' || !isReportableTransaction(tx) || !isInRange(tx.occurredAt, cursor.getTime(), end)) continue;
+    const amount = getTransactionBaseAmountMinor(tx, base);
+    if (amount === null) continue;
+    const key = toDateKey(tx.occurredAt);
+    totals.set(key, (totals.get(key) ?? 0) + amount);
+  }
+  const weekdays = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(label => ({
+    label, days: 0, total: 0, average: 0,
+  }));
+  const rolling: TimeSeriesPoint[] = [];
+  const window: number[] = [];
+  let sum = 0;
+  while (cursor.getTime() <= end) {
+    const key = toDateKey(cursor);
+    const amount = totals.get(key) ?? 0;
+    window.push(amount);
+    sum += amount;
+    if (window.length > 7) sum -= window.shift()!;
+    if (cursor >= start) {
+      const bucket = weekdays[(cursor.getDay() + 6) % 7];
+      bucket.days++;
+      bucket.total += amount;
+      bucket.average = Math.round(bucket.total / bucket.days);
+      const dateIso = cursor.toISOString();
+      rolling.push({ key, dateIso, label: formatShortDate(dateIso), valueMinor: Math.round(sum / 7) });
+    }
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return { weekdays, rolling };
 }

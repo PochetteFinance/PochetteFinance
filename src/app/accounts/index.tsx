@@ -3,9 +3,9 @@ import {
   Pressable,
   StyleSheet,
   Switch,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/components/Typography';
 import { router } from 'expo-router';
 import { Archive, ArrowLeft, Plus } from 'lucide-react-native';
 import {
@@ -586,7 +586,7 @@ export default function AccountsIndexScreen() {
             <Switch
               value={includeInNetWorth}
               onValueChange={setIncludeInNetWorth}
-              trackColor={{ false: colors.surfaceSubtle, true: colors.accent }}
+              trackColor={{ false: colors.borderStrong, true: colors.accent }}
             />
           </View>
 

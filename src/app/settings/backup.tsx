@@ -4,9 +4,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
@@ -270,7 +270,7 @@ export default function BackupSettingsScreen() {
               <Upload size={19} color={colors.textPrimary} strokeWidth={1.9} />
             </View>
             <View style={styles.copyCol}>
-              <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Import Mizan Archive</Text>
+              <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Import Pochette Archive</Text>
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
                 Inspect record counts, date span, and duplicates before choosing Replace or Merge.
               </Text>
@@ -351,7 +351,7 @@ export default function BackupSettingsScreen() {
             <View style={[styles.warnBox, { backgroundColor: colors.expenseSoft }]}>
               <AlertTriangle size={16} color={colors.expense} />
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.expense, flex: 1 }]}>
-                {preview.errors.join('\n') || 'This file is not a valid Mizan backup.'}
+                {preview.errors.join('\n') || 'This file is not a valid Pochette backup.'}
               </Text>
             </View>
           ) : preview?.counts ? (

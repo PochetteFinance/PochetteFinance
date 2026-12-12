@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { ArrowLeft, ShieldCheck } from 'lucide-react-native';
@@ -8,15 +9,15 @@ import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 const POLICY_SECTIONS = [
   {
     title: '1. Offline-First Local Ownership',
-    body: 'Mizan is architected so your financial ledger lives directly on your device in a local SQLite database (or local browser storage on Web preview). You never need to create an account, sign in, or connect a bank to track your finances.',
+    body: 'Pochette is architected so your financial ledger lives directly on your device in a local SQLite database (or local browser storage on Web preview). You never need to create an account, sign in, or connect a bank to track your finances.',
   },
   {
     title: '2. Zero Ads, Zero Trackers, Zero Data Resale',
-    body: 'Mizan contains no advertising SDKs, no behavioral analytics trackers, no third-party telemetry, and no data brokers. Your spending patterns, balances, merchants, and notes are never sold, monetized, or shared for marketing.',
+    body: 'Pochette contains no advertising SDKs, no behavioral analytics trackers, no third-party telemetry, and no data brokers. Your spending patterns, balances, merchants, and notes are never sold, monetized, or shared for marketing.',
   },
   {
     title: '3. Device Security & Privacy Controls',
-    body: 'When you enable App Lock, your 6-digit PIN is salted and hashed using iterated SHA-256 and stored in iOS Keychain or Android Keystore via Expo SecureStore. Biometric authentication (Face ID, Touch ID, or Android Biometrics) is handled directly by your operating system — Mizan never accesses raw biometric templates. You can also mask balances across screens and strip financial amounts from lock-screen notifications.',
+    body: 'When you enable App Lock, your 6-digit PIN is salted and hashed using iterated SHA-256 and stored in iOS Keychain or Android Keystore via Expo SecureStore. Biometric authentication (Face ID, Touch ID, or Android Biometrics) is handled directly by your operating system — Pochette never accesses raw biometric templates. You can also mask balances across screens and strip financial amounts from lock-screen notifications.',
   },
   {
     title: '4. Optional Cloud Sync',
@@ -24,7 +25,7 @@ const POLICY_SECTIONS = [
   },
   {
     title: '5. Optional AI Financial Assistant',
-    body: 'Mizan’s built-in Financial Assistant runs 100% offline on your device by default using deterministic calculations. External Cloud AI is strictly opt-in and requires your explicit consent. If enabled, only minimal aggregated financial summaries relevant to your question are sent through your configured secure proxy endpoint — never bank credentials, account numbers, or raw unrelated notes — and the assistant has zero permission to modify your ledger.',
+    body: 'Pochette’s built-in Financial Assistant runs 100% offline on your device by default using deterministic calculations. External Cloud AI is strictly opt-in and requires your explicit consent. Dictation may send audio to your device or browser speech provider. You can edit the transcript before sending. With Cloud AI enabled, your question and a financial summary are sent through your configured proxy. If you enable ledger access, the built-in proxy also receives your financial history, including merchant names and amounts . The assistant omits private notes and credentials and has no permission to modify your ledger.',
   },
   {
     title: '6. Optional Online Exchange Rates',
@@ -64,7 +65,7 @@ export default function PrivacyPolicyScreen() {
             Private by Architecture
           </Text>
           <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 4 }]}>
-            Effective Date: December 2026 · Mizan Personal Finance
+            Effective Date: December 2026 · Pochette Personal Finance
           </Text>
         </View>
 

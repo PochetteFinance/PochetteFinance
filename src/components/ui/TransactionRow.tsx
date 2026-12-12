@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '@/components/Typography';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from 'react-native-gesture-handler/ReanimatedSwipeable';
@@ -68,7 +69,7 @@ export const TransactionRow = React.memo(function TransactionRow({
   const amountColor = isIncome
     ? colors.income
     : isTransfer
-      ? colors.transfer
+      ? colors.textSecondary
       : isAdjustment
         ? colors.textSecondary
         : colors.textPrimary;
@@ -110,7 +111,7 @@ export const TransactionRow = React.memo(function TransactionRow({
   if (category && transaction.merchant.trim() && !isTransfer && !isAdjustment) {
     subtitleParts.push(category.name);
   }
-  subtitleParts.push(formatTime(transaction.occurredAt));
+  if (subtitleParts.length < 2) subtitleParts.push(formatTime(transaction.occurredAt));
 
   const renderLeading = () => {
     if (selectable) {
@@ -131,8 +132,8 @@ export const TransactionRow = React.memo(function TransactionRow({
 
     if (isTransfer) {
       return (
-        <View style={[styles.specialIcon, { backgroundColor: colors.transferSoft }]}>
-          <ArrowLeftRight size={18} color={colors.transfer} strokeWidth={2} />
+        <View style={[styles.specialIcon, { backgroundColor: colors.accentSoft }]}>
+          <ArrowLeftRight size={18} color={colors.accent} strokeWidth={2} />
         </View>
       );
     }
@@ -149,10 +150,8 @@ export const TransactionRow = React.memo(function TransactionRow({
       <IconBadge
         name={category?.icon ?? 'tag'}
         size={40}
-        color={category?.color ?? colors.textSecondary}
-        backgroundColor={
-          category?.color ? `${category.color}1C` : colors.surfaceSubtle
-        }
+        color={isIncome ? colors.accent : colors.textSecondary}
+        backgroundColor={isIncome ? colors.accentSoft : colors.hairline}
       />
     );
   };
@@ -185,7 +184,7 @@ export const TransactionRow = React.memo(function TransactionRow({
       <View style={styles.center}>
         <View style={styles.titleRow}>
           <Text
-            style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flexShrink: 1 }]}
+            style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flexShrink: 1, fontWeight: '600' }]}
             numberOfLines={1}
           >
             {primaryTitle}
@@ -300,7 +299,7 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingVertical: 14,
     paddingHorizontal: SPACING.md,
     gap: SPACING.sm,
     minHeight: 62,

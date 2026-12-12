@@ -1,13 +1,12 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '@/components/Typography';
+import Animated, { FadeInRight } from 'react-native-reanimated';
 import { router } from 'expo-router';
 import {
   ArrowLeft,
   ArrowRight,
   Check,
-  Coins,
-  ShieldCheck,
-  Sparkles,
 } from 'lucide-react-native';
 import type { AccountCardStyle, AccountType, AppearanceMode } from '@/types/domain';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
@@ -16,9 +15,9 @@ import { FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import { parseAmountToMinor } from '@/utils/money';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
-import { BrandLogo } from '@/components/BrandLogo';
+import { Welcome } from '@/components/Welcome';
+import { isSupabaseConfigured } from '@/services/sync/supabaseClient';
 import {
-  Badge,
   Button,
   Card,
   InputField,
@@ -46,11 +45,13 @@ const APPEARANCE_OPTIONS: readonly { value: AppearanceMode; label: string }[] = 
 ];
 
 export default function OnboardingScreen() {
-  const { colors } = useTheme();
+  const { colors, reducedMotion } = useTheme();
   const completeOnboarding = useFinanceStore((s) => s.completeOnboarding);
   const enableDemoMode = useFinanceStore((s) => s.enableDemoMode);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
 
+  const email = useFinanceStore(s => s.syncStatus.userEmail);
+  const showLogin = isSupabaseConfigured() && !email;
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [baseCurrency, setBaseCurrency] = useState<string>('USD');
   const [lbpRateInput, setLbpRateInput] = useState<string>('');
@@ -129,9 +130,8 @@ export default function OnboardingScreen() {
     <ScreenContainer keyboardAvoiding padded={false}>
       <View style={styles.root}>
         {/* Top progress bar */}
-        <View style={styles.topBar}>
-          {step > 1 ? (
-            <Pressable
+        {step > 1 && <View style={styles.topBar}>
+          <Pressable
               onPress={() => {
                 haptics.selection();
                 setStep((s) => (s === 3 ? 2 : 1));
@@ -145,10 +145,7 @@ export default function OnboardingScreen() {
               ]}
             >
               <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
-            </Pressable>
-          ) : (
-            <View style={styles.backPlaceholder} />
-          )}
+          </Pressable>
 
           <View style={styles.progressTrack}>
             {([1, 2, 3] as const).map((idx) => (
@@ -158,7 +155,7 @@ export default function OnboardingScreen() {
                   styles.progressSegment,
                   {
                     backgroundColor:
-                      idx <= step ? colors.accent : colors.surfaceSubtle,
+                      idx <= step ? colors.accent : colors.accentSoft,
                   },
                 ]}
               />
@@ -168,107 +165,21 @@ export default function OnboardingScreen() {
           <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, width: 38, textAlign: 'right' }]}>
             {step}/3
           </Text>
-        </View>
+        </View>}
 
         <ScrollView
+          key={step}
           style={styles.flex}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, step === 1 && { flexGrow: 1, justifyContent: 'center' }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
           {step === 1 ? (
-            <View style={styles.stepWrap}>
-              <View style={styles.heroHeader}>
-                <View
-                  style={[
-                    styles.logoBadge,
-                    { backgroundColor: colors.surface, borderColor: colors.border },
-                  ]}
-                >
-                  <BrandLogo size={54} />
-                </View>
-                <Badge
-                  label="OFFLINE-FIRST · PRIVATE"
-                  tone="accent"
-                  style={{ marginTop: SPACING.lg, alignSelf: 'center' }}
-                />
-                <Text
-                  style={[
-                    TYPOGRAPHY.display,
-                    { color: colors.textPrimary, marginTop: SPACING.sm, textAlign: 'center' },
-                  ]}
-                >
-                  Precision personal finance.
-                </Text>
-                <Text
-                  style={[
-                    TYPOGRAPHY.body,
-                    {
-                      color: colors.textSecondary,
-                      marginTop: SPACING.xs,
-                      textAlign: 'center',
-                      maxWidth: 320,
-                    },
-                  ]}
-                >
-                  Track every dollar and pound with executive clarity. Your ledger lives on your
-                  device — no account required.
-                </Text>
-              </View>
-
-              <Card style={styles.pillarCard}>
-                <View style={styles.pillarRow}>
-                  <View style={[styles.pillarIcon, { backgroundColor: colors.accentSoft }]}>
-                    <ShieldCheck size={18} color={colors.accent} strokeWidth={2} />
-                  </View>
-                  <View style={styles.flex}>
-                    <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                      Local-first & zero friction
-                    </Text>
-                    <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 2 }]}>
-                      Works completely offline with optional encrypted backups and Face ID lock.
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={[styles.hairline, { backgroundColor: colors.hairline }]} />
-
-                <View style={styles.pillarRow}>
-                  <View style={[styles.pillarIcon, { backgroundColor: colors.surfaceSubtle }]}>
-                    <Coins size={18} color={colors.textPrimary} strokeWidth={2} />
-                  </View>
-                  <View style={styles.flex}>
-                    <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                      Honest multi-currency math
-                    </Text>
-                    <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 2 }]}>
-                      Native USD, LBP, EUR & more. Historical rates stay locked; no rates are ever
-                      guessed.
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={[styles.hairline, { backgroundColor: colors.hairline }]} />
-
-                <View style={styles.pillarRow}>
-                  <View style={[styles.pillarIcon, { backgroundColor: colors.surfaceSubtle }]}>
-                    <Sparkles size={18} color={colors.textPrimary} strokeWidth={2} />
-                  </View>
-                  <View style={styles.flex}>
-                    <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                      Deterministic offline intelligence
-                    </Text>
-                    <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 2 }]}>
-                      Real insights, budgets, vehicle fuel costs, and a private financial assistant.
-                    </Text>
-                  </View>
-                </View>
-              </Card>
-            </View>
+            <Welcome userEmail={email} onBusyChange={setSubmitting} onSignedIn={() => setStep(2)} />
           ) : null}
 
           {step === 2 ? (
-            <View style={styles.stepWrap}>
+            <Animated.View entering={reducedMotion ? undefined : FadeInRight.duration(220)} style={styles.stepWrap}>
               <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary }]}>
                 Choose your reporting currency
               </Text>
@@ -336,7 +247,7 @@ export default function OnboardingScreen() {
                     { color: colors.textSecondary, marginTop: 4, marginBottom: SPACING.sm },
                   ]}
                 >
-                  Mizan never hardcodes or guesses exchange rates. If you track both USD and LBP,
+                  Pochette never hardcodes or guesses exchange rates. If you track both USD and LBP,
                   enter your preferred rate below or configure rates later in Settings.
                 </Text>
                 <InputField
@@ -350,11 +261,11 @@ export default function OnboardingScreen() {
                   }
                 />
               </Card>
-            </View>
+            </Animated.View>
           ) : null}
 
           {step === 3 ? (
-            <View style={styles.stepWrap}>
+            <Animated.View entering={reducedMotion ? undefined : FadeInRight.duration(220)} style={styles.stepWrap}>
               <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary }]}>
                 Set up your first wallet
               </Text>
@@ -446,7 +357,7 @@ export default function OnboardingScreen() {
                   onChange={handleAppearanceChange}
                 />
               </View>
-            </View>
+            </Animated.View>
           ) : null}
         </ScrollView>
 
@@ -455,28 +366,21 @@ export default function OnboardingScreen() {
           {step === 1 ? (
             <View style={{ gap: 10 }}>
               <Button
-                title="Get Started"
+                title={showLogin ? 'Continue without signing in' : 'Get started'}
+                variant={showLogin ? 'secondary' : 'primary'}
+                disabled={submitting}
                 size="lg"
                 fullWidth
                 onPress={() => setStep(2)}
-                rightElement={<ArrowRight size={18} color={colors.onAccent} strokeWidth={2.2} />}
+                rightElement={<ArrowRight size={18} color={showLogin ? colors.textPrimary : colors.onAccent} strokeWidth={2.2} />}
               />
               <Button
-                title="Explore with Demo Data"
-                variant="secondary"
-                size="md"
+                title="Explore with sample data"
+                variant="ghost"
+                disabled={submitting}
                 fullWidth
-                loading={submitting}
                 onPress={handleExploreDemo}
               />
-              <Text
-                style={[
-                  TYPOGRAPHY.caption,
-                  { color: colors.textTertiary, textAlign: 'center', marginTop: 2 },
-                ]}
-              >
-                Demo mode uses an isolated sample dataset that can be cleared in one tap.
-              </Text>
             </View>
           ) : null}
 
@@ -493,7 +397,7 @@ export default function OnboardingScreen() {
           {step === 3 ? (
             <View style={{ gap: 10 }}>
               <Button
-                title="Start Using Mizan"
+                title="Start Using Pochette"
                 size="lg"
                 fullWidth
                 loading={submitting}
@@ -539,10 +443,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  backPlaceholder: {
-    width: 38,
-    height: 38,
-  },
   progressTrack: {
     flex: 1,
     flexDirection: 'row',
@@ -559,39 +459,7 @@ const styles = StyleSheet.create({
     paddingBottom: SPACING.xl,
   },
   stepWrap: {
-    flex: 1,
-  },
-  heroHeader: {
-    alignItems: 'center',
-    marginTop: SPACING.md,
-    marginBottom: SPACING.xl,
-  },
-  logoBadge: {
-    width: 84,
-    height: 84,
-    borderRadius: RADII.xl,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pillarCard: {
-    gap: SPACING.md,
-  },
-  pillarRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: SPACING.sm,
-  },
-  pillarIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: RADII.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-  },
-  hairline: {
-    height: StyleSheet.hairlineWidth,
+    flexGrow: 1,
   },
   currencyGrid: {
     flexDirection: 'row',

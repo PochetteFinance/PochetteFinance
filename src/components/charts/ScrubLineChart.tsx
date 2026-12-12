@@ -1,11 +1,11 @@
 import React, { useCallback, useId, useMemo, useRef, useState } from 'react';
 import {
   StyleSheet,
-  Text,
   View,
   type GestureResponderEvent,
   type LayoutChangeEvent,
 } from 'react-native';
+import { Text } from '@/components/Typography';
 import Svg, {
   Circle,
   Defs,

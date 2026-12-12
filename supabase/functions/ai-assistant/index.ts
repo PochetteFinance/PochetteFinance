@@ -15,7 +15,7 @@ const CORS_HEADERS: Record<string, string> = {
 const SYSTEM_PROMPT = [
   'You are Mizan, a calm, precise, read-only personal financial analyst.',
   'STRICT RULES:',
-  '1. Answer ONLY using the deterministic aggregated financial summary JSON provided by the client.',
+  '1. Answer ONLY using the financial context JSON provided by the client.',
   '2. Never invent numbers, balances, exchange rates, or transactions not present in the summary.',
   '3. Distinguish clearly between facts, pace projections, and suggestions.',
   '4. You have ZERO write access. If asked to create, edit, delete, or transfer money/transactions/accounts, politely refuse and direct the user to perform the action in the app.',
@@ -55,7 +55,7 @@ async function callOpenAi(
         { role: 'system', content: SYSTEM_PROMPT },
         {
           role: 'user',
-          content: `Aggregated financial summary (minor units for currency amounts):\n${JSON.stringify(summary)}\n\nUser question: ${question}`,
+          content: `Financial context (monetary fields ending in Minor or _minor use minor units):\n${JSON.stringify(summary)}\n\nUser question: ${question}`,
         },
       ],
     }),
@@ -78,12 +78,12 @@ async function callGemini(
   question: string,
   summary: unknown,
 ): Promise<string> {
-  const model = Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.0-flash';
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const model = Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite';
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
   const res = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
       generationConfig: {
@@ -95,7 +95,7 @@ async function callGemini(
           role: 'user',
           parts: [
             {
-              text: `Aggregated financial summary (minor units for currency amounts):\n${JSON.stringify(summary)}\n\nUser question: ${question}`,
+              text: `Financial context (monetary fields ending in Minor or _minor use minor units):\n${JSON.stringify(summary)}\n\nUser question: ${question}`,
             },
           ],
         },
@@ -146,7 +146,17 @@ Deno.serve(async (req: Request) => {
     }
 
     // 2. Parse and validate request payload
-    const body = (await req.json()) as { question?: unknown; summary?: unknown };
+    const rawBody = await req.text();
+    if (new TextEncoder().encode(rawBody).length > 4_000_000) {
+      return jsonResponse({ error: 'Ledger exceeds the cloud request limit.' }, 413);
+    }
+    let body: { question?: unknown; summary?: unknown; ledger?: unknown };
+    try {
+      body = JSON.parse(rawBody);
+      if (!body || typeof body !== 'object') throw new Error('Expected an object.');
+    } catch {
+      return jsonResponse({ error: 'Invalid JSON request.' }, 400);
+    }
     const question = typeof body.question === 'string' ? body.question.trim() : '';
     if (!question || question.length > 600) {
       return jsonResponse(
@@ -162,7 +172,7 @@ Deno.serve(async (req: Request) => {
     if (WRITE_ACTION_PATTERN.test(question)) {
       return jsonResponse({
         answer:
-          'I am a read-only financial analyst and cannot add, modify, or delete transactions, accounts, or budgets. Please make changes directly in the Mizan app.',
+          'I am a read-only financial analyst and cannot add, modify, or delete transactions, accounts, or budgets. Please make changes directly in the Pochette app.',
         provider: 'policy_guard',
         disclaimer: 'Read-only policy enforced by server.',
       });
@@ -172,12 +182,14 @@ Deno.serve(async (req: Request) => {
     const openAiKey = Deno.env.get('OPENAI_API_KEY')?.trim();
     const geminiKey = Deno.env.get('GEMINI_API_KEY')?.trim();
 
-    if (openAiKey) {
-      const answer = await callOpenAi(openAiKey, question, body.summary);
+    const context = body.ledger ? { summary: body.summary, ledger: body.ledger } : body.summary;
+
+    if (openAiKey && !geminiKey) {
+      const answer = await callOpenAi(openAiKey, question, context);
       return jsonResponse({
         answer,
         provider: 'openai',
-        disclaimer: 'Answered from your aggregated financial summary via secure server proxy.',
+        disclaimer: 'Answered from your authorized financial context via secure server proxy.',
       });
     }
 
@@ -186,7 +198,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({
         answer,
         provider: 'gemini',
-        disclaimer: 'Answered from your aggregated financial summary via secure server proxy.',
+        disclaimer: 'Answered from your authorized financial context via secure server proxy.',
       });
     }
 

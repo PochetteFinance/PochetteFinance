@@ -1,10 +1,10 @@
 /**
- * Structured English text catalog for Mizan.
+ * Structured English text catalog for Pochette.
  * Designed for straightforward future localization without architectural rewrites.
  */
 export const en = {
   brand: {
-    name: 'Mizan',
+    name: 'Pochette',
     tagline: 'Precision personal finance.',
   },
   tabs: {

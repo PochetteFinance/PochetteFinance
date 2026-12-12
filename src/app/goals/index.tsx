@@ -3,9 +3,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -369,7 +369,7 @@ export default function SavingsGoalsScreen() {
                   </Text>
                 </View>
 
-                <View style={[styles.progressTrack, { backgroundColor: colors.surfaceSubtle }]}>
+                <View style={[styles.progressTrack, { backgroundColor: colors.accentSoft }]}>
                   <View
                     style={[
                       styles.progressFill,

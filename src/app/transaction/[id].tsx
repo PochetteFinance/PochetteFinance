@@ -1,3 +1,4 @@
+import { CategoryPicker } from '@/components/CategoryPicker';
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
@@ -5,9 +6,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/components/Typography';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft,
@@ -80,6 +81,7 @@ export default function TransactionDetailScreen() {
   const [notes, setNotes] = useState(tx?.notes ?? '');
   const [accountId, setAccountId] = useState(tx?.accountId ?? '');
   const [toAccountId, setToAccountId] = useState(tx?.toAccountId ?? '');
+  const [categoryPickerOpen, setCategoryPickerOpen] = useState(false);
   const [categoryId, setCategoryId] = useState<string | null>(tx?.categoryId ?? null);
   const [dateKey, setDateKey] = useState(() => (tx ? toDateKey(tx.occurredAt) : toDateKey(new Date())));
   const [tagsInput, setTagsInput] = useState(tx?.tags.join(', ') ?? '');
@@ -552,29 +554,11 @@ export default function TransactionDetailScreen() {
           {txType === 'expense' || txType === 'income' ? (
             <Card style={{ gap: SPACING.sm }}>
               <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Category</Text>
-              <View style={styles.catGrid}>
-                {visibleCategories.map((cat) => {
-                  const active = cat.id === categoryId;
-                  return (
-                    <Pressable
-                      key={cat.id}
-                      onPress={() => setCategoryId(cat.id)}
-                      style={[
-                        styles.chipBtn,
-                        {
-                          backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                          borderColor: active ? colors.accent : colors.border,
-                        },
-                      ]}
-                    >
-                      <AppIcon name={cat.icon} size={14} color={active ? colors.accent : cat.color} />
-                      <Text style={[TYPOGRAPHY.caption, { color: active ? colors.accent : colors.textPrimary }]}>
-                        {cat.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <Button title={visibleCategories.find(cat => cat.id === categoryId)?.name ?? 'Choose category'}
+                variant="secondary" onPress={() => setCategoryPickerOpen(true)} />
+              <CategoryPicker visible={categoryPickerOpen} categories={visibleCategories} selectedId={categoryId}
+                onClose={() => setCategoryPickerOpen(false)}
+                onSelect={id => { setCategoryId(id); setCategoryPickerOpen(false); }} />
             </Card>
           ) : null}
 

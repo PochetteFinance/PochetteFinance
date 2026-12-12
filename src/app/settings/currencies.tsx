@@ -3,9 +3,9 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -230,7 +230,7 @@ export default function CurrenciesSettingsScreen() {
             <EmptyState
               icon="coins"
               title="No Exchange Rates Stored"
-              description="Mizan never hardcodes or guesses exchange rates. Add manual rates (e.g. USD → LBP) or fetch live rates optionally."
+              description="Pochette never hardcodes or guesses exchange rates. Add manual rates (e.g. USD → LBP) or fetch live rates optionally."
               actionLabel="Add Exchange Rate"
               onAction={() => openRateModal('USD', 'LBP')}
             />

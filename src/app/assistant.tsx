@@ -5,27 +5,27 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from 'react-native';
+import { AssistantMark } from '@/components/AssistantMark';
+import { Text, TextInput } from '@/components/Typography';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   ArrowLeft,
   ArrowUp,
-  Cloud,
-  Cpu,
   FileSearch,
-  Lock,
+  SquarePen,
+  ArrowUpRight,
+  Mic,
+  Square,
   ShieldCheck,
-  Sparkles,
 } from 'lucide-react-native';
-import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { RADII, SPACING, TYPOGRAPHY, useTheme, getElevation } from '@/theme';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { AssistantMessage } from '@/types/analytics';
 import {
-  Badge,
   BottomSheet,
   Button,
   Card,
@@ -37,11 +37,12 @@ import {
   isCloudAiConfigured,
   SUGGESTED_ASSISTANT_PROMPTS,
 } from '@/services/ai/assistant';
+import { useDictation } from '@/components/useDictation';
 import { generateId } from '@/utils/id';
 import { haptics } from '@/utils/haptics';
 
 export default function AssistantScreen() {
-  const { colors } = useTheme();
+  const { colors, reducedMotion, isDark } = useTheme();
   const router = useRouter();
 
   const accounts = useFinanceStore((s) => s.accounts);
@@ -52,23 +53,18 @@ export default function AssistantScreen() {
   const savingsGoals = useFinanceStore((s) => s.savingsGoals);
   const vehicles = useFinanceStore((s) => s.vehicles);
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
+  const goalContributions = useFinanceStore(s => s.goalContributions);
+  const recurringOccurrences = useFinanceStore(s => s.recurringOccurrences);
+  const signedIn = useFinanceStore(s => Boolean(s.syncStatus.userEmail));
   const settings = useFinanceStore((s) => s.settings);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
 
   const cloudConfigured = isCloudAiConfigured(settings.aiProviderEndpoint);
   const cloudActive = cloudConfigured && settings.aiConsentGranted;
 
-  const [messages, setMessages] = useState<AssistantMessage[]>([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      content:
-        'Ask anything about your spending, savings rate, subscriptions, budgets, or vehicles. Every answer is grounded directly in your real local ledger.',
-      source: 'offline_engine',
-      createdAt: new Date().toISOString(),
-    },
-  ]);
+  const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [input, setInput] = useState('');
+  const voice = useDictation(input, setInput);
   const [thinking, setThinking] = useState(false);
 
   const [consentSheetOpen, setConsentSheetOpen] = useState(false);
@@ -89,7 +85,7 @@ export default function AssistantScreen() {
 
   const sendQuestion = async (rawQuestion: string) => {
     const question = rawQuestion.trim();
-    if (!question || thinking) return;
+    if (!question || thinking || voice.listening) return;
 
     haptics.light();
     const userMsg: AssistantMessage = {
@@ -110,6 +106,8 @@ export default function AssistantScreen() {
         question,
         ctx: {
           accounts,
+          goalContributions,
+          recurringOccurrences,
           categories,
           transactions,
           budgets,
@@ -120,6 +118,7 @@ export default function AssistantScreen() {
           baseCurrency: settings.baseCurrency,
         },
         consentGranted: settings.aiConsentGranted,
+        ledgerConsentGranted: settings.aiLedgerConsentGranted,
         customEndpoint: settings.aiProviderEndpoint,
       });
       setMessages((prev) => [...prev, reply]);
@@ -143,17 +142,10 @@ export default function AssistantScreen() {
           <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
         </Pressable>
         <View style={styles.headerCenter}>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Financial Assistant</Text>
-          <View style={styles.modeRow}>
-            {cloudActive ? (
-              <Cloud size={11} color={colors.accent} />
-            ) : (
-              <Cpu size={11} color={colors.accent} />
-            )}
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontSize: 11 }]}>
-              {cloudActive ? 'Cloud AI Proxy' : 'Offline Engine · On-Device'}
-            </Text>
-          </View>
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Pochette</Text>
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+            {cloudActive && signedIn ? 'Cloud AI' : 'On device'}
+          </Text>
         </View>
         <Pressable
           onPress={() => {
@@ -176,54 +168,21 @@ export default function AssistantScreen() {
       >
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={styles.chatContent}
+          contentContainerStyle={[styles.chatContent, !messages.length && styles.intro]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Explicit Privacy Consent Banner */}
-          <Card padding="sm" style={styles.privacyCard}>
-            <View style={styles.privacyRow}>
-              <Lock size={15} color={colors.accent} />
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, flex: 1 }]}>
-                {cloudActive
-                  ? 'Cloud AI Proxy active with your consent. Only aggregated summaries are sent; zero write access.'
-                  : cloudConfigured
-                    ? 'Running 100% offline. Tap to review privacy consent before enabling optional Cloud AI.'
-                    : 'Running 100% offline on-device. No external AI server configured — all answers are deterministic.'}
+          {messages.length === 0 && (
+            <Animated.View entering={reducedMotion ? undefined : FadeInDown.duration(300)} style={styles.starter}>
+              <AssistantMark size={54} />
+              <Text style={[TYPOGRAPHY.title1, { textAlign: 'center', color: colors.textPrimary, fontSize: 25, lineHeight: 33 }]}>
+                {voice.listening ? 'Listening…' : 'How can I help?'}
               </Text>
-              {cloudConfigured ? (
-                <Pressable onPress={() => setConsentSheetOpen(true)} hitSlop={8}>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
-                    {settings.aiConsentGranted ? 'Manage' : 'Review'}
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
-          </Card>
-
-          {/* Suggested Prompt Chips */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.promptsRow}
-          >
-            {SUGGESTED_ASSISTANT_PROMPTS.map((prompt) => (
-              <Pressable
-                key={prompt}
-                onPress={() => sendQuestion(prompt)}
-                style={({ pressed }) => [
-                  styles.promptChip,
-                  {
-                    backgroundColor: pressed ? colors.surfacePressed : colors.surface,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <Sparkles size={12} color={colors.accent} />
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>{prompt}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
+              {voice.listening && <Text style={[TYPOGRAPHY.body, styles.introText, { color: colors.textSecondary }]}>
+                {input || 'Tap stop to review your question.'}
+              </Text>}
+            </Animated.View>
+          )}
 
           {/* Message Stream */}
           <View style={styles.messagesList}>
@@ -232,7 +191,8 @@ export default function AssistantScreen() {
               const supportCount = msg.supportingTransactionIds?.length ?? 0;
 
               return (
-                <View
+                <Animated.View
+                  entering={reducedMotion ? undefined : FadeInDown.duration(200)}
                   key={msg.id}
                   style={[
                     styles.bubbleWrap,
@@ -243,20 +203,16 @@ export default function AssistantScreen() {
                     style={[
                       styles.bubble,
                       isUser
-                        ? { backgroundColor: colors.textPrimary }
-                        : {
-                            backgroundColor: colors.surface,
-                            borderColor: colors.border,
-                            borderWidth: 1,
-                          },
+                        ? { backgroundColor: colors.hairline }
+                        : { paddingHorizontal: 2, paddingVertical: 8, maxWidth: '100%' },
                     ]}
                   >
                     {!isUser ? (
                       <View style={styles.bubbleHeader}>
-                        <Badge
-                          label={msg.source === 'cloud_ai' ? 'Cloud AI' : 'Offline Engine'}
-                          tone={msg.source === 'cloud_ai' ? 'transfer' : 'accent'}
-                        />
+                        <AssistantMark size={21} />
+                        <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>
+                          {msg.source === 'cloud_ai' ? 'Pochette · Cloud AI' : 'Pochette'}
+                        </Text>
                       </View>
                     ) : null}
 
@@ -264,7 +220,8 @@ export default function AssistantScreen() {
                       style={[
                         TYPOGRAPHY.body,
                         {
-                          color: isUser ? colors.textInverse : colors.textPrimary,
+                          color: colors.textPrimary,
+                          lineHeight: 24,
                           fontVariant: ['tabular-nums'],
                         },
                       ]}
@@ -296,12 +253,12 @@ export default function AssistantScreen() {
                       >
                         <FileSearch size={14} color={colors.accent} />
                         <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontVariant: ['tabular-nums'] }]}>
-                          View {supportCount} supporting {supportCount === 1 ? 'transaction' : 'transactions'}
+                          View {supportCount} {supportCount === 1 ? 'transaction' : 'transactions'}
                         </Text>
                       </Pressable>
                     ) : null}
                   </View>
-                </View>
+                </Animated.View>
               );
             })}
 
@@ -309,7 +266,7 @@ export default function AssistantScreen() {
               <View style={[styles.bubbleWrap, styles.bubbleWrapAssistant]}>
                 <View style={[styles.bubble, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}>
                   <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                    Analyzing your ledger...
+                    Checking your transactions…
                   </Text>
                 </View>
               </View>
@@ -317,37 +274,75 @@ export default function AssistantScreen() {
           </View>
         </ScrollView>
 
+        {!messages.length && !voice.listening && (
+          <ScrollView horizontal style={{ flexGrow: 0 }} showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.prompts} keyboardShouldPersistTaps="handled">
+            {SUGGESTED_ASSISTANT_PROMPTS.map(prompt => (
+              <Pressable key={prompt} onPress={() => sendQuestion(prompt)}
+                accessibilityRole="button" style={({ pressed }) => [styles.promptChip, {
+                  borderColor: colors.border, backgroundColor: pressed ? colors.accentSoft : colors.surface,
+                }]}>
+                <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>{prompt}</Text>
+                <ArrowUpRight size={15} color={colors.textSecondary} />
+              </Pressable>
+            ))}
+          </ScrollView>
+        )}
+
         {/* Composer */}
         <View style={[styles.composerBar, { backgroundColor: colors.background, borderTopColor: colors.hairline }]}>
-          <View style={[styles.inputBox, { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}>
+
+          <View style={[styles.inputBox, messages.length > 0 && { paddingLeft: 6 }, getElevation(1, isDark), { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            {messages.length > 0 && (
+              <Pressable accessibilityRole="button" accessibilityLabel="New chat" disabled={thinking || voice.listening}
+                style={styles.sendBtn} onPress={() => { setMessages([]); setInput(''); }}>
+                <SquarePen size={19} color={colors.textSecondary} />
+              </Pressable>
+            )}
             <TextInput
+              editable={!voice.listening}
               value={input}
               onChangeText={setInput}
-              placeholder="Ask about spending, budgets, car costs..."
+              placeholder="Ask Pochette"
+              multiline
+              numberOfLines={1}
+              submitBehavior="submit"
               placeholderTextColor={colors.textTertiary}
               style={[styles.textInput, TYPOGRAPHY.body, { color: colors.textPrimary }]}
               onSubmitEditing={() => sendQuestion(input)}
               returnKeyType="send"
             />
             <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={voice.listening ? 'Stop dictation' : 'Dictate question'}
+              onPress={voice.toggle}
+              disabled={thinking}
+              style={[styles.sendBtn, { backgroundColor: voice.listening ? colors.expense : colors.surface }]}
+            >
+              {voice.listening ? <Square size={15} color="white" fill="white" /> : <Mic size={22} color={colors.textPrimary} />}
+            </Pressable>
+            <Pressable
               onPress={() => sendQuestion(input)}
-              disabled={!input.trim() || thinking}
+              disabled={!input.trim() || thinking || voice.listening}
               accessibilityRole="button"
               accessibilityLabel="Send question"
               style={[
                 styles.sendBtn,
                 {
-                  backgroundColor: input.trim() && !thinking ? colors.accent : colors.surfaceSubtle,
+                  backgroundColor: input.trim() && !thinking && !voice.listening ? colors.textPrimary : colors.hairline,
                 },
               ]}
             >
               <ArrowUp
                 size={18}
-                color={input.trim() && !thinking ? colors.onAccent : colors.textTertiary}
+                color={input.trim() && !thinking && !voice.listening ? colors.textInverse : colors.textTertiary}
                 strokeWidth={2.2}
               />
             </Pressable>
           </View>
+          <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.caption, { textAlign: 'center', color: voice.error ? colors.expense : colors.textTertiary, marginTop: 10 }]}>
+            {voice.error || (voice.listening ? 'Listening… Tap stop to review.' : 'Voice input may use your speech provider.')}
+          </Text>
         </View>
       </KeyboardAvoidingView>
 
@@ -356,15 +351,16 @@ export default function AssistantScreen() {
         visible={consentSheetOpen}
         onClose={() => setConsentSheetOpen(false)}
         title="AI Assistant Privacy"
-        subtitle="Strict read-only, privacy-minimized architecture."
+        subtitle="Choose how Pochette answers your questions."
         footer={
           cloudConfigured ? (
             <Button
-              title={settings.aiConsentGranted ? 'Disable Cloud AI (Use Offline Only)' : 'Grant Consent & Enable Cloud AI'}
+              title={settings.aiLedgerConsentGranted ? 'Use offline answers' : 'Enable cloud AI with ledger access'}
               variant={settings.aiConsentGranted ? 'secondary' : 'primary'}
               onPress={async () => {
                 haptics.selection();
-                await updateSettings({ aiConsentGranted: !settings.aiConsentGranted });
+                const enabled = !settings.aiLedgerConsentGranted;
+                await updateSettings({ aiConsentGranted: enabled, aiLedgerConsentGranted: enabled });
                 setConsentSheetOpen(false);
               }}
               fullWidth
@@ -376,14 +372,14 @@ export default function AssistantScreen() {
       >
         <View style={styles.consentBody}>
           <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, lineHeight: 22 }]}>
-            • <Text style={{ color: colors.textPrimary, fontWeight: '600' }}>Offline First:</Text> Mizan’s deterministic assistant answers all financial questions directly on your device without sending any data externally.
-            {'\n\n'}• <Text style={{ color: colors.textPrimary, fontWeight: '600' }}>Minimal Aggregated Payload:</Text> If you opt into Cloud AI, only high-level period totals, category summaries, and budget status are sent to your configured proxy — never raw notes, account numbers, or credentials.
-            {'\n\n'}• <Text style={{ color: colors.textPrimary, fontWeight: '600' }}>Zero Write Permissions:</Text> The assistant can never create, edit, or delete transactions.
+            Offline answers use your ledger on this device. Dictation may send audio to your speech provider.
+            {'\n\n'}With ledger access enabled, your question and financial history, including merchant names and amounts, are shared with the configured AI provider. Pochette omits private notes and credentials. Custom proxies receive the summary only.
+            {'\n\n'}The assistant can answer questions about your data. Only you can change the ledger.
           </Text>
           {!cloudConfigured ? (
             <Card padding="sm" style={{ backgroundColor: colors.surfaceSubtle }}>
               <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                Status: No external Cloud AI proxy (`EXPO_PUBLIC_AI_PROXY_URL`) is configured in this build. The assistant runs strictly offline.
+                Cloud AI isn’t configured. Pochette calculates answers on this device.
               </Text>
             </Card>
           ) : null}
@@ -441,21 +437,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerCenter: { alignItems: 'center' },
-  modeRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 },
   chatContent: { padding: SPACING.md, paddingBottom: SPACING.lg, gap: SPACING.md },
-  privacyCard: {},
-  privacyRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  promptsRow: { gap: 8, paddingVertical: 2 },
+  intro: { flexGrow: 1, justifyContent: 'center' },
+  starter: { alignItems: 'center', gap: 10, maxWidth: 440, alignSelf: 'center', width: '100%' },
+  introText: { maxWidth: 310, textAlign: 'center' },
+  prompts: { gap: 8, alignItems: 'center', paddingHorizontal: SPACING.md, paddingVertical: 5 },
   promptChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: RADII.pill,
-    borderWidth: 1,
+    flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 22, borderWidth: 1,
+    paddingHorizontal: 14, minHeight: 44,
   },
-  messagesList: { gap: SPACING.sm },
+  messagesList: { gap: SPACING.lg },
   bubbleWrap: { flexDirection: 'row' },
   bubbleWrapUser: { justifyContent: 'flex-end' },
   bubbleWrapAssistant: { justifyContent: 'flex-start' },
@@ -464,7 +455,7 @@ const styles = StyleSheet.create({
     borderRadius: RADII.lg,
     padding: SPACING.md,
   },
-  bubbleHeader: { marginBottom: 6 },
+  bubbleHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 9 },
   supportBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -479,27 +470,29 @@ const styles = StyleSheet.create({
   composerBar: {
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
   },
   inputBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: RADII.pill,
+    borderRadius: 29,
     borderWidth: 1,
     paddingLeft: SPACING.md,
     paddingRight: 6,
-    minHeight: 48,
-    gap: 8,
+    minHeight: 58,
+    gap: 2,
   },
   textInput: {
     flex: 1,
+    minWidth: 0,
+    maxHeight: 105,
+    textAlignVertical: 'center',
     paddingVertical: 10,
-    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', resize: 'none', fieldSizing: 'content' } as object) : {}),
   },
   sendBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
   },

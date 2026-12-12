@@ -6,10 +6,9 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
-  Text,
-  TextInput,
   View,
 } from 'react-native';
+import { Text, TextInput } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import Constants from 'expo-constants';
@@ -210,7 +209,7 @@ export default function AppSettingsScreen() {
                 haptics.selection();
                 updateSettings({ hideBalances: val });
               }}
-              trackColor={{ false: colors.surfaceSubtle, true: colors.accent }}
+              trackColor={{ false: colors.borderStrong, true: colors.accent }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -234,7 +233,7 @@ export default function AppSettingsScreen() {
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
                 {settings.isDemoMode
                   ? 'Clear sample ledger and start fresh'
-                  : 'Explore Mizan with realistic sample data'}
+                  : 'Explore Pochette with realistic sample data'}
               </Text>
             </View>
             <ChevronRight size={18} color={colors.textTertiary} />
@@ -316,7 +315,7 @@ export default function AppSettingsScreen() {
         <View style={styles.footer}>
           <BrandLogo size={28} />
           <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, marginTop: SPACING.xs }]}>
-            Mizan Finance
+            Pochette Finance
           </Text>
           <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2, fontVariant: ['tabular-nums'] }]}>
             Version {appVersion} · {Platform.OS.toUpperCase()} · Offline-First
@@ -409,7 +408,7 @@ export default function AppSettingsScreen() {
                   Final Confirmation
                 </Text>
                 <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, marginTop: SPACING.xs }]}>
-                  Type DELETE below to permanently erase all local financial data from Mizan.
+                  Type DELETE below to permanently erase all local financial data from Pochette.
                 </Text>
                 <TextInput
                   value={wipeConfirmInput}

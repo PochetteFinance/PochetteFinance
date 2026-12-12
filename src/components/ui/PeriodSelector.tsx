@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text } from '@/components/Typography';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import type { DatePeriodPreset } from '@/types/domain';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
@@ -22,6 +23,7 @@ export interface PeriodSelectorProps {
   offset: number;
   onOffsetChange: (nextOffset: number) => void;
   allowFuture?: boolean;
+  variant?: 'segmented' | 'plain';
   style?: StyleProp<ViewStyle>;
 }
 
@@ -32,6 +34,7 @@ export function PeriodSelector({
   offset,
   onOffsetChange,
   allowFuture = false,
+  variant = 'segmented',
   style,
 }: PeriodSelectorProps) {
   const { colors } = useTheme();
@@ -39,7 +42,20 @@ export function PeriodSelector({
 
   return (
     <View style={[styles.container, style]}>
-      <SegmentedControl
+      {variant === 'plain' ? (
+        <View style={[styles.periodOptions, { borderBottomColor: colors.border }]}>
+          {PERIOD_OPTIONS.map(option => (
+            <Pressable key={option.value} accessibilityRole="tab"
+              accessibilityState={{ selected: preset === option.value }}
+              onPress={() => { haptics.selection(); onPresetChange(option.value); onOffsetChange(0); }}
+              style={styles.periodOption}>
+              <Text style={[TYPOGRAPHY.callout, { color: preset === option.value ? colors.accent : colors.textSecondary }]}>
+                {option.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : <SegmentedControl
         options={PERIOD_OPTIONS}
         value={preset}
         onChange={(next) => {
@@ -47,7 +63,7 @@ export function PeriodSelector({
           if (offset !== 0) onOffsetChange(0);
         }}
         size="sm"
-      />
+      />}
 
       <View style={styles.navRow}>
         <Pressable
@@ -112,6 +128,8 @@ export function PeriodSelector({
 }
 
 const styles = StyleSheet.create({
+  periodOptions: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth },
+  periodOption: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44 },
   container: {
     gap: 10,
   },
