@@ -993,7 +993,7 @@ export async function askFinancialAssistant(
     ledgerConsentGranted,
     customEndpoint,
     authToken,
-    timeoutMs = 12000,
+    timeoutMs = 22000,
   } = params;
 
   const offlineReply = answerFinancialQuestionOffline(question, ctx);

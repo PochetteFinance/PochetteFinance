@@ -8,7 +8,11 @@ Pochette stores the ledger locally. It uses Montserrat ExtraBold for main titles
 
 ## Gemini setup
 
-Set `GEMINI_API_KEY` in the Supabase project’s Edge Function secrets and deploy `ai-assistant` using `npx supabase functions deploy ai-assistant --no-verify-jwt`. The function verifies the Supabase user session itself. Optionally set `GEMINI_MODEL` to a model available to your project. In Ask Pochette, open Privacy and enable cloud AI with ledger access after signing in.
+1. In Supabase Dashboard → Edge Functions → Secrets, save `GEMINI_API_KEY`. Keep the key out of Expo and source control. The default model is `gemini-3.5-flash-lite`. Backups are `gemini-3.1-flash-lite` and `gemini-3.6-flash` in order. Override with `GEMINI_MODEL` and comma-separated `GEMINI_FALLBACK_MODELS`. Each question gets up to three attempts within 18 seconds. Additional attempts can consume quota and incur charges.
+2. For a fresh project or function updates, run `npx supabase functions deploy ai-assistant --use-api --no-verify-jwt` from the linked repository. The handler validates the bearer session directly with Supabase Auth before processing financial data. No database migrations are required for AI.
+3. Sign in and open Ask Pochette → Privacy. Enable cloud access only if you want the provider to process your financial information. The app includes ledger details only with ledger consent. The function never queries your database. Without cloud access the app answers locally.
+
+Run `npx deno test supabase/functions/ai-assistant` for isolated tests using synthetic data. Requests are limited to 4 MB and 600 question characters. The limit is 30 questions per user per minute within each running worker. Workers temporarily skip models reporting capacity errors. Set provider quotas for a project-wide limit.
 
 ## Sign-in and voice
 
