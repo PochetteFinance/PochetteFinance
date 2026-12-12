@@ -187,7 +187,11 @@ export default function OnboardingScreen() {
                 >
                   <BrandLogo size={54} />
                 </View>
-                <Badge label="OFFLINE-FIRST · PRIVATE" tone="accent" style={{ marginTop: SPACING.lg }} />
+                <Badge
+                  label="OFFLINE-FIRST · PRIVATE"
+                  tone="accent"
+                  style={{ marginTop: SPACING.lg, alignSelf: 'center' }}
+                />
                 <Text
                   style={[
                     TYPOGRAPHY.display,

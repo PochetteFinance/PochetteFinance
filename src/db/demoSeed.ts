@@ -637,6 +637,21 @@ export function buildDemoDataset(referenceDate = new Date()): DatabaseSnapshot {
       hour: 12,
     });
 
+    // ATM Cash Withdrawal transfer (keeps USD Cash Wallet realistically funded)
+    pushTx({
+      type: 'transfer',
+      amountMinor: 38_000,
+      accountId: 'acc_demo_bank',
+      toAccountId: 'acc_demo_usd_cash',
+      toAmountMinor: 38_000,
+      toCurrencyCode: 'USD',
+      merchant: 'ATM Cash Withdrawal',
+      notes: 'Monthly USD pocket cash replenishment',
+      tags: ['cash', 'atm'],
+      daysAgo: baseDay,
+      hour: 13,
+    });
+
     // Credit card repayment transfer (NO double-counting as expense!)
     pushTx({
       type: 'transfer',

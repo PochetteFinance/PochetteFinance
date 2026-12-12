@@ -1,4 +1,6 @@
 /// <reference types="jest" />
+jest.mock('expo-sqlite', () => ({}));
+
 import { resetDatabaseForTests } from '@/db/database';
 import { buildDemoDataset } from '@/db/demoSeed';
 import {
@@ -333,6 +335,9 @@ describe('Financial Ledger & Store Invariants', () => {
     for (const acc of demo.accounts) {
       expect(acc.currentBalanceMinor).toBe(recalculateAccountBalance(acc, demo.transactions));
     }
+    const demoUsdCash = demo.accounts.find((a) => a.id === 'acc_demo_usd_cash')!;
+    expect(demoUsdCash.currentBalanceMinor).toBeGreaterThanOrEqual(45_000);
+    expect(demoUsdCash.currentBalanceMinor).toBeLessThanOrEqual(65_000);
 
     await useFinanceStore.getState().enableDemoMode();
     expect(useFinanceStore.getState().settings.isDemoMode).toBe(true);

@@ -1,4 +1,5 @@
 /// <reference types="jest" />
+jest.mock('expo-sqlite', () => ({}));
 jest.mock('expo-crypto', () => ({
   randomUUID: () => '00000000-0000-4000-8000-000000000000',
 }));

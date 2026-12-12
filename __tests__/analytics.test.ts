@@ -366,9 +366,26 @@ describe('Analytics Engine — Financial Accuracy', () => {
     // On June 10 (after +100k, before -50k): 200k
     const june10 = accHistory.find((p) => p.key === '2026-06-10');
     expect(june10?.valueMinor).toBe(200_000);
-    // End of range matches current balance 150k
+    // End of range is clamped to today (2026-06-18) and matches current balance 150k
+    expect(accHistory).toHaveLength(18);
+    expect(accHistory[accHistory.length - 1].key).toBe('2026-06-18');
     expect(accHistory[accHistory.length - 1].valueMinor).toBe(150_000);
+    expect(nwHistory).toHaveLength(18);
+    expect(nwHistory[nwHistory.length - 1].key).toBe('2026-06-18');
     expect(nwHistory[nwHistory.length - 1].valueMinor).toBe(150_000);
+
+    // Past completed month (May 2026) retains all 31 days without truncation
+    const mayRange = getPeriodRange('month', -1, undefined, undefined, NOW);
+    const mayNw = computeNetWorthHistory({
+      accounts: [account],
+      transactions: txs,
+      exchangeRates: [],
+      baseCurrency: 'USD',
+      range: mayRange,
+      now: NOW,
+    });
+    expect(mayNw).toHaveLength(31);
+    expect(mayNw[mayNw.length - 1].key).toBe('2026-05-31');
   });
 
   test('category breakdown, merchant breakdown, heatmap, and full bundle', () => {
@@ -423,6 +440,9 @@ describe('Analytics Engine — Financial Accuracy', () => {
       range: JUNE_RANGE,
       now: NOW,
     });
+    expect(bundle.dailySpending).toHaveLength(18);
+    expect(bundle.dailySpending[bundle.dailySpending.length - 1].key).toBe('2026-06-18');
+    expect(bundle.cumulativeSpending).toHaveLength(18);
     expect(bundle.cumulativeSpending[bundle.cumulativeSpending.length - 1].valueMinor).toBe(20_000);
     expect(bundle.incomeVsExpense).toHaveLength(6);
   });

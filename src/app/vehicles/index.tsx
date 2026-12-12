@@ -253,16 +253,34 @@ export default function VehiclesScreen() {
 
   const base = settings.baseCurrency;
   const masked = settings.hideBalances;
+  const selectedVehicleSubtitle = selectedVehicle
+    ? [selectedVehicle.year, selectedVehicle.make, selectedVehicle.model].filter(Boolean).join(' ')
+    : '';
+  const showVehicleSubtitle =
+    Boolean(selectedVehicleSubtitle) &&
+    selectedVehicleSubtitle.trim().toLowerCase() !== (selectedVehicle?.name.trim().toLowerCase() ?? '');
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
       <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" style={styles.backBtn}>
-          <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
+          <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
         </Pressable>
         <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Vehicles</Text>
-        <Pressable onPress={openCreate} accessibilityRole="button" accessibilityLabel="Add vehicle" style={styles.backBtn}>
-          <Plus size={22} color={colors.accent} strokeWidth={2.2} />
+        <Pressable
+          onPress={openCreate}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Add vehicle"
+          style={[styles.headerActionBtn, { backgroundColor: colors.accent }]}
+        >
+          <Plus size={19} color={colors.onAccent} strokeWidth={2.4} />
         </Pressable>
       </View>
 
@@ -321,9 +339,11 @@ export default function VehiclesScreen() {
                       <Text style={[TYPOGRAPHY.title2, { color: colors.textPrimary }]}>
                         {selectedVehicle.name}
                       </Text>
-                      <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                        {[selectedVehicle.year, selectedVehicle.make, selectedVehicle.model].filter(Boolean).join(' ')}
-                      </Text>
+                      {showVehicleSubtitle ? (
+                        <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                          {selectedVehicleSubtitle}
+                        </Text>
+                      ) : null}
                     </View>
                     <Pressable
                       onPress={() => openEdit(selectedVehicle)}
@@ -686,11 +706,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: SPACING.sm,
-    height: 52,
+    paddingHorizontal: SPACING.md,
+    height: 56,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  headerBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerActionBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   content: { padding: SPACING.md, paddingBottom: 56, gap: SPACING.md },
   garageRow: { gap: 8, paddingVertical: 2 },
   garageChip: {

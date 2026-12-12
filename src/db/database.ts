@@ -16,6 +16,7 @@ import type {
 import { DEFAULT_APP_SETTINGS, DEFAULT_CATEGORIES } from './defaultCategories';
 import { recalculateAllAccountBalances } from './ledger';
 import { SCHEMA_MIGRATIONS, SQLITE_PRAGMAS } from './schema';
+import { openNativeSqliteDatabase } from './sqliteLoader';
 
 export interface DatabaseSnapshot {
   settings: AppSettings;
@@ -678,7 +679,6 @@ class LocalStoreRepository implements DatabaseRepository {
 // Native SQLite Repository (iOS / Android via expo-sqlite SDK 58)
 // ============================================================================
 
-type SQLiteModule = typeof import('expo-sqlite');
 type SQLiteDB = import('expo-sqlite').SQLiteDatabase;
 
 interface AccountRow {
@@ -981,8 +981,7 @@ class SqliteRepository implements DatabaseRepository {
     if (this.initPromise) return this.initPromise;
 
     this.initPromise = (async () => {
-      const SQLite: SQLiteModule = await import('expo-sqlite');
-      const db = await SQLite.openDatabaseAsync('mizan.db');
+      const db = await openNativeSqliteDatabase('mizan.db');
 
       for (const pragma of SQLITE_PRAGMAS) {
         await db.execAsync(pragma);

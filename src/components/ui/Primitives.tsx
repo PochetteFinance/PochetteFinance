@@ -391,7 +391,7 @@ export function Button({
   const padH = size === 'sm' ? 14 : size === 'lg' ? 22 : 18;
 
   return (
-    <Animated.View style={[fullWidth && styles.fullWidth, animatedStyle]}>
+    <Animated.View style={[fullWidth && styles.fullWidth, animatedStyle, style]}>
       <Pressable
         onPress={() => {
           if (isDisabled) return;
@@ -422,8 +422,7 @@ export function Button({
             borderWidth: variantStyles.border === 'transparent' ? 0 : 1,
             opacity: isDisabled ? 0.48 : 1,
           },
-          fullWidth && styles.fullWidth,
-          style,
+          styles.stretchSelf,
         ]}
       >
         {loading ? (
@@ -930,6 +929,9 @@ const styles = StyleSheet.create({
   },
   fullWidth: {
     width: '100%',
+  },
+  stretchSelf: {
+    alignSelf: 'stretch',
   },
   screenPad: {
     paddingHorizontal: SPACING.md,

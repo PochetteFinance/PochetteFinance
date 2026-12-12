@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -521,6 +523,7 @@ export default function NewTransactionScreen() {
       {mode === 'quick' ? (
         /* ========================== QUICK MODE (3-5s) ========================== */
         <View style={styles.quickRoot}>
+          <View style={styles.quickTopStage}>
           {/* Hero Amount + Currency Pill */}
           <View style={styles.heroAmountWrap}>
             <Pressable
@@ -651,6 +654,31 @@ export default function NewTransactionScreen() {
             ) : null}
           </View>
 
+          {/* Compact optional merchant/note pill */}
+          <View style={styles.quickNoteWrap}>
+            <TextInput
+              value={merchant}
+              onChangeText={setMerchant}
+              placeholder={
+                txType === 'transfer'
+                  ? 'Add transfer note (optional)'
+                  : 'Add merchant or note (optional)'
+              }
+              placeholderTextColor={colors.textTertiary}
+              selectionColor={colors.accent}
+              returnKeyType="done"
+              style={[
+                styles.quickNoteInput,
+                TYPOGRAPHY.subheadline,
+                {
+                  color: colors.textPrimary,
+                  backgroundColor: colors.surfaceSubtle,
+                  borderColor: colors.border,
+                },
+              ]}
+            />
+          </View>
+
           {/* Horizontal Quick Category Picker (recently used first) */}
           {txType !== 'transfer' ? (
             <ScrollView
@@ -696,8 +724,7 @@ export default function NewTransactionScreen() {
               })}
             </ScrollView>
           ) : null}
-
-          <View style={{ flex: 1 }} />
+          </View>
 
           {/* Custom Fintech Numeric Keypad */}
           <NumericKeypad
@@ -1506,6 +1533,23 @@ const styles = StyleSheet.create({
   quickRoot: {
     flex: 1,
     paddingBottom: SPACING.md,
+  },
+  quickTopStage: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: SPACING.xs,
+    paddingBottom: SPACING.sm,
+  },
+  quickNoteWrap: {
+    paddingHorizontal: SPACING.xl,
+  },
+  quickNoteInput: {
+    height: 38,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: SPACING.md,
+    textAlign: 'center',
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
   },
   heroAmountWrap: {
     alignItems: 'center',

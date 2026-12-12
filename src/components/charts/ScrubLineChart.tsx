@@ -39,8 +39,8 @@ interface Coord {
 }
 
 /**
- * Generates a smooth Catmull-Rom cubic Bezier SVG path clamped vertically so curves
- * never overshoot below the baseline or outside the chart frame.
+ * Generates a smooth Catmull-Rom cubic Bezier SVG path with per-segment vertical
+ * clamping so curves never overshoot above peaks or dip below baseline.
  */
 function buildSmoothPath(coords: readonly Coord[], minY: number, maxY: number): string {
   if (coords.length === 0) return '';
@@ -49,7 +49,6 @@ function buildSmoothPath(coords: readonly Coord[], minY: number, maxY: number): 
   }
 
   let d = `M ${coords[0].x.toFixed(2)} ${coords[0].y.toFixed(2)}`;
-  const clampY = (y: number) => Math.max(minY, Math.min(maxY, y));
 
   for (let i = 0; i < coords.length - 1; i++) {
     const p0 = coords[Math.max(0, i - 1)];
@@ -57,10 +56,14 @@ function buildSmoothPath(coords: readonly Coord[], minY: number, maxY: number): 
     const p2 = coords[i + 1];
     const p3 = coords[Math.min(coords.length - 1, i + 2)];
 
+    const segMinY = Math.max(minY, Math.min(p1.y, p2.y));
+    const segMaxY = Math.min(maxY, Math.max(p1.y, p2.y));
+    const clampSegY = (y: number) => Math.max(segMinY, Math.min(segMaxY, y));
+
     const cp1x = p1.x + (p2.x - p0.x) / 6;
-    const cp1y = clampY(p1.y + (p2.y - p0.y) / 6);
+    const cp1y = clampSegY(p1.y + (p2.y - p0.y) / 6);
     const cp2x = p2.x - (p3.x - p1.x) / 6;
-    const cp2y = clampY(p2.y - (p3.y - p1.y) / 6);
+    const cp2y = clampSegY(p2.y - (p3.y - p1.y) / 6);
 
     d += ` C ${cp1x.toFixed(2)} ${cp1y.toFixed(2)}, ${cp2x.toFixed(2)} ${cp2y.toFixed(2)}, ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
   }

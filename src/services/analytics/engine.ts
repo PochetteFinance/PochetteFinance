@@ -483,10 +483,27 @@ interface TimeBucket {
   dateIso: string;
 }
 
-function buildTimeBuckets(range: DateRange): TimeBucket[] {
+function buildTimeBuckets(range: DateRange, clampEndAtNow?: Date): TimeBucket[] {
   const start = new Date(range.startIso);
-  const end = new Date(range.endIso);
+  const rawEnd = new Date(range.endIso);
   const totalDays = daysBetween(range.startIso, range.endIso);
+
+  let end = rawEnd;
+  if (clampEndAtNow) {
+    const todayEnd = new Date(
+      clampEndAtNow.getFullYear(),
+      clampEndAtNow.getMonth(),
+      clampEndAtNow.getDate(),
+      23,
+      59,
+      59,
+      999,
+    );
+    if (start.getTime() <= todayEnd.getTime() && rawEnd.getTime() > todayEnd.getTime()) {
+      end = todayEnd;
+    }
+  }
+
   const buckets: TimeBucket[] = [];
 
   if (totalDays <= 45) {
@@ -567,7 +584,7 @@ export interface ComputeNetWorthHistoryParams {
 
 export function computeNetWorthHistory(params: ComputeNetWorthHistoryParams): TimeSeriesPoint[] {
   const { accounts, transactions, exchangeRates, baseCurrency, range, now = new Date() } = params;
-  const buckets = buildTimeBuckets(range);
+  const buckets = buildTimeBuckets(range, now);
   if (buckets.length === 0) return [];
 
   const includedAccountIds = new Set<string>();
@@ -666,7 +683,7 @@ export function computeAccountBalanceHistory(
   params: ComputeAccountBalanceHistoryParams,
 ): TimeSeriesPoint[] {
   const { account, transactions, range, now = new Date() } = params;
-  const buckets = buildTimeBuckets(range);
+  const buckets = buildTimeBuckets(range, now);
   if (buckets.length === 0) return [];
 
   const nowMs = now.getTime();
@@ -1213,8 +1230,8 @@ export function computeAnalyticsBundle(
     now,
   });
 
-  // Daily & cumulative spending time series
-  const buckets = buildTimeBuckets(range);
+  // Daily & cumulative spending time series (clamped at `now` for active periods)
+  const buckets = buildTimeBuckets(range, now);
   const bucketTotals = new Array<number>(buckets.length).fill(0);
   const startMs = new Date(range.startIso).getTime();
   const endMs = new Date(range.endIso).getTime();

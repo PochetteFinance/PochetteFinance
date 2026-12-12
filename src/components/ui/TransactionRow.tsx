@@ -229,40 +229,6 @@ export const TransactionRow = React.memo(function TransactionRow({
           </Text>
         ) : null}
       </View>
-
-      {/* Clean quick actions on Web where horizontal swipe isn't native */}
-      {Platform.OS === 'web' && !selectable && (onEdit || onDelete) ? (
-        <View style={styles.webActions}>
-          {onEdit ? (
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                onEdit();
-              }}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel="Edit transaction"
-              style={[styles.webActionBtn, { backgroundColor: colors.surfaceSubtle }]}
-            >
-              <Pencil size={13} color={colors.textSecondary} />
-            </Pressable>
-          ) : null}
-          {onDelete ? (
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                onDelete();
-              }}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel="Delete transaction"
-              style={[styles.webActionBtn, { backgroundColor: colors.expenseSoft }]}
-            >
-              <Trash2 size={13} color={colors.expense} />
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
     </Pressable>
   );
 
@@ -389,19 +355,6 @@ const styles = StyleSheet.create({
   swipeLabel: {
     fontSize: 11,
     fontWeight: '600',
-  },
-  webActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginLeft: 6,
-  },
-  webActionBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   divider: {
     height: StyleSheet.hairlineWidth,

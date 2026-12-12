@@ -133,8 +133,14 @@ export default function AssistantScreen() {
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
       {/* Header */}
       <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" style={styles.backBtn}>
-          <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
+          <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
         </Pressable>
         <View style={styles.headerCenter}>
           <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Financial Assistant</Text>
@@ -154,11 +160,12 @@ export default function AssistantScreen() {
             haptics.selection();
             setConsentSheetOpen(true);
           }}
+          hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="AI Privacy Settings"
-          style={styles.backBtn}
+          style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
         >
-          <ShieldCheck size={20} color={cloudActive ? colors.accent : colors.textSecondary} />
+          <ShieldCheck size={18} color={cloudActive ? colors.accent : colors.textSecondary} />
         </Pressable>
       </View>
 
@@ -421,11 +428,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: SPACING.sm,
-    height: 54,
+    paddingHorizontal: SPACING.md,
+    height: 58,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  headerBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   headerCenter: { alignItems: 'center' },
   modeRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 },
   chatContent: { padding: SPACING.md, paddingBottom: SPACING.lg, gap: SPACING.md },

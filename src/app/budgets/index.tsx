@@ -194,12 +194,24 @@ export default function BudgetsScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
       <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" style={styles.backBtn}>
-          <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
+          <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
         </Pressable>
         <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Budgets</Text>
-        <Pressable onPress={openCreate} accessibilityRole="button" accessibilityLabel="Add budget" style={styles.backBtn}>
-          <Plus size={22} color={colors.accent} strokeWidth={2.2} />
+        <Pressable
+          onPress={openCreate}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Add budget"
+          style={[styles.headerActionBtn, { backgroundColor: colors.accent }]}
+        >
+          <Plus size={19} color={colors.onAccent} strokeWidth={2.4} />
         </Pressable>
       </View>
 
@@ -529,11 +541,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: SPACING.sm,
-    height: 52,
+    paddingHorizontal: SPACING.md,
+    height: 56,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  headerBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerActionBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   content: { padding: SPACING.md, paddingBottom: 56, gap: SPACING.md },
   overviewCard: { gap: SPACING.sm },
   healthRow: { flexDirection: 'row', gap: SPACING.sm },

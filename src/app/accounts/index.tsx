@@ -262,7 +262,7 @@ export default function AccountsIndexScreen() {
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Add account"
-          style={[styles.iconBtn, { backgroundColor: colors.accent }]}
+          style={[styles.iconBtn, { backgroundColor: colors.accent, borderWidth: 0 }]}
         >
           <Plus size={19} color={colors.onAccent} strokeWidth={2.4} />
         </Pressable>
