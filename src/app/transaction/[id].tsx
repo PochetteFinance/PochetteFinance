@@ -1,0 +1,695 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Alert,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import {
+  ArrowLeft,
+  Calendar,
+  Car,
+  Copy,
+  Pencil,
+  Repeat,
+  Tag,
+  Trash2,
+  X,
+} from 'lucide-react-native';
+import type { TransactionType } from '@/types/domain';
+import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
+import { useFinanceStore } from '@/store/useFinanceStore';
+import {
+  formatMoney,
+  minorToMajorNumber,
+  parseAmountToMinor,
+} from '@/utils/money';
+import { formatFullDate, formatTime, toDateKey } from '@/utils/date';
+import { haptics } from '@/utils/haptics';
+import { AppIcon } from '@/utils/icons';
+import {
+  Badge,
+  Button,
+  Card,
+  Divider,
+  EmptyState,
+  IconBadge,
+  InputField,
+  ScreenContainer,
+  SegmentedControl,
+} from '@/components/ui';
+
+const EDIT_TYPES: readonly { value: TransactionType; label: string }[] = [
+  { value: 'expense', label: 'Expense' },
+  { value: 'income', label: 'Income' },
+  { value: 'transfer', label: 'Transfer' },
+  { value: 'adjustment', label: 'Adjust' },
+];
+
+export default function TransactionDetailScreen() {
+  const { colors } = useTheme();
+  const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
+
+  const transactions = useFinanceStore((s) => s.transactions);
+  const accounts = useFinanceStore((s) => s.accounts);
+  const categories = useFinanceStore((s) => s.categories);
+  const vehicles = useFinanceStore((s) => s.vehicles);
+  const settings = useFinanceStore((s) => s.settings);
+  const updateTransaction = useFinanceStore((s) => s.updateTransaction);
+  const deleteTransaction = useFinanceStore((s) => s.deleteTransaction);
+  const duplicateTransaction = useFinanceStore((s) => s.duplicateTransaction);
+
+  const tx = useMemo(
+    () => transactions.find((t) => t.id === id && t.deletedAt == null),
+    [transactions, id],
+  );
+
+  const [isEditing, setIsEditing] = useState(edit === '1');
+  const [saving, setSaving] = useState(false);
+
+  // Edit form state initialized from tx
+  const [txType, setTxType] = useState<TransactionType>(tx?.type ?? 'expense');
+  const [amountInput, setAmountInput] = useState(() =>
+    tx ? String(minorToMajorNumber(tx.amountMinor, tx.currencyCode)) : '',
+  );
+  const [merchant, setMerchant] = useState(tx?.merchant ?? '');
+  const [notes, setNotes] = useState(tx?.notes ?? '');
+  const [accountId, setAccountId] = useState(tx?.accountId ?? '');
+  const [toAccountId, setToAccountId] = useState(tx?.toAccountId ?? '');
+  const [categoryId, setCategoryId] = useState<string | null>(tx?.categoryId ?? null);
+  const [dateKey, setDateKey] = useState(() => (tx ? toDateKey(tx.occurredAt) : toDateKey(new Date())));
+  const [tagsInput, setTagsInput] = useState(tx?.tags.join(', ') ?? '');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const activeAccounts = useMemo(
+    () => accounts.filter((a) => !a.deletedAt && (!a.isArchived || a.id === tx?.accountId)),
+    [accounts, tx?.accountId],
+  );
+
+  const visibleCategories = useMemo(() => {
+    const kind = txType === 'income' ? 'income' : 'expense';
+    return categories
+      .filter((c) => !c.deletedAt && !c.isArchived && !c.parentId && c.kind === kind)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [categories, txType]);
+
+  if (!tx) {
+    return (
+      <ScreenContainer>
+        <View style={styles.topBar}>
+          <Pressable
+            onPress={() => router.back()}
+            style={[styles.iconBtn, { backgroundColor: colors.surfaceSubtle }]}
+          >
+            <ArrowLeft size={18} color={colors.textPrimary} />
+          </Pressable>
+        </View>
+        <EmptyState
+          icon="file-text"
+          title="Transaction not found"
+          description="This transaction may have been deleted."
+          actionLabel="Go Back"
+          onAction={() => router.back()}
+        />
+      </ScreenContainer>
+    );
+  }
+
+  const account = accounts.find((a) => a.id === tx.accountId);
+  const toAccount = tx.toAccountId ? accounts.find((a) => a.id === tx.toAccountId) : null;
+  const category = tx.categoryId ? categories.find((c) => c.id === tx.categoryId) : null;
+  const subcategory = tx.subcategoryId ? categories.find((c) => c.id === tx.subcategoryId) : null;
+  const vehicle = tx.vehicleId ? vehicles.find((v) => v.id === tx.vehicleId) : null;
+  const masked = settings.hideBalances;
+
+  const signedMinor =
+    tx.type === 'income'
+      ? tx.amountMinor
+      : tx.type === 'adjustment'
+        ? (tx.adjustmentSign ?? 1) * tx.amountMinor
+        : tx.type === 'expense'
+          ? -tx.amountMinor
+          : tx.amountMinor;
+
+  const amountColor =
+    tx.type === 'income'
+      ? colors.income
+      : tx.type === 'transfer'
+        ? colors.transfer
+        : tx.type === 'adjustment'
+          ? colors.textSecondary
+          : colors.textPrimary;
+
+  const startEdit = () => {
+    haptics.selection();
+    setTxType(tx.type);
+    setAmountInput(String(minorToMajorNumber(tx.amountMinor, tx.currencyCode)));
+    setMerchant(tx.merchant);
+    setNotes(tx.notes ?? '');
+    setAccountId(tx.accountId);
+    setToAccountId(tx.toAccountId ?? '');
+    setCategoryId(tx.categoryId);
+    setDateKey(toDateKey(tx.occurredAt));
+    setTagsInput(tx.tags.join(', '));
+    setErrorMsg(null);
+    setIsEditing(true);
+  };
+
+  const handleSaveEdit = async () => {
+    setErrorMsg(null);
+    const parsedMinor = parseAmountToMinor(amountInput, tx.currencyCode);
+    if (!parsedMinor || parsedMinor <= 0) {
+      haptics.error();
+      setErrorMsg('Enter a valid amount greater than zero.');
+      return;
+    }
+    if (txType === 'transfer' && (!toAccountId || toAccountId === accountId)) {
+      haptics.error();
+      setErrorMsg('Choose a different destination account.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const orig = new Date(tx.occurredAt);
+      const [y, m, d] = dateKey.split('-').map(Number);
+      const nextDate = new Date(
+        y || orig.getFullYear(),
+        (m || 1) - 1,
+        d || 1,
+        orig.getHours(),
+        orig.getMinutes(),
+      );
+      const parsedTags = tagsInput
+        .split(',')
+        .map((t) => t.trim().replace(/^#/, ''))
+        .filter(Boolean);
+
+      await updateTransaction(tx.id, {
+        type: txType,
+        amountMinor: parsedMinor,
+        accountId,
+        toAccountId: txType === 'transfer' ? toAccountId : null,
+        categoryId: txType === 'expense' || txType === 'income' ? categoryId : null,
+        merchant: merchant.trim() || tx.merchant,
+        notes: notes.trim() || null,
+        occurredAt: Number.isNaN(nextDate.getTime()) ? tx.occurredAt : nextDate.toISOString(),
+        tags: parsedTags,
+      });
+      haptics.success();
+      setIsEditing(false);
+    } catch (err) {
+      haptics.error();
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save changes.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDuplicate = async () => {
+    haptics.light();
+    const copy = await duplicateTransaction(tx.id);
+    haptics.success();
+    router.replace({ pathname: '/transaction/[id]', params: { id: copy.id } });
+  };
+
+  const handleDelete = () => {
+    const runDelete = async () => {
+      haptics.warning();
+      await deleteTransaction(tx.id);
+      router.back();
+    };
+
+    if (Platform.OS === 'web') {
+      runDelete().catch(() => {});
+      return;
+    }
+
+    Alert.alert(
+      'Delete transaction?',
+      'Your account balance will be adjusted automatically. You can undo right after.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            runDelete().catch(() => {});
+          },
+        },
+      ],
+    );
+  };
+
+  return (
+    <ScreenContainer scroll keyboardAvoiding>
+      {/* Top Bar */}
+      <View style={styles.topBar}>
+        <Pressable
+          onPress={() => {
+            if (isEditing) {
+              setIsEditing(false);
+            } else {
+              router.back();
+            }
+          }}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={isEditing ? 'Cancel edit' : 'Back'}
+          style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
+          {isEditing ? (
+            <X size={18} color={colors.textPrimary} />
+          ) : (
+            <ArrowLeft size={18} color={colors.textPrimary} />
+          )}
+        </Pressable>
+
+        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+          {isEditing ? 'Edit Transaction' : 'Details'}
+        </Text>
+
+        {!isEditing ? (
+          <Pressable
+            onPress={startEdit}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Edit transaction"
+            style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <Pencil size={17} color={colors.textPrimary} />
+          </Pressable>
+        ) : (
+          <View style={{ width: 40 }} />
+        )}
+      </View>
+
+      {!isEditing ? (
+        <View style={{ gap: SPACING.md, marginTop: SPACING.sm }}>
+          {/* Hero Summary Card */}
+          <Card padding="lg" style={styles.heroCard}>
+            <IconBadge
+              name={category?.icon ?? (tx.type === 'transfer' ? 'repeat' : 'tag')}
+              size={54}
+              color={category?.color ?? colors.accent}
+              backgroundColor={
+                category?.color ? `${category.color}1F` : colors.accentSoft
+              }
+            />
+            <Text
+              style={[
+                TYPOGRAPHY.title2,
+                { color: colors.textPrimary, marginTop: SPACING.sm, textAlign: 'center' },
+              ]}
+            >
+              {tx.merchant || category?.name || 'Transaction'}
+            </Text>
+            <Badge
+              label={tx.type.toUpperCase()}
+              tone={
+                tx.type === 'income'
+                  ? 'income'
+                  : tx.type === 'transfer'
+                    ? 'transfer'
+                    : tx.type === 'expense'
+                      ? 'expense'
+                      : 'neutral'
+              }
+              style={{ alignSelf: 'center', marginTop: 6 }}
+            />
+            <Text
+              style={[
+                TYPOGRAPHY.heroBalance,
+                { color: amountColor, marginTop: SPACING.md, textAlign: 'center' },
+              ]}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
+              numberOfLines={1}
+            >
+              {formatMoney(signedMinor, tx.currencyCode, {
+                showSign: tx.type === 'income' || tx.type === 'adjustment',
+                masked,
+              })}
+            </Text>
+
+            {tx.currencyCode.toUpperCase() !== tx.baseCurrencyCode.toUpperCase() ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 4 }]}>
+                {tx.convertedBaseAmountMinor !== null
+                  ? `Recorded at ≈ ${formatMoney(tx.convertedBaseAmountMinor, tx.baseCurrencyCode, { masked })} (historical rate ${tx.exchangeRate?.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')})`
+                  : `Recorded without ${tx.currencyCode} → ${tx.baseCurrencyCode} conversion rate`}
+              </Text>
+            ) : null}
+          </Card>
+
+          {/* Metadata Ledger Details */}
+          <Card padding="none">
+            <DetailRow
+              label="Account"
+              value={
+                tx.type === 'transfer' && toAccount
+                  ? `${account?.name ?? 'Unknown'} → ${toAccount.name}`
+                  : account?.name ?? 'Unknown'
+              }
+            />
+            <Divider inset={SPACING.md} />
+            {category ? (
+              <>
+                <DetailRow
+                  label="Category"
+                  value={subcategory ? `${category.name} · ${subcategory.name}` : category.name}
+                />
+                <Divider inset={SPACING.md} />
+              </>
+            ) : null}
+            <DetailRow
+              label="Date & Time"
+              value={`${formatFullDate(tx.occurredAt)} at ${formatTime(tx.occurredAt)}`}
+              icon={<Calendar size={14} color={colors.textTertiary} />}
+            />
+            {tx.recurringId ? (
+              <>
+                <Divider inset={SPACING.md} />
+                <DetailRow
+                  label="Recurring"
+                  value={tx.recurringOccurrenceDate ?? 'Linked rule'}
+                  icon={<Repeat size={14} color={colors.textTertiary} />}
+                />
+              </>
+            ) : null}
+            {vehicle ? (
+              <>
+                <Divider inset={SPACING.md} />
+                <DetailRow
+                  label="Vehicle"
+                  value={`${vehicle.name}${tx.vehicleExpenseKind ? ` · ${tx.vehicleExpenseKind}` : ''}`}
+                  icon={<Car size={14} color={colors.textTertiary} />}
+                />
+                {tx.fuelLiters || tx.odometerKm ? (
+                  <>
+                    <Divider inset={SPACING.md} />
+                    <DetailRow
+                      label="Fuel / Odometer"
+                      value={[
+                        tx.fuelLiters ? `${tx.fuelLiters} L${tx.isFullTank ? ' (Full)' : ''}` : null,
+                        tx.odometerKm ? `${tx.odometerKm.toLocaleString()} km` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    />
+                  </>
+                ) : null}
+              </>
+            ) : null}
+            {tx.notes ? (
+              <>
+                <Divider inset={SPACING.md} />
+                <DetailRow label="Notes" value={tx.notes} />
+              </>
+            ) : null}
+            {tx.tags.length > 0 ? (
+              <>
+                <Divider inset={SPACING.md} />
+                <View style={styles.tagsDetail}>
+                  <View style={styles.inlineIconLabel}>
+                    <Tag size={14} color={colors.textTertiary} />
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>Tags</Text>
+                  </View>
+                  <View style={styles.tagWrap}>
+                    {tx.tags.map((t) => (
+                      <Badge key={t} label={`#${t}`} tone="neutral" />
+                    ))}
+                  </View>
+                </View>
+              </>
+            ) : null}
+          </Card>
+
+          {/* Actions */}
+          <View style={styles.actionRow}>
+            <Button
+              title="Duplicate"
+              variant="secondary"
+              onPress={handleDuplicate}
+              leftElement={<Copy size={16} color={colors.textPrimary} />}
+              style={{ flex: 1 }}
+            />
+            <Button
+              title="Delete"
+              variant="danger"
+              onPress={handleDelete}
+              leftElement={<Trash2 size={16} color={colors.expense} />}
+              style={{ flex: 1 }}
+            />
+          </View>
+        </View>
+      ) : (
+        /* ========================== EDIT MODE ========================== */
+        <View style={{ gap: SPACING.md, marginTop: SPACING.sm }}>
+          <SegmentedControl
+            options={EDIT_TYPES}
+            value={txType}
+            onChange={setTxType}
+            size="sm"
+          />
+
+          <Card style={{ gap: SPACING.md }}>
+            <InputField
+              label={`Amount (${tx.currencyCode})`}
+              keyboardType="decimal-pad"
+              value={amountInput}
+              onChangeText={setAmountInput}
+              style={[TYPOGRAPHY.amountLg, { fontSize: 20 }]}
+            />
+            <InputField
+              label="Merchant / Description"
+              value={merchant}
+              onChangeText={setMerchant}
+            />
+            <InputField
+              label="Date (YYYY-MM-DD)"
+              value={dateKey}
+              onChangeText={setDateKey}
+            />
+            <InputField
+              label="Notes"
+              multiline
+              value={notes}
+              onChangeText={setNotes}
+            />
+            <InputField
+              label="Tags (comma-separated)"
+              value={tagsInput}
+              onChangeText={setTagsInput}
+              placeholder="work, coffee"
+            />
+          </Card>
+
+          {/* Account Picker */}
+          <Card style={{ gap: SPACING.sm }}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Account</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+              {activeAccounts.map((acc) => {
+                const active = acc.id === accountId;
+                return (
+                  <Pressable
+                    key={acc.id}
+                    onPress={() => setAccountId(acc.id)}
+                    style={[
+                      styles.chipBtn,
+                      {
+                        backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
+                        borderColor: active ? colors.accent : colors.border,
+                      },
+                    ]}
+                  >
+                    <AppIcon name={acc.icon} size={14} color={active ? colors.accent : colors.textSecondary} />
+                    <Text style={[TYPOGRAPHY.caption, { color: active ? colors.accent : colors.textPrimary }]}>
+                      {acc.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
+            {txType === 'transfer' ? (
+              <View style={{ gap: 8, marginTop: 4 }}>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                  Destination Account
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                  {activeAccounts
+                    .filter((a) => a.id !== accountId)
+                    .map((acc) => {
+                      const active = acc.id === toAccountId;
+                      return (
+                        <Pressable
+                          key={acc.id}
+                          onPress={() => setToAccountId(acc.id)}
+                          style={[
+                            styles.chipBtn,
+                            {
+                              backgroundColor: active ? colors.transferSoft : colors.surfaceSubtle,
+                              borderColor: active ? colors.transfer : colors.border,
+                            },
+                          ]}
+                        >
+                          <Text style={[TYPOGRAPHY.caption, { color: active ? colors.transfer : colors.textPrimary }]}>
+                            {acc.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                </ScrollView>
+              </View>
+            ) : null}
+          </Card>
+
+          {/* Category Picker */}
+          {txType === 'expense' || txType === 'income' ? (
+            <Card style={{ gap: SPACING.sm }}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Category</Text>
+              <View style={styles.catGrid}>
+                {visibleCategories.map((cat) => {
+                  const active = cat.id === categoryId;
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      onPress={() => setCategoryId(cat.id)}
+                      style={[
+                        styles.chipBtn,
+                        {
+                          backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
+                          borderColor: active ? colors.accent : colors.border,
+                        },
+                      ]}
+                    >
+                      <AppIcon name={cat.icon} size={14} color={active ? colors.accent : cat.color} />
+                      <Text style={[TYPOGRAPHY.caption, { color: active ? colors.accent : colors.textPrimary }]}>
+                        {cat.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Card>
+          ) : null}
+
+          {errorMsg ? (
+            <Text style={[TYPOGRAPHY.caption, { color: colors.expense, textAlign: 'center' }]}>
+              {errorMsg}
+            </Text>
+          ) : null}
+
+          <View style={styles.actionRow}>
+            <Button
+              title="Cancel"
+              variant="secondary"
+              onPress={() => setIsEditing(false)}
+              style={{ flex: 1 }}
+            />
+            <Button
+              title="Save Changes"
+              loading={saving}
+              onPress={handleSaveEdit}
+              style={{ flex: 1.4 }}
+            />
+          </View>
+        </View>
+      )}
+    </ScreenContainer>
+  );
+}
+
+function DetailRow({
+  label,
+  value,
+  icon,
+}: {
+  label: string;
+  value: string;
+  icon?: React.ReactNode;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.detailRow}>
+      <View style={styles.inlineIconLabel}>
+        {icon}
+        <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>{label}</Text>
+      </View>
+      <Text
+        style={[
+          TYPOGRAPHY.callout,
+          { color: colors.textPrimary, flex: 1, textAlign: 'right' },
+        ]}
+      >
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: SPACING.sm,
+  },
+  iconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroCard: {
+    alignItems: 'center',
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 14,
+    gap: SPACING.md,
+  },
+  inlineIconLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  tagsDetail: {
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 14,
+    gap: 8,
+  },
+  tagWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  catGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chipBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+  },
+});

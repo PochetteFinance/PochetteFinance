@@ -1,0 +1,248 @@
+import React, { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import type { HeatmapDay } from '@/types/analytics';
+import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
+import { formatFullDate } from '@/utils/date';
+import { haptics } from '@/utils/haptics';
+import { formatMoney } from '@/utils/money';
+
+export interface SpendingHeatmapProps {
+  days: readonly HeatmapDay[];
+  currencyCode: string;
+  hideBalances?: boolean;
+  onSelectDay?: (day: HeatmapDay) => void;
+}
+
+const WEEKDAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
+
+export function SpendingHeatmap({
+  days,
+  currencyCode,
+  hideBalances = false,
+  onSelectDay,
+}: SpendingHeatmapProps) {
+  const { colors, isDark } = useTheme();
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+
+  const intensityPalette = useMemo(
+    () =>
+      isDark
+        ? [
+            colors.surfaceSubtle,
+            'rgba(52, 199, 150, 0.20)',
+            'rgba(52, 199, 150, 0.44)',
+            'rgba(52, 199, 150, 0.70)',
+            colors.accent,
+          ]
+        : [
+            colors.surfaceSubtle,
+            'rgba(31, 138, 101, 0.16)',
+            'rgba(31, 138, 101, 0.36)',
+            'rgba(31, 138, 101, 0.62)',
+            colors.accent,
+          ],
+    [colors.surfaceSubtle, colors.accent, isDark],
+  );
+
+  // Organize into 7-column rows aligned by Monday=0..Sunday=6
+  const rows = useMemo(() => {
+    if (days.length === 0) return [];
+    const leadingBlanks = days[0].weekday;
+    const flat: (HeatmapDay | null)[] = [
+      ...Array.from({ length: leadingBlanks }, () => null),
+      ...days,
+    ];
+    while (flat.length % 7 !== 0) {
+      flat.push(null);
+    }
+    const grouped: (HeatmapDay | null)[][] = [];
+    for (let i = 0; i < flat.length; i += 7) {
+      grouped.push(flat.slice(i, i + 7));
+    }
+    return grouped;
+  }, [days]);
+
+  const activeDay = useMemo(() => {
+    if (selectedKey) {
+      const found = days.find((d) => d.dateKey === selectedKey);
+      if (found) return found;
+    }
+    // Default to highest spend day if any, otherwise last day
+    const highest = days.reduce<HeatmapDay | null>(
+      (best, d) => (!best || d.expenseMinor > best.expenseMinor ? d : best),
+      null,
+    );
+    return highest && highest.expenseMinor > 0 ? highest : days[days.length - 1] ?? null;
+  }, [days, selectedKey]);
+
+  const handlePressDay = (day: HeatmapDay) => {
+    haptics.selection();
+    setSelectedKey(day.dateKey);
+    onSelectDay?.(day);
+  };
+
+  if (days.length === 0) {
+    return (
+      <View style={styles.emptyWrap}>
+        <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+          No daily spending data to display.
+        </Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.wrapper}>
+      {/* Weekday header */}
+      <View style={styles.gridRow}>
+        {WEEKDAY_LABELS.map((label, idx) => (
+          <View key={`${label}_${idx}`} style={styles.headerCell}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>{label}</Text>
+          </View>
+        ))}
+      </View>
+
+      {/* Matrix rows */}
+      <View style={styles.matrix}>
+        {rows.map((row, rowIdx) => (
+          <View key={`row_${rowIdx}`} style={styles.gridRow}>
+            {row.map((day, colIdx) => {
+              if (!day) {
+                return <View key={`blank_${rowIdx}_${colIdx}`} style={styles.cellSlot} />;
+              }
+              const isSelected = activeDay?.dateKey === day.dateKey;
+              const bg = intensityPalette[day.intensity];
+              const isHighContrast = day.intensity >= 3;
+
+              return (
+                <Pressable
+                  key={day.dateKey}
+                  onPress={() => handlePressDay(day)}
+                  style={[
+                    styles.cellSlot,
+                    styles.dayCell,
+                    {
+                      backgroundColor: bg,
+                      borderColor: isSelected ? colors.textPrimary : 'transparent',
+                      borderWidth: isSelected ? 1.5 : 0,
+                    },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${formatFullDate(day.dateKey)}: ${formatMoney(day.expenseMinor, currencyCode, { masked: hideBalances })}, ${day.transactionCount} transactions`}
+                >
+                  <Text
+                    style={[
+                      TYPOGRAPHY.caption,
+                      TABULAR_NUMS,
+                      {
+                        color: isHighContrast ? colors.onAccent : colors.textSecondary,
+                        fontWeight: isSelected ? '700' : '500',
+                        fontSize: 11,
+                      },
+                    ]}
+                  >
+                    {day.dayOfMonth}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ))}
+      </View>
+
+      {/* Footer detail + scale legend */}
+      <View style={styles.footer}>
+        {activeDay ? (
+          <View
+            style={[
+              styles.detailPill,
+              { backgroundColor: colors.surfaceSubtle, borderColor: colors.hairline },
+            ]}
+          >
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+              {formatFullDate(`${activeDay.dateKey}T12:00:00`)}
+            </Text>
+            <Text style={[TYPOGRAPHY.amountSm, TABULAR_NUMS, { color: colors.textPrimary }]}>
+              {formatMoney(activeDay.expenseMinor, currencyCode, { masked: hideBalances })}
+            </Text>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+              {activeDay.transactionCount} {activeDay.transactionCount === 1 ? 'tx' : 'txs'}
+            </Text>
+          </View>
+        ) : null}
+
+        <View style={styles.scaleRow}>
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, fontSize: 11 }]}>
+            Less
+          </Text>
+          {intensityPalette.map((color, idx) => (
+            <View
+              key={`scale_${idx}`}
+              style={[styles.scaleSwatch, { backgroundColor: color }]}
+            />
+          ))}
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, fontSize: 11 }]}>
+            More
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrapper: {
+    width: '100%',
+    gap: SPACING.xs,
+  },
+  matrix: {
+    gap: 6,
+  },
+  gridRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  headerCell: {
+    flex: 1,
+    alignItems: 'center',
+    paddingBottom: 2,
+  },
+  cellSlot: {
+    flex: 1,
+    aspectRatio: 1,
+    maxHeight: 40,
+  },
+  dayCell: {
+    borderRadius: RADII.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  footer: {
+    marginTop: SPACING.xs,
+    gap: SPACING.xs,
+  },
+  detailPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 8,
+    borderRadius: RADII.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  scaleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
+  },
+  scaleSwatch: {
+    width: 11,
+    height: 11,
+    borderRadius: 3,
+  },
+  emptyWrap: {
+    paddingVertical: SPACING.lg,
+    alignItems: 'center',
+  },
+});

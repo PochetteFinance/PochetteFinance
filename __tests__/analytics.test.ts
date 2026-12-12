@@ -1,0 +1,529 @@
+/// <reference types="jest" />
+import {
+  computeAccountBalanceHistory,
+  computeAnalyticsBundle,
+  computeBudgetStatuses,
+  computeCategoryBreakdown,
+  computeMerchantBreakdown,
+  computeNetWorthHistory,
+  computePeriodSummary,
+  computeSpendingHeatmap,
+  computeVehicleAnalytics,
+} from '@/services/analytics/engine';
+import type {
+  Account,
+  Budget,
+  Category,
+  ExchangeRate,
+  Transaction,
+  Vehicle,
+} from '@/types/domain';
+import { getPeriodRange } from '@/utils/date';
+
+const NOW = new Date('2026-06-18T12:00:00.000Z');
+const JUNE_RANGE = getPeriodRange('month', 0, undefined, undefined, NOW);
+
+function makeAccount(overrides: Partial<Account> = {}): Account {
+  return {
+    id: 'acc_checking',
+    name: 'Checking',
+    type: 'bank',
+    currencyCode: 'USD',
+    openingBalanceMinor: 500_000,
+    currentBalanceMinor: 500_000,
+    creditLimitMinor: null,
+    icon: 'landmark',
+    cardStyle: 'obsidian',
+    includeInNetWorth: true,
+    isArchived: false,
+    sortOrder: 0,
+    notes: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-06-01T00:00:00.000Z',
+    version: 1,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+function makeCategory(overrides: Partial<Category> = {}): Category {
+  return {
+    id: 'cat_food',
+    name: 'Food & Dining',
+    kind: 'expense',
+    icon: 'utensils',
+    color: '#1F8A65',
+    parentId: null,
+    sortOrder: 0,
+    isSystem: true,
+    isArchived: false,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    version: 1,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+function makeTx(overrides: Partial<Transaction> = {}): Transaction {
+  return {
+    id: 'tx_1',
+    type: 'expense',
+    amountMinor: 5_000,
+    adjustmentSign: null,
+    currencyCode: 'USD',
+    baseCurrencyCode: 'USD',
+    exchangeRate: 1,
+    convertedBaseAmountMinor: 5_000,
+    accountId: 'acc_checking',
+    toAccountId: null,
+    toAmountMinor: null,
+    toCurrencyCode: null,
+    categoryId: 'cat_food',
+    subcategoryId: null,
+    merchant: 'Cafe Beirut',
+    notes: null,
+    tags: [],
+    occurredAt: '2026-06-10T10:00:00.000Z',
+    recurringId: null,
+    recurringOccurrenceDate: null,
+    savingsGoalId: null,
+    vehicleId: null,
+    vehicleExpenseKind: null,
+    fuelLiters: null,
+    fuelPricePerLiterMinor: null,
+    odometerKm: null,
+    isFullTank: null,
+    isExcludedFromReports: false,
+    createdAt: '2026-06-10T10:00:00.000Z',
+    updatedAt: '2026-06-10T10:00:00.000Z',
+    version: 1,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+describe('Analytics Engine — Financial Accuracy', () => {
+  test('transfers and adjustments NEVER count toward income, expenses, or budgets', () => {
+    const accounts = [
+      makeAccount({ id: 'acc_checking', currentBalanceMinor: 400_000 }),
+      makeAccount({
+        id: 'acc_cc',
+        name: 'Credit Card',
+        type: 'credit_card',
+        currentBalanceMinor: -40_000,
+        creditLimitMinor: 200_000,
+      }),
+    ];
+    const txs: Transaction[] = [
+      makeTx({ id: 'inc_1', type: 'income', amountMinor: 300_000, convertedBaseAmountMinor: 300_000, categoryId: 'cat_salary' }),
+      makeTx({ id: 'exp_1', type: 'expense', amountMinor: 25_000, convertedBaseAmountMinor: 25_000, categoryId: 'cat_food' }),
+      // Transfer paying credit card
+      makeTx({
+        id: 'tr_1',
+        type: 'transfer',
+        amountMinor: 50_000,
+        convertedBaseAmountMinor: 50_000,
+        accountId: 'acc_checking',
+        toAccountId: 'acc_cc',
+        categoryId: null,
+      }),
+      // Reconciliation adjustment
+      makeTx({
+        id: 'adj_1',
+        type: 'adjustment',
+        adjustmentSign: -1,
+        amountMinor: 15_000,
+        convertedBaseAmountMinor: 15_000,
+        categoryId: null,
+      }),
+      makeTx({
+        id: 'adj_2',
+        type: 'adjustment',
+        adjustmentSign: 1,
+        amountMinor: 20_000,
+        convertedBaseAmountMinor: 20_000,
+        categoryId: null,
+      }),
+    ];
+
+    const summary = computePeriodSummary({
+      accounts,
+      transactions: txs,
+      exchangeRates: [],
+      baseCurrency: 'USD',
+      range: JUNE_RANGE,
+      now: NOW,
+    });
+
+    expect(summary.incomeMinor).toBe(300_000);
+    expect(summary.expenseMinor).toBe(25_000);
+    expect(summary.netSavingsMinor).toBe(275_000);
+    expect(summary.totalAssetsMinor).toBe(400_000);
+    expect(summary.totalLiabilitiesMinor).toBe(40_000);
+    expect(summary.netWorthMinor).toBe(360_000);
+    expect(summary.availableBalanceMinor).toBe(400_000);
+
+    const budget: Budget = {
+      id: 'b_all',
+      name: 'Monthly Cap',
+      categoryId: null,
+      amountMinor: 100_000,
+      currencyCode: 'USD',
+      period: 'monthly',
+      startDate: null,
+      endDate: null,
+      rolloverEnabled: false,
+      alertThresholdPct: 80,
+      isActive: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      version: 1,
+      deletedAt: null,
+    };
+
+    const statuses = computeBudgetStatuses({
+      budgets: [budget],
+      transactions: txs,
+      exchangeRates: [],
+      baseCurrency: 'USD',
+      range: JUNE_RANGE,
+      now: NOW,
+    });
+
+    expect(statuses[0].spentMinor).toBe(25_000);
+    expect(statuses[0].remainingMinor).toBe(75_000);
+    expect(statuses[0].health).toBe('healthy');
+  });
+
+  test('historical transactions preserve stored convertedBaseAmountMinor and count unconverted items explicitly', () => {
+    const accounts = [
+      makeAccount({ id: 'acc_usd', currencyCode: 'USD', currentBalanceMinor: 100_000 }),
+      makeAccount({ id: 'acc_lbp', currencyCode: 'LBP', currentBalanceMinor: 8_950_000 }),
+      makeAccount({ id: 'acc_eur', currencyCode: 'EUR', currentBalanceMinor: 50_000 }),
+    ];
+
+    // Live rate is now 90,000 LBP/USD, and EUR rate is missing!
+    const rates: ExchangeRate[] = [
+      {
+        id: 'r1',
+        fromCurrency: 'USD',
+        toCurrency: 'LBP',
+        rate: 90_000,
+        rateDate: '2026-06-18',
+        source: 'manual',
+        updatedAt: '2026-06-18T00:00:00.000Z',
+      },
+    ];
+
+    const txs: Transaction[] = [
+      // Historical LBP tx converted at old 89,500 rate -> $10.00 (1000 cents). Must NOT be recalculated to $9.94!
+      makeTx({
+        id: 'tx_lbp_hist',
+        amountMinor: 895_000,
+        currencyCode: 'LBP',
+        baseCurrencyCode: 'USD',
+        exchangeRate: 1 / 89_500,
+        convertedBaseAmountMinor: 1_000,
+      }),
+      // Foreign tx with missing exchange rate
+      makeTx({
+        id: 'tx_eur_unconv',
+        amountMinor: 2_000,
+        currencyCode: 'EUR',
+        baseCurrencyCode: 'USD',
+        exchangeRate: null,
+        convertedBaseAmountMinor: null,
+      }),
+    ];
+
+    const summary = computePeriodSummary({
+      accounts,
+      transactions: txs,
+      exchangeRates: rates,
+      baseCurrency: 'USD',
+      range: JUNE_RANGE,
+      now: NOW,
+    });
+
+    expect(summary.expenseMinor).toBe(1_000); // Historical stored value preserved!
+    expect(summary.unconvertedTransactionCount).toBe(1);
+    expect(summary.unconvertedAccountIds).toEqual(['acc_eur']);
+    // USD 1000.00 + LBP 8,950,000 / 90,000 = $99.44 (9944 cents)
+    expect(summary.netWorthMinor).toBe(100_000 + Math.round((8_950_000 * (1 / 90_000) * 100) / 1));
+  });
+
+  test('division-by-zero and empty-data return null ratios cleanly', () => {
+    const summary = computePeriodSummary({
+      accounts: [],
+      transactions: [],
+      exchangeRates: [],
+      baseCurrency: 'USD',
+      range: JUNE_RANGE,
+      now: NOW,
+    });
+
+    expect(summary.incomeMinor).toBe(0);
+    expect(summary.expenseMinor).toBe(0);
+    expect(summary.savingsRatePct).toBeNull();
+    expect(summary.expenseDeltaPct).toBeNull();
+    expect(summary.incomeDeltaPct).toBeNull();
+    expect(summary.averageDailyExpenseMinor).toBe(0);
+  });
+
+  test('budget rollover, approaching, and exceeded health calculation', () => {
+    const budgets: Budget[] = [
+      {
+        id: 'b_roll',
+        name: 'Groceries',
+        categoryId: 'cat_food',
+        amountMinor: 20_000,
+        currencyCode: 'USD',
+        period: 'monthly',
+        startDate: null,
+        endDate: null,
+        rolloverEnabled: true,
+        alertThresholdPct: 80,
+        isActive: true,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        version: 1,
+        deletedAt: null,
+      },
+    ];
+
+    const txs: Transaction[] = [
+      // May spend: $150 of $200 => $50 rollover into June (effective limit = $250)
+      makeTx({
+        id: 'tx_may',
+        amountMinor: 15_000,
+        convertedBaseAmountMinor: 15_000,
+        occurredAt: '2026-05-15T10:00:00.000Z',
+      }),
+      // June spend: $210 => 84% of $250 => approaching
+      makeTx({
+        id: 'tx_jun',
+        amountMinor: 21_000,
+        convertedBaseAmountMinor: 21_000,
+        occurredAt: '2026-06-12T10:00:00.000Z',
+      }),
+    ];
+
+    const [status] = computeBudgetStatuses({
+      budgets,
+      transactions: txs,
+      exchangeRates: [],
+      baseCurrency: 'USD',
+      range: JUNE_RANGE,
+      now: NOW,
+    });
+
+    expect(status.rolloverMinor).toBe(5_000);
+    expect(status.effectiveLimitMinor).toBe(25_000);
+    expect(status.remainingMinor).toBe(4_000);
+    expect(status.health).toBe('approaching');
+    expect(status.daysRemaining).toBe(13); // June 18..June 30 inclusive
+    expect(status.dailyAllowanceMinor).toBe(Math.floor(4_000 / 13));
+  });
+
+  test('account balance history & net worth history reconstruct exact trajectories', () => {
+    const account = makeAccount({ id: 'acc_checking', currentBalanceMinor: 150_000 });
+    const txs: Transaction[] = [
+      makeTx({
+        id: 'tx_a',
+        type: 'income',
+        amountMinor: 100_000,
+        convertedBaseAmountMinor: 100_000,
+        occurredAt: '2026-06-05T10:00:00.000Z',
+      }),
+      makeTx({
+        id: 'tx_b',
+        type: 'expense',
+        amountMinor: 50_000,
+        convertedBaseAmountMinor: 50_000,
+        occurredAt: '2026-06-15T10:00:00.000Z',
+      }),
+    ];
+
+    const accHistory = computeAccountBalanceHistory({
+      account,
+      transactions: txs,
+      range: JUNE_RANGE,
+      now: NOW,
+    });
+
+    const nwHistory = computeNetWorthHistory({
+      accounts: [account],
+      transactions: txs,
+      exchangeRates: [],
+      baseCurrency: 'USD',
+      range: JUNE_RANGE,
+      now: NOW,
+    });
+
+    // Before June 5: balance was 150k + 50k - 100k = 100k
+    expect(accHistory[0].valueMinor).toBe(100_000);
+    // On June 10 (after +100k, before -50k): 200k
+    const june10 = accHistory.find((p) => p.key === '2026-06-10');
+    expect(june10?.valueMinor).toBe(200_000);
+    // End of range matches current balance 150k
+    expect(accHistory[accHistory.length - 1].valueMinor).toBe(150_000);
+    expect(nwHistory[nwHistory.length - 1].valueMinor).toBe(150_000);
+  });
+
+  test('category breakdown, merchant breakdown, heatmap, and full bundle', () => {
+    const cats = [
+      makeCategory({ id: 'cat_food', name: 'Food & Dining' }),
+      makeCategory({ id: 'cat_fuel', name: 'Fuel' }),
+    ];
+    const txs = [
+      makeTx({ id: 't1', categoryId: 'cat_food', merchant: 'Spinneys', amountMinor: 10_000, convertedBaseAmountMinor: 10_000, occurredAt: '2026-06-05T09:00:00.000Z' }),
+      makeTx({ id: 't2', categoryId: 'cat_food', merchant: 'spinneys ', amountMinor: 5_000, convertedBaseAmountMinor: 5_000, occurredAt: '2026-06-12T09:00:00.000Z' }),
+      makeTx({ id: 't3', categoryId: 'cat_fuel', merchant: 'TotalEnergies', amountMinor: 5_000, convertedBaseAmountMinor: 5_000, occurredAt: '2026-06-12T15:00:00.000Z' }),
+    ];
+
+    const breakdown = computeCategoryBreakdown({
+      transactions: txs,
+      categories: cats,
+      baseCurrency: 'USD',
+      range: JUNE_RANGE,
+    });
+    expect(breakdown).toHaveLength(2);
+    expect(breakdown[0].categoryId).toBe('cat_food');
+    expect(breakdown[0].sharePct).toBeCloseTo(75, 2);
+
+    const merchants = computeMerchantBreakdown({
+      transactions: txs,
+      baseCurrency: 'USD',
+      range: JUNE_RANGE,
+    });
+    expect(merchants[0].merchant).toBe('Spinneys');
+    expect(merchants[0].amountMinor).toBe(15_000);
+    expect(merchants[0].transactionCount).toBe(2);
+
+    const heatmap = computeSpendingHeatmap({
+      transactions: txs,
+      baseCurrency: 'USD',
+      range: JUNE_RANGE,
+    });
+    expect(heatmap).toHaveLength(30); // June has 30 days
+    const june12 = heatmap.find((d) => d.dateKey === '2026-06-12');
+    expect(june12?.expenseMinor).toBe(10_000);
+    expect(june12?.transactionCount).toBe(2);
+    expect(june12?.intensity).toBe(4);
+
+    const bundle = computeAnalyticsBundle({
+      accounts: [makeAccount()],
+      categories: cats,
+      transactions: txs,
+      budgets: [],
+      recurringRules: [],
+      exchangeRates: [],
+      baseCurrency: 'USD',
+      range: JUNE_RANGE,
+      now: NOW,
+    });
+    expect(bundle.cumulativeSpending[bundle.cumulativeSpending.length - 1].valueMinor).toBe(20_000);
+    expect(bundle.incomeVsExpense).toHaveLength(6);
+  });
+
+  test('vehicle fuel efficiency computes strictly from consecutive full-tank entries', () => {
+    const vehicle: Vehicle = {
+      id: 'veh_1',
+      name: '2022 Honda Civic',
+      make: 'Honda',
+      model: 'Civic',
+      year: 2022,
+      currentOdometerKm: 41_000,
+      purchasePriceMinor: 2_200_000,
+      currencyCode: 'USD',
+      mileageUnit: 'km',
+      nextServiceOdometerKm: 45_000,
+      nextServiceDate: '2026-09-01',
+      nextInsuranceDate: '2026-12-01',
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-06-01T00:00:00.000Z',
+      version: 1,
+      deletedAt: null,
+    };
+
+    // Case 1: Only 1 full tank -> litersPer100Km MUST be null
+    const singleFill = [
+      makeTx({
+        id: 'f1',
+        vehicleId: 'veh_1',
+        vehicleExpenseKind: 'fuel',
+        amountMinor: 4_000,
+        convertedBaseAmountMinor: 4_000,
+        fuelLiters: 40,
+        odometerKm: 40_000,
+        isFullTank: true,
+        occurredAt: '2026-06-01T10:00:00.000Z',
+      }),
+    ];
+    expect(computeVehicleAnalytics(vehicle, singleFill, 'USD', [], NOW).litersPer100Km).toBeNull();
+
+    // Case 2: Partial fill breaks consecutive full-tank pair -> MUST be null
+    const brokenChain = [
+      ...singleFill,
+      makeTx({
+        id: 'f_partial',
+        vehicleId: 'veh_1',
+        vehicleExpenseKind: 'fuel',
+        amountMinor: 1_500,
+        convertedBaseAmountMinor: 1_500,
+        fuelLiters: 15,
+        odometerKm: 40_250,
+        isFullTank: false,
+        occurredAt: '2026-06-05T10:00:00.000Z',
+      }),
+      makeTx({
+        id: 'f2',
+        vehicleId: 'veh_1',
+        vehicleExpenseKind: 'fuel',
+        amountMinor: 3_500,
+        convertedBaseAmountMinor: 3_500,
+        fuelLiters: 35,
+        odometerKm: 40_600,
+        isFullTank: true,
+        occurredAt: '2026-06-10T10:00:00.000Z',
+      }),
+    ];
+    expect(computeVehicleAnalytics(vehicle, brokenChain, 'USD', [], NOW).litersPer100Km).toBeNull();
+
+    // Case 3: Two consecutive full-tank fills + maintenance entry
+    const validChain = [
+      ...singleFill,
+      makeTx({
+        id: 'f_full2',
+        vehicleId: 'veh_1',
+        vehicleExpenseKind: 'fuel',
+        amountMinor: 4_000,
+        convertedBaseAmountMinor: 4_000,
+        fuelLiters: 40,
+        odometerKm: 40_500, // 500 km driven on 40L -> 8.0 L/100km
+        isFullTank: true,
+        occurredAt: '2026-06-08T10:00:00.000Z',
+      }),
+      makeTx({
+        id: 'm_oil',
+        vehicleId: 'veh_1',
+        vehicleExpenseKind: 'oil_change',
+        amountMinor: 6_000,
+        convertedBaseAmountMinor: 6_000,
+        odometerKm: 40_500,
+        occurredAt: '2026-06-09T10:00:00.000Z',
+      }),
+    ];
+
+    const va = computeVehicleAnalytics(vehicle, validChain, 'USD', [], NOW);
+    expect(va.litersPer100Km).toBe(8);
+    expect(va.fuelSpentMinor).toBe(8_000);
+    expect(va.maintenanceSpentMinor).toBe(6_000);
+    expect(va.totalSpentMinor).toBe(14_000);
+    expect(va.totalLiters).toBe(80);
+    expect(va.averageFuelPricePerLiterMinor).toBe(100);
+    expect(va.costPerKmMinor).toBe(14); // 14,000 / (41,000 - 40,000)
+  });
+});

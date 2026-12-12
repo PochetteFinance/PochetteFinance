@@ -1,0 +1,183 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+
+declare const require: ((id: string) => unknown) | undefined;
+
+export interface SupabaseAuthResult {
+  ok: boolean;
+  email?: string | null;
+  needsEmailConfirmation?: boolean;
+  error?: string;
+}
+
+export interface SupabaseUserInfo {
+  id: string;
+  email: string | null;
+}
+
+function getSupabaseEnv(): { url: string; anonKey: string } {
+  const url = (process.env.EXPO_PUBLIC_SUPABASE_URL ?? '').trim();
+  const anonKey = (process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '').trim();
+  return { url, anonKey };
+}
+
+export function isSupabaseConfigured(): boolean {
+  const { url, anonKey } = getSupabaseEnv();
+  return /^https?:\/\/.+/.test(url) && anonKey.length > 10;
+}
+
+let cachedClient: SupabaseClient | null = null;
+let cachedConfigKey = '';
+
+function getAuthStorageAdapter():
+  | {
+      getItem: (key: string) => Promise<string | null>;
+      setItem: (key: string, value: string) => Promise<void>;
+      removeItem: (key: string) => Promise<void>;
+    }
+  | undefined {
+  if (typeof navigator !== 'undefined' && navigator.product === 'ReactNative' && typeof require === 'function') {
+    try {
+      const mod = require('@react-native-async-storage/async-storage') as {
+        default: {
+          getItem: (k: string) => Promise<string | null>;
+          setItem: (k: string, v: string) => Promise<void>;
+          removeItem: (k: string) => Promise<void>;
+        };
+      };
+      const AsyncStorage = mod.default;
+      return {
+        getItem: (k: string) => AsyncStorage.getItem(k),
+        setItem: (k: string, v: string) => AsyncStorage.setItem(k, v),
+        removeItem: (k: string) => AsyncStorage.removeItem(k),
+      };
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+export function getSupabaseClient(): SupabaseClient | null {
+  if (!isSupabaseConfigured()) {
+    return null;
+  }
+
+  const { url, anonKey } = getSupabaseEnv();
+  const key = `${url}::${anonKey}`;
+  if (cachedClient && cachedConfigKey === key) {
+    return cachedClient;
+  }
+
+  try {
+    const storage = getAuthStorageAdapter();
+    cachedClient = createClient(url, anonKey, {
+      auth: {
+        ...(storage ? { storage } : {}),
+        autoRefreshToken: true,
+        persistSession: true,
+        detectSessionInUrl: false,
+      },
+    });
+    cachedConfigKey = key;
+    return cachedClient;
+  } catch {
+    return null;
+  }
+}
+
+export async function getSupabaseUser(): Promise<SupabaseUserInfo | null> {
+  const client = getSupabaseClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client.auth.getUser();
+    if (error || !data.user) return null;
+    return {
+      id: data.user.id,
+      email: data.user.email ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function signInWithSupabase(
+  email: string,
+  password: string,
+): Promise<SupabaseAuthResult> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: 'Cloud Sync is not configured. Add Supabase URL and anon key to enable sync.',
+    };
+  }
+
+  try {
+    const { data, error } = await client.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    return {
+      ok: true,
+      email: data.user?.email ?? email.trim(),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to sign in.',
+    };
+  }
+}
+
+export async function signUpWithSupabase(
+  email: string,
+  password: string,
+): Promise<SupabaseAuthResult> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: 'Cloud Sync is not configured. Add Supabase URL and anon key to enable sync.',
+    };
+  }
+
+  try {
+    const { data, error } = await client.auth.signUp({
+      email: email.trim(),
+      password,
+    });
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    return {
+      ok: true,
+      email: data.user?.email ?? email.trim(),
+      needsEmailConfirmation: !data.session,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to create account.',
+    };
+  }
+}
+
+export async function signOutSupabase(): Promise<{ ok: boolean; error?: string }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return { ok: true };
+  }
+  try {
+    const { error } = await client.auth.signOut();
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to sign out.',
+    };
+  }
+}

@@ -1,0 +1,1639 @@
+import { create } from 'zustand';
+import type {
+  Account,
+  AccountCardStyle,
+  AccountType,
+  AppSettings,
+  Budget,
+  Category,
+  ExchangeRate,
+  GoalContribution,
+  RecurringOccurrence,
+  RecurringRule,
+  SavingsGoal,
+  SyncEntityType,
+  SyncOutboxItem,
+  Transaction,
+  Vehicle,
+} from '@/types/domain';
+import type {
+  CreateAccountInput,
+  CreateBudgetInput,
+  CreateCategoryInput,
+  CreateRecurringRuleInput,
+  CreateSavingsGoalInput,
+  CreateTransactionInput,
+  CreateVehicleInput,
+  FinanceStoreState,
+} from '@/types/store';
+import {
+  buildDefaultCategories,
+  buildDefaultSettings,
+  getDatabase,
+} from '@/db/database';
+import { buildDemoDataset } from '@/db/demoSeed';
+import {
+  applyBalanceDeltasToAccounts,
+  applyGoalContributionToGoal,
+  assertSafeMinorInteger,
+  buildReconciliationInput,
+  buildRestoredTransaction,
+  buildSoftDeletedTransaction,
+  buildTransactionRecord,
+  buildUpdatedTransactionRecord,
+  LedgerValidationError,
+  mergeBalanceDeltas,
+  recalculateAccountBalance,
+} from '@/db/ledger';
+import { getSupabaseUser, isSupabaseConfigured } from '@/services/sync/supabaseClient';
+import {
+  createOutboxItem,
+  runSyncCycle,
+  subscribeToNetworkReconnect,
+} from '@/services/sync/syncEngine';
+import { advanceRecurrenceDate, toDateKey } from '@/utils/date';
+import { generateId } from '@/utils/id';
+
+const UNDO_TOAST_DURATION_MS = 6_000;
+const MAX_RECENT_CATEGORIES = 8;
+
+const DEFAULT_ACCOUNT_ICONS: Record<AccountType, string> = {
+  cash: 'banknote',
+  bank: 'landmark',
+  debit: 'credit-card',
+  credit_card: 'credit-card',
+  savings: 'piggy-bank',
+  investment: 'trending-up',
+  asset: 'gem',
+  loan: 'file-text',
+  other: 'wallet',
+};
+
+const DEFAULT_ACCOUNT_STYLES: Record<AccountType, AccountCardStyle> = {
+  cash: 'obsidian',
+  bank: 'slate',
+  debit: 'porcelain',
+  credit_card: 'graphite',
+  savings: 'jade',
+  investment: 'obsidian',
+  asset: 'bronze',
+  loan: 'graphite',
+  other: 'slate',
+};
+
+let reconnectUnsubscribe: (() => void) | null = null;
+
+function sortTransactionsDesc(list: Transaction[]): Transaction[] {
+  return [...list].sort(
+    (a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.createdAt.localeCompare(a.createdAt),
+  );
+}
+
+function makeOutboxIfEnabled(
+  settings: AppSettings,
+  items: { entityType: SyncEntityType; entityId: string; operation: 'upsert' | 'delete'; payload: unknown }[],
+): SyncOutboxItem[] {
+  if (!settings.cloudSyncEnabled || settings.isDemoMode) return [];
+  const nowIso = new Date().toISOString();
+  return items.map((i) => createOutboxItem(i.entityType, i.entityId, i.operation, i.payload, nowIso));
+}
+
+function updateRecentCategories(current: string[], categoryId: string | null): string[] {
+  if (!categoryId) return current;
+  return [categoryId, ...current.filter((id) => id !== categoryId)].slice(0, MAX_RECENT_CATEGORIES);
+}
+
+export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
+  isHydrated: false,
+  isLoading: false,
+  accounts: [],
+  categories: buildDefaultCategories(),
+  transactions: [],
+  budgets: [],
+  savingsGoals: [],
+  goalContributions: [],
+  vehicles: [],
+  recurringRules: [],
+  recurringOccurrences: [],
+  exchangeRates: [],
+  settings: buildDefaultSettings(),
+  undoToast: null,
+  syncStatus: {
+    isConfigured: isSupabaseConfigured(),
+    isSyncing: false,
+    pendingCount: 0,
+    lastSyncedAt: null,
+    lastError: null,
+    userEmail: null,
+  },
+
+  // ==========================================================================
+  // Lifecycle
+  // ==========================================================================
+
+  hydrate: async () => {
+    set({ isLoading: true });
+    try {
+      const db = getDatabase();
+      await db.init();
+      const snapshot = await db.loadActiveSnapshot();
+      const configured = isSupabaseConfigured();
+      const user = configured ? await getSupabaseUser() : null;
+
+      set({
+        isHydrated: true,
+        isLoading: false,
+        accounts: snapshot.accounts,
+        categories: snapshot.categories,
+        transactions: snapshot.transactions,
+        budgets: snapshot.budgets,
+        savingsGoals: snapshot.savingsGoals,
+        goalContributions: snapshot.goalContributions,
+        vehicles: snapshot.vehicles,
+        recurringRules: snapshot.recurringRules,
+        recurringOccurrences: snapshot.recurringOccurrences,
+        exchangeRates: snapshot.exchangeRates,
+        settings: snapshot.settings,
+        syncStatus: {
+          isConfigured: configured,
+          isSyncing: false,
+          pendingCount: snapshot.syncOutbox.length,
+          lastSyncedAt: snapshot.settings.lastSyncedAt,
+          lastError: null,
+          userEmail: user?.email ?? null,
+        },
+      });
+
+      if (!reconnectUnsubscribe) {
+        reconnectUnsubscribe = subscribeToNetworkReconnect(() => {
+          const state = get();
+          if (state.settings.cloudSyncEnabled && !state.settings.isDemoMode && state.syncStatus.isConfigured) {
+            void state.triggerSync();
+          }
+        });
+      }
+    } catch {
+      set({ isHydrated: true, isLoading: false });
+    }
+  },
+
+  updateSettings: async (patch) => {
+    const prev = get().settings;
+    const next: AppSettings = buildDefaultSettings({
+      ...prev,
+      ...patch,
+      notifications: {
+        ...prev.notifications,
+        ...(patch.notifications ?? {}),
+      },
+      recentCategoryIds: patch.recentCategoryIds ?? prev.recentCategoryIds,
+    });
+    set({ settings: next });
+    await getDatabase().saveSettings(next);
+  },
+
+  completeOnboarding: async ({ baseCurrency, appearanceMode, initialAccount, initialRates }) => {
+    const db = getDatabase();
+    await db.init();
+
+    const base = baseCurrency.toUpperCase();
+    await get().updateSettings({
+      baseCurrency: base,
+      lastUsedCurrency: base,
+      appearanceMode,
+      hasCompletedOnboarding: true,
+      isDemoMode: false,
+    });
+
+    if (initialRates && initialRates.length > 0) {
+      for (const r of initialRates) {
+        if (Number.isFinite(r.rate) && r.rate > 0) {
+          await get().setExchangeRate(r.fromCurrency, r.toCurrency, r.rate, 'manual');
+        }
+      }
+    }
+
+    if (initialAccount && initialAccount.name.trim()) {
+      const acc = await get().addAccount(initialAccount);
+      await get().updateSettings({
+        lastUsedAccountId: acc.id,
+        lastUsedCurrency: acc.currencyCode,
+      });
+    }
+  },
+
+  enableDemoMode: async () => {
+    set({ isLoading: true });
+    const db = getDatabase();
+    await db.init();
+    const demo = buildDemoDataset(new Date());
+    await db.replaceAllData(demo);
+    const active = await db.loadActiveSnapshot();
+
+    set({
+      isHydrated: true,
+      isLoading: false,
+      accounts: active.accounts,
+      categories: active.categories,
+      transactions: active.transactions,
+      budgets: active.budgets,
+      savingsGoals: active.savingsGoals,
+      goalContributions: active.goalContributions,
+      vehicles: active.vehicles,
+      recurringRules: active.recurringRules,
+      recurringOccurrences: active.recurringOccurrences,
+      exchangeRates: active.exchangeRates,
+      settings: active.settings,
+      undoToast: null,
+      syncStatus: {
+        ...get().syncStatus,
+        pendingCount: 0,
+        lastError: null,
+      },
+    });
+  },
+
+  exitDemoModeAndReset: async () => {
+    set({ isLoading: true });
+    const prev = get().settings;
+    const db = getDatabase();
+    const fresh = await db.wipeAllData({
+      hasCompletedOnboarding: true,
+      isDemoMode: false,
+      baseCurrency: prev.baseCurrency,
+      appearanceMode: prev.appearanceMode,
+      accentPreset: prev.accentPreset,
+      lastUsedAccountId: null,
+      lastUsedCurrency: prev.baseCurrency,
+      recentCategoryIds: [],
+    });
+
+    set({
+      isLoading: false,
+      accounts: fresh.accounts,
+      categories: fresh.categories,
+      transactions: fresh.transactions,
+      budgets: fresh.budgets,
+      savingsGoals: fresh.savingsGoals,
+      goalContributions: fresh.goalContributions,
+      vehicles: fresh.vehicles,
+      recurringRules: fresh.recurringRules,
+      recurringOccurrences: fresh.recurringOccurrences,
+      exchangeRates: fresh.exchangeRates,
+      settings: fresh.settings,
+      undoToast: null,
+      syncStatus: {
+        ...get().syncStatus,
+        pendingCount: 0,
+        lastError: null,
+      },
+    });
+  },
+
+  wipeAllData: async () => {
+    set({ isLoading: true });
+    const db = getDatabase();
+    const fresh = await db.wipeAllData({
+      hasCompletedOnboarding: false,
+      isDemoMode: false,
+    });
+
+    set({
+      isLoading: false,
+      accounts: fresh.accounts,
+      categories: fresh.categories,
+      transactions: fresh.transactions,
+      budgets: fresh.budgets,
+      savingsGoals: fresh.savingsGoals,
+      goalContributions: fresh.goalContributions,
+      vehicles: fresh.vehicles,
+      recurringRules: fresh.recurringRules,
+      recurringOccurrences: fresh.recurringOccurrences,
+      exchangeRates: fresh.exchangeRates,
+      settings: fresh.settings,
+      undoToast: null,
+      syncStatus: {
+        ...get().syncStatus,
+        pendingCount: 0,
+        lastSyncedAt: null,
+        lastError: null,
+      },
+    });
+  },
+
+  // ==========================================================================
+  // Accounts
+  // ==========================================================================
+
+  addAccount: async (input: CreateAccountInput) => {
+    const opening = assertSafeMinorInteger(input.openingBalanceMinor, 'openingBalanceMinor');
+    const nowIso = new Date().toISOString();
+    const state = get();
+    const currencyCode = input.currencyCode.toUpperCase();
+
+    const account: Account = {
+      id: generateId(),
+      name: input.name.trim(),
+      type: input.type,
+      currencyCode,
+      openingBalanceMinor: opening,
+      currentBalanceMinor: opening,
+      creditLimitMinor: input.creditLimitMinor ?? null,
+      icon: input.icon ?? DEFAULT_ACCOUNT_ICONS[input.type],
+      cardStyle: input.cardStyle ?? DEFAULT_ACCOUNT_STYLES[input.type],
+      includeInNetWorth: input.includeInNetWorth ?? true,
+      isArchived: false,
+      sortOrder: state.accounts.length,
+      notes: input.notes?.trim() ? input.notes.trim() : null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    };
+
+    const db = getDatabase();
+    await db.upsertAccount(account);
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'accounts', entityId: account.id, operation: 'upsert', payload: account },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      accounts: [...s.accounts, account],
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+
+    return account;
+  },
+
+  updateAccount: async (id, patch) => {
+    const state = get();
+    const existing = state.accounts.find((a) => a.id === id);
+    if (!existing) throw new LedgerValidationError(`Account not found: ${id}`);
+
+    const nowIso = new Date().toISOString();
+    const openingBalanceMinor =
+      patch.openingBalanceMinor !== undefined
+        ? assertSafeMinorInteger(patch.openingBalanceMinor, 'openingBalanceMinor')
+        : existing.openingBalanceMinor;
+
+    const draft: Account = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      currencyCode: (patch.currencyCode ?? existing.currencyCode).toUpperCase(),
+      openingBalanceMinor,
+      updatedAt: nowIso,
+      version: existing.version + 1,
+    };
+
+    // If opening balance changed, preserve ledger invariant by recomputing current balance
+    if (patch.openingBalanceMinor !== undefined) {
+      draft.currentBalanceMinor = recalculateAccountBalance(draft, state.transactions);
+    }
+
+    const db = getDatabase();
+    await db.upsertAccount(draft);
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'accounts', entityId: draft.id, operation: 'upsert', payload: draft },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      accounts: s.accounts.map((a) => (a.id === id ? draft : a)),
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  archiveAccount: async (id, archived) => {
+    await get().updateAccount(id, { isArchived: archived });
+  },
+
+  reconcileAccountBalance: async (accountId, targetBalanceMinor, note) => {
+    const account = get().accounts.find((a) => a.id === accountId);
+    if (!account) throw new LedgerValidationError(`Account not found: ${accountId}`);
+    const input = buildReconciliationInput(account, targetBalanceMinor, note);
+    if (!input) return null;
+    return get().addTransaction(input);
+  },
+
+  // ==========================================================================
+  // Transactions
+  // ==========================================================================
+
+  addTransaction: async (input: CreateTransactionInput) => {
+    const state = get();
+    const nowIso = new Date().toISOString();
+
+    const { transaction, deltas } = buildTransactionRecord({
+      input,
+      accounts: state.accounts,
+      baseCurrency: state.settings.baseCurrency,
+      exchangeRates: state.exchangeRates,
+      existingTransactions: state.transactions,
+      nowIso,
+    });
+
+    const { accounts: nextAccounts, updatedAccountIds } = applyBalanceDeltasToAccounts(
+      state.accounts,
+      deltas,
+      nowIso,
+    );
+    const updatedAccounts = nextAccounts.filter((a) => updatedAccountIds.includes(a.id));
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'transactions', entityId: transaction.id, operation: 'upsert', payload: transaction },
+      ...updatedAccounts.map((a) => ({
+        entityType: 'accounts' as const,
+        entityId: a.id,
+        operation: 'upsert' as const,
+        payload: a,
+      })),
+    ]);
+
+    const db = getDatabase();
+    await db.saveTransactionWithBalances(transaction, updatedAccounts, outbox);
+
+    // Update vehicle odometer if a higher odometer reading was recorded
+    let nextVehicles = state.vehicles;
+    if (transaction.vehicleId && transaction.odometerKm != null) {
+      const vehicle = state.vehicles.find((v) => v.id === transaction.vehicleId);
+      if (vehicle && transaction.odometerKm > vehicle.currentOdometerKm) {
+        const updatedVehicle: Vehicle = {
+          ...vehicle,
+          currentOdometerKm: transaction.odometerKm,
+          updatedAt: nowIso,
+          version: vehicle.version + 1,
+        };
+        await db.upsertVehicle(updatedVehicle);
+        nextVehicles = state.vehicles.map((v) => (v.id === updatedVehicle.id ? updatedVehicle : v));
+      }
+    }
+
+    // Update smart defaults (last used account, currency, recent categories)
+    const nextSettings: AppSettings = {
+      ...state.settings,
+      lastUsedAccountId: transaction.accountId,
+      lastUsedCurrency: transaction.currencyCode,
+      recentCategoryIds: updateRecentCategories(
+        state.settings.recentCategoryIds,
+        transaction.categoryId,
+      ),
+    };
+    await db.saveSettings(nextSettings);
+
+    set((s) => ({
+      accounts: nextAccounts,
+      vehicles: nextVehicles,
+      transactions: sortTransactionsDesc([transaction, ...s.transactions]),
+      settings: nextSettings,
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+
+    return transaction;
+  },
+
+  updateTransaction: async (id, patch) => {
+    const state = get();
+    const existing = state.transactions.find((t) => t.id === id);
+    if (!existing) throw new LedgerValidationError(`Transaction not found: ${id}`);
+
+    const nowIso = new Date().toISOString();
+    const { transaction: updated, deltas } = buildUpdatedTransactionRecord({
+      existing,
+      patch,
+      accounts: state.accounts,
+      baseCurrency: state.settings.baseCurrency,
+      exchangeRates: state.exchangeRates,
+      existingTransactions: state.transactions,
+      nowIso,
+    });
+
+    const { accounts: nextAccounts, updatedAccountIds } = applyBalanceDeltasToAccounts(
+      state.accounts,
+      deltas,
+      nowIso,
+    );
+    const updatedAccounts = nextAccounts.filter((a) => updatedAccountIds.includes(a.id));
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'transactions', entityId: updated.id, operation: 'upsert', payload: updated },
+      ...updatedAccounts.map((a) => ({
+        entityType: 'accounts' as const,
+        entityId: a.id,
+        operation: 'upsert' as const,
+        payload: a,
+      })),
+    ]);
+
+    const db = getDatabase();
+    await db.saveTransactionWithBalances(updated, updatedAccounts, outbox);
+
+    set((s) => ({
+      accounts: nextAccounts,
+      transactions: sortTransactionsDesc(
+        s.transactions.map((t) => (t.id === id ? updated : t)),
+      ),
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+
+    return updated;
+  },
+
+  deleteTransaction: async (id) => {
+    const state = get();
+    const existing = state.transactions.find((t) => t.id === id);
+    if (!existing) return;
+
+    const nowIso = new Date().toISOString();
+    const { transaction: deleted, deltas } = buildSoftDeletedTransaction(existing, nowIso);
+    const { accounts: nextAccounts, updatedAccountIds } = applyBalanceDeltasToAccounts(
+      state.accounts,
+      deltas,
+      nowIso,
+    );
+    const updatedAccounts = nextAccounts.filter((a) => updatedAccountIds.includes(a.id));
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'transactions', entityId: deleted.id, operation: 'delete', payload: deleted },
+      ...updatedAccounts.map((a) => ({
+        entityType: 'accounts' as const,
+        entityId: a.id,
+        operation: 'upsert' as const,
+        payload: a,
+      })),
+    ]);
+
+    const db = getDatabase();
+    await db.saveTransactionWithBalances(deleted, updatedAccounts, outbox);
+
+    set((s) => ({
+      accounts: nextAccounts,
+      transactions: s.transactions.filter((t) => t.id !== id),
+      undoToast: {
+        transactionId: id,
+        message: `Deleted "${existing.merchant}"`,
+        expiresAt: Date.now() + UNDO_TOAST_DURATION_MS,
+      },
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  deleteTransactionsBulk: async (ids) => {
+    if (ids.length === 0) return;
+    const state = get();
+    const idSet = new Set(ids);
+    const targets = state.transactions.filter((t) => idSet.has(t.id));
+    if (targets.length === 0) return;
+
+    const nowIso = new Date().toISOString();
+    const deletedTxs: Transaction[] = [];
+    const allDeltas = [];
+
+    for (const tx of targets) {
+      const res = buildSoftDeletedTransaction(tx, nowIso);
+      deletedTxs.push(res.transaction);
+      allDeltas.push(...res.deltas);
+    }
+
+    const mergedDeltas = mergeBalanceDeltas(allDeltas);
+    const { accounts: nextAccounts, updatedAccountIds } = applyBalanceDeltasToAccounts(
+      state.accounts,
+      mergedDeltas,
+      nowIso,
+    );
+    const updatedAccounts = nextAccounts.filter((a) => updatedAccountIds.includes(a.id));
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      ...deletedTxs.map((t) => ({
+        entityType: 'transactions' as const,
+        entityId: t.id,
+        operation: 'delete' as const,
+        payload: t,
+      })),
+      ...updatedAccounts.map((a) => ({
+        entityType: 'accounts' as const,
+        entityId: a.id,
+        operation: 'upsert' as const,
+        payload: a,
+      })),
+    ]);
+
+    const db = getDatabase();
+    await db.saveTransactionsBulkWithBalances(deletedTxs, updatedAccounts, outbox);
+
+    set((s) => ({
+      accounts: nextAccounts,
+      transactions: s.transactions.filter((t) => !idSet.has(t.id)),
+      undoToast: null,
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  restoreTransaction: async (id) => {
+    const db = getDatabase();
+    const existing = await db.getTransactionById(id);
+    if (!existing || existing.deletedAt == null) return;
+
+    const state = get();
+    const nowIso = new Date().toISOString();
+    const { transaction: restored, deltas } = buildRestoredTransaction(
+      existing,
+      state.transactions,
+      nowIso,
+    );
+
+    const { accounts: nextAccounts, updatedAccountIds } = applyBalanceDeltasToAccounts(
+      state.accounts,
+      deltas,
+      nowIso,
+    );
+    const updatedAccounts = nextAccounts.filter((a) => updatedAccountIds.includes(a.id));
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'transactions', entityId: restored.id, operation: 'upsert', payload: restored },
+      ...updatedAccounts.map((a) => ({
+        entityType: 'accounts' as const,
+        entityId: a.id,
+        operation: 'upsert' as const,
+        payload: a,
+      })),
+    ]);
+
+    await db.saveTransactionWithBalances(restored, updatedAccounts, outbox);
+
+    set((s) => ({
+      accounts: nextAccounts,
+      transactions: sortTransactionsDesc([restored, ...s.transactions.filter((t) => t.id !== id)]),
+      undoToast: s.undoToast?.transactionId === id ? null : s.undoToast,
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  duplicateTransaction: async (id) => {
+    const existing = get().transactions.find((t) => t.id === id);
+    if (!existing) throw new LedgerValidationError(`Transaction not found: ${id}`);
+
+    return get().addTransaction({
+      type: existing.type,
+      amountMinor: existing.amountMinor,
+      adjustmentSign: existing.adjustmentSign,
+      currencyCode: existing.currencyCode,
+      exchangeRate: existing.exchangeRate,
+      accountId: existing.accountId,
+      toAccountId: existing.toAccountId,
+      toAmountMinor: existing.toAmountMinor,
+      toCurrencyCode: existing.toCurrencyCode,
+      categoryId: existing.categoryId,
+      subcategoryId: existing.subcategoryId,
+      merchant: existing.merchant,
+      notes: existing.notes,
+      tags: [...existing.tags],
+      occurredAt: new Date().toISOString(),
+      recurringId: null,
+      recurringOccurrenceDate: null,
+      savingsGoalId: existing.savingsGoalId,
+      vehicleId: existing.vehicleId,
+      vehicleExpenseKind: existing.vehicleExpenseKind,
+      fuelLiters: existing.fuelLiters,
+      fuelPricePerLiterMinor: existing.fuelPricePerLiterMinor,
+      odometerKm: existing.odometerKm,
+      isFullTank: existing.isFullTank,
+      isExcludedFromReports: existing.isExcludedFromReports,
+    });
+  },
+
+  dismissUndoToast: () => set({ undoToast: null }),
+
+  // ==========================================================================
+  // Categories
+  // ==========================================================================
+
+  addCategory: async (input: CreateCategoryInput) => {
+    const nowIso = new Date().toISOString();
+    const state = get();
+    const category: Category = {
+      id: generateId(),
+      name: input.name.trim(),
+      kind: input.kind,
+      icon: input.icon,
+      color: input.color,
+      parentId: input.parentId ?? null,
+      sortOrder: state.categories.length + 1,
+      isSystem: false,
+      isArchived: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    };
+
+    const db = getDatabase();
+    await db.upsertCategory(category);
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'categories', entityId: category.id, operation: 'upsert', payload: category },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      categories: [...s.categories, category],
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+
+    return category;
+  },
+
+  updateCategory: async (id, patch) => {
+    const state = get();
+    const existing = state.categories.find((c) => c.id === id);
+    if (!existing) throw new LedgerValidationError(`Category not found: ${id}`);
+
+    const updated: Category = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      updatedAt: new Date().toISOString(),
+      version: existing.version + 1,
+    };
+
+    const db = getDatabase();
+    await db.upsertCategory(updated);
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'categories', entityId: updated.id, operation: 'upsert', payload: updated },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      categories: s.categories.map((c) => (c.id === id ? updated : c)),
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  archiveCategory: async (id, archived) => {
+    await get().updateCategory(id, { isArchived: archived });
+  },
+
+  // ==========================================================================
+  // Exchange Rates
+  // ==========================================================================
+
+  setExchangeRate: async (fromCurrency, toCurrency, rate, source = 'manual') => {
+    if (!Number.isFinite(rate) || rate <= 0) {
+      throw new LedgerValidationError('Exchange rate must be a positive number.');
+    }
+    const from = fromCurrency.toUpperCase();
+    const to = toCurrency.toUpperCase();
+    const nowIso = new Date().toISOString();
+    const rateDate = toDateKey(nowIso);
+    const state = get();
+
+    // Update existing rate for same pair + same day if present, otherwise insert new historical entry
+    const existingSameDay = state.exchangeRates.find(
+      (r) =>
+        r.fromCurrency.toUpperCase() === from &&
+        r.toCurrency.toUpperCase() === to &&
+        r.rateDate === rateDate,
+    );
+
+    const record: ExchangeRate = {
+      id: existingSameDay?.id ?? generateId(),
+      fromCurrency: from,
+      toCurrency: to,
+      rate,
+      rateDate,
+      source,
+      updatedAt: nowIso,
+    };
+
+    const db = getDatabase();
+    await db.upsertExchangeRate(record);
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'exchange_rates', entityId: record.id, operation: 'upsert', payload: record },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => {
+      const rest = s.exchangeRates.filter((r) => r.id !== record.id);
+      return {
+        exchangeRates: [record, ...rest].sort((a, b) =>
+          b.rateDate !== a.rateDate
+            ? b.rateDate.localeCompare(a.rateDate)
+            : b.updatedAt.localeCompare(a.updatedAt),
+        ),
+        syncStatus: {
+          ...s.syncStatus,
+          pendingCount: s.syncStatus.pendingCount + outbox.length,
+        },
+      };
+    });
+
+    return record;
+  },
+
+  deleteExchangeRate: async (id) => {
+    const state = get();
+    const db = getDatabase();
+    await db.deleteExchangeRate(id);
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'exchange_rates', entityId: id, operation: 'delete', payload: { id } },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      exchangeRates: s.exchangeRates.filter((r) => r.id !== id),
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  // ==========================================================================
+  // Budgets
+  // ==========================================================================
+
+  addBudget: async (input: CreateBudgetInput) => {
+    const amountMinor = assertSafeMinorInteger(input.amountMinor, 'amountMinor');
+    if (amountMinor < 0) throw new LedgerValidationError('Budget amount cannot be negative.');
+    const nowIso = new Date().toISOString();
+    const state = get();
+
+    const budget: Budget = {
+      id: generateId(),
+      name: input.name.trim(),
+      categoryId: input.categoryId,
+      amountMinor,
+      currencyCode: input.currencyCode.toUpperCase(),
+      period: input.period,
+      startDate: input.startDate ?? null,
+      endDate: input.endDate ?? null,
+      rolloverEnabled: input.rolloverEnabled ?? false,
+      alertThresholdPct: input.alertThresholdPct ?? 80,
+      isActive: true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    };
+
+    const db = getDatabase();
+    await db.upsertBudget(budget);
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'budgets', entityId: budget.id, operation: 'upsert', payload: budget },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      budgets: [...s.budgets, budget],
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+
+    return budget;
+  },
+
+  updateBudget: async (id, patch) => {
+    const state = get();
+    const existing = state.budgets.find((b) => b.id === id);
+    if (!existing) throw new LedgerValidationError(`Budget not found: ${id}`);
+
+    const updated: Budget = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      updatedAt: new Date().toISOString(),
+      version: existing.version + 1,
+    };
+
+    const db = getDatabase();
+    await db.upsertBudget(updated);
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'budgets', entityId: updated.id, operation: 'upsert', payload: updated },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      budgets: s.budgets.map((b) => (b.id === id ? updated : b)),
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  deleteBudget: async (id) => {
+    const state = get();
+    const existing = state.budgets.find((b) => b.id === id);
+    if (!existing) return;
+
+    const nowIso = new Date().toISOString();
+    const deleted: Budget = {
+      ...existing,
+      deletedAt: nowIso,
+      updatedAt: nowIso,
+      version: existing.version + 1,
+    };
+
+    const db = getDatabase();
+    await db.upsertBudget(deleted);
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'budgets', entityId: deleted.id, operation: 'delete', payload: deleted },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      budgets: s.budgets.filter((b) => b.id !== id),
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  // ==========================================================================
+  // Savings Goals & Contributions
+  // ==========================================================================
+
+  addSavingsGoal: async (input: CreateSavingsGoalInput) => {
+    const targetAmountMinor = assertSafeMinorInteger(input.targetAmountMinor, 'targetAmountMinor');
+    const currentAmountMinor = assertSafeMinorInteger(
+      input.currentAmountMinor ?? 0,
+      'currentAmountMinor',
+    );
+    if (targetAmountMinor < 0 || currentAmountMinor < 0) {
+      throw new LedgerValidationError('Savings goal amounts cannot be negative.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const state = get();
+
+    const goal: SavingsGoal = {
+      id: generateId(),
+      name: input.name.trim(),
+      targetAmountMinor,
+      currentAmountMinor,
+      currencyCode: input.currencyCode.toUpperCase(),
+      targetDate: input.targetDate ?? null,
+      linkedAccountId: input.linkedAccountId ?? null,
+      icon: input.icon ?? 'target',
+      color: input.color ?? '#1F8A65',
+      isCompleted: currentAmountMinor >= targetAmountMinor && targetAmountMinor > 0,
+      isArchived: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    };
+
+    const db = getDatabase();
+    await db.upsertSavingsGoal(goal);
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'savings_goals', entityId: goal.id, operation: 'upsert', payload: goal },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      savingsGoals: [...s.savingsGoals, goal],
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+
+    return goal;
+  },
+
+  updateSavingsGoal: async (id, patch) => {
+    const state = get();
+    const existing = state.savingsGoals.find((g) => g.id === id);
+    if (!existing) throw new LedgerValidationError(`Savings goal not found: ${id}`);
+
+    const nextTarget = patch.targetAmountMinor ?? existing.targetAmountMinor;
+    const nextCurrent = patch.currentAmountMinor ?? existing.currentAmountMinor;
+
+    const updated: SavingsGoal = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      isCompleted: patch.isCompleted ?? (nextCurrent >= nextTarget && nextTarget > 0),
+      updatedAt: new Date().toISOString(),
+      version: existing.version + 1,
+    };
+
+    const db = getDatabase();
+    await db.upsertSavingsGoal(updated);
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'savings_goals', entityId: updated.id, operation: 'upsert', payload: updated },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      savingsGoals: s.savingsGoals.map((g) => (g.id === id ? updated : g)),
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  deleteSavingsGoal: async (id) => {
+    const state = get();
+    const existing = state.savingsGoals.find((g) => g.id === id);
+    if (!existing) return;
+
+    const nowIso = new Date().toISOString();
+    const deleted: SavingsGoal = {
+      ...existing,
+      deletedAt: nowIso,
+      updatedAt: nowIso,
+      version: existing.version + 1,
+    };
+
+    const db = getDatabase();
+    await db.upsertSavingsGoal(deleted);
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'savings_goals', entityId: deleted.id, operation: 'delete', payload: deleted },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      savingsGoals: s.savingsGoals.filter((g) => g.id !== id),
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  recordGoalContribution: async ({ goalId, amountMinor, accountId, note }) => {
+    const state = get();
+    const goal = state.savingsGoals.find((g) => g.id === goalId);
+    if (!goal) throw new LedgerValidationError(`Savings goal not found: ${goalId}`);
+
+    const nowIso = new Date().toISOString();
+    const updatedGoal = applyGoalContributionToGoal(goal, amountMinor, nowIso);
+
+    const contribution: GoalContribution = {
+      id: generateId(),
+      goalId: goal.id,
+      amountMinor,
+      currencyCode: goal.currencyCode,
+      accountId: accountId ?? goal.linkedAccountId ?? null,
+      note: note?.trim() ? note.trim() : null,
+      occurredAt: nowIso,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    };
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      {
+        entityType: 'savings_goals',
+        entityId: updatedGoal.id,
+        operation: 'upsert',
+        payload: updatedGoal,
+      },
+      {
+        entityType: 'goal_contributions',
+        entityId: contribution.id,
+        operation: 'upsert',
+        payload: contribution,
+      },
+    ]);
+
+    const db = getDatabase();
+    await db.saveGoalContributionWithGoal(contribution, updatedGoal, outbox);
+
+    set((s) => ({
+      savingsGoals: s.savingsGoals.map((g) => (g.id === goalId ? updatedGoal : g)),
+      goalContributions: [contribution, ...s.goalContributions],
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+
+    return contribution;
+  },
+
+  // ==========================================================================
+  // Vehicles
+  // ==========================================================================
+
+  addVehicle: async (input: CreateVehicleInput) => {
+    const nowIso = new Date().toISOString();
+    const state = get();
+
+    const vehicle: Vehicle = {
+      id: generateId(),
+      name: input.name.trim(),
+      make: input.make.trim(),
+      model: input.model.trim(),
+      year: input.year ?? null,
+      currentOdometerKm: Math.max(0, input.currentOdometerKm),
+      purchasePriceMinor: input.purchasePriceMinor ?? null,
+      currencyCode: input.currencyCode.toUpperCase(),
+      mileageUnit: input.mileageUnit ?? 'km',
+      nextServiceOdometerKm: input.nextServiceOdometerKm ?? null,
+      nextServiceDate: input.nextServiceDate ?? null,
+      nextInsuranceDate: input.nextInsuranceDate ?? null,
+      isArchived: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    };
+
+    const db = getDatabase();
+    await db.upsertVehicle(vehicle);
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'vehicles', entityId: vehicle.id, operation: 'upsert', payload: vehicle },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      vehicles: [...s.vehicles, vehicle],
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+
+    return vehicle;
+  },
+
+  updateVehicle: async (id, patch) => {
+    const state = get();
+    const existing = state.vehicles.find((v) => v.id === id);
+    if (!existing) throw new LedgerValidationError(`Vehicle not found: ${id}`);
+
+    const updated: Vehicle = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      updatedAt: new Date().toISOString(),
+      version: existing.version + 1,
+    };
+
+    const db = getDatabase();
+    await db.upsertVehicle(updated);
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'vehicles', entityId: updated.id, operation: 'upsert', payload: updated },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      vehicles: s.vehicles.map((v) => (v.id === id ? updated : v)),
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  archiveVehicle: async (id, archived) => {
+    await get().updateVehicle(id, { isArchived: archived });
+  },
+
+  // ==========================================================================
+  // Recurring Rules & Occurrences
+  // ==========================================================================
+
+  addRecurringRule: async (input: CreateRecurringRuleInput) => {
+    const amountMinor = assertSafeMinorInteger(input.amountMinor, 'amountMinor');
+    if (amountMinor <= 0) throw new LedgerValidationError('Recurring amount must be positive.');
+
+    const nowIso = new Date().toISOString();
+    const state = get();
+
+    const rule: RecurringRule = {
+      id: generateId(),
+      title: input.title.trim(),
+      type: input.type,
+      amountMinor,
+      currencyCode: input.currencyCode.toUpperCase(),
+      categoryId: input.categoryId ?? null,
+      accountId: input.accountId,
+      toAccountId: input.toAccountId ?? null,
+      frequency: input.frequency,
+      customIntervalDays: input.customIntervalDays ?? null,
+      startDate: input.startDate,
+      endDate: input.endDate ?? null,
+      nextDueDate: input.startDate,
+      reminderDaysBefore: input.reminderDaysBefore ?? 1,
+      isPaused: false,
+      isSubscription: input.isSubscription ?? false,
+      notes: input.notes?.trim() ? input.notes.trim() : null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    };
+
+    const db = getDatabase();
+    await db.upsertRecurringRule(rule);
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'recurring_rules', entityId: rule.id, operation: 'upsert', payload: rule },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      recurringRules: [...s.recurringRules, rule].sort((a, b) =>
+        a.nextDueDate.localeCompare(b.nextDueDate),
+      ),
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+
+    return rule;
+  },
+
+  updateRecurringRule: async (id, patch) => {
+    const state = get();
+    const existing = state.recurringRules.find((r) => r.id === id);
+    if (!existing) throw new LedgerValidationError(`Recurring rule not found: ${id}`);
+
+    const updated: RecurringRule = {
+      ...existing,
+      ...patch,
+      id: existing.id,
+      updatedAt: new Date().toISOString(),
+      version: existing.version + 1,
+    };
+
+    const db = getDatabase();
+    await db.upsertRecurringRule(updated);
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'recurring_rules', entityId: updated.id, operation: 'upsert', payload: updated },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      recurringRules: s.recurringRules
+        .map((r) => (r.id === id ? updated : r))
+        .sort((a, b) => a.nextDueDate.localeCompare(b.nextDueDate)),
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  deleteRecurringRule: async (id) => {
+    const state = get();
+    const existing = state.recurringRules.find((r) => r.id === id);
+    if (!existing) return;
+
+    const nowIso = new Date().toISOString();
+    const deleted: RecurringRule = {
+      ...existing,
+      deletedAt: nowIso,
+      updatedAt: nowIso,
+      version: existing.version + 1,
+    };
+
+    const db = getDatabase();
+    await db.upsertRecurringRule(deleted);
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'recurring_rules', entityId: deleted.id, operation: 'delete', payload: deleted },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      recurringRules: s.recurringRules.filter((r) => r.id !== id),
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  confirmRecurringOccurrence: async (ruleId, dueDate, overrideAmountMinor) => {
+    const state = get();
+    const rule = state.recurringRules.find((r) => r.id === ruleId);
+    if (!rule) throw new LedgerValidationError(`Recurring rule not found: ${ruleId}`);
+
+    const nowIso = new Date().toISOString();
+    const amountMinor = overrideAmountMinor ?? rule.amountMinor;
+
+    const { transaction, deltas } = buildTransactionRecord({
+      input: {
+        type: rule.type,
+        amountMinor,
+        currencyCode: rule.currencyCode,
+        accountId: rule.accountId,
+        toAccountId: rule.toAccountId,
+        categoryId: rule.categoryId,
+        merchant: rule.title,
+        notes: rule.notes,
+        tags: rule.isSubscription ? ['subscription', 'recurring'] : ['recurring'],
+        occurredAt: nowIso,
+        recurringId: rule.id,
+        recurringOccurrenceDate: dueDate,
+      },
+      accounts: state.accounts,
+      baseCurrency: state.settings.baseCurrency,
+      exchangeRates: state.exchangeRates,
+      existingTransactions: state.transactions,
+      nowIso,
+    });
+
+    const { accounts: nextAccounts, updatedAccountIds } = applyBalanceDeltasToAccounts(
+      state.accounts,
+      deltas,
+      nowIso,
+    );
+    const updatedAccounts = nextAccounts.filter((a) => updatedAccountIds.includes(a.id));
+
+    const nextDue =
+      dueDate >= rule.nextDueDate
+        ? advanceRecurrenceDate(dueDate, rule.frequency, rule.customIntervalDays)
+        : rule.nextDueDate;
+
+    const updatedRule: RecurringRule = {
+      ...rule,
+      nextDueDate: nextDue,
+      updatedAt: nowIso,
+      version: rule.version + 1,
+    };
+
+    const occurrence: RecurringOccurrence = {
+      id: generateId(),
+      recurringId: rule.id,
+      dueDate,
+      status: 'confirmed',
+      rescheduledTo: null,
+      transactionId: transaction.id,
+      createdAt: nowIso,
+    };
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      {
+        entityType: 'recurring_rules',
+        entityId: updatedRule.id,
+        operation: 'upsert',
+        payload: updatedRule,
+      },
+      {
+        entityType: 'transactions',
+        entityId: transaction.id,
+        operation: 'upsert',
+        payload: transaction,
+      },
+      {
+        entityType: 'recurring_occurrences',
+        entityId: occurrence.id,
+        operation: 'upsert',
+        payload: occurrence,
+      },
+      ...updatedAccounts.map((a) => ({
+        entityType: 'accounts' as const,
+        entityId: a.id,
+        operation: 'upsert' as const,
+        payload: a,
+      })),
+    ]);
+
+    const db = getDatabase();
+    await db.confirmRecurringWithTransaction({
+      rule: updatedRule,
+      occurrence,
+      transaction,
+      updatedAccounts,
+      outboxItems: outbox,
+    });
+
+    set((s) => ({
+      accounts: nextAccounts,
+      transactions: sortTransactionsDesc([transaction, ...s.transactions]),
+      recurringRules: s.recurringRules
+        .map((r) => (r.id === ruleId ? updatedRule : r))
+        .sort((a, b) => a.nextDueDate.localeCompare(b.nextDueDate)),
+      recurringOccurrences: [
+        occurrence,
+        ...s.recurringOccurrences.filter(
+          (o) => !(o.recurringId === ruleId && o.dueDate === dueDate),
+        ),
+      ],
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+
+    return transaction;
+  },
+
+  skipRecurringOccurrence: async (ruleId, dueDate) => {
+    const state = get();
+    const rule = state.recurringRules.find((r) => r.id === ruleId);
+    if (!rule) throw new LedgerValidationError(`Recurring rule not found: ${ruleId}`);
+
+    const nowIso = new Date().toISOString();
+    const occurrence: RecurringOccurrence = {
+      id: generateId(),
+      recurringId: rule.id,
+      dueDate,
+      status: 'skipped',
+      rescheduledTo: null,
+      transactionId: null,
+      createdAt: nowIso,
+    };
+
+    const nextDue =
+      dueDate >= rule.nextDueDate
+        ? advanceRecurrenceDate(dueDate, rule.frequency, rule.customIntervalDays)
+        : rule.nextDueDate;
+
+    const updatedRule: RecurringRule = {
+      ...rule,
+      nextDueDate: nextDue,
+      updatedAt: nowIso,
+      version: rule.version + 1,
+    };
+
+    const db = getDatabase();
+    await db.upsertRecurringRule(updatedRule);
+    await db.upsertRecurringOccurrence(occurrence);
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      {
+        entityType: 'recurring_rules',
+        entityId: updatedRule.id,
+        operation: 'upsert',
+        payload: updatedRule,
+      },
+      {
+        entityType: 'recurring_occurrences',
+        entityId: occurrence.id,
+        operation: 'upsert',
+        payload: occurrence,
+      },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      recurringRules: s.recurringRules
+        .map((r) => (r.id === ruleId ? updatedRule : r))
+        .sort((a, b) => a.nextDueDate.localeCompare(b.nextDueDate)),
+      recurringOccurrences: [
+        occurrence,
+        ...s.recurringOccurrences.filter(
+          (o) => !(o.recurringId === ruleId && o.dueDate === dueDate),
+        ),
+      ],
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  rescheduleRecurringOccurrence: async (ruleId, dueDate, newDueDate) => {
+    const state = get();
+    const rule = state.recurringRules.find((r) => r.id === ruleId);
+    if (!rule) throw new LedgerValidationError(`Recurring rule not found: ${ruleId}`);
+
+    const nowIso = new Date().toISOString();
+    const occurrence: RecurringOccurrence = {
+      id: generateId(),
+      recurringId: rule.id,
+      dueDate,
+      status: 'rescheduled',
+      rescheduledTo: newDueDate,
+      transactionId: null,
+      createdAt: nowIso,
+    };
+
+    const updatedRule: RecurringRule = {
+      ...rule,
+      nextDueDate: newDueDate,
+      updatedAt: nowIso,
+      version: rule.version + 1,
+    };
+
+    const db = getDatabase();
+    await db.upsertRecurringRule(updatedRule);
+    await db.upsertRecurringOccurrence(occurrence);
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      {
+        entityType: 'recurring_rules',
+        entityId: updatedRule.id,
+        operation: 'upsert',
+        payload: updatedRule,
+      },
+      {
+        entityType: 'recurring_occurrences',
+        entityId: occurrence.id,
+        operation: 'upsert',
+        payload: occurrence,
+      },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    set((s) => ({
+      recurringRules: s.recurringRules
+        .map((r) => (r.id === ruleId ? updatedRule : r))
+        .sort((a, b) => a.nextDueDate.localeCompare(b.nextDueDate)),
+      recurringOccurrences: [
+        occurrence,
+        ...s.recurringOccurrences.filter(
+          (o) => !(o.recurringId === ruleId && o.dueDate === dueDate),
+        ),
+      ],
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  // ==========================================================================
+  // Sync
+  // ==========================================================================
+
+  triggerSync: async () => {
+    const state = get();
+    if (state.syncStatus.isSyncing) return;
+
+    set((s) => ({
+      syncStatus: {
+        ...s.syncStatus,
+        isSyncing: true,
+        lastError: null,
+      },
+    }));
+
+    const db = getDatabase();
+    const result = await runSyncCycle({
+      db,
+      lastSyncedAt: state.settings.lastSyncedAt,
+    });
+
+    if (result.pulled > 0) {
+      const refreshed = await db.loadActiveSnapshot();
+      set({
+        accounts: refreshed.accounts,
+        categories: refreshed.categories,
+        transactions: refreshed.transactions,
+        budgets: refreshed.budgets,
+        savingsGoals: refreshed.savingsGoals,
+        goalContributions: refreshed.goalContributions,
+        vehicles: refreshed.vehicles,
+        recurringRules: refreshed.recurringRules,
+        recurringOccurrences: refreshed.recurringOccurrences,
+        exchangeRates: refreshed.exchangeRates,
+      });
+    }
+
+    if (result.syncedAt && result.syncedAt !== state.settings.lastSyncedAt) {
+      await get().updateSettings({ lastSyncedAt: result.syncedAt });
+    }
+
+    set((s) => ({
+      syncStatus: {
+        isConfigured: result.isConfigured,
+        isSyncing: false,
+        pendingCount: result.pendingCount,
+        lastSyncedAt: result.syncedAt ?? s.syncStatus.lastSyncedAt,
+        lastError: result.error,
+        userEmail: result.userEmail ?? s.syncStatus.userEmail,
+      },
+    }));
+  },
+}));
