@@ -1,3 +1,4 @@
+import { dockClearance } from '@/components/ui/dockGeometry';
 import React, { useMemo, useState } from 'react';
 import {
   Pressable,
@@ -8,7 +9,7 @@ import {
 import { SpendingPatterns } from '@/components/charts/SpendingPatterns';
 import { AssistantMark } from '@/components/AssistantMark';
 import { Text } from '@/components/Typography';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   AlertTriangle,
@@ -56,6 +57,7 @@ interface DrilldownState {
 }
 
 export default function InsightsScreen() {
+  const bottomInset = useSafeAreaInsets().bottom;
   const { colors } = useTheme();
   const router = useRouter();
 
@@ -247,7 +249,7 @@ export default function InsightsScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: dockClearance(bottomInset) }]}
         showsVerticalScrollIndicator={false}
       >
         {/* Top Header */}
@@ -661,7 +663,6 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: SPACING.md,
     paddingTop: SPACING.sm,
-    paddingBottom: 128,
     gap: SPACING.md,
   },
   headerRow: {

@@ -1,3 +1,4 @@
+import { dockClearance } from '@/components/ui/dockGeometry';
 import React, { useState } from 'react';
 import {
   Modal,
@@ -7,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   Bell,
@@ -40,6 +41,7 @@ interface HubRowItem {
 }
 
 export default function MoreHubScreen() {
+  const bottomInset = useSafeAreaInsets().bottom;
   const { colors, isDark } = useTheme();
   const router = useRouter();
   const settings = useFinanceStore((s) => s.settings);
@@ -135,7 +137,7 @@ export default function MoreHubScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: dockClearance(bottomInset) }]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
@@ -244,7 +246,6 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: SPACING.md,
     paddingTop: SPACING.sm,
-    paddingBottom: 128,
   },
   header: {
     marginBottom: SPACING.lg,

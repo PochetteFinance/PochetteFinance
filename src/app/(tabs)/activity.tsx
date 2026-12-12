@@ -1,3 +1,5 @@
+import { dockClearance } from '@/components/ui/dockGeometry';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
@@ -61,6 +63,7 @@ const SORT_OPTIONS: readonly { value: SortOrder; label: string }[] = [
 ];
 
 export default function ActivityScreen() {
+  const bottomInset = useSafeAreaInsets().bottom;
   const { colors } = useTheme();
   const transactions = useFinanceStore((s) => s.transactions);
   const accounts = useFinanceStore((s) => s.accounts);
@@ -568,7 +571,7 @@ export default function ActivityScreen() {
         renderItem={renderItem}
         renderSectionHeader={renderSectionHeader}
         stickySectionHeadersEnabled={false}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { paddingBottom: dockClearance(bottomInset) }]}
         showsVerticalScrollIndicator={false}
         initialNumToRender={20}
         maxToRenderPerBatch={20}
@@ -921,7 +924,6 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: SPACING.md,
-    paddingBottom: 124,
   },
   sectionHeader: {
     flexDirection: 'row',

@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { AccessibilityInfo, ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -124,7 +124,20 @@ export default function RootLayout() {
   const hydrate = useFinanceStore((s) => s.hydrate);
   const appearanceMode = useFinanceStore((s) => s.settings.appearanceMode);
   const accentPreset = useFinanceStore((s) => s.settings.accentPreset);
-  const systemReducedMotion = useReducedMotion();
+  const initialMotion = useReducedMotion();
+  const [systemReducedMotion, setSystemReducedMotion] = useState(initialMotion);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.matchMedia) {
+      const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const update = () => setSystemReducedMotion(media.matches);
+      update();
+      media.addEventListener('change', update);
+      return () => media.removeEventListener('change', update);
+    }
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setSystemReducedMotion);
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     hydrate().catch(() => {});

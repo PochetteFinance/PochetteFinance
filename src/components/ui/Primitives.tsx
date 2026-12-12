@@ -1,3 +1,4 @@
+import { dockClearance } from './dockGeometry';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -22,7 +23,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY, getElevation } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
@@ -58,7 +59,8 @@ export function ScreenContainer({
   padded = true,
 }: ScreenContainerProps) {
   const { colors } = useTheme();
-  const bottomPad = hasTabBar ? 120 : 32;
+  const insets = useSafeAreaInsets();
+  const bottomPad = hasTabBar ? dockClearance(insets.bottom) : 32;
 
   const inner = scroll ? (
     <ScrollView
