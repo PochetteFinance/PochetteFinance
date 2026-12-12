@@ -1,0 +1,204 @@
+import type { DatePeriodPreset, DateRange, RecurrenceFrequency } from '@/types/domain';
+
+export function toDateKey(date: Date | string): string {
+  const d = typeof date === 'string' ? new Date(date) : date;
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function startOfDayIso(date: Date): string {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
+  return d.toISOString();
+}
+
+export function endOfDayIso(date: Date): string {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
+  return d.toISOString();
+}
+
+export function getPeriodRange(
+  preset: DatePeriodPreset,
+  offset = 0,
+  customStart?: Date,
+  customEnd?: Date,
+  referenceDate = new Date(),
+): DateRange {
+  const ref = new Date(referenceDate);
+
+  if (preset === 'custom' && customStart && customEnd) {
+    return {
+      startIso: startOfDayIso(customStart),
+      endIso: endOfDayIso(customEnd),
+      label: `${formatShortDate(customStart)} – ${formatShortDate(customEnd)}`,
+      preset: 'custom',
+    };
+  }
+
+  if (preset === 'week') {
+    const day = ref.getDay(); // 0 = Sun, 1 = Mon
+    const diffToMon = (day + 6) % 7;
+    const start = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() - diffToMon + offset * 7);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+    const label =
+      offset === 0
+        ? 'This Week'
+        : offset === -1
+          ? 'Last Week'
+          : `${formatShortDate(start)} – ${formatShortDate(end)}`;
+    return { startIso: startOfDayIso(start), endIso: endOfDayIso(end), label, preset: 'week' };
+  }
+
+  if (preset === 'quarter') {
+    const currentQ = Math.floor(ref.getMonth() / 3);
+    const targetQTotal = ref.getFullYear() * 4 + currentQ + offset;
+    const year = Math.floor(targetQTotal / 4);
+    const q = ((targetQTotal % 4) + 4) % 4;
+    const start = new Date(year, q * 3, 1);
+    const end = new Date(year, q * 3 + 3, 0);
+    return {
+      startIso: startOfDayIso(start),
+      endIso: endOfDayIso(end),
+      label: `Q${q + 1} ${year}`,
+      preset: 'quarter',
+    };
+  }
+
+  if (preset === 'year') {
+    const year = ref.getFullYear() + offset;
+    const start = new Date(year, 0, 1);
+    const end = new Date(year, 11, 31);
+    return {
+      startIso: startOfDayIso(start),
+      endIso: endOfDayIso(end),
+      label: String(year),
+      preset: 'year',
+    };
+  }
+
+  // Default: month
+  const start = new Date(ref.getFullYear(), ref.getMonth() + offset, 1);
+  const end = new Date(start.getFullYear(), start.getMonth() + 1, 0);
+  const label = start.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  return { startIso: startOfDayIso(start), endIso: endOfDayIso(end), label, preset: 'month' };
+}
+
+export function getPreviousPeriodRange(range: DateRange): DateRange {
+  const start = new Date(range.startIso);
+  const end = new Date(range.endIso);
+
+  if (range.preset === 'month') {
+    const prevStart = new Date(start.getFullYear(), start.getMonth() - 1, 1);
+    const prevEnd = new Date(prevStart.getFullYear(), prevStart.getMonth() + 1, 0);
+    return {
+      startIso: startOfDayIso(prevStart),
+      endIso: endOfDayIso(prevEnd),
+      label: prevStart.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+      preset: 'month',
+    };
+  }
+
+  if (range.preset === 'year') {
+    const prevYear = start.getFullYear() - 1;
+    return {
+      startIso: startOfDayIso(new Date(prevYear, 0, 1)),
+      endIso: endOfDayIso(new Date(prevYear, 11, 31)),
+      label: String(prevYear),
+      preset: 'year',
+    };
+  }
+
+  const durationMs = end.getTime() - start.getTime() + 1;
+  const prevEnd = new Date(start.getTime() - 1);
+  const prevStart = new Date(prevEnd.getTime() - durationMs + 1);
+  return {
+    startIso: prevStart.toISOString(),
+    endIso: prevEnd.toISOString(),
+    label: `${formatShortDate(prevStart)} – ${formatShortDate(prevEnd)}`,
+    preset: range.preset,
+  };
+}
+
+export function formatShortDate(date: Date | string): string {
+  const d = typeof date === 'string' ? new Date(date) : date;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+export function formatFullDate(date: Date | string): string {
+  const d = typeof date === 'string' ? new Date(date) : date;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+export function formatTime(date: Date | string): string {
+  const d = typeof date === 'string' ? new Date(date) : date;
+  return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
+export function formatRelativeDayHeader(dateKey: string, now = new Date()): string {
+  const todayKey = toDateKey(now);
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const yesterdayKey = toDateKey(yesterday);
+  if (dateKey === todayKey) return 'Today';
+  if (dateKey === yesterdayKey) return 'Yesterday';
+
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const date = new Date(y, (m ?? 1) - 1, d ?? 1);
+  const sameYear = y === now.getFullYear();
+  return date.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
+}
+
+export function advanceRecurrenceDate(
+  dateKey: string,
+  frequency: RecurrenceFrequency,
+  customIntervalDays?: number | null,
+): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const date = new Date(y, (m ?? 1) - 1, d ?? 1);
+
+  switch (frequency) {
+    case 'weekly':
+      date.setDate(date.getDate() + 7);
+      break;
+    case 'biweekly':
+      date.setDate(date.getDate() + 14);
+      break;
+    case 'monthly': {
+      const targetMonth = date.getMonth() + 1;
+      const targetDay = d ?? 1;
+      const next = new Date(date.getFullYear(), targetMonth, 1);
+      const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
+      next.setDate(Math.min(targetDay, lastDay));
+      return toDateKey(next);
+    }
+    case 'quarterly': {
+      const targetMonth = date.getMonth() + 3;
+      const targetDay = d ?? 1;
+      const next = new Date(date.getFullYear(), targetMonth, 1);
+      const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
+      next.setDate(Math.min(targetDay, lastDay));
+      return toDateKey(next);
+    }
+    case 'yearly': {
+      const next = new Date(date.getFullYear() + 1, (m ?? 1) - 1, 1);
+      const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
+      next.setDate(Math.min(d ?? 1, lastDay));
+      return toDateKey(next);
+    }
+    case 'custom_days':
+      date.setDate(date.getDate() + Math.max(1, customIntervalDays ?? 30));
+      break;
+  }
+
+  return toDateKey(date);
+}
+
+export function daysBetween(startIso: string, endIso: string): number {
+  const ms = new Date(endIso).getTime() - new Date(startIso).getTime();
+  return Math.max(1, Math.round(ms / (1000 * 60 * 60 * 24)));
+}

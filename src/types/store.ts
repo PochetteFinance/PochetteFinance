@@ -1,0 +1,224 @@
+import type {
+  Account,
+  AccountCardStyle,
+  AccountType,
+  AppSettings,
+  Budget,
+  BudgetPeriod,
+  Category,
+  CategoryKind,
+  ExchangeRate,
+  GoalContribution,
+  RecurrenceFrequency,
+  RecurringOccurrence,
+  RecurringRule,
+  SavingsGoal,
+  Transaction,
+  TransactionType,
+  Vehicle,
+  VehicleExpenseKind,
+} from './domain';
+
+export interface CreateAccountInput {
+  name: string;
+  type: AccountType;
+  currencyCode: string;
+  openingBalanceMinor: number;
+  creditLimitMinor?: number | null;
+  icon?: string;
+  cardStyle?: AccountCardStyle;
+  includeInNetWorth?: boolean;
+  notes?: string | null;
+}
+
+export interface CreateTransactionInput {
+  type: TransactionType;
+  amountMinor: number;
+  adjustmentSign?: 1 | -1 | null;
+  currencyCode: string;
+  exchangeRate?: number | null;
+  accountId: string;
+  toAccountId?: string | null;
+  toAmountMinor?: number | null;
+  toCurrencyCode?: string | null;
+  categoryId?: string | null;
+  subcategoryId?: string | null;
+  merchant: string;
+  notes?: string | null;
+  tags?: string[];
+  occurredAt?: string;
+  recurringId?: string | null;
+  recurringOccurrenceDate?: string | null;
+  savingsGoalId?: string | null;
+  vehicleId?: string | null;
+  vehicleExpenseKind?: VehicleExpenseKind | null;
+  fuelLiters?: number | null;
+  fuelPricePerLiterMinor?: number | null;
+  odometerKm?: number | null;
+  isFullTank?: boolean | null;
+  isExcludedFromReports?: boolean;
+}
+
+export interface CreateCategoryInput {
+  name: string;
+  kind: CategoryKind;
+  icon: string;
+  color: string;
+  parentId?: string | null;
+}
+
+export interface CreateBudgetInput {
+  name: string;
+  categoryId: string | null;
+  amountMinor: number;
+  currencyCode: string;
+  period: BudgetPeriod;
+  startDate?: string | null;
+  endDate?: string | null;
+  rolloverEnabled?: boolean;
+  alertThresholdPct?: number;
+}
+
+export interface CreateSavingsGoalInput {
+  name: string;
+  targetAmountMinor: number;
+  currentAmountMinor?: number;
+  currencyCode: string;
+  targetDate?: string | null;
+  linkedAccountId?: string | null;
+  icon?: string;
+  color?: string;
+}
+
+export interface CreateVehicleInput {
+  name: string;
+  make: string;
+  model: string;
+  year?: number | null;
+  currentOdometerKm: number;
+  purchasePriceMinor?: number | null;
+  currencyCode: string;
+  mileageUnit?: 'km' | 'mi';
+  nextServiceOdometerKm?: number | null;
+  nextServiceDate?: string | null;
+  nextInsuranceDate?: string | null;
+}
+
+export interface CreateRecurringRuleInput {
+  title: string;
+  type: 'expense' | 'income' | 'transfer';
+  amountMinor: number;
+  currencyCode: string;
+  categoryId?: string | null;
+  accountId: string;
+  toAccountId?: string | null;
+  frequency: RecurrenceFrequency;
+  customIntervalDays?: number | null;
+  startDate: string;
+  endDate?: string | null;
+  reminderDaysBefore?: number;
+  isSubscription?: boolean;
+  notes?: string | null;
+}
+
+export interface UndoToastState {
+  transactionId: string;
+  message: string;
+  expiresAt: number;
+}
+
+export interface SyncStatusState {
+  isConfigured: boolean;
+  isSyncing: boolean;
+  pendingCount: number;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+  userEmail: string | null;
+}
+
+export interface FinanceStoreState {
+  isHydrated: boolean;
+  isLoading: boolean;
+  accounts: Account[];
+  categories: Category[];
+  transactions: Transaction[];
+  budgets: Budget[];
+  savingsGoals: SavingsGoal[];
+  goalContributions: GoalContribution[];
+  vehicles: Vehicle[];
+  recurringRules: RecurringRule[];
+  recurringOccurrences: RecurringOccurrence[];
+  exchangeRates: ExchangeRate[];
+  settings: AppSettings;
+  undoToast: UndoToastState | null;
+  syncStatus: SyncStatusState;
+
+  // Lifecycle
+  hydrate: () => Promise<void>;
+  updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  completeOnboarding: (params: {
+    baseCurrency: string;
+    appearanceMode: AppSettings['appearanceMode'];
+    initialAccount?: CreateAccountInput | null;
+    initialRates?: { fromCurrency: string; toCurrency: string; rate: number }[];
+  }) => Promise<void>;
+  enableDemoMode: () => Promise<void>;
+  exitDemoModeAndReset: () => Promise<void>;
+  wipeAllData: () => Promise<void>;
+
+  // Accounts
+  addAccount: (input: CreateAccountInput) => Promise<Account>;
+  updateAccount: (id: string, patch: Partial<Account>) => Promise<void>;
+  archiveAccount: (id: string, archived: boolean) => Promise<void>;
+  reconcileAccountBalance: (accountId: string, targetBalanceMinor: number, note?: string) => Promise<Transaction | null>;
+
+  // Transactions
+  addTransaction: (input: CreateTransactionInput) => Promise<Transaction>;
+  updateTransaction: (id: string, patch: Partial<CreateTransactionInput>) => Promise<Transaction>;
+  deleteTransaction: (id: string) => Promise<void>;
+  deleteTransactionsBulk: (ids: string[]) => Promise<void>;
+  restoreTransaction: (id: string) => Promise<void>;
+  duplicateTransaction: (id: string) => Promise<Transaction>;
+  dismissUndoToast: () => void;
+
+  // Categories
+  addCategory: (input: CreateCategoryInput) => Promise<Category>;
+  updateCategory: (id: string, patch: Partial<Category>) => Promise<void>;
+  archiveCategory: (id: string, archived: boolean) => Promise<void>;
+
+  // Exchange rates
+  setExchangeRate: (fromCurrency: string, toCurrency: string, rate: number, source?: 'manual' | 'online') => Promise<ExchangeRate>;
+  deleteExchangeRate: (id: string) => Promise<void>;
+
+  // Budgets
+  addBudget: (input: CreateBudgetInput) => Promise<Budget>;
+  updateBudget: (id: string, patch: Partial<Budget>) => Promise<void>;
+  deleteBudget: (id: string) => Promise<void>;
+
+  // Savings Goals
+  addSavingsGoal: (input: CreateSavingsGoalInput) => Promise<SavingsGoal>;
+  updateSavingsGoal: (id: string, patch: Partial<SavingsGoal>) => Promise<void>;
+  deleteSavingsGoal: (id: string) => Promise<void>;
+  recordGoalContribution: (params: {
+    goalId: string;
+    amountMinor: number; // positive contribute, negative withdraw
+    accountId?: string | null;
+    note?: string | null;
+  }) => Promise<GoalContribution>;
+
+  // Vehicles
+  addVehicle: (input: CreateVehicleInput) => Promise<Vehicle>;
+  updateVehicle: (id: string, patch: Partial<Vehicle>) => Promise<void>;
+  archiveVehicle: (id: string, archived: boolean) => Promise<void>;
+
+  // Recurring
+  addRecurringRule: (input: CreateRecurringRuleInput) => Promise<RecurringRule>;
+  updateRecurringRule: (id: string, patch: Partial<RecurringRule>) => Promise<void>;
+  deleteRecurringRule: (id: string) => Promise<void>;
+  confirmRecurringOccurrence: (ruleId: string, dueDate: string, overrideAmountMinor?: number) => Promise<Transaction>;
+  skipRecurringOccurrence: (ruleId: string, dueDate: string) => Promise<void>;
+  rescheduleRecurringOccurrence: (ruleId: string, dueDate: string, newDueDate: string) => Promise<void>;
+
+  // Sync
+  triggerSync: () => Promise<void>;
+}
