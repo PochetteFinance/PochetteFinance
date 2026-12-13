@@ -2,7 +2,11 @@
 
 Open Voice from the dashboard, Settings → Pochette Voice, or a Quick Voice home-screen widget. The widget opens the foreground app and the existing lock must be cleared before the microphone can start. Turn off **Listen on open** to start listening manually. Type a command whenever speech is unavailable.
 
+Open **More → Voice practice** or tap **Practice** in Voice to try three short lessons. Speak, type, or tap the example. The sample transactions exist only for the lesson and never appear in your ledger or sync.
+
 The guide lists commands from the same registry used by the assistant. Try an expense, a spending question, or **What can you do?** Guide examples load as editable drafts. New transactions ask for confirmation by default, and edits, deletes, transfers, and other changes require review. Internal transfers record movements between the accounts in Pochette. Recurring rules use Pochette's existing manual confirmation flow when a payment is due.
+
+For everyday commands you can use shorthand such as **Fifty bucks for fuel**, **I grabbed coffee for five bucks**, or **Cash balance please**. When Pochette asks for a detail, answer with just that detail. Newly inferred transaction commands require the Confirm button, even if automatic saving is enabled for eligible commands.
 
 ## Offline speech and privacy
 
@@ -26,3 +30,15 @@ On a Mac with Xcode, run `npx expo run:ios --device`. Enable signing for both th
 3. Use a test ledger to verify an expense preview, confirmation, and Undo. Repeat the same command immediately and check that only one transaction was posted. Test a transfer and check both account balances.
 4. Deny microphone access and check that typed commands still work. Cancel a pending edit, then switch accounts or background the app. The pending command should clear. Enable Hide Balances and verify financial replies are blocked.
 5. Verify the small and wide Android widgets and the small and medium iOS widgets in light and dark mode. Confirm they all launch the same screen.
+
+## Language evaluation
+
+Run the informal speech corpus in the Voice engine tests to verify previews, answers, and safe stops. Set `POCHETTE_VOICE_BENCHMARK=1` and run the following command to print timings, scores, and a post-GC Node heap reading.
+
+```sh
+node --expose-gc node_modules/jest/bin/jest.js __tests__/voiceEngine.test.ts --runInBand -t "informal speech corpus"
+```
+
+On the 29 synthetic examples, the previous parser returned 15 expected outcomes and the updated parser returned 29. A benchmark-only comparison using 1.5 KB of quantized character n-gram prototypes classified 19 of 29 correctly and assigned an intent to three requests marked for rejection. These cases exercise known wording improvements and safeguards. Device transcription quality, package size, and memory use require separate measurements. The minified JavaScript size increase for the changed engine modules is about 3.8 KB before compression.
+
+The upstream [quantized ONNX MiniLM artifact](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/blob/main/onnx/model_qint8_arm64.onnx) lists 23 MB before adding the tokenizer or runtime. [TensorFlow Lite Model Maker](https://www.tensorflow.org/lite/models/modify/model_maker/text_classification) documents an average word embedding classifier under 1 MB for its example. A Pochette classifier would need labeled utterances and an independent device evaluation for accuracy, abstention, and runtime size. Neither model nor a native inference runtime is included.

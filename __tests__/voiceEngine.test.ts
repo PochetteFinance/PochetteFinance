@@ -1,12 +1,53 @@
+/// <reference types="node" />
 import { jest, test, describe, expect } from '@jest/globals';
+import { performance } from 'node:perf_hooks';
 import { DEFAULT_APP_SETTINGS, DEFAULT_CATEGORIES } from '@/db/defaultCategories';
 import { buildTransactionRecord, buildUpdatedTransactionRecord, applyBalanceDeltasToAccounts } from '@/db/ledger';
 import type { CreateTransactionInput, FinanceStoreState } from '@/types/store';
 import { createSession, registry, type SessionOptions } from '@/voice/engine';
 import { currency, dateRange, matchCategory, matchNamed, money, normalize, singleDay } from '@/voice/engine/language';
 import { toDateKey } from '@/utils/date';
+import { createPracticeSession, voiceLessons } from '@/voice/practice';
 
 jest.mock('@/utils/id', () => ({ generateId: () => 'test' }));
+
+describe('voice practice', () => {
+  const clock = () => new Date('2026-12-13T12:00:00');
+
+  test('expense practice reviews, confirms and undoes a sample entry', async () => {
+    const practice = createPracticeSession('expense', () => true, clock);
+    expect(await practice.submit(voiceLessons[0].command)).toMatchObject({ kind: 'confirm', title: 'Expense' });
+    expect(await practice.confirm()).toMatchObject({ kind: 'success', canUndo: true });
+    expect(await practice.undo()).toMatchObject({ kind: 'success' });
+    expect(await practice.undo()).toMatchObject({ kind: 'error' });
+  });
+
+  test('fuel lesson asks for an amount and uses the same sample wallet', async () => {
+    const practice = createPracticeSession('detail', () => true, clock);
+    expect(await practice.submit(voiceLessons[1].command)).toMatchObject({
+      kind: 'question', message: 'How much did you spend?',
+    });
+    expect(await practice.submit(voiceLessons[1].followUp)).toMatchObject({ kind: 'confirm', title: 'Expense' });
+    expect(await practice.confirm()).toMatchObject({ kind: 'success' });
+  });
+
+  test('practice totals come from fresh sample data and allow a date follow-up', async () => {
+    const practice = createPracticeSession('spending', () => true, clock);
+    expect(await practice.submit(voiceLessons[2].command)).toMatchObject({ kind: 'answer', message: expect.stringContaining('12') });
+    expect(await practice.submit(voiceLessons[2].followUp)).toMatchObject({ kind: 'answer', message: expect.stringContaining('8') });
+    expect(await practice.submit(voiceLessons[0].command)).toMatchObject({ kind: 'error' });
+  });
+
+  test('practice restricts unrelated actions and respects access checks', async () => {
+    let allowed = true;
+    const practice = createPracticeSession('expense', () => allowed, clock);
+    expect(await practice.submit('Open settings')).toMatchObject({ kind: 'error' });
+    expect(await practice.submit('Delete my last expense')).toMatchObject({ kind: 'error' });
+    expect(await practice.submit(voiceLessons[0].command)).toMatchObject({ kind: 'confirm' });
+    allowed = false;
+    expect(await practice.confirm()).toMatchObject({ kind: 'error', message: 'Unlock Pochette to continue.' });
+  });
+});
 
 function setup() {
   let now = new Date('2026-12-13T12:00:00');
@@ -54,6 +95,138 @@ function setup() {
   return { state, session, options, preferences, approve, pass: (ms: number) => { now = new Date(+now + ms); } };
 }
 
+const naturalCommands = [
+  ['I spent $12 on groceries', 'confirm', 'Expense'],
+  ['I received $50 as salary', 'confirm', 'Income'],
+  ['Transfer $20 from bank to cash', 'confirm', 'Transfer'],
+  ['How much did I spend this month?', 'answer', 'spent'],
+  ['What bills are coming up?', 'answer', ''],
+  ['I grabbed coffee for five bucks', 'confirm', 'Expense'],
+  ['Lunch cost me twelve dollars yesterday from cash', 'confirm', 'Expense'],
+  ['Fifty bucks for fuel', 'confirm', 'Expense'],
+  ['Yesterday I spent $15 on groceries from cash', 'confirm', 'Expense'],
+  ['My paycheck came in for nine hundred dollars', 'confirm', 'Income'],
+  ['I splurged on groceries for twenty dollars', 'confirm', 'Expense'],
+  ['I filled up for forty dollars', 'confirm', 'Expense'],
+  ['I forked out 30 bucks on groceries', 'confirm', 'Expense'],
+  ['Cash balance please', 'answer', 'Cash'],
+  ['Anything due soon?', 'answer', 'payment'],
+  ['What did I pay for gas yesterday?', 'answer', 'spent'],
+  ['Could you tell me how much I spent this month?', 'answer', 'spent'],
+  ['I spent $10 from bankk on groceries', 'confirm', 'Expense'],
+  ['I spend twelve dollars on groceries', 'confirm', 'Expense'],
+  ['The weather is nice today', 'error', ''],
+  ['Do not record coffee for twelve dollars', 'error', ''],
+  ['Coffee might cost 12 dollars tomorrow', 'error', ''],
+  ['Groceries were $12 or $18', 'error', ''],
+  ['Fifty bucks', 'error', ''],
+  ['Could you transfer money at some point?', 'question', 'How much'],
+  ['Never log 20 dollars for groceries', 'error', ''],
+  ['Twenty dollars for gas or groceries', 'error', ''],
+  ['What if lunch cost me $12?', 'error', ''],
+  ['Gas cost 50 dollars and parking cost 20 dollars', 'error', ''],
+] as const;
+
+async function runNaturalCorpus() {
+  const outcomes = [];
+  for (const [command, kind, includes] of naturalCommands) {
+    const { session, preferences, state } = setup();
+    preferences.expenseAccount = 'cash';
+    preferences.incomeAccount = 'bank';
+    const start = performance.now();
+    const reply = await session.submit(command);
+    const duration = performance.now() - start;
+    const replyText = [reply.title, reply.message, ...(reply.details ?? [])].join(' ');
+    outcomes.push({ command, expected: { kind, includes }, reply, duration,
+      correct: reply.kind === kind && replyText.toLowerCase().includes(includes.toLowerCase()) && state.transactions.length === 0 });
+  }
+  return outcomes;
+}
+
+// Benchmark-only comparison. Average signed character n-gram vectors into
+// quantized intent prototypes. Use guide examples as the training set.
+function testQuantizedPrototypes() {
+  const dimensions = 256;
+  const labels = ['expense', 'income', 'transfer', 'analytics', 'balance', 'bills'];
+  function features(text: string) {
+    const vector = new Float64Array(dimensions);
+    const input = ' ' + normalize(text).replace(/\d[\d,.]*/g, '0') + ' ';
+    for (let i = 0; i < input.length - 2; i++) {
+      let hash = 2166136261;
+      for (let j = 0; j < 3; j++) hash = Math.imul(hash ^ input.charCodeAt(i + j), 16777619);
+      vector[(hash >>> 0) % dimensions] += hash < 0 ? -1 : 1;
+    }
+    const length = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0)) || 1;
+    return vector.map(value => value / length);
+  }
+  const models = labels.map(id => {
+    const examples = registry.filter(entry => entry.id === id || (id === 'expense' && entry.id === 'vehicle.expense'))
+      .flatMap(entry => entry.examples);
+    const centroid = new Float64Array(dimensions);
+    for (const example of examples) features(example).forEach((value, i) => { centroid[i] += value; });
+    const length = Math.sqrt(centroid.reduce((sum, value) => sum + value * value, 0)) || 1;
+    return Int8Array.from(centroid, value => Math.round(127 * value / length));
+  });
+  function classify(command: string) {
+    const vector = features(command);
+    const ranked = models.map((model, i) => ({
+      id: labels[i], score: vector.reduce((sum, value, index) => sum + value * model[index], 0) / 127,
+    })).sort((a, b) => b.score - a.score);
+    return ranked[0].score >= 0.30 && ranked[0].score - ranked[1].score >= 0.09 ? ranked[0].id : undefined;
+  }
+  let correct = 0;
+  let acceptedNegatives = 0;
+  for (const [command, kind, expected] of naturalCommands) {
+    const gold = kind === 'error' ? undefined : kind === 'question' ? 'transfer' : kind === 'confirm' ? expected.toLowerCase() :
+      expected === 'Cash' ? 'balance' : expected === 'spent' ? 'analytics' : 'bills';
+    const intent = classify(command);
+    if (intent === gold) correct++;
+    if (!gold && intent) acceptedNegatives++;
+  }
+  const samples: number[] = [];
+  global.gc?.();
+  const before = process.memoryUsage().heapUsed;
+  for (let i = 0; i < 50; i++) {
+    for (const [command] of naturalCommands) {
+      const start = performance.now();
+      classify(command);
+      samples.push(performance.now() - start);
+    }
+  }
+  global.gc?.();
+  return { correct, total: naturalCommands.length, acceptedNegatives, weightBytes: dimensions * models.length,
+    p95Ms: samples.sort((a, b) => a - b)[Math.floor(samples.length * 0.95)],
+    retainedHeapDeltaBytes: process.memoryUsage().heapUsed - before };
+}
+
+test('informal speech corpus reaches the expected preview, answer or safe stop', async () => {
+  if (!process.env.POCHETTE_VOICE_BENCHMARK) {
+    const outcomes = await runNaturalCorpus();
+    expect(outcomes.filter(result => !result.correct).map(({ command, expected, reply }) => ({ command, expected, reply }))).toEqual([]);
+    return;
+  }
+  const warm = await runNaturalCorpus();
+  for (let i = 0; i < 4; i++) await runNaturalCorpus();
+  global.gc?.();
+  const heapBefore = process.memoryUsage().heapUsed;
+  const durations: number[] = [];
+  for (let i = 0; i < 50; i++) {
+    for (const result of await runNaturalCorpus()) durations.push(result.duration);
+  }
+  global.gc?.();
+  durations.sort((a, b) => a - b);
+  console.info(JSON.stringify({
+    correct: warm.filter(result => result.correct).length,
+    total: warm.length,
+    failures: warm.filter(result => !result.correct).map(({ command, reply }) => ({ command, reply })),
+    p50Ms: durations[Math.floor(durations.length * 0.5)],
+    p95Ms: durations[Math.floor(durations.length * 0.95)],
+    retainedHeapDeltaBytes: process.memoryUsage().heapUsed - heapBefore,
+    timedCalls: durations.length,
+    quantizedPrototype: testQuantizedPrototypes(),
+  }));
+});
+
 describe('local language', () => {
   test.each<[string, string, number]>([
     ['twenty-five dollars', 'USD', 2500], ['one thousand five hundred bucks', 'USD', 150000],
@@ -91,6 +264,34 @@ describe('local language', () => {
 });
 
 describe('local ledger integration', () => {
+  test('inferred phrasing requires the Confirm button even with auto-save enabled', async () => {
+    const { session, preferences, state } = setup();
+    Object.assign(preferences, { expenseAccount: 'cash', autoSave: true });
+    expect(await session.submit('Fifty bucks for fuel')).toMatchObject({ kind: 'confirm', title: 'Expense' });
+    expect(await session.submit('yes')).toMatchObject({ kind: 'confirm' });
+    expect(state.transactions).toHaveLength(0);
+    expect(await session.confirm()).toMatchObject({ kind: 'success' });
+    expect(state.transactions[0]).toMatchObject({ amountMinor: 5000, accountId: 'cash', categoryId: 'cat_fuel' });
+  });
+
+  test('reordered details and a misspelled account retain the right ledger fields', async () => {
+    const { state, approve } = setup();
+    await approve('Yesterday I spent $10 from bankk on groceries');
+    expect(state.transactions[0]).toMatchObject({ amountMinor: 1000, accountId: 'bank', categoryId: 'cat_groceries' });
+    expect(toDateKey(new Date(state.transactions[0].occurredAt))).toBe('2026-12-12');
+  });
+
+  test('understands casual answers and personalized account names', async () => {
+    const { session, state } = setup();
+    state.accounts[0].name = 'Travel Cash';
+    state.accounts[1].name = 'Cash';
+    expect(await session.submit('Add a grocery expense')).toMatchObject({ kind: 'question' });
+    expect(await session.submit('It was twenty dollars')).toMatchObject({ kind: 'question' });
+    expect(await session.submit('Using my Trvael Cash wallet')).toMatchObject({ kind: 'confirm' });
+    expect(await session.confirm()).toMatchObject({ kind: 'success' });
+    expect(state.transactions[0]).toMatchObject({ amountMinor: 2000, accountId: 'cash' });
+  });
+
   test.each(['I spent 50 dollars on fuel.', 'Add a fuel expense of 50 dollars.', 'Put 50 bucks under fuel.',
     'Record 50 dollars for gas.', 'I paid 50 for fuel today.', 'Could you please log fifty dollars on gas?'])('fuel variation: %s', async text => {
     const { state, preferences, approve } = setup();

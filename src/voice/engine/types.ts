@@ -12,6 +12,7 @@ export interface SessionOptions {
   getState: () => FinanceStoreState;
   authorized: () => boolean;
   navigate: (path: string) => void;
+  allowedIntents?: ReadonlySet<string>;
   preferences: () => {
     expenseAccount?: string;
     incomeAccount?: string;

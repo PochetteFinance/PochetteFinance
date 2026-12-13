@@ -3,7 +3,7 @@ import { Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { router, type Href } from 'expo-router';
-import { ChevronDown, ChevronRight, Mic, Search, X } from 'lucide-react-native';
+import { BookOpen, ChevronDown, ChevronRight, Mic, Search, X } from 'lucide-react-native';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text, TextInput } from '@/components/Typography';
 import { Card, Divider } from '@/components/ui';
@@ -123,6 +123,11 @@ function Guide({ profile }: { profile: ReturnType<typeof useVoicePreferences> })
           <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>
             Say “Add a fuel expense”. Reply with the amount, then choose an account if asked. Check the preview before confirming. Tap Undo if offered.
           </Text>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/settings/voice-practice' as Href)}
+            style={({ pressed }) => [styles.settings, pressed && styles.pressed]}>
+            <BookOpen color={colors.accent} size={18} />
+            <Text style={[TYPOGRAPHY.headline, { color: colors.accent }]}>Start quick practice</Text>
+          </Pressable>
           <Pressable accessibilityRole="button" onPress={settings} style={({ pressed }) => [styles.settings, pressed && styles.pressed]}>
             <Mic color={colors.accent} size={18} />
             <Text style={[TYPOGRAPHY.headline, { color: colors.accent }]}>Voice settings</Text>

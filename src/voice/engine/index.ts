@@ -1,4 +1,5 @@
 import { datePattern, normalize, periodPattern } from './language';
+import { interpretPhrasing, uncertainWrite } from './intent';
 import { destinations, operations } from './operations';
 import { queries } from './queries';
 import { history, transactions } from './transactions';
@@ -7,7 +8,7 @@ import { type Context, type Definition, type Field, Missing, type Plan, type Rep
 export type { Definition, Reply, SessionOptions } from './types';
 export const registry: Definition[] = [...destinations, ...operations, ...transactions, ...queries, history];
 
-type Draft = { entry: Definition; text: string; fields: Context['fields']; question?: Field; preview?: string; manual?: boolean };
+type Draft = { entry: Definition; text: string; fields: Context['fields']; question?: Field; preview?: string; manual?: boolean; inferred?: boolean };
 const failure = (message: string): Reply => ({ kind: 'error', message });
 const expiry = 120_000;
 const duplicateWindow = 12_000;
@@ -24,10 +25,24 @@ function duplicateKey(values: unknown[]) {
 }
 
 function classify(text: string): Draft {
-  const command = text.replace(/^(?:(?:hey )?pochette |please |(?:can|could|would) you |just )+/, '').replace(/ please$/, '');
+  const command = text.replace(/^(?:(?:hey )?pochette |please |(?:can|could|would) you |just |um |uh )+/, '').replace(/ please$/, '');
   const entry = registry.find(item => item.patterns.some(pattern => pattern.test(command)));
+  if (!entry || entry.id === 'guide') {
+    const variant = interpretPhrasing(command);
+    if (variant) {
+      const allowed = variant.kind === 'query' ? ['analytics', 'balance', 'bills'] :
+        ['expense', 'vehicle.expense', 'income'];
+      const inferred = registry.find(item =>
+        allowed.includes(item.id) &&
+        item.patterns.some(pattern => pattern.test(variant.text)));
+      if (inferred) return {
+        entry: inferred, text: variant.text, fields: {},
+        inferred: true, manual: true,
+      };
+    }
+  }
   if (!entry) throw new VoiceError('Try a different command or ask “What can you do?”');
-  if (entry.confirmation !== 'never' && /\b(?:never|do not|dont|not|instead of|except|maybe|either|or|cancel|unless|ignore|test|without|if)\b/.test(command)) {
+  if (entry.confirmation !== 'never' && uncertainWrite.test(command)) {
     throw new VoiceError('Give one clear instruction or cancel.');
   }
   return { entry, text: command, fields: {} };
@@ -42,6 +57,15 @@ function correct(text: string, draft: Draft): Draft | undefined {
     datePattern.test(value) ? 'date' : /^use /.test(text) && !/\d/.test(value) ? 'account' : 'amount';
   if (![...draft.entry.optional ?? [], ...draft.entry.required].includes(field)) return;
   return { ...draft, fields: { ...draft.fields, [field]: value.replace(qualified?.[0] ?? '', '') }, manual: true, preview: undefined };
+}
+
+function followUpValue(field: Field, text: string) {
+  if (field === 'amount') return text.replace(/^(?:it (?:was|is)|that was|its|make it|(?:about|around|roughly))\s+/, '');
+  if (field === 'account' || field === 'destination') {
+    return text.replace(/^(?:use|from|using|with|in|to|into|out of)\s+/, '');
+  }
+  if (field === 'category') return text.replace(/^(?:under|for|as|category)\s+/, '');
+  return text;
 }
 
 export function createSession(options: SessionOptions) {
@@ -64,6 +88,9 @@ export function createSession(options: SessionOptions) {
 
   function guard(entry?: Definition) {
     if (!options.authorized()) throw new VoiceError('Unlock Pochette to continue.');
+    if (entry && options.allowedIntents && !options.allowedIntents.has(entry.id)) {
+      throw new VoiceError('Try the example for this lesson.');
+    }
     const state = options.getState();
     const identity = JSON.stringify([state.settings.syncOwnerId, state.syncStatus.userEmail]);
     if (!state.isHydrated || state.isLoading || owner !== undefined && owner !== identity) {
@@ -181,20 +208,24 @@ export function createSession(options: SessionOptions) {
       }
       if (action === 'confirm' || /^(?:confirm|yes|save it)$/.test(text)) {
         if (!pending?.preview) return failure('No pending change. Say the command again.');
-        if (action !== 'confirm' && pending.entry.risk !== 'low') return await runSequence(pending);
+        if (action !== 'confirm' && (pending.entry.risk !== 'low' || pending.inferred)) return await runSequence(pending);
         return await runSequence(pending, true);
       }
       const prior = pending;
       pending = undefined;
       const correction = prior && correct(text, prior);
       if (correction) return await runSequence(correction);
-      const followUp = text.replace(/^(?:and |what about |how about |for )+/, '');
+      const followUp = text.replace(/^(?:and |what about |how about |for )+/, '').replace(/ (?:then|instead)$/, '');
       if (previous && !prior && (followUp.match(periodPattern)?.[0] === followUp || followUp.match(datePattern)?.[0] === followUp)) {
         const next = previous.text.replace(periodPattern, '').replace(datePattern, '').trim() + ' ' + followUp;
         return await runSequence({ ...previous, text: next });
       }
       if (prior?.question && text && !registry.some(entry => entry.patterns.some(pattern => pattern.test(text)))) {
-        return await runSequence({ ...prior, fields: { ...prior.fields, [prior.question]: text } });
+        if (uncertainWrite.test(text) && prior.entry.confirmation !== 'never') {
+          throw new VoiceError('Give one clear detail or start a new command.');
+        }
+        const value = followUpValue(prior.question, text);
+        return await runSequence({ ...prior, fields: { ...prior.fields, [prior.question]: value } });
       }
       previous = undefined;
       remaining = [];

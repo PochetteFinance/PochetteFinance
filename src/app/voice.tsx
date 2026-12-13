@@ -4,9 +4,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
-import { router, type Href } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import {
-  ArrowUp, ArrowUpRight, BookOpen, Check, ChevronRight, CircleAlert, Pencil, Settings2, X,
+  ArrowUp, BookOpen, Check, ChevronRight, CircleAlert, Pencil, Settings2, X,
 } from 'lucide-react-native';
 import { Text, TextInput } from '@/components/Typography';
 import { Card } from '@/components/ui';
@@ -17,7 +17,11 @@ import { safeGoBack } from '@/hooks/useResponsive';
 import { RADII, TYPOGRAPHY, getElevation, useTheme } from '@/theme';
 import { useVoicePreferences } from '@/voice/preferences';
 
-const examples = ['How much did I spend this month?', 'Add a fuel expense', 'What bills are coming up?'];
+const starters = [
+  { label: 'Log an expense', command: 'Add a grocery expense' },
+  { label: 'Check spending', command: 'How much did I spend this month?' },
+  { label: 'See upcoming bills', command: 'What bills are coming up?' },
+];
 const pressed = ({ pressed }: { pressed: boolean }) => ({ opacity: pressed ? 0.62 : 1 });
 
 function Action({ label, onPress, secondary = false }: {
@@ -40,11 +44,15 @@ function Action({ label, onPress, secondary = false }: {
 
 export default function QuickVoiceScreen() {
   const profile = useVoicePreferences();
-  return <Assistant key={profile.scope} profile={profile} />;
+  const { mode } = useLocalSearchParams<{ mode?: string }>();
+  return <Assistant key={profile.scope} profile={profile} listenOnOpen={mode !== 'manual'} />;
 }
 
-function Assistant({ profile }: { profile: ReturnType<typeof useVoicePreferences> }) {
-  const voice = useQuickVoice(profile);
+function Assistant({ profile, listenOnOpen }: {
+  profile: ReturnType<typeof useVoicePreferences>;
+  listenOnOpen: boolean;
+}) {
+  const voice = useQuickVoice(profile, listenOnOpen);
   const { colors, reducedMotion, isDark } = useTheme();
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   const { reply, phase } = voice;
@@ -125,7 +133,7 @@ function Assistant({ profile }: { profile: ReturnType<typeof useVoicePreferences
                   </Pressable>
                 ) : !reply && !processing && !typedOnly && !voice.notice ? (
                   <Text style={[TYPOGRAPHY.callout, styles.subtitle, { color: colors.textSecondary }]}>
-                    Speech and commands stay on this device.
+                    Speak or type what you want to do.
                   </Text>
                 ) : null}
               </View>
@@ -183,15 +191,36 @@ function Assistant({ profile }: { profile: ReturnType<typeof useVoicePreferences
                 </Animated.View>
               )}
               {!reply && !blocked && !drafting && (
-                <Animated.View entering={enter}>
-                  {examples.map(example => (
-                    <Pressable key={example} accessibilityRole="button" accessibilityHint="Fill in this command"
-                      onPress={() => fill(example)} style={state => [styles.row, { borderColor: colors.border }, pressed(state)]}>
-                      <Text style={[TYPOGRAPHY.bodyMedium, styles.screen, { color: colors.textPrimary }]}>{example}</Text>
-                      <ArrowUpRight size={17} color={colors.textTertiary} />
-                    </Pressable>
-                  ))}
+                <Animated.View entering={enter} style={styles.starters}>
+                  <View style={styles.starterHeading}>
+                    <Text accessibilityRole="header" style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                      Try a command
+                    </Text>
+                    <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>
+                      Choose an example to edit and send.
+                    </Text>
+                  </View>
+                  <View style={[styles.starterList, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                    {starters.map(({ label, command }, index) => (
+                      <Pressable key={label} accessibilityRole="button" accessibilityHint="Fills in this example"
+                        onPress={() => fill(command)} style={state => [
+                          styles.starterRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.hairline },
+                          state.pressed && { backgroundColor: colors.surfacePressed },
+                        ]}>
+                        <View style={styles.screen}>
+                          <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{label}</Text>
+                          <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>{command}</Text>
+                        </View>
+                        <ChevronRight size={17} color={colors.textSecondary} />
+                      </Pressable>
+                    ))}
+                  </View>
                 </Animated.View>
+              )}
+              {showReply && !pending && !drafting && !speaking && (
+                <Pressable accessibilityRole="button" onPress={voice.reset} style={state => [styles.link, pressed(state)]}>
+                  <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.accent }]}>New command</Text>
+                </Pressable>
               )}
             </ScrollView>
             <View style={styles.footer}>
@@ -225,10 +254,16 @@ function Assistant({ profile }: { profile: ReturnType<typeof useVoicePreferences
                   <ArrowUp size={21} color={blocked || !drafting ? colors.accent : colors.onAccent} />
                 </Pressable>
               </View>
-              <Pressable onPress={guide} accessibilityRole="button" style={state => [styles.link, pressed(state)]}>
-                <BookOpen size={15} color={colors.textSecondary} />
-                <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>Voice command guide</Text>
-              </Pressable>
+              <View style={styles.footerLinks}>
+                <Pressable onPress={() => router.push('/settings/voice-practice' as Href)}
+                  accessibilityRole="button" style={state => [styles.link, pressed(state)]}>
+                  <BookOpen size={15} color={colors.textSecondary} />
+                  <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>Practice</Text>
+                </Pressable>
+                <Pressable onPress={guide} accessibilityRole="button" style={state => [styles.link, pressed(state)]}>
+                  <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>Command guide</Text>
+                </Pressable>
+              </View>
             </View>
           </KeyboardAvoidingView>
         )}
@@ -249,6 +284,10 @@ const styles = StyleSheet.create({
   notice: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 10 },
   link: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, minHeight: 46 },
   row: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, minHeight: 49, alignItems: 'center', gap: 12, paddingVertical: 9 },
+  starters: { gap: 12 },
+  starterHeading: { gap: 3 },
+  starterList: { borderWidth: StyleSheet.hairlineWidth, borderRadius: RADII.lg, overflow: 'hidden' },
+  starterRow: { flexDirection: 'row', alignItems: 'center', minHeight: 58, gap: 10, paddingHorizontal: 14, paddingVertical: 9 },
   reply: { gap: 12, paddingHorizontal: 18 },
   command: { flexDirection: 'row', minHeight: 40, alignItems: 'center', gap: 12 },
   response: { gap: 9 },
@@ -256,6 +295,7 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
   action: { flexGrow: 1, minHeight: 47, paddingHorizontal: 16, paddingVertical: 9, justifyContent: 'center', alignItems: 'center', borderRadius: RADII.pill, borderWidth: 1 },
   footer: { paddingHorizontal: 19, paddingTop: 10 },
+  footerLinks: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 18 },
   composer: { flexDirection: 'row', borderWidth: 1, borderRadius: RADII.xl, alignItems: 'center', padding: 6, paddingLeft: 17, gap: 8 },
   field: { flex: 1, minHeight: 42, maxHeight: 112, paddingVertical: 10, fontSize: 16, lineHeight: 22 },
   send: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },

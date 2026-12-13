@@ -180,6 +180,11 @@ function similar(left: string, right: string) {
   while (a < left.length && b < right.length) {
     if (left[a] === right[b]) { a++; b++; continue; }
     if (++edits > 1) return false;
+    if (left.length === right.length && left[a] === right[b + 1] && left[a + 1] === right[b]) {
+      a += 2;
+      b += 2;
+      continue;
+    }
     if (left.length >= right.length) a++;
     if (left.length <= right.length) b++;
   }
@@ -192,7 +197,14 @@ export function matchNamed<T extends { name: string }>(text: string, items: read
   const exact = named.filter(entry => contains(normalized, entry.name));
   let candidates = exact.filter(entry => !exact.some(other => other.name !== entry.name && contains(other.name, entry.name)));
   if (!candidates.length && fuzzy) {
-    candidates = named.filter(entry => !entry.name.includes(' ') && normalized.split(' ').some(word => similar(word, entry.name)));
+    const words = normalized.split(' ');
+    candidates = named.filter(({ name }) => {
+      const width = name.split(' ').length;
+      for (let i = 0; i <= words.length - width; i++) {
+        if (similar(words.slice(i, i + width).join(' '), name)) return true;
+      }
+      return false;
+    });
   }
   if (candidates.length > 1) throw new VoiceError('I found several matches. Give the full name of just one.');
   return candidates[0]?.item;

@@ -10,6 +10,7 @@ const active = <T extends { isArchived: boolean; deletedAt: string | null }>(ite
 const options = <T extends { name: string }>(items: T[]) => items.slice(0, 8).map(item => item.name);
 const accountPart = /\b(?:from|using|with|into|via|out of|in)\s+(?:my |the )?(.+)$/;
 const notePart = /\b(?:with (?:a )?note|note|notes|memo)(?: saying| that| of)? (.+)$/;
+const dateWithPreposition = new RegExp('(?:\\bon\\s+)?' + datePattern.source);
 
 export function accountFor(ctx: Context, type: 'income' | 'expense' | 'transfer', code: string | undefined, request?: string, destination = false) {
   const { state, fields, prefs } = ctx;
@@ -20,10 +21,19 @@ export function accountFor(ctx: Context, type: 'income' | 'expense' | 'transfer'
   const label = destination ? 'Which account should receive it?' : 'Which account should I use?';
   const requested = fields[key] ?? request;
   if (requested) {
-    const value = requested.replace(/^(?:my |the )/, '').trim();
+    const value = normalize(requested).replace(/^(?:(?:my|the) )+/, '');
+    const name = value.replace(/\s+(?:account|wallet)$/, '');
     let found: Account | undefined;
     try {
-      found = matchNamed(value, all, Boolean(fields[key]));
+      // Resolve the full name before treating "wallet" or "account" as a descriptor.
+      // A shorter account name must not win just because it appears inside a typo.
+      found = matchNamed(value, all.filter(a => normalize(a.name) === value), false) ??
+        matchNamed(name, all.filter(a => normalize(a.name) === name), false);
+      // Only repair a typo in the isolated account name. A longer phrase
+      // might include an additional payee, amount, or account.
+      if (!found && (type !== 'transfer' || fields[key]) && !/\b(?:and|or|from|to)\b/.test(value)) {
+        found = matchNamed(name, all.filter(a => normalize(a.name).split(' ').length === name.split(' ').length));
+      }
     } catch {
       throw new Missing(key, label, options(accounts));
     }
@@ -92,12 +102,16 @@ function prepareEntry(ctx: Context, type: 'expense' | 'income' | 'transfer') {
   const body = text.replace(notePart, '').trim();
   if (fields.date && !singleDay(fields.date, now)) throw new Missing('date', 'Use today, yesterday or YYYY-MM-DD.');
   const day = entryDay(fields.date ?? body, now);
-  const dated = body.replace(datePattern, '').replace(/\s+/g, ' ').trim();
+  const dated = body.replace(dateWithPreposition, '').replace(/\s+/g, ' ').trim();
   const transfer = type === 'transfer';
   const routing = transfer ? dated.match(/\bfrom (.+?) to (.+)$/) : undefined;
-  const source = transfer ? routing?.[1] ?? dated.match(/\bfrom (.+)$/)?.[1] : dated.match(accountPart)?.[1];
+  const accountBeforePurpose = transfer ? undefined : dated.match(/^(.*?)\b(from|using|via|out of) (.+?) (for|on|under|at) (.+)$/);
+  const source = transfer ? routing?.[1] ?? dated.match(/\bfrom (.+)$/)?.[1] :
+    accountBeforePurpose?.[3] ?? dated.match(accountPart)?.[1];
   const destination = transfer ? routing?.[2] ?? dated.match(/\bto (.+)$/)?.[1] : undefined;
-  const description = (transfer ? dated.replace(/\b(?:from|to) .+$/, '') : dated.replace(accountPart, '')).trim();
+  const description = (transfer ? dated.replace(/\b(?:from|to) .+$/, '') :
+    accountBeforePurpose ? [accountBeforePurpose[1], accountBeforePurpose[4], accountBeforePurpose[5]].join(' ') :
+      dated.replace(accountPart, '')).trim();
   const amountText = fields.amount ?? description;
   const explicitCode = currency(amountText) ?? currency(description);
   const code = explicitCode ?? (!source && !fields.account ? prefs.currency : undefined);
