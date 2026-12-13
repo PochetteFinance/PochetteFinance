@@ -655,37 +655,35 @@ export async function exportMonthlyReportCsv(
   });
 }
 
-export async function exportMonthlyReportPrintable(
+export async function exportMonthlyReportPdf(
   report: MonthlyReport,
   options: MonthlyReportHtmlOptions = {},
 ): Promise<{ ok: boolean; error?: string }> {
   const html = buildMonthlyReportHtml(report, options);
+  const dialogTitle = `Share ${formatMonthYearLabel(report.monthYear)} PDF`;
 
-  // On web, open a clean print dialog so the user can Save as PDF directly
-  if (
-    typeof window !== 'undefined' &&
-    typeof document !== 'undefined' &&
-    typeof window.open === 'function'
-  ) {
-    try {
-      const printWin = window.open('', '_blank', 'width=900,height=720');
-      if (printWin) {
-        printWin.document.open();
-        printWin.document.write(html);
-        printWin.document.close();
-        printWin.focus();
-        setTimeout(() => printWin.print(), 250);
-        return { ok: true };
-      }
-    } catch {
-      // Fall through to HTML download if popup is blocked
+  try {
+    const Print = await import('expo-print');
+    const { uri } = await Print.printToFileAsync({ html });
+
+    // Browsers open their native print dialog, where the report can be saved as PDF.
+    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+      return { ok: true };
     }
-  }
 
-  return shareOrDownloadFile({
-    content: html,
-    filename: `pochette-report-${report.monthYear}.html`,
-    mimeType: 'text/html',
-    dialogTitle: `Share ${formatMonthYearLabel(report.monthYear)} Report`,
-  });
+    const Sharing = await import('expo-sharing');
+    if (await Sharing.isAvailableAsync()) {
+      await Sharing.shareAsync(uri, {
+        mimeType: 'application/pdf',
+        UTI: '.pdf',
+        dialogTitle,
+      });
+    } else {
+      await Print.printAsync({ uri });
+    }
+
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'PDF export failed.' };
+  }
 }

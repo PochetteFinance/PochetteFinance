@@ -39,7 +39,7 @@ import {
 } from '@/services/reports/monthlyReportEngine';
 import {
   exportMonthlyReportCsv,
-  exportMonthlyReportPrintable,
+  exportMonthlyReportPdf,
 } from '@/services/reports/exportMonthlyReport';
 import { formatMoney, formatPercentage } from '@/utils/money';
 import { haptics } from '@/utils/haptics';
@@ -188,9 +188,9 @@ export function MonthlyReportContent({
     haptics.selection();
     setExporting('pdf');
     try {
-      const res = await exportMonthlyReportPrintable(report, { isDark, accentPreset });
+      const res = await exportMonthlyReportPdf(report, { isDark, accentPreset });
       if (!res.ok) {
-        showAlert('Export Failed', res.error ?? 'Could not export printable report.');
+        showAlert('Export Failed', res.error ?? 'Could not export PDF report.');
       } else {
         haptics.success();
       }
@@ -374,7 +374,7 @@ export function MonthlyReportContent({
               onPress={handleExportPdf}
               disabled={exporting !== null}
               accessibilityRole="button"
-              accessibilityLabel="Export PDF or Printable Report"
+              accessibilityLabel="Export monthly report as PDF"
               style={({ pressed }) => [
                 styles.exportChip,
                 {
