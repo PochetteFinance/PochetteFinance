@@ -55,7 +55,7 @@ export interface DatabaseRepository {
   loadFullSnapshot(): Promise<DatabaseSnapshot>;
   saveSettings(settings: AppSettings): Promise<void>;
 
-  upsertAccount(account: Account): Promise<void>;
+  upsertAccount(account: Account, outboxItems?: SyncOutboxItem[]): Promise<void>;
   upsertAccounts(accounts: Account[]): Promise<void>;
   upsertCategory(category: Category): Promise<void>;
   upsertCategories(categories: Category[]): Promise<void>;
@@ -74,16 +74,16 @@ export interface DatabaseRepository {
     outboxItems?: SyncOutboxItem[],
   ): Promise<void>;
 
-  upsertBudget(budget: Budget): Promise<void>;
-  upsertSavingsGoal(goal: SavingsGoal): Promise<void>;
+  upsertBudget(budget: Budget, outboxItems?: SyncOutboxItem[]): Promise<void>;
+  upsertSavingsGoal(goal: SavingsGoal, outboxItems?: SyncOutboxItem[]): Promise<void>;
   saveGoalContributionWithGoal(
     contribution: GoalContribution,
     updatedGoal: SavingsGoal,
     outboxItems?: SyncOutboxItem[],
   ): Promise<void>;
-  upsertVehicle(vehicle: Vehicle): Promise<void>;
+  upsertVehicle(vehicle: Vehicle, outboxItems?: SyncOutboxItem[]): Promise<void>;
 
-  upsertRecurringRule(rule: RecurringRule): Promise<void>;
+  upsertRecurringRule(rule: RecurringRule, outboxItems?: SyncOutboxItem[]): Promise<void>;
   upsertRecurringOccurrence(occurrence: RecurringOccurrence): Promise<void>;
   confirmRecurringWithTransaction(params: {
     rule: RecurringRule;
@@ -470,9 +470,10 @@ class LocalStoreRepository implements DatabaseRepository {
     }
   }
 
-  async upsertAccount(account: Account): Promise<void> {
+  async upsertAccount(account: Account, outboxItems: SyncOutboxItem[] = []): Promise<void> {
     await this.init();
     this.upsertById(this.ensureState().accounts, { ...account });
+    for (const item of outboxItems) this.upsertById(this.ensureState().syncOutbox, { ...item });
     this.persist();
   }
 
@@ -561,15 +562,17 @@ class LocalStoreRepository implements DatabaseRepository {
     this.persist();
   }
 
-  async upsertBudget(budget: Budget): Promise<void> {
+  async upsertBudget(budget: Budget, outboxItems: SyncOutboxItem[] = []): Promise<void> {
     await this.init();
     this.upsertById(this.ensureState().budgets, { ...budget });
+    for (const item of outboxItems) this.upsertById(this.ensureState().syncOutbox, { ...item });
     this.persist();
   }
 
-  async upsertSavingsGoal(goal: SavingsGoal): Promise<void> {
+  async upsertSavingsGoal(goal: SavingsGoal, outboxItems: SyncOutboxItem[] = []): Promise<void> {
     await this.init();
     this.upsertById(this.ensureState().savingsGoals, { ...goal });
+    for (const item of outboxItems) this.upsertById(this.ensureState().syncOutbox, { ...item });
     this.persist();
   }
 
@@ -588,15 +591,17 @@ class LocalStoreRepository implements DatabaseRepository {
     this.persist();
   }
 
-  async upsertVehicle(vehicle: Vehicle): Promise<void> {
+  async upsertVehicle(vehicle: Vehicle, outboxItems: SyncOutboxItem[] = []): Promise<void> {
     await this.init();
     this.upsertById(this.ensureState().vehicles, { ...vehicle });
+    for (const item of outboxItems) this.upsertById(this.ensureState().syncOutbox, { ...item });
     this.persist();
   }
 
-  async upsertRecurringRule(rule: RecurringRule): Promise<void> {
+  async upsertRecurringRule(rule: RecurringRule, outboxItems: SyncOutboxItem[] = []): Promise<void> {
     await this.init();
     this.upsertById(this.ensureState().recurringRules, { ...rule });
+    for (const item of outboxItems) this.upsertById(this.ensureState().syncOutbox, { ...item });
     this.persist();
   }
 
@@ -1908,9 +1913,17 @@ export class SqliteRepository implements DatabaseRepository {
     );
   }
 
-  async upsertAccount(account: Account): Promise<void> {
+  private async saveRowWithOutbox(saveRow: (db: SQLiteDB) => Promise<void>, outboxItems: SyncOutboxItem[]): Promise<void> {
     const db = await this.getDb();
-    await this.runUpsertAccount(db, account);
+    if (!outboxItems.length) return saveRow(db);
+    await db.withExclusiveTransactionAsync(async (transaction) => {
+      await saveRow(transaction);
+      for (const item of outboxItems) await this.runUpsertOutbox(transaction, item);
+    });
+  }
+
+  async upsertAccount(account: Account, outboxItems: SyncOutboxItem[] = []): Promise<void> {
+    await this.saveRowWithOutbox(db => this.runUpsertAccount(db, account), outboxItems);
   }
 
   async upsertAccounts(accounts: Account[]): Promise<void> {
@@ -2026,14 +2039,12 @@ export class SqliteRepository implements DatabaseRepository {
     });
   }
 
-  async upsertBudget(budget: Budget): Promise<void> {
-    const db = await this.getDb();
-    await this.runUpsertBudget(db, budget);
+  async upsertBudget(budget: Budget, outboxItems: SyncOutboxItem[] = []): Promise<void> {
+    await this.saveRowWithOutbox(db => this.runUpsertBudget(db, budget), outboxItems);
   }
 
-  async upsertSavingsGoal(goal: SavingsGoal): Promise<void> {
-    const db = await this.getDb();
-    await this.runUpsertGoal(db, goal);
+  async upsertSavingsGoal(goal: SavingsGoal, outboxItems: SyncOutboxItem[] = []): Promise<void> {
+    await this.saveRowWithOutbox(db => this.runUpsertGoal(db, goal), outboxItems);
   }
 
   async saveGoalContributionWithGoal(
@@ -2051,14 +2062,12 @@ export class SqliteRepository implements DatabaseRepository {
     });
   }
 
-  async upsertVehicle(vehicle: Vehicle): Promise<void> {
-    const db = await this.getDb();
-    await this.runUpsertVehicle(db, vehicle);
+  async upsertVehicle(vehicle: Vehicle, outboxItems: SyncOutboxItem[] = []): Promise<void> {
+    await this.saveRowWithOutbox(db => this.runUpsertVehicle(db, vehicle), outboxItems);
   }
 
-  async upsertRecurringRule(rule: RecurringRule): Promise<void> {
-    const db = await this.getDb();
-    await this.runUpsertRecurringRule(db, rule);
+  async upsertRecurringRule(rule: RecurringRule, outboxItems: SyncOutboxItem[] = []): Promise<void> {
+    await this.saveRowWithOutbox(db => this.runUpsertRecurringRule(db, rule), outboxItems);
   }
 
   async upsertRecurringOccurrence(occurrence: RecurringOccurrence): Promise<void> {

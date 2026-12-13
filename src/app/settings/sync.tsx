@@ -62,7 +62,8 @@ export default function CloudSyncSettingsScreen() {
         setFeedback({ ok: false, text: result.error || 'Unable to sign out.' });
         return;
       }
-      await updateSettings({ cloudSyncEnabled: false, syncOwnerId: '', lastSyncedAt: null });
+      // Signing out leaves the local records intact, including the ledger's ownership.
+      await updateSettings({ cloudSyncEnabled: false, lastSyncedAt: null });
       haptics.selection();
       setFeedback({ ok: true, text: 'Signed out. Your local ledger remains safely stored on this device.' });
     } finally {

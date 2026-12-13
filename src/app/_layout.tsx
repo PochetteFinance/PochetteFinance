@@ -10,6 +10,8 @@ import { useFonts } from 'expo-font';
 import * as Linking from 'expo-linking';
 import * as SplashScreen from 'expo-splash-screen';
 import { AppThemeProvider, useTheme } from '@/theme';
+import { WidgetSync } from '@/widgets/WidgetSync';
+import { setVoiceOwner } from '@/voice/preferences';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { getSupabaseClient, handleSupabaseAuthUrl } from '@/services/sync/supabaseClient';
 import { AppLoadingScreen } from '@/components/AppLoadingScreen';
@@ -257,6 +259,7 @@ export default function RootLayout() {
     const client = getSupabaseClient();
     if (!client) return;
     const { data } = client.auth.onAuthStateChange((_event, session) => {
+      setVoiceOwner(session?.user.id ?? null);
       useFinanceStore.setState(state => ({
         syncStatus: { ...state.syncStatus, userEmail: session?.user.email ?? null },
       }));
@@ -297,6 +300,7 @@ export default function RootLayout() {
       accentPreset={accentPreset}
       reducedMotion={Boolean(systemReducedMotion)}
     >
+      <WidgetSync />
       <ThemedRootContainer fontsReady={Boolean(loaded || fontError)} />
     </AppThemeProvider>
   );

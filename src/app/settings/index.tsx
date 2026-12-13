@@ -17,6 +17,7 @@ import {
   ArrowLeft,
   Check,
   ChevronRight,
+  Mic,
   EyeOff,
   FileText,
   HelpCircle,
@@ -28,6 +29,7 @@ import {
 import { ACCENT_PRESETS, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
+import { clearVoiceHistoryForWipe } from '@/voice/preferences';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { AccentPreset, AppearanceMode } from '@/types/domain';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -70,6 +72,7 @@ export default function AppSettingsScreen() {
     if (wipeConfirmInput.trim().toUpperCase() !== 'DELETE') return;
     setWiping(true);
     try {
+      await clearVoiceHistoryForWipe();
       await wipeAllData();
       haptics.warning();
       setWipeStep(0);
@@ -246,6 +249,23 @@ export default function AppSettingsScreen() {
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
                 Transfers, FX rates, budgets & build details
               </Text>
+            </View>
+            <ChevronRight size={18} color={colors.textTertiary} />
+          </Pressable>
+        </View>
+
+        <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
+          Assistant
+        </Text>
+        <View style={[styles.groupCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/settings/voice')}
+            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}>
+            <View style={[styles.iconBox, { backgroundColor: colors.accentSoft, borderColor: colors.border }]}>
+              <Mic size={18} color={colors.accent} strokeWidth={1.85} />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Pochette Voice</Text>
+              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>Offline commands and speech settings</Text>
             </View>
             <ChevronRight size={18} color={colors.textTertiary} />
           </Pressable>

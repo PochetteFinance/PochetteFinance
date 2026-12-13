@@ -26,7 +26,7 @@ const POLICY_SECTIONS = [
   },
   {
     title: 'AI assistant and dictation',
-    body: 'Pochette answers on your device by default. If you turn on Cloud AI, the configured AI service receives your question and a financial summary. Cloud AI with ledger access also shares financial history, including merchant names and amounts. Dictation may send audio to your speech provider. You can review and edit the transcript before sending.',
+    body: 'Pochette Voice and the in-app microphone work on your device. Dictated questions stay local, even after editing. If you turn on Cloud AI, the configured AI service receives typed questions and a financial summary. Cloud AI with ledger access also shares financial history, including merchant names and amounts.',
   },
   {
     title: 'Online exchange rates',

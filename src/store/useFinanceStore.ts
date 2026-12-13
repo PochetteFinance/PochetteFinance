@@ -294,12 +294,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     };
 
     const db = getDatabase();
-    await db.upsertAccount(account);
-
     const outbox = makeOutboxIfEnabled(state.settings, [
       { entityType: 'accounts', entityId: account.id, operation: 'upsert', payload: account },
     ]);
-    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+    await db.upsertAccount(account, outbox);
 
     set((s) => ({
       accounts: [...s.accounts, account],
@@ -339,12 +337,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     }
 
     const db = getDatabase();
-    await db.upsertAccount(draft);
-
     const outbox = makeOutboxIfEnabled(state.settings, [
       { entityType: 'accounts', entityId: draft.id, operation: 'upsert', payload: draft },
     ]);
-    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+    await db.upsertAccount(draft, outbox);
 
     set((s) => ({
       accounts: s.accounts.map((a) => (a.id === id ? draft : a)),
@@ -865,11 +861,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     };
 
     const db = getDatabase();
-    await db.upsertBudget(budget);
     const outbox = makeOutboxIfEnabled(state.settings, [
       { entityType: 'budgets', entityId: budget.id, operation: 'upsert', payload: budget },
     ]);
-    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+    await db.upsertBudget(budget, outbox);
 
     set((s) => ({
       budgets: [...s.budgets, budget],
@@ -896,11 +891,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     };
 
     const db = getDatabase();
-    await db.upsertBudget(updated);
     const outbox = makeOutboxIfEnabled(state.settings, [
       { entityType: 'budgets', entityId: updated.id, operation: 'upsert', payload: updated },
     ]);
-    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+    await db.upsertBudget(updated, outbox);
 
     set((s) => ({
       budgets: s.budgets.map((b) => (b.id === id ? updated : b)),
@@ -925,11 +919,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     };
 
     const db = getDatabase();
-    await db.upsertBudget(deleted);
     const outbox = makeOutboxIfEnabled(state.settings, [
       { entityType: 'budgets', entityId: deleted.id, operation: 'delete', payload: deleted },
     ]);
-    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+    await db.upsertBudget(deleted, outbox);
 
     set((s) => ({
       budgets: s.budgets.filter((b) => b.id !== id),
@@ -976,11 +969,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     };
 
     const db = getDatabase();
-    await db.upsertSavingsGoal(goal);
     const outbox = makeOutboxIfEnabled(state.settings, [
       { entityType: 'savings_goals', entityId: goal.id, operation: 'upsert', payload: goal },
     ]);
-    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+    await db.upsertSavingsGoal(goal, outbox);
 
     set((s) => ({
       savingsGoals: [...s.savingsGoals, goal],
@@ -1011,11 +1003,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     };
 
     const db = getDatabase();
-    await db.upsertSavingsGoal(updated);
     const outbox = makeOutboxIfEnabled(state.settings, [
       { entityType: 'savings_goals', entityId: updated.id, operation: 'upsert', payload: updated },
     ]);
-    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+    await db.upsertSavingsGoal(updated, outbox);
 
     set((s) => ({
       savingsGoals: s.savingsGoals.map((g) => (g.id === id ? updated : g)),
@@ -1040,11 +1031,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     };
 
     const db = getDatabase();
-    await db.upsertSavingsGoal(deleted);
     const outbox = makeOutboxIfEnabled(state.settings, [
       { entityType: 'savings_goals', entityId: deleted.id, operation: 'delete', payload: deleted },
     ]);
-    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+    await db.upsertSavingsGoal(deleted, outbox);
 
     set((s) => ({
       savingsGoals: s.savingsGoals.filter((g) => g.id !== id),
@@ -1136,11 +1126,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     };
 
     const db = getDatabase();
-    await db.upsertVehicle(vehicle);
     const outbox = makeOutboxIfEnabled(state.settings, [
       { entityType: 'vehicles', entityId: vehicle.id, operation: 'upsert', payload: vehicle },
     ]);
-    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+    await db.upsertVehicle(vehicle, outbox);
 
     set((s) => ({
       vehicles: [...s.vehicles, vehicle],
@@ -1167,11 +1156,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     };
 
     const db = getDatabase();
-    await db.upsertVehicle(updated);
     const outbox = makeOutboxIfEnabled(state.settings, [
       { entityType: 'vehicles', entityId: updated.id, operation: 'upsert', payload: updated },
     ]);
-    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+    await db.upsertVehicle(updated, outbox);
 
     set((s) => ({
       vehicles: s.vehicles.map((v) => (v.id === id ? updated : v)),
@@ -1222,11 +1210,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     };
 
     const db = getDatabase();
-    await db.upsertRecurringRule(rule);
     const outbox = makeOutboxIfEnabled(state.settings, [
       { entityType: 'recurring_rules', entityId: rule.id, operation: 'upsert', payload: rule },
     ]);
-    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+    await db.upsertRecurringRule(rule, outbox);
 
     set((s) => ({
       recurringRules: [...s.recurringRules, rule].sort((a, b) =>
@@ -1255,11 +1242,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     };
 
     const db = getDatabase();
-    await db.upsertRecurringRule(updated);
     const outbox = makeOutboxIfEnabled(state.settings, [
       { entityType: 'recurring_rules', entityId: updated.id, operation: 'upsert', payload: updated },
     ]);
-    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+    await db.upsertRecurringRule(updated, outbox);
 
     set((s) => ({
       recurringRules: s.recurringRules
@@ -1286,11 +1272,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     };
 
     const db = getDatabase();
-    await db.upsertRecurringRule(deleted);
     const outbox = makeOutboxIfEnabled(state.settings, [
       { entityType: 'recurring_rules', entityId: deleted.id, operation: 'delete', payload: deleted },
     ]);
-    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+    await db.upsertRecurringRule(deleted, outbox);
 
     set((s) => ({
       recurringRules: s.recurringRules.filter((r) => r.id !== id),

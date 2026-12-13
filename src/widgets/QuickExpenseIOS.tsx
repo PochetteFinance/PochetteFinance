@@ -1,46 +1,39 @@
-import { HStack, Image, Spacer, Text, VStack } from '@expo/ui/swift-ui';
+import { Image, Spacer, Text, VStack } from '@expo/ui/swift-ui';
 import {
-  background,
-  clipShape,
-  containerBackground,
-  font,
-  foregroundStyle,
-  lineLimit,
-  padding,
-  widgetURL,
+  background, clipShape, containerBackground, font, foregroundStyle, frame,
+  lineLimit, padding, renderingMode, resizable, widgetURL,
 } from '@expo/ui/swift-ui/modifiers';
-import { createWidget } from 'expo-widgets';
+import { createWidget, type WidgetEnvironment } from 'expo-widgets';
+import type { QuickExpenseProps } from './types';
 
-function QuickExpenseWidget() {
+function QuickExpenseWidget(props: QuickExpenseProps, environment: WidgetEnvironment) {
   'widget';
+  const dark = props.appearance === 'dark' || (props.appearance !== 'light' && environment.colorScheme === 'dark');
+  const palette = dark ? props.dark : props.light;
+  const primary = palette?.primary ?? (dark ? '#FAFAFA' : '#09090B');
+  const accent = palette?.accent ?? (dark ? '#34C796' : '#087654');
+  const onAccent = palette?.onAccent ?? (dark ? '#041A12' : '#FFFFFF');
+
   return (
-    <VStack
-      alignment="leading"
-      spacing={0}
-      modifiers={[
-        padding({ all: 16 }),
-        containerBackground('#FFFFFF', 'widget'),
-        widgetURL('pochette://transaction/new?type=expense'),
-      ]}
-    >
-      <HStack spacing={8}>
-        <Image systemName="p.circle.fill" size={19} color="#087654" />
-        <Text modifiers={[font({ size: 12, weight: 'semibold' }), foregroundStyle('#45665A')]}>POCHETTE</Text>
-        <Spacer />
-        <Image systemName="arrow.up.right" size={12} color="#829087" />
-      </HStack>
-      <Spacer minLength={10} />
-      <Text modifiers={[font({ size: 24, weight: 'bold' }), foregroundStyle('#13231C')]}>Add expense</Text>
-      <Spacer minLength={3} />
-      <Text modifiers={[font({ size: 12 }), foregroundStyle('#65766C'), lineLimit(2)]}>Capture it while it’s fresh.</Text>
+    <VStack spacing={0} modifiers={[
+      padding({ all: 12 }),
+      containerBackground(palette?.surface ?? (dark ? '#0E0E10' : '#FFFFFF'), 'widget'),
+      widgetURL('pochette://transaction/new?type=expense'),
+    ]}>
+      <Spacer />
+      {props.logoUri
+        ? <Image uiImage={props.logoUri} modifiers={[renderingMode('template'), resizable(), frame({ width: 40, height: 40 }), foregroundStyle(primary)]} />
+        : <Text modifiers={[font({ size: 38, weight: 'heavy' }), foregroundStyle(primary)]}>P</Text>}
+      <Spacer minLength={8} />
+      <Text modifiers={[font({ size: 12 }), foregroundStyle(palette?.secondary ?? (dark ? '#A1A1AA' : '#52525B'))]}>
+        Log a purchase
+      </Text>
       <Spacer minLength={12} />
-      <HStack
-        spacing={7}
-        modifiers={[background('#087654'), clipShape('capsule'), padding({ horizontal: 12, vertical: 8 })]}
-      >
-        <Image systemName="plus" size={12} color="#FFFFFF" />
-        <Text modifiers={[font({ size: 13, weight: 'semibold' }), foregroundStyle('#FFFFFF')]}>New expense</Text>
-      </HStack>
+      <Text modifiers={[
+        font({ size: 13, weight: 'semibold' }), foregroundStyle(onAccent), lineLimit(1),
+        padding({ horizontal: 14, vertical: 10 }),
+        background(accent), clipShape('capsule'),
+      ]}>+ Add expense</Text>
     </VStack>
   );
 }

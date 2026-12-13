@@ -1,108 +1,59 @@
-import { useEffect, useRef, useState } from 'react';
-import { AppState, Keyboard, Platform } from 'react-native';
+import { useCallback, useRef, useState } from 'react';
+import { Keyboard } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { haptics } from '@/utils/haptics';
-
-type SpeechAPI = typeof import('expo-speech-recognition');
+import { cancelListening, getCapabilities, listen, requestPermission, stopListening } from '@/voice/speech';
 
 export function useDictation(input: string, setInput: (text: string) => void) {
   const [listening, setListening] = useState(false);
   const [error, setError] = useState('');
-  const session = useRef<{ end: (abort: boolean) => void; stop: () => void } | null>(null);
+  const active = useRef<{ started: boolean } | null>(null);
 
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', state => {
-      if (state === 'background') session.current?.end(true);
-    });
-    return () => {
-      sub.remove();
-      session.current?.end(true);
-    };
-  }, []);
+  useFocusEffect(useCallback(() => () => {
+    if (!active.current) return;
+    active.current = null;
+    cancelListening();
+    setListening(false);
+  }, []));
 
   const toggle = async () => {
-    if (session.current) {
-      session.current.stop();
+    if (active.current) {
+      if (active.current.started) return stopListening();
+      active.current = null;
+      cancelListening();
+      setListening(false);
       return;
     }
     Keyboard.dismiss();
     setError('');
-    let speech: SpeechAPI['ExpoSpeechRecognitionModule'];
-    try {
-      // Defer loading so the text assistant still works in Expo Go.
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      speech = (require('expo-speech-recognition') as SpeechAPI).ExpoSpeechRecognitionModule;
-      if (!speech.isRecognitionAvailable()) throw new Error();
-    } catch {
-      setError('Dictation is unavailable here. Try your keyboard microphone or type a question.');
-      return;
-    }
-
-    const subscriptions: { remove: () => void }[] = [];
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let started = false;
-    let received = false;
-    let requestedStop = false;
-    const end = (abort: boolean) => {
-      if (session.current?.end !== end) return;
-      session.current = null;
-      clearTimeout(timer);
-      subscriptions.forEach(sub => sub.remove());
-      setListening(false);
-      if (abort && started) speech.abort();
-    };
-    const stop = () => {
-      if (!started) return end(true);
-      requestedStop = true;
-      clearTimeout(timer);
-      timer = setTimeout(() => end(true), 3000);
-      speech.stop();
-    };
-    session.current = { end, stop };
+    const session = { started: false };
+    active.current = session;
     setListening(true);
+    const end = () => {
+      if (active.current !== session) return;
+      active.current = null;
+      setListening(false);
+    };
     try {
-      if (Platform.OS !== 'web') {
-        const permission = await speech.requestPermissionsAsync();
-        if (session.current?.end !== end) return;
-        if (!permission.granted) {
-          setError('Allow microphone and speech access in Settings to dictate.');
-          return end(false);
-        }
+      const status = await getCapabilities(false);
+      if (active.current !== session) return;
+      if (!status.available) throw new Error(status.reason);
+      if (!status.permission && !(await requestPermission())) {
+        throw new Error('Allow microphone access in Settings or type your question.');
       }
-      subscriptions.push(
-        speech.addListener('result', event => {
-          const transcript = event.results[0]?.transcript.trim();
-          if (transcript && session.current?.end === end) {
-            received = true;
-            setInput([input.trimEnd(), transcript].filter(Boolean).join(' '));
-          }
-        }),
-        speech.addListener('error', event => {
-          if (session.current?.end !== end) return;
-          setError(event.error === 'not-allowed'
-            ? 'Microphone access was denied. Check your permissions.'
-            : 'Couldn’t hear your question. Try again or type it.');
-          end(false);
-        }),
-        speech.addListener('end', () => {
-          if (session.current?.end !== end) return;
-          if (!requestedStop) {
-            timer = setTimeout(() => {
-              if (!received) setError('No speech detected. Tap the mic to try again.');
-              end(false);
-            }, 1200);
-            return;
-          }
-          if (!received) setError('No speech detected. Tap the mic to try again.');
-          end(false);
-        }),
-      );
-      timer = setTimeout(stop, 45000);
+      if (active.current !== session) return;
       haptics.selection();
-      speech.start({ lang: 'en-US', interimResults: true, continuous: true });
-      started = true;
-    } catch {
-      setError('Dictation couldn’t start. You can still type your question.');
-      end(true);
+      await listen({
+        onText: text => setInput([input.trimEnd(), text].filter(Boolean).join(' ')),
+        onLevel: () => {},
+        onError: setError,
+        onEnd: end,
+      });
+      session.started = true;
+    } catch (reason) {
+      if (active.current !== session) return;
+      setError(reason instanceof Error ? reason.message : 'Dictation is unavailable. Type your question.');
+      end();
     }
   };
   return { listening, error, toggle };

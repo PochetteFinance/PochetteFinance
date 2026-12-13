@@ -26,6 +26,7 @@ import {
   type BiometricCapability,
 } from '@/services/security/auth';
 import { haptics } from '@/utils/haptics';
+import { VoiceAccess } from '@/voice/access';
 
 interface AppLockGateProps {
   children: React.ReactNode;
@@ -47,6 +48,12 @@ export function AppLockGate({ children }: AppLockGateProps) {
   const autoLockTimeoutSec = useFinanceStore((s) => s.settings.autoLockTimeoutSec);
 
   const [isLocked, setIsLocked] = useState(false);
+  const [voiceUnlocked, setVoiceUnlocked] = useState(false);
+  const voiceUnlockedRef = useRef(false);
+  const allowVoice = useCallback((allowed: boolean) => {
+    voiceUnlockedRef.current = allowed;
+    setVoiceUnlocked(allowed);
+  }, []);
   const [pinConfigured, setPinConfigured] = useState(false);
   const [biometricCap, setBiometricCap] = useState<BiometricCapability>({
     supported: false,
@@ -94,13 +101,14 @@ export function AppLockGate({ children }: AppLockGateProps) {
         haptics.success();
         setPin('');
         setIsLocked(false);
+        allowVoice(true);
       } else if (res.error && res.error !== 'Cancelled') {
         setErrorText(res.error);
       }
     } finally {
       bioPromptInFlightRef.current = false;
     }
-  }, [biometricCap.enrolled, biometricsEnabled]);
+  }, [allowVoice, biometricCap.enrolled, biometricsEnabled]);
 
   // Initial lock evaluation after store hydration.
   // Never locks a fresh user who has not enabled App Lock or configured a method.
@@ -114,22 +122,24 @@ export function AppLockGate({ children }: AppLockGateProps) {
       setBiometricCap(bio);
       if (!appLockEnabled) {
         setIsLocked(false);
-        didInitialLockCheckRef.current = true;
+        didInitialLockCheckRef.current = false;
+        allowVoice(false);
         return;
       }
       const canUnlock = hasPin || (biometricsEnabled && bio.enrolled);
       if (!didInitialLockCheckRef.current) {
         didInitialLockCheckRef.current = true;
         if (canUnlock) {
+          allowVoice(false);
           setIsLocked(true);
         }
       }
-    });
+    }).catch(() => { if (active) allowVoice(false); });
 
     return () => {
       active = false;
     };
-  }, [isHydrated, appLockEnabled, biometricsEnabled]);
+  }, [allowVoice, isHydrated, appLockEnabled, biometricsEnabled]);
 
   // Listen to AppState transitions for auto-lock timeout
   useEffect(() => {
@@ -148,6 +158,8 @@ export function AppLockGate({ children }: AppLockGateProps) {
         backgroundedAtRef.current = null;
 
         if (autoLockTimeoutSec >= 0 && elapsedSec >= autoLockTimeoutSec) {
+          allowVoice(false);
+          if (pinConfigured || (biometricsEnabled && biometricCap.enrolled)) setIsLocked(true);
           Promise.all([hasPinConfigured(), getBiometricCapability()]).then(([hasPin, bio]) => {
             setPinConfigured(hasPin);
             setBiometricCap(bio);
@@ -156,7 +168,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
               setErrorText(null);
               setIsLocked(true);
             }
-          });
+          }).catch(() => {});
         }
       }
     });
@@ -164,7 +176,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
     return () => {
       subscription.remove();
     };
-  }, [appLockEnabled, autoLockTimeoutSec, biometricsEnabled]);
+  }, [allowVoice, appLockEnabled, autoLockTimeoutSec, biometricCap.enrolled, biometricsEnabled, pinConfigured]);
 
   // Auto-trigger biometrics once when lock screen appears
   useEffect(() => {
@@ -194,6 +206,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
             haptics.success();
             setPin('');
             setIsLocked(false);
+            allowVoice(true);
           } else {
             haptics.error();
             triggerShake();
@@ -205,7 +218,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
         }
       }
     },
-    [isVerifying, pin, triggerShake],
+    [allowVoice, isVerifying, pin, triggerShake],
   );
 
   const handleBackspace = useCallback(() => {
@@ -238,7 +251,12 @@ export function AppLockGate({ children }: AppLockGateProps) {
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
-      {children}
+      <VoiceAccess.Provider value={{
+        unlocked: !appLockEnabled || (voiceUnlocked && !isLocked),
+        check: () => !useFinanceStore.getState().settings.appLockEnabled || voiceUnlockedRef.current,
+      }}>
+        {children}
+      </VoiceAccess.Provider>
       {isLocked && (
         <View
           style={[

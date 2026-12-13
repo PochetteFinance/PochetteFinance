@@ -45,3 +45,5 @@ yarn-error.*
 /android
 /builds
 .vercel
+/modules/*/android/build/
+/modules/*/android/.gradle/

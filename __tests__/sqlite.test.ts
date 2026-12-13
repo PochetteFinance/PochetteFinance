@@ -16,7 +16,7 @@ jest.mock('@/services/sync/supabaseClient', () => ({}));
 
 // Use the production repository and migrations with a real SQLite file.
 function connect(db: DatabaseSync) {
-  return {
+  const connection = {
     execAsync: async (sql: string) => db.exec(sql),
     runAsync: async (sql: string, args: SQLInputValue[] = []) => db.prepare(sql).run(...args),
     getFirstAsync: async (sql: string, args: SQLInputValue[] = []) => db.prepare(sql).get(...args),
@@ -31,6 +31,11 @@ function connect(db: DatabaseSync) {
         throw error;
       }
     },
+  };
+  return {
+    ...connection,
+    withExclusiveTransactionAsync: (fn: (transaction: typeof connection) => Promise<void>) =>
+      connection.withTransactionAsync(() => fn(connection)),
   };
 }
 
@@ -116,7 +121,15 @@ test('transaction, balance and sync queue survive restart and roll back together
     db.exec("CREATE TRIGGER fail BEFORE INSERT ON sync_outbox BEGIN SELECT RAISE(ABORT, 'injected'); END;");
     await expect(repo.saveTransactionWithBalances({ ...tx, id: 'rollback' }, [account], queue))
       .rejects.toThrow('injected');
+    const renamed = { ...updated, name: 'Renamed bank account' };
+    await expect(repo.upsertAccount(renamed, [createOutboxItem('accounts', account.id, 'upsert', renamed)]))
+      .rejects.toThrow('injected');
     expect(await repo.loadFullSnapshot()).toEqual(snapshot);
+    db.exec('DROP TRIGGER fail');
+    await repo.upsertAccount(renamed, [createOutboxItem('accounts', account.id, 'upsert', renamed)]);
+    const committed = await repo.loadFullSnapshot();
+    expect(committed.accounts[0].name).toBe(renamed.name);
+    expect(committed.syncOutbox).toHaveLength(3);
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   } finally {
     if (db.isOpen) db.close();

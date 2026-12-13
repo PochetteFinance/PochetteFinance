@@ -1,0 +1,212 @@
+import { requireOptionalNativeModule } from 'expo';
+import { AppState, Platform } from 'react-native';
+
+type Recognition = typeof import('expo-speech-recognition').ExpoSpeechRecognitionModule;
+type NativeVoice = {
+  recognitionLocale(): Promise<string | null>;
+  voices(): Promise<{ id: string; name: string }[]>;
+  speak(text: string, id: string | null, speed: number): Promise<boolean>;
+  stop(): void | Promise<void>;
+};
+type Callbacks = {
+  onText(text: string, final: boolean): void;
+  onLevel(level: number): void;
+  onError(message: string): void;
+  onEnd(): void;
+};
+
+// Never load the browser SpeechRecognition polyfill or a network-capable recognizer.
+const native = Platform.OS === 'web' ? null : requireOptionalNativeModule<NativeVoice>('PochetteVoice');
+const recognition = native ? requireOptionalNativeModule<Recognition>('ExpoSpeechRecognition') : null;
+const missingModel = 'Offline English recognition is unavailable. Check your installed speech languages or type a command.';
+const denied = 'Allow microphone access in Settings or type a command.';
+const noSpeech = 'No clear speech detected. Please try again or type a command.';
+
+function supportsOffline() {
+  // expo-speech-recognition 58 uses the generic SpeechRecognizer below API 33.
+  return !!recognition && (Platform.OS === 'ios' || (Platform.OS === 'android' && Number(Platform.Version) >= 33));
+}
+
+async function microphone(request: boolean) {
+  if (!recognition || !supportsOffline()) return false;
+  try {
+    // Apple's on-device-only path needs microphone permission, not server speech authorization.
+    const result = Platform.OS === 'ios'
+      ? await (request ? recognition.requestMicrophonePermissionsAsync() : recognition.getMicrophonePermissionsAsync())
+      : await (request ? recognition.requestPermissionsAsync() : recognition.getPermissionsAsync());
+    return result.granted;
+  } catch {
+    return false;
+  }
+}
+
+let probe: { expires: number; value: Promise<string | null> } | undefined;
+function locale() {
+  if (!native || !supportsOffline()) return Promise.resolve(null);
+  if (!probe || probe.expires < Date.now()) {
+    probe = { expires: Date.now() + 15000, value: native.recognitionLocale().catch(() => null) };
+  }
+  return probe.value;
+}
+
+export async function getCapabilities(includeVoices = true) {
+  const [language, permission, voices] = await Promise.all([
+    locale(), microphone(false), includeVoices && native ? native.voices().catch(() => []) : [],
+  ]);
+  const reason = !native || !recognition ? 'Install the native Pochette app to use voice. You can still type.'
+    : !supportsOffline() ? 'Offline dictation requires Android 13 or newer. You can still type.'
+      : !language ? missingModel
+        : language === 'unknown' ? 'Your device will check the English speech model when you start listening.'
+          : undefined;
+  if (!language) probe = undefined;
+  return { available: !!language, permission, voices, reason };
+}
+
+export async function requestPermission() {
+  return (await locale()) ? microphone(true) : false;
+}
+
+let generation = 0;
+let session: { stop(): void; cancel(): void } | undefined;
+let draining: Promise<void> | undefined;
+
+// Native recognition events are global and have no session ID. Drain the old
+// recognizer before attaching listeners for a second tap or a new screen.
+function abort(speech: Recognition) {
+  draining = new Promise<void>(resolve => {
+    const finish = () => {
+      clearTimeout(timer);
+      subscription.remove();
+      resolve();
+    };
+    const subscription = speech.addListener('end', finish);
+    const timer = setTimeout(finish, 750);
+    try { speech.abort(); } catch { finish(); }
+  });
+}
+
+export function cancelListening() {
+  generation++;
+  session?.cancel();
+}
+
+export function stopListening() {
+  if (session) session.stop();
+  else generation++;
+}
+
+function failure(code: string) {
+  switch (code) {
+    case 'not-allowed': return denied;
+    case 'no-speech':
+    case 'speech-timeout': return noSpeech;
+    case 'audio-capture':
+    case 'interrupted':
+    case 'busy': return 'The microphone was interrupted or is in use. Please try again.';
+    default: return missingModel;
+  }
+}
+
+export async function listen(callbacks: Callbacks) {
+  cancelListening();
+  stopSpeaking();
+  const id = generation;
+  const speech = recognition;
+  const [language, granted] = await Promise.all([locale(), microphone(false), draining]);
+  if (id !== generation) return;
+  if (!speech || !language) throw new Error(missingModel);
+  if (!granted) throw new Error(denied);
+  if (AppState.currentState !== 'active') throw new Error('Return to Pochette to start listening.');
+
+  let timer: ReturnType<typeof setTimeout>;
+  let stopped = false;
+  let finished = false;
+  let final = false;
+  const subscriptions: { remove(): void }[] = [];
+  const finish = (cancel: boolean, notify: boolean, message?: string) => {
+    if (finished) return;
+    finished = true;
+    session = undefined;
+    clearTimeout(timer);
+    subscriptions.forEach(sub => sub.remove());
+    if (cancel) abort(speech);
+    if (Platform.OS === 'ios') {
+      try { speech.setAudioSessionActiveIOS(false); } catch { /* Already interrupted. */ }
+    }
+    if (notify) {
+      if (message && !final) callbacks.onError(message);
+      callbacks.onEnd();
+    }
+  };
+  const stop = () => {
+    if (stopped || finished) return;
+    stopped = true;
+    clearTimeout(timer);
+    timer = setTimeout(() => finish(true, true, noSpeech), 3500);
+    try { speech.stop(); } catch { finish(true, true, noSpeech); }
+  };
+  session = { stop, cancel: () => finish(true, false) };
+  try {
+    subscriptions.push(speech.addListener('result', event => {
+      const text = event.results[0]?.transcript.trim();
+      if (!text || final || finished || AppState.currentState !== 'active') return;
+      final = event.isFinal;
+      callbacks.onText(text, final);
+    }));
+    subscriptions.push(speech.addListener('volumechange', event => {
+      if (!finished) callbacks.onLevel(Math.max(0, Math.min(1, event.value / 10)));
+    }));
+    subscriptions.push(speech.addListener('error', event => {
+      probe = undefined;
+      finish(false, true, failure(event.error));
+    }));
+    subscriptions.push(speech.addListener('end', () => finish(false, true, noSpeech)));
+    subscriptions.push(AppState.addEventListener('change', state => {
+      if (state !== 'active') finish(true, true, 'Listening paused. Tap the microphone to try again.');
+    }));
+    timer = setTimeout(stop, 30000);
+    speech.start({
+      lang: language === 'unknown' ? 'en-US' : language,
+      requiresOnDeviceRecognition: true,
+      interimResults: true,
+      continuous: false,
+      maxAlternatives: 1,
+      androidAudioFocus: true,
+      recordingOptions: { persist: false },
+      volumeChangeEventOptions: { enabled: true, intervalMillis: 85 },
+    });
+  } catch {
+    finish(true, false);
+    throw new Error(missingModel);
+  }
+}
+
+let playback = 0;
+let speaking = false;
+
+export function stopSpeaking() {
+  playback++;
+  if (!speaking) return;
+  speaking = false;
+  void Promise.resolve(native?.stop()).catch(() => undefined);
+}
+
+export async function speak(text: string, voiceId: string | undefined, speed: number, onDone: () => void) {
+  stopSpeaking();
+  const token = playback;
+  if (!text.trim() || AppState.currentState !== 'active') return onDone();
+  if (!native) throw new Error('No offline voice available.');
+  speaking = true;
+  const rate = Number.isFinite(speed) ? Math.max(0.5, Math.min(2, speed)) : 1;
+  try {
+    await draining;
+    if (token !== playback || AppState.currentState !== 'active') return;
+    const played = await native.speak(text, voiceId ?? null, rate);
+    if (!played && token === playback) throw new Error('The selected offline voice was unavailable or interrupted.');
+  } finally {
+    if (token === playback) {
+      speaking = false;
+      onDone();
+    }
+  }
+}

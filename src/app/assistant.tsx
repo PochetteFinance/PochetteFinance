@@ -47,6 +47,7 @@ import {
   TransactionRow,
 } from '@/components/ui';
 import {
+  answerFinancialQuestionOffline,
   askFinancialAssistant,
   isCloudAiConfigured,
   SUGGESTED_ADVISOR_PROMPTS,
@@ -76,11 +77,16 @@ export default function AssistantScreen() {
   const updateSettings = useFinanceStore((s) => s.updateSettings);
 
   const cloudConfigured = isCloudAiConfigured(settings.aiProviderEndpoint);
-  const cloudActive = cloudConfigured && settings.aiConsentGranted;
+  const [dictated, setDictated] = useState(false);
+  const cloudActive = cloudConfigured && settings.aiConsentGranted && !dictated;
 
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [input, setInput] = useState('');
-  const voice = useDictation(input, setInput);
+  const voice = useDictation(input, text => {
+    // Editing part of a transcript must never turn it into a cloud request.
+    setDictated(true);
+    setInput(text);
+  });
   const [thinking, setThinking] = useState(false);
   const [advisorMode, setAdvisorMode] = useState(false);
   const [isScreenFocused, setIsScreenFocused] = useState(true);
@@ -184,11 +190,15 @@ export default function AssistantScreen() {
 
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
+    setDictated(false);
     setThinking(true);
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
 
     try {
-      const reply = await askFinancialAssistant({
+      const reply = dictated ? answerFinancialQuestionOffline(question, assistantCtx, {
+        advisorMode,
+        previousScenario: lastAdvisorScenario,
+      }) : await askFinancialAssistant({
         question,
         ctx: assistantCtx,
         consentGranted: settings.aiConsentGranted,
@@ -500,7 +510,7 @@ export default function AssistantScreen() {
             />
             {messages.length > 0 && (
               <Pressable accessibilityRole="button" accessibilityLabel="New chat" disabled={thinking || voice.listening}
-                style={styles.sendBtn} onPress={() => { setMessages([]); setInput(''); }}>
+                style={styles.sendBtn} onPress={() => { setMessages([]); setInput(''); setDictated(false); }}>
                 <SquarePen size={19} color={colors.textSecondary} />
               </Pressable>
             )}
@@ -552,7 +562,7 @@ export default function AssistantScreen() {
             </Pressable>
           </View>
           <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.caption, { textAlign: 'center', color: voice.error ? colors.expense : colors.textTertiary, marginTop: 10 }]}>
-            {voice.error || (voice.listening ? 'Listening… Tap stop to review.' : 'Voice input may use your speech provider.')}
+            {voice.error || (voice.listening ? 'Listening… Tap stop to review.' : 'Dictated questions stay on this device.')}
           </Text>
         </View>
       </KeyboardAvoidingView>
@@ -583,8 +593,8 @@ export default function AssistantScreen() {
       >
         <View style={styles.consentBody}>
           <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, lineHeight: 22 }]}>
-            Offline answers use your ledger on this device. Dictation may send audio to your speech provider.
-            {'\n\n'}With ledger access enabled, your question and financial history, including merchant names and amounts, are shared with the configured AI provider. Pochette omits private notes and credentials. Custom proxies receive the summary only.
+            Dictation and answers to dictated questions use only your device.
+            {'\n\n'}With ledger access enabled, typed questions and financial history, including merchant names and amounts, are shared with the configured AI provider. Pochette omits private notes and credentials. Custom proxies receive the summary only.
             {'\n\n'}The assistant can answer questions about your data. Only you can change the ledger.
           </Text>
           {!cloudConfigured ? (

@@ -15,6 +15,11 @@ module.exports = {
           esModuleInterop: true,
           module: 'commonjs',
           moduleResolution: 'node',
+          // Legacy Node resolution does not consult React Native's exports.types.
+          paths: {
+            '@/*': ['./src/*'],
+            'react-native': ['./node_modules/react-native/types_generated/index.d.ts'],
+          },
         },
       },
     ],

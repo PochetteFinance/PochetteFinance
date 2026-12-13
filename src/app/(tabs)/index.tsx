@@ -470,20 +470,20 @@ export default function HomeDashboardScreen() {
   );
 
   const askCard = (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Ask Pochette"
-        onPress={() => { haptics.selection(); router.push('/assistant'); }}
-        style={({ pressed }) => [
-          styles.ask,
-          isDesktop && { marginTop: 0 },
-          { backgroundColor: pressed ? colors.accentSoft : colors.surface, borderColor: colors.borderStrong },
-        ]}
-      >
-        <AssistantMark size={24} />
-        <Text style={[TYPOGRAPHY.bodyMedium, { flex: 1, color: colors.textPrimary }]}>Ask Pochette</Text>
-        <Mic size={19} strokeWidth={1.8} color={colors.textSecondary} />
-      </Pressable>
+      <View style={[styles.ask, isDesktop && { marginTop: 0 }, { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}>
+        <Pressable accessibilityRole="button"
+          onPress={() => { haptics.selection(); router.push('/assistant'); }}
+          style={({ pressed }) => [styles.askChat, pressed && { opacity: 0.65 }]}>
+          <AssistantMark size={24} />
+          <Text style={[TYPOGRAPHY.bodyMedium, { flex: 1, color: colors.textPrimary }]}>Ask Pochette</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Open Pochette Voice"
+          onPress={() => router.push('/voice')}
+          style={({ pressed }) => [styles.askVoice, { backgroundColor: colors.accentSoft, opacity: pressed ? 0.65 : 1 }]}>
+          <Mic size={17} strokeWidth={2} color={colors.accent} />
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Voice</Text>
+        </Pressable>
+      </View>
   );
 
   const accountsSection = (
@@ -1037,8 +1037,14 @@ export default function HomeDashboardScreen() {
 
 const styles = StyleSheet.create({
   ask: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52,
-    borderWidth: StyleSheet.hairlineWidth, borderRadius: 26, paddingHorizontal: 17, marginTop: SPACING.md,
+    flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 56,
+    borderWidth: StyleSheet.hairlineWidth, borderRadius: 28, paddingRight: 5, marginTop: SPACING.md,
+  },
+  askChat: {
+    flex: 1, minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 16,
+  },
+  askVoice: {
+    minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, borderRadius: 22,
   },
   header: {
     flexWrap: 'wrap',

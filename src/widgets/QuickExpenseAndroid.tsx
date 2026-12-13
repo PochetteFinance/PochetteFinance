@@ -1,51 +1,40 @@
 import { Column, Image, Row, Spacer, Text } from '@expo/ui/jetpack-compose';
-import {
-  background,
-  clip,
-  fillMaxSize,
-  openURL,
-  paddingAll,
-  size,
-  Shapes,
-} from '@expo/ui/jetpack-compose/modifiers';
-import { createWidget } from 'expo-widgets';
+import { background, cornerRadius, fillMaxSize, fillMaxWidth, openURL, padding, size } from '@expo/ui/jetpack-compose/modifiers';
+import { createWidget, type WidgetEnvironment } from 'expo-widgets';
+import type { QuickExpenseProps } from './types';
 
-function QuickExpenseWidget() {
+function QuickExpenseWidget(props: QuickExpenseProps, environment: WidgetEnvironment) {
   'widget';
+  const dark = props.appearance === 'dark' || (props.appearance !== 'light' && environment.colorScheme === 'dark');
+  const palette = dark ? props.dark : props.light;
+  const primary = palette?.primary ?? (dark ? '#FAFAFA' : '#09090B');
+  const accent = palette?.accent ?? (dark ? '#34C796' : '#087654');
+  const onAccent = palette?.onAccent ?? (dark ? '#041A12' : '#FFFFFF');
+
   return (
     <Column
-      verticalArrangement="spaceBetween"
+      horizontalAlignment="center"
+      verticalArrangement="center"
       modifiers={[
         fillMaxSize(),
-        background('#FFFFFF'),
-        paddingAll(16),
+        background(palette?.surface ?? (dark ? '#0E0E10' : '#FFFFFF')),
+        cornerRadius(24),
+        padding(10, 10, 10, 10),
         openURL('pochette://transaction/new?type=expense'),
       ]}
     >
-      <Column>
-        <Row horizontalArrangement="spaceBetween" verticalAlignment="center">
-          <Row verticalAlignment="center">
-            <Image
-              source={require('../../assets/images/pochette.png')}
-              contentDescription="Pochette logo"
-              modifiers={[size(24, 24), clip(Shapes.RoundedCorner(6))]}
-            />
-            <Text color="#45665A" style={{ fontSize: 12, fontWeight: '700' }}>  POCHETTE</Text>
-          </Row>
-          <Text color="#829087" style={{ fontSize: 11, fontWeight: '600' }}>OPEN</Text>
-        </Row>
-        <Spacer modifiers={[size(0, 12)]} />
-        <Text color="#13231C" style={{ fontSize: 22, fontWeight: '700' }}>Add expense</Text>
-        <Spacer modifiers={[size(0, 4)]} />
-        <Text color="#65766C" style={{ fontSize: 12 }} maxLines={2}>Capture it while it is fresh.</Text>
-        <Spacer modifiers={[size(0, 12)]} />
-        <Row
-          verticalAlignment="center"
-          modifiers={[background('#087654'), clip(Shapes.RoundedCorner(22)), paddingAll(10)]}
-        >
-          <Text color="#FFFFFF" style={{ fontSize: 13, fontWeight: '700' }}>+  New expense</Text>
-        </Row>
-      </Column>
+      <Image source={{ uri: 'pochette_widget_logo' }} tint={primary} modifiers={[size(36, 36)]} />
+      <Spacer modifiers={[size(0, 8)]} />
+      <Text color={palette?.secondary ?? (dark ? '#A1A1AA' : '#52525B')}
+        style={{ fontSize: 12 }} maxLines={1}>Log a purchase</Text>
+      <Spacer modifiers={[size(0, 12)]} />
+      <Row
+        horizontalArrangement="center"
+        verticalAlignment="center"
+        modifiers={[fillMaxWidth(), background(accent), cornerRadius(22), padding(4, 9, 4, 9)]}
+      >
+        <Text color={onAccent} style={{ fontSize: 13, fontWeight: '700' }} maxLines={1}>+ Add expense</Text>
+      </Row>
     </Column>
   );
 }

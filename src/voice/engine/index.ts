@@ -1,0 +1,224 @@
+import { datePattern, normalize, periodPattern } from './language';
+import { destinations, operations } from './operations';
+import { queries } from './queries';
+import { history, transactions } from './transactions';
+import { type Context, type Definition, type Field, Missing, type Plan, type Reply, type SessionOptions, type Undo, VoiceError } from './types';
+
+export type { Definition, Reply, SessionOptions } from './types';
+export const registry: Definition[] = [...destinations, ...operations, ...transactions, ...queries, history];
+
+type Draft = { entry: Definition; text: string; fields: Context['fields']; question?: Field; preview?: string; manual?: boolean };
+const failure = (message: string): Reply => ({ kind: 'error', message });
+const expiry = 120_000;
+const duplicateWindow = 12_000;
+// Repeated OS launches may mount a new assistant while the first database operation is in flight.
+const inFlight = new WeakSet<SessionOptions['getState']>();
+const recent = new WeakMap<SessionOptions['getState'], Map<number, number>>();
+
+// Retain short-lived duplicate keys only, never the session's text or preview.
+function duplicateKey(values: unknown[]) {
+  const input = JSON.stringify(values);
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) hash = Math.imul(hash ^ input.charCodeAt(i), 16777619);
+  return hash;
+}
+
+function classify(text: string): Draft {
+  const command = text.replace(/^(?:(?:hey )?pochette |please |(?:can|could|would) you |just )+/, '').replace(/ please$/, '');
+  const entry = registry.find(item => item.patterns.some(pattern => pattern.test(command)));
+  if (!entry) throw new VoiceError('Try a different command or ask “What can you do?”');
+  if (entry.confirmation !== 'never' && /\b(?:never|do not|dont|not|instead of|except|maybe|either|or|cancel|unless|ignore|test|without|if)\b/.test(command)) {
+    throw new VoiceError('Give one clear instruction or cancel.');
+  }
+  return { entry, text: command, fields: {} };
+}
+
+function correct(text: string, draft: Draft): Draft | undefined {
+  if (!/^(?:actually|no |use |make (?:it|that)|change (?:it|that)|instead )/.test(text)) return;
+  const value = text.replace(/^(?:actually |no |use |make (?:it|that) |change (?:it|that) (?:to )?|instead )+/, '').replace(/ instead$/, '');
+  const qualified = value.match(/^(?:from |account |category |under |to |into |note |vehicle |date |amount )/);
+  const field: Field = qualified ? /^(from|account)/.test(value) ? 'account' : /^(to|into)/.test(value) ? 'destination' :
+    /^(category|under)/.test(value) ? 'category' : qualified[0].trim() as Field :
+    datePattern.test(value) ? 'date' : /^use /.test(text) && !/\d/.test(value) ? 'account' : 'amount';
+  if (![...draft.entry.optional ?? [], ...draft.entry.required].includes(field)) return;
+  return { ...draft, fields: { ...draft.fields, [field]: value.replace(qualified?.[0] ?? '', '') }, manual: true, preview: undefined };
+}
+
+export function createSession(options: SessionOptions) {
+  const now = options.now ?? (() => new Date());
+  let owner: string | undefined;
+  let touched = 0;
+  let pending: Draft | undefined;
+  let previous: Draft | undefined;
+  let remaining: Draft[] = [];
+  let undo: Undo | undefined;
+  let generation = 0;
+  let running = false;
+
+  function cancel() {
+    generation++;
+    pending = previous = undo = undefined;
+    owner = undefined;
+    remaining = [];
+  }
+
+  function guard(entry?: Definition) {
+    if (!options.authorized()) throw new VoiceError('Unlock Pochette to continue.');
+    const state = options.getState();
+    const identity = JSON.stringify([state.settings.syncOwnerId, state.syncStatus.userEmail]);
+    if (!state.isHydrated || state.isLoading || owner !== undefined && owner !== identity) {
+      throw new VoiceError('Your ledger changed or is still loading. Start again.');
+    }
+    if (state.settings.hideBalances && entry?.risk !== 'navigation' && entry?.id !== 'theme') {
+      throw new VoiceError('Financial commands are unavailable while balances are hidden.');
+    }
+    owner = identity;
+    return state;
+  }
+
+  async function commit(draft: Draft, plan: Plan): Promise<Reply> {
+    const token = generation;
+    const key = options.getState;
+    guard(draft.entry);
+    if (inFlight.has(key)) throw new VoiceError('A change is already in progress.');
+    const instant = now().getTime();
+    const changes = recent.get(key) ?? new Map<number, number>();
+    for (const [id, stamp] of changes) if (instant - stamp >= duplicateWindow || stamp > instant) changes.delete(id);
+    // The account version changes after saving. Compare the normalized details as well as the request.
+    const signature = duplicateKey([owner, draft.entry.id, draft.text, draft.fields]);
+    const result = duplicateKey([owner, draft.entry.id, plan.title, plan.message, plan.details]);
+    if (changes.has(signature) || changes.has(result)) throw new VoiceError('That change was already saved. Check it before repeating it.');
+    inFlight.add(key);
+    try {
+      const saved = await draft.entry.execute(plan);
+      changes.set(signature, instant);
+      changes.set(result, instant);
+      recent.set(key, changes);
+      if (generation !== token) return failure('Session closed. Check your ledger before repeating the command.');
+      guard(draft.entry);
+      undo = saved.undo;
+      return draft.entry.format(saved.message, Boolean(undo));
+    } finally {
+      inFlight.delete(key);
+    }
+  }
+
+  async function resolve(draft: Draft, confirming = false): Promise<Reply> {
+    const state = guard(draft.entry);
+    pending = undefined;
+    let response: Reply | Plan;
+    try {
+      response = draft.entry.validate({ ...draft, state, prefs: options.preferences(), now: now(), navigate: options.navigate });
+    } catch (error) {
+      if (!(error instanceof Missing) || confirming) throw error;
+      pending = { ...draft, question: error.field, preview: undefined, manual: true };
+      return { kind: 'question', message: error.message, details: error.choices };
+    }
+    if (response.kind !== 'plan') {
+      if (draft.entry.risk === 'read') previous = draft;
+      return response;
+    }
+    if (confirming && response.fingerprint !== draft.preview) {
+      throw new VoiceError('The details changed. Please review a new command.');
+    }
+    if (confirming || !draft.manual && draft.entry.confirmation === 'preference' && response.auto && options.preferences().autoSave) {
+      return commit(draft, response);
+    }
+    pending = { ...draft, question: undefined, preview: response.fingerprint };
+    return { kind: 'confirm', title: response.title, message: response.message, details: response.details };
+  }
+
+  async function runSequence(draft: Draft, confirming = false): Promise<Reply> {
+    const completed: string[] = [];
+    let current: Draft | undefined = draft;
+    while (current) {
+      let reply: Reply;
+      try {
+        reply = await resolve(current, confirming);
+      } catch (error) {
+        if (!completed.length || !options.authorized()) throw error;
+        remaining = [];
+        return { kind: 'error', message: 'The next command could not be completed.', details: completed };
+      }
+      if (reply.kind === 'question' || reply.kind === 'confirm' || reply.kind === 'error' || !remaining.length) {
+        if (!completed.length) return reply;
+        if (reply.kind === 'question') return { ...reply, title: completed.join(' ') };
+        return { ...reply, details: [...completed, ...(reply.details ?? [])] };
+      }
+      completed.push(reply.message, ...(reply.details ?? []));
+      current = remaining.shift();
+      confirming = false;
+    }
+    return failure('No command to process.');
+  }
+
+  async function dispatch(action: 'submit' | 'confirm' | 'undo', raw = ''): Promise<Reply> {
+    if (running) return failure('Please wait for the current command.');
+    running = true;
+    try {
+      const instant = now().getTime();
+      if (instant - touched >= expiry || instant < touched) cancel();
+      touched = instant;
+      if (raw.length > 500) throw new VoiceError('Try a shorter command.');
+      const text = normalize(raw);
+      if (action === 'submit' && /^(?:cancel|stop|never ?mind|no|forget it)$/.test(text)) {
+        cancel();
+        return { kind: 'answer', message: 'Canceled.' };
+      }
+      if (action === 'undo' || text === 'undo') {
+        const state = guard();
+        if (!undo || pending) throw new VoiceError('No recent change is available to undo.');
+        if (inFlight.has(options.getState)) throw new VoiceError('A change is already in progress.');
+        const rollback = undo;
+        undo = undefined;
+        const token = generation;
+        inFlight.add(options.getState);
+        try { await rollback(state); } finally { inFlight.delete(options.getState); }
+        if (token !== generation) return failure('Session closed. Check your ledger.');
+        guard();
+        cancel();
+        return { kind: 'success', message: 'Undone.' };
+      }
+      if (action === 'confirm' || /^(?:confirm|yes|save it)$/.test(text)) {
+        if (!pending?.preview) return failure('No pending change. Say the command again.');
+        if (action !== 'confirm' && pending.entry.risk !== 'low') return await runSequence(pending);
+        return await runSequence(pending, true);
+      }
+      const prior = pending;
+      pending = undefined;
+      const correction = prior && correct(text, prior);
+      if (correction) return await runSequence(correction);
+      const followUp = text.replace(/^(?:and |what about |how about |for )+/, '');
+      if (previous && !prior && (followUp.match(periodPattern)?.[0] === followUp || followUp.match(datePattern)?.[0] === followUp)) {
+        const next = previous.text.replace(periodPattern, '').replace(datePattern, '').trim() + ' ' + followUp;
+        return await runSequence({ ...previous, text: next });
+      }
+      if (prior?.question && text && !registry.some(entry => entry.patterns.some(pattern => pattern.test(text)))) {
+        return await runSequence({ ...prior, fields: { ...prior.fields, [prior.question]: text } });
+      }
+      previous = undefined;
+      remaining = [];
+      const commands = text.split(/\s+(?:and then|and|then) (?=(?:i )?(?:spent|paid|received|earned|add|put|record|log|transfer|create|change|increase|show|find|open|what|how|set|delete|remove|go)\b)/);
+      if (commands.length > 4) throw new VoiceError('Try up to four commands at a time.');
+      const drafts = commands.map(classify);
+      if (drafts.length > 1) {
+        if (drafts.some(d => d.entry.risk === 'navigation' || d.entry.risk === 'destructive')) throw new VoiceError('Give navigation or deletion commands separately.');
+        drafts.forEach(d => { d.manual = true; });
+        remaining = drafts.slice(1);
+      }
+      return await runSequence(drafts[0]);
+    } catch (error) {
+      cancel();
+      return failure(error instanceof VoiceError ? error.message : 'I couldn’t complete that. Check your ledger before trying again.');
+    } finally {
+      running = false;
+    }
+  }
+
+  return {
+    submit: (text: string) => dispatch('submit', text),
+    confirm: () => dispatch('confirm'),
+    undo: () => dispatch('undo'),
+    cancel,
+  };
+}
