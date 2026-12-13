@@ -335,41 +335,4 @@ export function getElevation(level: 0 | 1 | 2 | 3, isDark: boolean): ViewStyle {
   }) as ViewStyle;
 }
 
-export const WALLET_CARD_PALETTES = {
-  obsidian: {
-    bg: ['#18181C', '#09090B'] as const,
-    text: '#FAFAFA',
-    muted: 'rgba(250,250,250,0.62)',
-    border: 'rgba(255,255,255,0.12)',
-  },
-  graphite: {
-    bg: ['#2C2C32', '#1C1C20'] as const,
-    text: '#FAFAFA',
-    muted: 'rgba(250,250,250,0.66)',
-    border: 'rgba(255,255,255,0.14)',
-  },
-  jade: {
-    bg: ['#17725B', '#0D2920'] as const,
-    text: '#F2FBF7',
-    muted: 'rgba(242,251,247,0.68)',
-    border: 'rgba(52,199,150,0.28)',
-  },
-  porcelain: {
-    bg: ['#FFFFFF', '#FFFFFF'] as const,
-    text: '#09090B',
-    muted: 'rgba(9,9,11,0.58)',
-    border: 'rgba(9,9,11,0.10)',
-  },
-  slate: {
-    bg: ['#355982', '#111824'] as const,
-    text: '#F5F8FC',
-    muted: 'rgba(245,248,252,0.65)',
-    border: 'rgba(130,170,235,0.22)',
-  },
-  bronze: {
-    bg: ['#855336', '#1F170F'] as const,
-    text: '#FCF8F2',
-    muted: 'rgba(252,248,242,0.66)',
-    border: 'rgba(212,161,94,0.25)',
-  },
-} as const;
+export * from './cardStyles';

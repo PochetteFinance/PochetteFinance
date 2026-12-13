@@ -44,13 +44,35 @@ export type AccountType =
   | 'loan'
   | 'other';
 
-export type AccountCardStyle =
+export type AccountCardColor =
   | 'obsidian'
   | 'graphite'
-  | 'jade'
   | 'porcelain'
+  | 'silver'
+  | 'champagne'
+  | 'jade'
+  | 'ocean'
   | 'slate'
-  | 'bronze';
+  | 'royal'
+  | 'amethyst'
+  | 'crimson'
+  | 'rose'
+  | 'bronze'
+  | 'sunset';
+
+export type AccountCardPattern =
+  | 'guilloche'
+  | 'contour'
+  | 'geometric'
+  | 'mesh'
+  | 'monolith'
+  | 'grid'
+  | 'ribbon'
+  | 'emblem';
+
+export type AccountCardStyle =
+  | AccountCardColor
+  | `${AccountCardColor}:${AccountCardPattern}`;
 
 export interface Account {
   id: string;

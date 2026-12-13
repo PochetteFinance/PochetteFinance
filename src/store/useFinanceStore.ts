@@ -73,14 +73,14 @@ const DEFAULT_ACCOUNT_ICONS: Record<AccountType, string> = {
 };
 
 const DEFAULT_ACCOUNT_STYLES: Record<AccountType, AccountCardStyle> = {
-  cash: 'obsidian',
-  bank: 'slate',
-  debit: 'porcelain',
-  credit_card: 'graphite',
-  savings: 'jade',
-  investment: 'obsidian',
-  asset: 'bronze',
-  loan: 'graphite',
+  cash: 'jade',
+  bank: 'royal',
+  debit: 'silver',
+  credit_card: 'obsidian',
+  savings: 'ocean',
+  investment: 'amethyst',
+  asset: 'champagne',
+  loan: 'crimson',
   other: 'slate',
 };
 

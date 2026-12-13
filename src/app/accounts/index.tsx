@@ -15,7 +15,7 @@ import {
   type AccountCardStyle,
   type AccountType,
 } from '@/types/domain';
-import { useTheme, RADII, SPACING, TYPOGRAPHY, WALLET_CARD_PALETTES } from '@/theme';
+import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
@@ -35,6 +35,7 @@ import {
   BottomSheet,
   Button,
   Card,
+  CardStylePicker,
   EmptyState,
   InputField,
   MetricPill,
@@ -53,15 +54,6 @@ const ALL_ACCOUNT_TYPES: readonly { type: AccountType; label: string; icon: stri
   { type: 'asset', label: 'Asset', icon: 'building' },
   { type: 'loan', label: 'Loan', icon: 'hand-coins' },
   { type: 'other', label: 'Other', icon: 'layers' },
-];
-
-const CARD_STYLES: readonly { style: AccountCardStyle; label: string }[] = [
-  { style: 'obsidian', label: 'Obsidian' },
-  { style: 'graphite', label: 'Graphite' },
-  { style: 'jade', label: 'Jade' },
-  { style: 'porcelain', label: 'Porcelain' },
-  { style: 'slate', label: 'Slate' },
-  { style: 'bronze', label: 'Bronze' },
 ];
 
 export default function AccountsIndexScreen() {
@@ -479,50 +471,8 @@ export default function AccountsIndexScreen() {
             fullWidth
           />
 
-          {/* Card Style Picker */}
-          <View style={{ gap: 8 }}>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Card color</Text>
-            <View style={styles.chipWrap}>
-              {CARD_STYLES.map((c) => {
-                const active = cardStyle === c.style;
-                const swatch = WALLET_CARD_PALETTES[c.style].bg[0];
-                return (
-                  <Pressable
-                    key={c.style}
-                    accessibilityRole="button"
-                    accessibilityLabel={c.label}
-                    accessibilityState={{ selected: active }}
-                    onPress={() => {
-                      haptics.selection();
-                      setCardStyle(c.style);
-                    }}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: active ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.colorDot,
-                        { backgroundColor: swatch, borderColor: colors.borderStrong },
-                      ]}
-                    />
-                    <Text
-                      style={[
-                        TYPOGRAPHY.caption,
-                        { color: active ? colors.accent : colors.textPrimary },
-                      ]}
-                    >
-                      {c.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
+          {/* Card Style & Design Picker */}
+          <CardStylePicker value={cardStyle} onChange={setCardStyle} />
 
           <InputField
             label="Account Name"
@@ -739,12 +689,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 8,
     borderRadius: RADII.pill,
-    borderWidth: 1,
-  },
-  colorDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
     borderWidth: 1,
   },
   switchRow: {

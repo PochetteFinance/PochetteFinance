@@ -1,0 +1,225 @@
+import type {
+  AccountCardColor,
+  AccountCardPattern,
+  AccountCardStyle,
+} from '@/types/domain';
+
+export type WalletChipTone = 'gold' | 'silver' | 'dark';
+
+export interface WalletCardPalette {
+  label: string;
+  bg: readonly [string, string, string];
+  text: string;
+  muted: string;
+  border: string;
+  accent: string;
+  isLight: boolean;
+  chipTone: WalletChipTone;
+  defaultPattern: AccountCardPattern;
+}
+
+export const WALLET_CARD_PALETTES: Record<AccountCardColor, WalletCardPalette> = {
+  obsidian: {
+    label: 'Obsidian',
+    bg: ['#222228', '#121216', '#070709'] as const,
+    text: '#FAFAFA',
+    muted: 'rgba(250,250,250,0.64)',
+    border: 'rgba(255,255,255,0.13)',
+    accent: '#D4D4D8',
+    isLight: false,
+    chipTone: 'gold',
+    defaultPattern: 'guilloche',
+  },
+  graphite: {
+    label: 'Graphite',
+    bg: ['#3A3B42', '#26272C', '#18181C'] as const,
+    text: '#FAFAFA',
+    muted: 'rgba(250,250,250,0.68)',
+    border: 'rgba(255,255,255,0.16)',
+    accent: '#E4E4E7',
+    isLight: false,
+    chipTone: 'silver',
+    defaultPattern: 'monolith',
+  },
+  porcelain: {
+    label: 'Porcelain',
+    bg: ['#FFFFFF', '#F7F8FA', '#EBEEF2'] as const,
+    text: '#09090B',
+    muted: 'rgba(9,9,11,0.58)',
+    border: 'rgba(9,9,11,0.11)',
+    accent: '#52525B',
+    isLight: true,
+    chipTone: 'dark',
+    defaultPattern: 'grid',
+  },
+  silver: {
+    label: 'Platinum',
+    bg: ['#ECEFF3', '#D5DBE3', '#BCC4D0'] as const,
+    text: '#0F172A',
+    muted: 'rgba(15,23,42,0.62)',
+    border: 'rgba(15,23,42,0.14)',
+    accent: '#334155',
+    isLight: true,
+    chipTone: 'silver',
+    defaultPattern: 'monolith',
+  },
+  champagne: {
+    label: 'Champagne',
+    bg: ['#F5EBD6', '#E5D3AF', '#CFB686'] as const,
+    text: '#1F1608',
+    muted: 'rgba(31,22,8,0.62)',
+    border: 'rgba(120,86,32,0.22)',
+    accent: '#7A5922',
+    isLight: true,
+    chipTone: 'gold',
+    defaultPattern: 'emblem',
+  },
+  jade: {
+    label: 'Jade',
+    bg: ['#198165', '#0F5240', '#07241B'] as const,
+    text: '#F2FBF7',
+    muted: 'rgba(242,251,247,0.70)',
+    border: 'rgba(52,199,150,0.30)',
+    accent: '#5EEAD4',
+    isLight: false,
+    chipTone: 'gold',
+    defaultPattern: 'mesh',
+  },
+  ocean: {
+    label: 'Ocean',
+    bg: ['#0E7C86', '#0A4E59', '#05232A'] as const,
+    text: '#F0FDFA',
+    muted: 'rgba(240,253,250,0.68)',
+    border: 'rgba(94,234,212,0.26)',
+    accent: '#67E8F9',
+    isLight: false,
+    chipTone: 'silver',
+    defaultPattern: 'contour',
+  },
+  slate: {
+    label: 'Slate',
+    bg: ['#395D87', '#1E3452', '#0D1726'] as const,
+    text: '#F5F8FC',
+    muted: 'rgba(245,248,252,0.68)',
+    border: 'rgba(147,197,253,0.24)',
+    accent: '#93C5FD',
+    isLight: false,
+    chipTone: 'silver',
+    defaultPattern: 'contour',
+  },
+  royal: {
+    label: 'Royal',
+    bg: ['#2554C7', '#173485', '#0A1740'] as const,
+    text: '#F5F8FF',
+    muted: 'rgba(245,248,255,0.70)',
+    border: 'rgba(147,197,253,0.30)',
+    accent: '#60A5FA',
+    isLight: false,
+    chipTone: 'silver',
+    defaultPattern: 'geometric',
+  },
+  amethyst: {
+    label: 'Amethyst',
+    bg: ['#6932C7', '#3F1B82', '#1B0A3B'] as const,
+    text: '#FAF5FF',
+    muted: 'rgba(250,245,255,0.70)',
+    border: 'rgba(196,181,253,0.28)',
+    accent: '#C4B5FD',
+    isLight: false,
+    chipTone: 'silver',
+    defaultPattern: 'mesh',
+  },
+  crimson: {
+    label: 'Crimson',
+    bg: ['#9B1C3D', '#611027', '#2B0611'] as const,
+    text: '#FFF5F7',
+    muted: 'rgba(255,245,247,0.70)',
+    border: 'rgba(253,164,175,0.26)',
+    accent: '#FDA4AF',
+    isLight: false,
+    chipTone: 'gold',
+    defaultPattern: 'ribbon',
+  },
+  rose: {
+    label: 'Rose',
+    bg: ['#A6546C', '#6D3044', '#33121E'] as const,
+    text: '#FFF6F8',
+    muted: 'rgba(255,246,248,0.70)',
+    border: 'rgba(251,207,232,0.28)',
+    accent: '#F9A8D4',
+    isLight: false,
+    chipTone: 'gold',
+    defaultPattern: 'geometric',
+  },
+  bronze: {
+    label: 'Bronze',
+    bg: ['#925B38', '#58341E', '#24140B'] as const,
+    text: '#FCF8F2',
+    muted: 'rgba(252,248,242,0.68)',
+    border: 'rgba(212,161,94,0.28)',
+    accent: '#F3C68F',
+    isLight: false,
+    chipTone: 'gold',
+    defaultPattern: 'emblem',
+  },
+  sunset: {
+    label: 'Copper',
+    bg: ['#C85322', '#7E2E10', '#361105'] as const,
+    text: '#FFF7F2',
+    muted: 'rgba(255,247,242,0.70)',
+    border: 'rgba(253,186,116,0.28)',
+    accent: '#FDBA74',
+    isLight: false,
+    chipTone: 'gold',
+    defaultPattern: 'ribbon',
+  },
+} as const;
+
+export const WALLET_CARD_COLORS: readonly { color: AccountCardColor; label: string }[] = (
+  Object.keys(WALLET_CARD_PALETTES) as AccountCardColor[]
+).map((color) => ({ color, label: WALLET_CARD_PALETTES[color].label }));
+
+export const WALLET_CARD_PATTERNS: readonly { pattern: AccountCardPattern; label: string }[] = [
+  { pattern: 'guilloche', label: 'Guilloché' },
+  { pattern: 'contour', label: 'Contour' },
+  { pattern: 'geometric', label: 'Prism' },
+  { pattern: 'mesh', label: 'Aurora' },
+  { pattern: 'monolith', label: 'Brushed' },
+  { pattern: 'grid', label: 'Ledger' },
+  { pattern: 'ribbon', label: 'Silk' },
+  { pattern: 'emblem', label: 'Compass' },
+] as const;
+
+const VALID_CARD_PATTERNS = new Set<AccountCardPattern>(
+  WALLET_CARD_PATTERNS.map((item) => item.pattern),
+);
+
+export function parseWalletCardStyle(style?: string | null): {
+  color: AccountCardColor;
+  pattern: AccountCardPattern;
+  palette: WalletCardPalette;
+} {
+  const raw = typeof style === 'string' ? style.trim() : '';
+  const [rawColor, rawPattern] = raw.split(':');
+  const color: AccountCardColor =
+    rawColor && rawColor in WALLET_CARD_PALETTES
+      ? (rawColor as AccountCardColor)
+      : 'obsidian';
+  const palette = WALLET_CARD_PALETTES[color];
+  const pattern: AccountCardPattern =
+    rawPattern && VALID_CARD_PATTERNS.has(rawPattern as AccountCardPattern)
+      ? (rawPattern as AccountCardPattern)
+      : palette.defaultPattern;
+  return { color, pattern, palette };
+}
+
+export function formatWalletCardStyle(
+  color: AccountCardColor,
+  pattern?: AccountCardPattern,
+): AccountCardStyle {
+  const palette = WALLET_CARD_PALETTES[color] ?? WALLET_CARD_PALETTES.obsidian;
+  if (!pattern || pattern === palette.defaultPattern) {
+    return color;
+  }
+  return `${color}:${pattern}`;
+}

@@ -33,11 +33,11 @@ const ACCOUNT_TYPES: readonly {
   icon: string;
   cardStyle: AccountCardStyle;
 }[] = [
-  { type: 'cash', label: 'Cash', icon: 'wallet', cardStyle: 'obsidian' },
-  { type: 'bank', label: 'Bank', icon: 'landmark', cardStyle: 'slate' },
-  { type: 'debit', label: 'Debit Card', icon: 'credit-card', cardStyle: 'graphite' },
-  { type: 'savings', label: 'Savings', icon: 'piggy-bank', cardStyle: 'jade' },
-  { type: 'credit_card', label: 'Credit Card', icon: 'credit-card', cardStyle: 'bronze' },
+  { type: 'cash', label: 'Cash', icon: 'wallet', cardStyle: 'jade' },
+  { type: 'bank', label: 'Bank', icon: 'landmark', cardStyle: 'royal' },
+  { type: 'debit', label: 'Debit Card', icon: 'credit-card', cardStyle: 'silver' },
+  { type: 'savings', label: 'Savings', icon: 'piggy-bank', cardStyle: 'ocean' },
+  { type: 'credit_card', label: 'Credit Card', icon: 'credit-card', cardStyle: 'obsidian' },
 ];
 
 const APPEARANCE_OPTIONS: readonly { value: AppearanceMode; label: string }[] = [
