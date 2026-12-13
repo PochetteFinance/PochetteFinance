@@ -160,6 +160,8 @@ export const TransactionRow = React.memo(function TransactionRow({
     );
   };
 
+  const showWebActions = Platform.OS === 'web' && !selectable && Boolean(onEdit || onDelete);
+
   const rowContent = (
     <Pressable
       onPress={() => {
@@ -172,66 +174,117 @@ export const TransactionRow = React.memo(function TransactionRow({
       }}
       accessibilityRole="button"
       accessibilityLabel={`${primaryTitle}, ${formattedAmount}`}
-      style={({ pressed }) => [
+      style={({ pressed, hovered }) => [
         styles.row,
         {
           backgroundColor: selected
             ? colors.accentSoft
             : pressed
               ? colors.surfacePressed
-              : colors.surface,
+              : hovered && Platform.OS === 'web'
+                ? colors.surfaceSubtle
+                : colors.surface,
         },
       ]}
     >
-      {renderLeading()}
+      {({ hovered }) => (
+        <>
+          {renderLeading()}
 
-      <View style={styles.center}>
-        <View style={styles.titleRow}>
-          <Text
-            style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flexShrink: 1, fontWeight: '600' }]}
-            numberOfLines={1}
-          >
-            {primaryTitle}
-          </Text>
-          {transaction.recurringId ? (
-            <Repeat size={12} color={colors.textTertiary} strokeWidth={2} />
-          ) : null}
-          {transaction.vehicleId ? (
-            <Car size={12} color={colors.textTertiary} strokeWidth={2} />
-          ) : null}
-        </View>
-        <Text
-          style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}
-          numberOfLines={1}
-        >
-          {subtitleParts.join(' · ')}
-        </Text>
-      </View>
+          <View style={styles.center}>
+            <View style={styles.titleRow}>
+              <Text
+                style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flexShrink: 1, fontWeight: '600' }]}
+                numberOfLines={1}
+              >
+                {primaryTitle}
+              </Text>
+              {transaction.recurringId ? (
+                <Repeat size={12} color={colors.textTertiary} strokeWidth={2} />
+              ) : null}
+              {transaction.vehicleId ? (
+                <Car size={12} color={colors.textTertiary} strokeWidth={2} />
+              ) : null}
+            </View>
+            <Text
+              style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}
+              numberOfLines={1}
+            >
+              {subtitleParts.join(' · ')}
+            </Text>
+          </View>
 
-      <View style={styles.right}>
-        <Text
-          style={[TYPOGRAPHY.amountMd, { color: amountColor }]}
-          numberOfLines={1}
-        >
-          {formattedAmount}
-        </Text>
-        {convertedLabel ? (
-          <Text
-            style={[
-              styles.convertedText,
-              {
-                color:
-                  transaction.convertedBaseAmountMinor === null
-                    ? colors.warning
-                    : colors.textTertiary,
-              },
-            ]}
-            numberOfLines={1}
-          >
-            {convertedLabel}
-          </Text>
-        ) : null}
-      </View>
+          {showWebActions && hovered ? (
+            <View style={styles.webActions}>
+              {onEdit ? (
+                <Pressable
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    haptics.light();
+                    onEdit();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit transaction"
+                  style={({ hovered: btnHovered }) => [
+                    styles.webActionBtn,
+                    {
+                      backgroundColor: btnHovered ? colors.surfacePressed : colors.surfaceElevated,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Pencil size={14} color={colors.textSecondary} strokeWidth={2} />
+                </Pressable>
+              ) : null}
+              {onDelete ? (
+                <Pressable
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    haptics.warning();
+                    onDelete();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Delete transaction"
+                  style={({ hovered: btnHovered }) => [
+                    styles.webActionBtn,
+                    {
+                      backgroundColor: btnHovered ? colors.expenseSoft : colors.surfaceElevated,
+                      borderColor: btnHovered ? colors.expense : colors.border,
+                    },
+                  ]}
+                >
+                  <Trash2 size={14} color={colors.expense} strokeWidth={2} />
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          <View style={styles.right}>
+            <Text
+              style={[TYPOGRAPHY.amountMd, { color: amountColor }]}
+              numberOfLines={1}
+            >
+              {formattedAmount}
+            </Text>
+            {convertedLabel ? (
+              <Text
+                style={[
+                  styles.convertedText,
+                  {
+                    color:
+                      transaction.convertedBaseAmountMinor === null
+                        ? colors.warning
+                        : colors.textTertiary,
+                  },
+                ]}
+                numberOfLines={1}
+              >
+                {convertedLabel}
+              </Text>
+            ) : null}
+          </View>
+        </>
+      )}
     </Pressable>
   );
 
@@ -362,5 +415,19 @@ const styles = StyleSheet.create({
   divider: {
     height: StyleSheet.hairlineWidth,
     marginLeft: 68,
+  },
+  webActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginRight: 6,
+  },
+  webActionBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: RADII.xs,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

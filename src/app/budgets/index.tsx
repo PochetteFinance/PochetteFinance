@@ -9,7 +9,6 @@ import {
 import { Text } from '@/components/Typography';
 import { CategorySelectField } from '@/components/CategoryPicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
 import {
   ArrowLeft,
   ChevronRight,
@@ -17,11 +16,14 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { Budget, BudgetPeriod } from '@/types/domain';
 import {
   BottomSheet,
   Button,
+  CloudPullToRefresh,
   EmptyState,
   InputField,
   SegmentedControl,
@@ -40,7 +42,8 @@ const PERIOD_OPTIONS: readonly { value: BudgetPeriod; label: string }[] = [
 
 export default function BudgetsScreen() {
   const { colors } = useTheme();
-  const router = useRouter();
+  const { isDesktop } = useResponsive();
+  const desktopContentStyle = useDesktopContentStyle();
   const budgets = useFinanceStore((s) => s.budgets);
   const categories = useFinanceStore((s) => s.categories);
   const transactions = useFinanceStore((s) => s.transactions);
@@ -187,34 +190,63 @@ export default function BudgetsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      <View style={styles.navBar}>
-        <Pressable
-          onPress={() => router.back()}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          style={styles.headerBtn}
-        >
-          <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
-        </Pressable>
-        <Pressable
-          onPress={openCreate}
-          accessibilityRole="button"
-          accessibilityLabel="New budget"
-          style={({ pressed }) => [
-            styles.createButton,
-            { backgroundColor: colors.accent, opacity: pressed ? 0.78 : 1 },
-          ]}
-        >
-          <Plus size={17} color={colors.onAccent} strokeWidth={2.2} />
-          <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.onAccent }]}>New budget</Text>
-        </Pressable>
-      </View>
+      {isDesktop ? (
+        <ResponsiveHeader
+          title="Budgets"
+          hideBackOnDesktop
+          right={(
+            <Pressable
+              onPress={openCreate}
+              accessibilityRole="button"
+              accessibilityLabel="New budget"
+              style={({ pressed }) => [
+                styles.createButton,
+                { backgroundColor: colors.accent, opacity: pressed ? 0.78 : 1 },
+              ]}
+            >
+              <Plus size={17} color={colors.onAccent} strokeWidth={2.2} />
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.onAccent }]}>New budget</Text>
+            </Pressable>
+          )}
+        />
+      ) : (
+        <View style={styles.navBar}>
+          <Pressable
+            onPress={() => safeGoBack('/(tabs)')}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            style={styles.headerBtn}
+          >
+            <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
+          </Pressable>
+          <Pressable
+            onPress={openCreate}
+            accessibilityRole="button"
+            accessibilityLabel="New budget"
+            style={({ pressed }) => [
+              styles.createButton,
+              { backgroundColor: colors.accent, opacity: pressed ? 0.78 : 1 },
+            ]}
+          >
+            <Plus size={17} color={colors.onAccent} strokeWidth={2.2} />
+            <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.onAccent }]}>New budget</Text>
+          </Pressable>
+        </View>
+      )}
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]} accessibilityRole="header">
-          Budgets
-        </Text>
+      <CloudPullToRefresh>
+        {({ scrollProps }) => (
+          <ScrollView
+            contentContainerStyle={[styles.content, desktopContentStyle]}
+            showsVerticalScrollIndicator={isDesktop}
+            {...scrollProps}
+          >
+        {!isDesktop ? (
+          <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]} accessibilityRole="header">
+            Budgets
+          </Text>
+        ) : null}
 
         {statuses.length > 0 && (
           <View style={[styles.summary, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
@@ -245,7 +277,7 @@ export default function BudgetsScreen() {
               <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]} accessibilityRole="header">
                 {group.title}
               </Text>
-              <View style={styles.cards}>
+              <View style={[styles.cards, isDesktop && !group.overall && styles.desktopGrid]}>
                 {group.items.map((status) => {
                   const budget = budgetMap.get(status.budgetId);
                   if (!budget) return null;
@@ -282,6 +314,7 @@ export default function BudgetsScreen() {
                       style={({ pressed }) => [
                         styles.budgetRow,
                         group.overall && styles.overallRow,
+                        isDesktop && !group.overall && styles.desktopGridItem,
                         {
                           backgroundColor: group.overall ? colors.surfaceElevated : colors.surface,
                           borderColor: colors.border,
@@ -331,7 +364,9 @@ export default function BudgetsScreen() {
             </View>
           ))
         )}
-      </ScrollView>
+          </ScrollView>
+        )}
+      </CloudPullToRefresh>
 
       <BottomSheet
         visible={sheetOpen}
@@ -488,6 +523,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   content: { paddingHorizontal: SPACING.lg, paddingBottom: 56, paddingTop: SPACING.sm, gap: SPACING.lg },
+  desktopGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.md,
+  },
+  desktopGridItem: {
+    width: '48.8%',
+    minWidth: 280,
+    flexGrow: 1,
+  },
   createButton: { minHeight: 44, borderRadius: RADII.pill, paddingHorizontal: SPACING.sm, flexDirection: 'row', alignItems: 'center', gap: 6 },
   summary: { flexDirection: 'row', borderRadius: RADII.md, borderWidth: StyleSheet.hairlineWidth, paddingVertical: SPACING.sm },
   summaryItem: { flex: 1, paddingHorizontal: SPACING.sm, gap: 2 },

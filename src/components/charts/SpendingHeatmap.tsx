@@ -39,6 +39,27 @@ export interface SpendingHeatmapProps {
 
 const WEEKDAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
 
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '').trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((ch) => ch + ch)
+          .join('')
+      : clean;
+  if (full.length !== 6) {
+    return hex;
+  }
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) {
+    return hex;
+  }
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 export function SpendingHeatmap({
   days,
   currencyCode,
@@ -53,16 +74,16 @@ export function SpendingHeatmap({
       isDark
         ? [
             colors.surfaceSubtle,
-            'rgba(52, 199, 150, 0.20)',
-            'rgba(52, 199, 150, 0.44)',
-            'rgba(52, 199, 150, 0.70)',
+            hexToRgba(colors.accent, 0.2),
+            hexToRgba(colors.accent, 0.44),
+            hexToRgba(colors.accent, 0.7),
             colors.accent,
           ]
         : [
             colors.surfaceSubtle,
-            'rgba(31, 138, 101, 0.16)',
-            'rgba(31, 138, 101, 0.36)',
-            'rgba(31, 138, 101, 0.62)',
+            hexToRgba(colors.accent, 0.16),
+            hexToRgba(colors.accent, 0.36),
+            hexToRgba(colors.accent, 0.62),
             colors.accent,
           ],
     [colors.surfaceSubtle, colors.accent, isDark],

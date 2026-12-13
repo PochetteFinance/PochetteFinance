@@ -31,7 +31,6 @@ import {
   buildDefaultSettings,
   getDatabase,
 } from '@/db/database';
-import { buildDemoDataset } from '@/db/demoSeed';
 import {
   applyBalanceDeltasToAccounts,
   applyGoalContributionToGoal,
@@ -99,7 +98,7 @@ function makeOutboxIfEnabled(
 ): SyncOutboxItem[] {
   // A linked ledger tracks edits locally even while automatic uploads are
   // paused. Otherwise a later manual sync would silently miss those edits.
-  if (settings.isDemoMode || (!settings.cloudSyncEnabled && !settings.syncOwnerId)) return [];
+  if (!settings.cloudSyncEnabled && !settings.syncOwnerId) return [];
   const nowIso = new Date().toISOString();
   return items.map((i) => createOutboxItem(i.entityType, i.entityId, i.operation, i.payload, nowIso));
 }
@@ -176,7 +175,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       if (!reconnectUnsubscribe) {
         reconnectUnsubscribe = subscribeToNetworkReconnect(() => {
           const state = get();
-          if (state.settings.cloudSyncEnabled && !state.settings.isDemoMode && state.syncStatus.isConfigured) {
+          if (state.settings.cloudSyncEnabled && state.syncStatus.isConfigured) {
             void state.triggerSync();
           }
         });
@@ -213,7 +212,6 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       lastUsedCurrency: base,
       appearanceMode,
       hasCompletedOnboarding: true,
-      isDemoMode: false,
     });
 
     if (initialRates && initialRates.length > 0) {
@@ -233,84 +231,11 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     }
   },
 
-  enableDemoMode: async () => {
-    set({ isLoading: true });
-    const db = getDatabase();
-    await db.init();
-    const demo = buildDemoDataset(new Date());
-    await db.replaceAllData(demo);
-    const active = await db.loadActiveSnapshot();
-
-    set({
-      isHydrated: true,
-      isLoading: false,
-      accounts: active.accounts,
-      categories: active.categories,
-      transactions: active.transactions,
-      budgets: active.budgets,
-      savingsGoals: active.savingsGoals,
-      goalContributions: active.goalContributions,
-      vehicles: active.vehicles,
-      recurringRules: active.recurringRules,
-      recurringOccurrences: active.recurringOccurrences,
-      exchangeRates: active.exchangeRates,
-      monthlyReports: active.monthlyReports,
-      previewPopupMonthYear: null,
-      settings: active.settings,
-      undoToast: null,
-      syncStatus: {
-        ...get().syncStatus,
-        pendingCount: 0,
-        lastError: null,
-      },
-    });
-  },
-
-  exitDemoModeAndReset: async () => {
-    set({ isLoading: true });
-    const prev = get().settings;
-    const db = getDatabase();
-    const fresh = await db.wipeAllData({
-      hasCompletedOnboarding: true,
-      isDemoMode: false,
-      baseCurrency: prev.baseCurrency,
-      appearanceMode: prev.appearanceMode,
-      accentPreset: prev.accentPreset,
-      lastUsedAccountId: null,
-      lastUsedCurrency: prev.baseCurrency,
-      recentCategoryIds: [],
-    });
-
-    set({
-      isLoading: false,
-      accounts: fresh.accounts,
-      categories: fresh.categories,
-      transactions: fresh.transactions,
-      budgets: fresh.budgets,
-      savingsGoals: fresh.savingsGoals,
-      goalContributions: fresh.goalContributions,
-      vehicles: fresh.vehicles,
-      recurringRules: fresh.recurringRules,
-      recurringOccurrences: fresh.recurringOccurrences,
-      exchangeRates: fresh.exchangeRates,
-      monthlyReports: fresh.monthlyReports,
-      previewPopupMonthYear: null,
-      settings: fresh.settings,
-      undoToast: null,
-      syncStatus: {
-        ...get().syncStatus,
-        pendingCount: 0,
-        lastError: null,
-      },
-    });
-  },
-
   wipeAllData: async () => {
     set({ isLoading: true });
     const db = getDatabase();
     const fresh = await db.wipeAllData({
       hasCompletedOnboarding: false,
-      isDemoMode: false,
     });
 
     set({
@@ -1663,9 +1588,9 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
   // Sync
   // ==========================================================================
 
-  triggerSync: async () => {
+  triggerSync: async (options?: { fullPull?: boolean }) => {
     const state = get();
-    if (state.syncStatus.isSyncing || state.settings.isDemoMode) return;
+    if (state.syncStatus.isSyncing) return;
 
     set((s) => ({
       syncStatus: {
@@ -1682,9 +1607,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         lastSyncedAt: state.settings.lastSyncedAt,
         ownerId: state.settings.syncOwnerId,
         bindOwner: syncOwnerId => get().updateSettings({ syncOwnerId }),
+        fullPull: options?.fullPull,
       });
 
-      if (result.pulled > 0) {
+      if (result.pulled > 0 || options?.fullPull) {
         const refreshed = await db.loadActiveSnapshot();
         set({
           accounts: refreshed.accounts,
@@ -1735,7 +1661,7 @@ let uploadTimer: ReturnType<typeof setTimeout> | undefined;
 let syncRequested = false;
 useFinanceStore.subscribe((state, previous) => {
   const status = state.syncStatus;
-  if (!state.isHydrated || state.settings.isDemoMode || !state.settings.cloudSyncEnabled ||
+  if (!state.isHydrated || !state.settings.cloudSyncEnabled ||
       !status.isConfigured || !status.userEmail) {
     clearTimeout(uploadTimer);
     syncRequested = false;
@@ -1756,7 +1682,7 @@ useFinanceStore.subscribe((state, previous) => {
   uploadTimer = setTimeout(() => {
     syncRequested = false;
     const current = useFinanceStore.getState();
-    if (current.settings.cloudSyncEnabled && !current.settings.isDemoMode && current.syncStatus.userEmail) {
+    if (current.settings.cloudSyncEnabled && current.syncStatus.userEmail) {
       void current.triggerSync();
     }
   }, 1200);

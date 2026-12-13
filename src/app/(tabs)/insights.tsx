@@ -35,6 +35,7 @@ import {
   TrendingUp,
 } from 'lucide-react-native';
 import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { useResponsive } from '@/hooks/useResponsive';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
 import { useFinanceStore } from '@/store/useFinanceStore';
@@ -42,6 +43,7 @@ import type { CategoryBreakdownItem, MerchantBreakdownItem } from '@/types/analy
 import {
   BottomSheet,
   Card,
+  CloudPullToRefresh,
   Divider,
   EmptyState,
   MetricPill,
@@ -175,7 +177,18 @@ interface DrilldownState {
 
 export default function InsightsScreen() {
   const { bottom } = useSafeAreaInsets();
-  const pageContentStyle = [styles.pageScrollContent, { paddingBottom: dockClearance(bottom) }];
+  const { isDesktop, pageMaxWidth } = useResponsive();
+  const pageContentStyle = [
+    styles.pageScrollContent,
+    isDesktop && {
+      width: '100%' as const,
+      maxWidth: pageMaxWidth,
+      alignSelf: 'center' as const,
+      paddingHorizontal: SPACING.xl,
+      paddingTop: SPACING.md,
+    },
+    { paddingBottom: isDesktop ? 56 : dockClearance(bottom) },
+  ];
   const { colors, isDark, reducedMotion } = useTheme();
   const router = useRouter();
   const { width: windowWidth } = useWindowDimensions();
@@ -279,6 +292,7 @@ export default function InsightsScreen() {
   const swipeGesture = useMemo(
     () =>
       Gesture.Pan()
+        .enabled(!isDesktop)
         .activeOffsetX([-8, 8])
         .failOffsetY([-12, 12])
         .onStart(() => {
@@ -332,7 +346,7 @@ export default function InsightsScreen() {
           followsSwipe.set(false);
           progress.set(reducedMotion ? activeTabIdx : withSpring(activeTabIdx, PAGER_SPRING));
         }),
-    [activeTabIdx, commitTabIndex, dragStartProgress, followsSwipe, leaveInsights, pageWidthSV, progress, reducedMotion, swipeOrigin],
+    [activeTabIdx, commitTabIndex, dragStartProgress, followsSwipe, isDesktop, leaveInsights, pageWidthSV, progress, reducedMotion, swipeOrigin],
   );
 
   const shouldRenderTab = (idx: number) =>
@@ -428,7 +442,18 @@ export default function InsightsScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
       {/* Fixed Header Chrome: Title, Period Selector, and Sliding Capsule Tab Bar */}
-      <View style={styles.headerChrome}>
+      <View
+        style={[
+          styles.headerChrome,
+          isDesktop && {
+            width: '100%',
+            maxWidth: pageMaxWidth,
+            alignSelf: 'center',
+            paddingHorizontal: SPACING.xl,
+            paddingTop: SPACING.lg,
+          },
+        ]}
+      >
         {/* Top Header */}
         <View style={styles.headerRow}>
           <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Insights</Text>
@@ -533,82 +558,132 @@ export default function InsightsScreen() {
               reducedMotion={reducedMotion}
             >
               {shouldRenderTab(0) ? (
-                <ScrollView
-                  contentContainerStyle={pageContentStyle}
-                  showsVerticalScrollIndicator={false}
-                  nestedScrollEnabled
-                >
+                <CloudPullToRefresh>
+                  {({ scrollProps }) => (
+                    <ScrollView
+                      contentContainerStyle={pageContentStyle}
+                      showsVerticalScrollIndicator={false}
+                      nestedScrollEnabled
+                      {...scrollProps}
+                    >
                   <View style={styles.sectionStack}>
-                    <View style={styles.metricsRow}>
-                      <MetricPill
-                        label="Income"
-                        value={formatMoney(bundle.summary.incomeMinor, base, { compact: true, masked })}
-                        tone="income"
-                        delta={
-                          bundle.summary.incomeDeltaPct !== null
-                            ? `${formatPercentage(bundle.summary.incomeDeltaPct, 0, true)} vs prior`
-                            : null
-                        }
-                      />
-                      <MetricPill
-                        label="Expenses"
-                        value={formatMoney(bundle.summary.expenseMinor, base, { compact: true, masked })}
-                        tone="default"
-                        delta={
-                          bundle.summary.expenseDeltaPct !== null
-                            ? `${formatPercentage(bundle.summary.expenseDeltaPct, 0, true)} vs prior`
-                            : null
-                        }
-                      />
-                    </View>
-                    <View style={styles.metricsRow}>
-                      <MetricPill
-                        label="Net Savings"
-                        value={formatMoney(bundle.summary.netSavingsMinor, base, { compact: true, showSign: true, masked })}
-                        tone={bundle.summary.netSavingsMinor >= 0 ? 'accent' : 'expense'}
-                      />
-                      <MetricPill
-                        label="Savings Rate"
-                        value={
-                          bundle.summary.savingsRatePct !== null
-                            ? formatPercentage(bundle.summary.savingsRatePct, 1)
-                            : '—'
-                        }
-                        delta={`Avg ${formatMoney(bundle.summary.averageDailyExpenseMinor, base, { compact: true, masked })}/day`}
-                      />
-                    </View>
+                    {isDesktop ? (
+                      <View style={styles.desktopMetricsRow}>
+                        <MetricPill
+                          label="Income"
+                          value={formatMoney(bundle.summary.incomeMinor, base, { compact: true, masked })}
+                          tone="income"
+                          delta={
+                            bundle.summary.incomeDeltaPct !== null
+                              ? `${formatPercentage(bundle.summary.incomeDeltaPct, 0, true)} vs prior`
+                              : null
+                          }
+                        />
+                        <MetricPill
+                          label="Expenses"
+                          value={formatMoney(bundle.summary.expenseMinor, base, { compact: true, masked })}
+                          tone="default"
+                          delta={
+                            bundle.summary.expenseDeltaPct !== null
+                              ? `${formatPercentage(bundle.summary.expenseDeltaPct, 0, true)} vs prior`
+                              : null
+                          }
+                        />
+                        <MetricPill
+                          label="Net Savings"
+                          value={formatMoney(bundle.summary.netSavingsMinor, base, { compact: true, showSign: true, masked })}
+                          tone={bundle.summary.netSavingsMinor >= 0 ? 'accent' : 'expense'}
+                        />
+                        <MetricPill
+                          label="Savings Rate"
+                          value={
+                            bundle.summary.savingsRatePct !== null
+                              ? formatPercentage(bundle.summary.savingsRatePct, 1)
+                              : '—'
+                          }
+                          delta={`Avg ${formatMoney(bundle.summary.averageDailyExpenseMinor, base, { compact: true, masked })}/day`}
+                        />
+                      </View>
+                    ) : (
+                      <>
+                        <View style={styles.metricsRow}>
+                          <MetricPill
+                            label="Income"
+                            value={formatMoney(bundle.summary.incomeMinor, base, { compact: true, masked })}
+                            tone="income"
+                            delta={
+                              bundle.summary.incomeDeltaPct !== null
+                                ? `${formatPercentage(bundle.summary.incomeDeltaPct, 0, true)} vs prior`
+                                : null
+                            }
+                          />
+                          <MetricPill
+                            label="Expenses"
+                            value={formatMoney(bundle.summary.expenseMinor, base, { compact: true, masked })}
+                            tone="default"
+                            delta={
+                              bundle.summary.expenseDeltaPct !== null
+                                ? `${formatPercentage(bundle.summary.expenseDeltaPct, 0, true)} vs prior`
+                                : null
+                            }
+                          />
+                        </View>
+                        <View style={styles.metricsRow}>
+                          <MetricPill
+                            label="Net Savings"
+                            value={formatMoney(bundle.summary.netSavingsMinor, base, { compact: true, showSign: true, masked })}
+                            tone={bundle.summary.netSavingsMinor >= 0 ? 'accent' : 'expense'}
+                          />
+                          <MetricPill
+                            label="Savings Rate"
+                            value={
+                              bundle.summary.savingsRatePct !== null
+                                ? formatPercentage(bundle.summary.savingsRatePct, 1)
+                                : '—'
+                            }
+                            delta={`Avg ${formatMoney(bundle.summary.averageDailyExpenseMinor, base, { compact: true, masked })}/day`}
+                          />
+                        </View>
+                      </>
+                    )}
 
-                    <ChartCard
-                      title="Spending by Category"
-                      subtitle="Tap a segment or legend row to inspect underlying transactions"
-                      isEmpty={bundle.categoryBreakdown.length === 0}
-                      emptyTitle="No spending recorded"
-                      emptyMessage={`No expense transactions logged during ${range.label}.`}
-                      emptyIcon="layers"
-                    >
-                      <SpendingDonutChart
-                        items={bundle.categoryBreakdown}
-                        currencyCode={base}
-                        hideBalances={masked}
-                        selectedCategoryId={selectedCategoryId}
-                        onSelectCategory={(item) => setSelectedCategoryId(item?.categoryId ?? null)}
-                        onPressCategoryDetail={openCategoryDrilldown}
-                      />
-                    </ChartCard>
+                    <View style={isDesktop ? styles.desktopTwoCol : styles.sectionStack}>
+                      <View style={isDesktop ? styles.desktopCol : undefined}>
+                        <ChartCard
+                          title="Spending by Category"
+                          subtitle="Tap a segment or legend row to inspect underlying transactions"
+                          isEmpty={bundle.categoryBreakdown.length === 0}
+                          emptyTitle="No spending recorded"
+                          emptyMessage={`No expense transactions logged during ${range.label}.`}
+                          emptyIcon="layers"
+                        >
+                          <SpendingDonutChart
+                            items={bundle.categoryBreakdown}
+                            currencyCode={base}
+                            hideBalances={masked}
+                            selectedCategoryId={selectedCategoryId}
+                            onSelectCategory={(item) => setSelectedCategoryId(item?.categoryId ?? null)}
+                            onPressCategoryDetail={openCategoryDrilldown}
+                          />
+                        </ChartCard>
+                      </View>
 
-                    <ChartCard
-                      title="Income vs Expenses"
-                      subtitle="Tap any bar pair for exact cash-flow figures"
-                      isEmpty={bundle.incomeVsExpense.every((p) => p.incomeMinor === 0 && p.expenseMinor === 0)}
-                      emptyTitle="No cash flow yet"
-                      emptyMessage="Log income or expenses to compare cash flow across periods."
-                    >
-                      <IncomeExpenseBarChart
-                        data={bundle.incomeVsExpense}
-                        currencyCode={base}
-                        hideBalances={masked}
-                      />
-                    </ChartCard>
+                      <View style={isDesktop ? styles.desktopCol : undefined}>
+                        <ChartCard
+                          title="Income vs Expenses"
+                          subtitle="Tap any bar pair for exact cash-flow figures"
+                          isEmpty={bundle.incomeVsExpense.every((p) => p.incomeMinor === 0 && p.expenseMinor === 0)}
+                          emptyTitle="No cash flow yet"
+                          emptyMessage="Log income or expenses to compare cash flow across periods."
+                        >
+                          <IncomeExpenseBarChart
+                            data={bundle.incomeVsExpense}
+                            currencyCode={base}
+                            hideBalances={masked}
+                          />
+                        </ChartCard>
+                      </View>
+                    </View>
 
                     {vehicleFleetSummary ? (
                       <Card
@@ -634,6 +709,8 @@ export default function InsightsScreen() {
                     ) : null}
                   </View>
                 </ScrollView>
+                  )}
+                </CloudPullToRefresh>
               ) : null}
             </AnimatedPagerPage>
 
@@ -645,39 +722,48 @@ export default function InsightsScreen() {
               reducedMotion={reducedMotion}
             >
               {shouldRenderTab(1) ? (
-                <ScrollView
-                  contentContainerStyle={pageContentStyle}
-                  showsVerticalScrollIndicator={false}
-                  nestedScrollEnabled
-                >
+                <CloudPullToRefresh>
+                  {({ scrollProps }) => (
+                    <ScrollView
+                      contentContainerStyle={pageContentStyle}
+                      showsVerticalScrollIndicator={false}
+                      nestedScrollEnabled
+                      {...scrollProps}
+                    >
                   <View style={styles.sectionStack}>
                     <SpendingPatterns key={range.startIso} transactions={transactions} range={range} base={base} masked={masked} />
-                    <ChartCard
-                      title="Spending over time"
-                      subtitle="Drag across the line to inspect exact dates"
-                      isEmpty={bundle.dailySpending.every((p) => p.valueMinor === 0)}
-                    >
-                      <ScrubLineChart
-                        data={bundle.dailySpending}
-                        currencyCode={base}
-                        hideBalances={masked}
-                        lineColor={colors.chartSecondary}
-                      />
-                    </ChartCard>
+                    <View style={isDesktop ? styles.desktopTwoCol : styles.sectionStack}>
+                      <View style={isDesktop ? styles.desktopCol : undefined}>
+                        <ChartCard
+                          title="Spending over time"
+                          subtitle="Drag across the line to inspect exact dates"
+                          isEmpty={bundle.dailySpending.every((p) => p.valueMinor === 0)}
+                        >
+                          <ScrubLineChart
+                            data={bundle.dailySpending}
+                            currencyCode={base}
+                            hideBalances={masked}
+                            lineColor={colors.chartSecondary}
+                          />
+                        </ChartCard>
+                      </View>
 
-                    <ChartCard
-                      title="Savings over time"
-                      subtitle="Surplus vs deficit per period — tap any bar to inspect"
-                      isEmpty={bundle.incomeVsExpense.every((p) => p.incomeMinor === 0 && p.expenseMinor === 0)}
-                      emptyTitle="No savings history yet"
-                      emptyMessage="Log income and expenses to see how much you save each period."
-                    >
-                      <NetSavingsBarChart
-                        data={bundle.incomeVsExpense}
-                        currencyCode={base}
-                        hideBalances={masked}
-                      />
-                    </ChartCard>
+                      <View style={isDesktop ? styles.desktopCol : undefined}>
+                        <ChartCard
+                          title="Savings over time"
+                          subtitle="Surplus vs deficit per period — tap any bar to inspect"
+                          isEmpty={bundle.incomeVsExpense.every((p) => p.incomeMinor === 0 && p.expenseMinor === 0)}
+                          emptyTitle="No savings history yet"
+                          emptyMessage="Log income and expenses to see how much you save each period."
+                        >
+                          <NetSavingsBarChart
+                            data={bundle.incomeVsExpense}
+                            currencyCode={base}
+                            hideBalances={masked}
+                          />
+                        </ChartCard>
+                      </View>
+                    </View>
 
                     <ChartCard
                       title="Spending calendar"
@@ -692,6 +778,8 @@ export default function InsightsScreen() {
                     </ChartCard>
                   </View>
                 </ScrollView>
+                  )}
+                </CloudPullToRefresh>
               ) : null}
             </AnimatedPagerPage>
 
@@ -703,19 +791,24 @@ export default function InsightsScreen() {
               reducedMotion={reducedMotion}
             >
               {shouldRenderTab(2) ? (
-                <ScrollView
-                  contentContainerStyle={pageContentStyle}
-                  showsVerticalScrollIndicator={false}
-                  nestedScrollEnabled
-                >
-                  <BreakdownView
-                    bundle={bundle}
-                    baseCurrency={base}
-                    masked={masked}
-                    onPressCategory={openCategoryDrilldown}
-                    onPressMerchant={openMerchantDrilldown}
-                  />
-                </ScrollView>
+                <CloudPullToRefresh>
+                  {({ scrollProps }) => (
+                    <ScrollView
+                      contentContainerStyle={pageContentStyle}
+                      showsVerticalScrollIndicator={false}
+                      nestedScrollEnabled
+                      {...scrollProps}
+                    >
+                      <BreakdownView
+                        bundle={bundle}
+                        baseCurrency={base}
+                        masked={masked}
+                        onPressCategory={openCategoryDrilldown}
+                        onPressMerchant={openMerchantDrilldown}
+                      />
+                    </ScrollView>
+                  )}
+                </CloudPullToRefresh>
               ) : null}
             </AnimatedPagerPage>
 
@@ -727,31 +820,36 @@ export default function InsightsScreen() {
               reducedMotion={reducedMotion}
             >
               {shouldRenderTab(3) ? (
-                <ScrollView
-                  contentContainerStyle={pageContentStyle}
-                  showsVerticalScrollIndicator={false}
-                  nestedScrollEnabled
-                >
-                  <FindingsView
-                    bundle={bundle}
-                    baseCurrency={base}
-                    masked={masked}
-                    onJumpToTab={switchTab}
-                    onInspectInsight={(insight) => {
-                      haptics.selection();
-                      const count = insight.relatedTransactionIds?.length ?? 0;
-                      setDrilldown({
-                        kind: 'insight',
-                        headerTitle: 'Insight Details',
-                        title: insight.title,
-                        subtitle: `${count} related ${count === 1 ? 'transaction' : 'transactions'}`,
-                        accentColor: colors.accent,
-                        transactionCount: count,
-                        transactionIds: insight.relatedTransactionIds ?? [],
-                      });
-                    }}
-                  />
-                </ScrollView>
+                <CloudPullToRefresh>
+                  {({ scrollProps }) => (
+                    <ScrollView
+                      contentContainerStyle={pageContentStyle}
+                      showsVerticalScrollIndicator={false}
+                      nestedScrollEnabled
+                      {...scrollProps}
+                    >
+                      <FindingsView
+                        bundle={bundle}
+                        baseCurrency={base}
+                        masked={masked}
+                        onJumpToTab={switchTab}
+                        onInspectInsight={(insight) => {
+                          haptics.selection();
+                          const count = insight.relatedTransactionIds?.length ?? 0;
+                          setDrilldown({
+                            kind: 'insight',
+                            headerTitle: 'Insight Details',
+                            title: insight.title,
+                            subtitle: `${count} related ${count === 1 ? 'transaction' : 'transactions'}`,
+                            accentColor: colors.accent,
+                            transactionCount: count,
+                            transactionIds: insight.relatedTransactionIds ?? [],
+                          });
+                        }}
+                      />
+                    </ScrollView>
+                  )}
+                </CloudPullToRefresh>
               ) : null}
             </AnimatedPagerPage>
           </Animated.View>
@@ -1031,6 +1129,9 @@ const styles = StyleSheet.create({
   warnRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sectionStack: { gap: SPACING.md },
   metricsRow: { flexDirection: 'row', gap: SPACING.xs },
+  desktopMetricsRow: { flexDirection: 'row', gap: SPACING.sm },
+  desktopTwoCol: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.md },
+  desktopCol: { flex: 1, minWidth: 0 },
   vehicleCardRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   vehicleIconBox: {
     width: 42,

@@ -9,7 +9,6 @@ import {
 } from 'react-native';
 import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
 import {
   ArrowLeft,
   Bell,
@@ -24,6 +23,8 @@ import {
   Target,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { Badge, Button, Card, Divider } from '@/components/ui';
 import {
@@ -46,7 +47,8 @@ function formatHour(hour: number): string {
 
 export default function NotificationsSettingsScreen() {
   const { colors } = useTheme();
-  const router = useRouter();
+  const { isDesktop } = useResponsive();
+  const desktopContentStyle = useDesktopContentStyle(860);
   const settings = useFinanceStore((s) => s.settings);
   const budgets = useFinanceStore((s) => s.budgets);
   const transactions = useFinanceStore((s) => s.transactions);
@@ -146,15 +148,22 @@ export default function NotificationsSettingsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" style={styles.backBtn}>
-          <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-        </Pressable>
-        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Notifications</Text>
-        <View style={styles.navSpacer} />
-      </View>
+      {isDesktop ? (
+        <ResponsiveHeader title="Notifications" hideBackOnDesktop maxWidth={860} />
+      ) : (
+        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
+          <Pressable onPress={() => safeGoBack('/settings')} accessibilityRole="button" style={styles.backBtn}>
+            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
+          </Pressable>
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Notifications</Text>
+          <View style={styles.navSpacer} />
+        </View>
+      )}
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[styles.content, desktopContentStyle]}
+        showsVerticalScrollIndicator={isDesktop}
+      >
         {/* Permission Status Card */}
         <Card style={styles.permissionCard}>
           <View style={styles.permHeader}>

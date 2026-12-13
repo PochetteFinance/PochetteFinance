@@ -23,7 +23,8 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
-import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY } from '@/theme';
+import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY, getElevation } from '@/theme';
+import { useResponsive } from '@/hooks/useResponsive';
 import { haptics } from '@/utils/haptics';
 
 export interface BottomSheetProps {
@@ -51,7 +52,8 @@ export function BottomSheet({
   hideFooterWhileTyping = false,
   contentStyle,
 }: BottomSheetProps) {
-  const { colors, reducedMotion } = useTheme();
+  const { colors, isDark, reducedMotion } = useTheme();
+  const { isDesktop } = useResponsive();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const keyboardFrame = useKeyboardFrame();
@@ -121,6 +123,18 @@ export function BottomSheet({
     haptics.light();
     onClose();
   }, [onClose]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !visible || typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [visible, onClose]);
 
   const dismissPan = useMemo(
     () =>
@@ -197,7 +211,10 @@ export function BottomSheet({
         </Animated.View>
 
         <View
-          style={[styles.sheetArea, { paddingBottom: keyboardOverlap }]}
+          style={[
+            styles.sheetArea,
+            isDesktop ? styles.desktopDialogArea : { paddingBottom: keyboardOverlap },
+          ]}
           pointerEvents="box-none"
         >
           <Animated.View
@@ -206,33 +223,47 @@ export function BottomSheet({
               if (h > 0) sheetHeightSV.set(h);
             }}
             layout={
-              visible && !reducedMotion && !keyboardFrame
+              visible && !reducedMotion && !keyboardFrame && !isDesktop
                 ? LinearTransition.duration(200).easing(Easing.out(Easing.cubic))
                 : undefined
             }
             style={[
               styles.sheet,
+              isDesktop && styles.desktopDialog,
+              isDesktop && getElevation(3, isDark),
               {
                 backgroundColor: colors.surfaceElevated,
                 borderColor: colors.borderStrong,
-                maxHeight: maxSheetHeight,
-                paddingBottom: keyboardFrame ? SPACING.sm : Math.max(
-                  insets.bottom + SPACING.sm,
-                  Platform.OS === 'android' ? 28 : SPACING.lg,
-                ),
+                maxHeight: isDesktop ? Math.round(viewportHeight * 0.86) : maxSheetHeight,
+                paddingBottom: isDesktop
+                  ? SPACING.lg
+                  : keyboardFrame
+                    ? SPACING.sm
+                    : Math.max(
+                        insets.bottom + SPACING.sm,
+                        Platform.OS === 'android' ? 28 : SPACING.lg,
+                      ),
               },
               sheetAnim,
             ]}
           >
-            {/* Drag handle + Header (swipe down to dismiss) */}
+            {/* Drag handle + Header (swipe down to dismiss on mobile) */}
             <GestureDetector gesture={dismissPan}>
               <View>
-                <View style={styles.handleRow}>
-                  <View style={[styles.handle, { backgroundColor: colors.borderStrong }]} />
-                </View>
+                {!isDesktop ? (
+                  <View style={styles.handleRow}>
+                    <View style={[styles.handle, { backgroundColor: colors.borderStrong }]} />
+                  </View>
+                ) : null}
 
                 {title || subtitle ? (
-                  <View style={[styles.header, { borderBottomColor: colors.hairline }]}>
+                  <View
+                    style={[
+                      styles.header,
+                      isDesktop && { paddingTop: SPACING.md },
+                      { borderBottomColor: colors.hairline },
+                    ]}
+                  >
                     <View style={styles.headerText}>
                       {title ? (
                         <Text
@@ -303,6 +334,12 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
   },
+  desktopDialogArea: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.xl,
+  },
   sheet: {
     borderTopLeftRadius: RADII.xl,
     borderTopRightRadius: RADII.xl,
@@ -312,6 +349,12 @@ const styles = StyleSheet.create({
     maxWidth: 560,
     alignSelf: 'center',
     overflow: 'hidden',
+  },
+  desktopDialog: {
+    borderRadius: RADII.xl,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    maxWidth: 540,
+    width: '100%',
   },
   handleRow: {
     alignItems: 'center',

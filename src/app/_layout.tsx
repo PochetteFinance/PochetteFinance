@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -8,12 +8,14 @@ import { Stack as AndroidStack, CardStyleInterpolators, TransitionSpecs } from '
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
-import { AppThemeProvider, useTheme, SPACING } from '@/theme';
+import { AppThemeProvider, useTheme } from '@/theme';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { getSupabaseClient } from '@/services/sync/supabaseClient';
+import { AppLoadingScreen } from '@/components/AppLoadingScreen';
 import { AppLockGate } from '@/components/AppLockGate';
-import { BrandLogo } from '@/components/BrandLogo';
 import { EndOfMonthReportPopup } from '@/components/reports/EndOfMonthReportPopup';
+import { CloudPullGlowOverlay } from '@/components/ui';
+import { DesktopShell } from '@/components/web/DesktopShell';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -22,12 +24,6 @@ function RootNavigator() {
   const isHydrated = useFinanceStore((s) => s.isHydrated);
   const hasCompletedOnboarding = useFinanceStore((s) => s.settings.hasCompletedOnboarding);
   const segments = useSegments();
-
-  useEffect(() => {
-    if (isHydrated) {
-      SplashScreen.hideAsync().catch(() => {});
-    }
-  }, [isHydrated]);
 
   useEffect(() => {
     if (!isHydrated) return;
@@ -42,17 +38,7 @@ function RootNavigator() {
   }, [isHydrated, hasCompletedOnboarding, segments]);
 
   if (!isHydrated) {
-    return (
-      <View style={[styles.bootScreen, { backgroundColor: colors.background }]}>
-        <StatusBar style={isDark ? 'light' : 'dark'} />
-        <BrandLogo size={60} />
-        <ActivityIndicator
-          size="small"
-          color={colors.accent}
-          style={{ marginTop: SPACING.lg }}
-        />
-      </View>
-    );
+    return null;
   }
 
   const baseTheme = isDark ? DarkTheme : DefaultTheme;
@@ -109,74 +95,76 @@ function RootNavigator() {
             />
           </AndroidStack>
         ) : (
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: colors.background },
-              navigationBarColor: colors.background,
-              gestureEnabled: true,
-              // Use UIKit's edge swipe for ordinary cards so it owns both
-              // screen surfaces throughout an interactive back transition.
-              fullScreenGestureEnabled: false,
-              gestureDirection: 'horizontal',
-              animation: reducedMotion || Platform.OS === 'web' ? 'none' : 'default',
-              animationTypeForReplace: 'pop',
-            }}
-          >
-            <Stack.Screen
-              name="(tabs)"
-              options={{
+          <DesktopShell>
+            <Stack
+              screenOptions={{
                 headerShown: false,
                 contentStyle: { backgroundColor: colors.background },
-              }}
-            />
-            <Stack.Screen
-              name="onboarding"
-              options={{
-                headerShown: false,
-                gestureEnabled: false,
-                animation: reducedMotion ? 'none' : 'fade',
-              }}
-            />
-            <Stack.Screen
-              name="transaction/new"
-              options={{
-                presentation: 'transparentModal',
-                animation: 'none',
-                gestureEnabled: false,
-                headerShown: false,
-                contentStyle: { backgroundColor: 'transparent' },
-              }}
-            />
-            <Stack.Screen
-              name="transaction/[id]"
-              options={{
-                headerShown: false,
-              }}
-            />
-            <Stack.Screen
-              name="assistant"
-              options={{
-                presentation: 'card',
+                navigationBarColor: colors.background,
                 gestureEnabled: true,
-                fullScreenGestureEnabled: true,
-                gestureDirection: 'vertical',
-                animation: reducedMotion ? 'none' : 'slide_from_bottom',
-                animationMatchesGesture: true,
-                headerShown: false,
+                // Use UIKit's edge swipe for ordinary cards so it owns both
+                // screen surfaces throughout an interactive back transition.
+                fullScreenGestureEnabled: false,
+                gestureDirection: 'horizontal',
+                animation: reducedMotion || Platform.OS === 'web' ? 'none' : 'default',
+                animationTypeForReplace: 'pop',
               }}
-            />
-            <Stack.Screen name="accounts/index" options={{ headerShown: false }} />
-            <Stack.Screen name="accounts/[id]" options={{ headerShown: false }} />
-            <Stack.Screen name="reports/index" options={{ headerShown: false }} />
-            <Stack.Screen
-              name="reports/[monthYear]"
-              options={{
-                headerShown: false,
-                animation: 'none',
-              }}
-            />
-          </Stack>
+            >
+              <Stack.Screen
+                name="(tabs)"
+                options={{
+                  headerShown: false,
+                  contentStyle: { backgroundColor: colors.background },
+                }}
+              />
+              <Stack.Screen
+                name="onboarding"
+                options={{
+                  headerShown: false,
+                  gestureEnabled: false,
+                  animation: reducedMotion ? 'none' : 'fade',
+                }}
+              />
+              <Stack.Screen
+                name="transaction/new"
+                options={{
+                  presentation: 'transparentModal',
+                  animation: 'none',
+                  gestureEnabled: false,
+                  headerShown: false,
+                  contentStyle: { backgroundColor: 'transparent' },
+                }}
+              />
+              <Stack.Screen
+                name="transaction/[id]"
+                options={{
+                  headerShown: false,
+                }}
+              />
+              <Stack.Screen
+                name="assistant"
+                options={{
+                  presentation: 'card',
+                  gestureEnabled: true,
+                  fullScreenGestureEnabled: true,
+                  gestureDirection: 'vertical',
+                  animation: reducedMotion ? 'none' : 'slide_from_bottom',
+                  animationMatchesGesture: true,
+                  headerShown: false,
+                }}
+              />
+              <Stack.Screen name="accounts/index" options={{ headerShown: false }} />
+              <Stack.Screen name="accounts/[id]" options={{ headerShown: false }} />
+              <Stack.Screen name="reports/index" options={{ headerShown: false }} />
+              <Stack.Screen
+                name="reports/[monthYear]"
+                options={{
+                  headerShown: false,
+                  animation: 'none',
+                }}
+              />
+            </Stack>
+          </DesktopShell>
         )}
         <EndOfMonthReportPopup />
       </AppLockGate>
@@ -184,12 +172,42 @@ function RootNavigator() {
   );
 }
 
-function ThemedRootContainer({ ready }: { ready: boolean }) {
+function ThemedRootContainer({ fontsReady }: { fontsReady: boolean }) {
   const { colors } = useTheme();
+  const isHydrated = useFinanceStore((s) => s.isHydrated);
+  const [revealApp, setRevealApp] = useState(false);
+  const [loadingDone, setLoadingDone] = useState(false);
+  const splashHiddenRef = useRef(false);
+
+  const handleLoadingDisplay = useCallback(() => {
+    if (splashHiddenRef.current) return;
+    splashHiddenRef.current = true;
+    SplashScreen.hideAsync().catch(() => {});
+  }, []);
+
+  const handleExitStart = useCallback(() => {
+    setRevealApp(true);
+  }, []);
+
+  const handleLoadingFinish = useCallback(() => {
+    setLoadingDone(true);
+  }, []);
+
+  const appReady = fontsReady && isHydrated;
+
   return (
     <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.background }]}>
       <SafeAreaProvider style={[styles.root, { backgroundColor: colors.background }]}>
-        {ready ? <RootNavigator /> : null}
+        {appReady && revealApp ? <RootNavigator /> : null}
+        <CloudPullGlowOverlay />
+        {fontsReady && !loadingDone ? (
+          <AppLoadingScreen
+            isReady={appReady}
+            onReadyToDisplay={handleLoadingDisplay}
+            onExitStart={handleExitStart}
+            onFinish={handleLoadingFinish}
+          />
+        ) : null}
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
@@ -242,7 +260,7 @@ export default function RootLayout() {
       accentPreset={accentPreset}
       reducedMotion={Boolean(systemReducedMotion)}
     >
-      <ThemedRootContainer ready={Boolean(loaded || fontError)} />
+      <ThemedRootContainer fontsReady={Boolean(loaded || fontError)} />
     </AppThemeProvider>
   );
 }
@@ -250,10 +268,5 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-  },
-  bootScreen: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

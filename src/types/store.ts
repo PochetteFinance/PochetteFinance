@@ -165,8 +165,6 @@ export interface FinanceStoreState {
     initialAccount?: CreateAccountInput | null;
     initialRates?: { fromCurrency: string; toCurrency: string; rate: number }[];
   }) => Promise<void>;
-  enableDemoMode: () => Promise<void>;
-  exitDemoModeAndReset: () => Promise<void>;
   wipeAllData: () => Promise<void>;
 
   // Accounts
@@ -228,5 +226,5 @@ export interface FinanceStoreState {
   triggerPreviewMonthlyReportPopup: (monthYear: string | null) => void;
 
   // Sync
-  triggerSync: () => Promise<void>;
+  triggerSync: (options?: { fullPull?: boolean }) => Promise<void>;
 }

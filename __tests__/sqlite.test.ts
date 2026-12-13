@@ -5,10 +5,10 @@ import { rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { SqliteRepository } from '@/db/database';
-import { buildDemoDataset } from '@/db/demoSeed';
+import { buildDefaultCategories, SqliteRepository } from '@/db/database';
 import { openNativeSqliteDatabase } from '@/db/sqliteLoader';
 import { createOutboxItem } from '@/services/sync/syncEngine';
+import type { Account, Transaction } from '@/types/domain';
 
 jest.mock('@/db/sqliteLoader', () => ({ openNativeSqliteDatabase: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: () => randomUUID() }));
@@ -42,11 +42,61 @@ test('transaction, balance and sync queue survive restart and roll back together
   try {
     let repo = new SqliteRepository();
     await repo.init();
-    const demo = buildDemoDataset();
-    const tx = demo.transactions.find(t => t.categoryId && !t.recurringId && !t.vehicleId &&
-      !t.savingsGoalId && !t.toAccountId && t.type === 'expense')!;
-    const account = demo.accounts.find(a => a.id === tx.accountId)!;
-    const category = demo.categories.find(c => c.id === tx.categoryId)!;
+    const nowIso = '2026-12-12T12:00:00.000Z';
+    const category = buildDefaultCategories(nowIso).find((c) => c.kind === 'expense')!;
+    const account: Account = {
+      id: 'acc_sqlite_test',
+      name: 'Checking',
+      type: 'bank',
+      currencyCode: 'USD',
+      openingBalanceMinor: 100_000,
+      currentBalanceMinor: 100_000,
+      creditLimitMinor: null,
+      icon: 'landmark',
+      cardStyle: 'slate',
+      includeInNetWorth: true,
+      isArchived: false,
+      sortOrder: 0,
+      notes: '',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    };
+    const tx: Transaction = {
+      id: 'tx_sqlite_test',
+      type: 'expense',
+      amountMinor: 2_500,
+      adjustmentSign: null,
+      currencyCode: 'USD',
+      baseCurrencyCode: 'USD',
+      exchangeRate: 1,
+      convertedBaseAmountMinor: 2_500,
+      accountId: account.id,
+      toAccountId: null,
+      toAmountMinor: null,
+      toCurrencyCode: null,
+      categoryId: category.id,
+      subcategoryId: null,
+      merchant: 'Corner Cafe',
+      notes: '',
+      tags: [],
+      occurredAt: nowIso,
+      recurringId: null,
+      recurringOccurrenceDate: null,
+      savingsGoalId: null,
+      vehicleId: null,
+      vehicleExpenseKind: null,
+      fuelLiters: null,
+      fuelPricePerLiterMinor: null,
+      odometerKm: null,
+      isFullTank: false,
+      isExcludedFromReports: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    };
     const updated = { ...account, currentBalanceMinor: account.currentBalanceMinor - tx.amountMinor };
     const queue = [
       createOutboxItem('transactions', tx.id, 'upsert', tx),

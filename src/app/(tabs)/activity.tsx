@@ -2,9 +2,8 @@ import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import { NativeTabSwipeWrapper } from '@/components/ui/NativeTabSwipeWrapper';
 import { dockClearance } from '@/components/ui/dockGeometry';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Platform,
   Pressable,
   ScrollView,
@@ -35,7 +34,9 @@ import {
 } from 'lucide-react-native';
 import type { Account, Category, Transaction, TransactionType } from '@/types/domain';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
+import { useResponsive } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { showConfirm } from '@/utils/alert';
 import { formatMoney, parseAmountToMinor } from '@/utils/money';
 import { formatRelativeDayHeader, toDateKey } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
@@ -43,6 +44,7 @@ import { AppIcon } from '@/utils/icons';
 import {
   BottomSheet,
   Button,
+  CloudPullToRefresh,
   Divider,
   EmptyState,
   ScreenContainer,
@@ -77,6 +79,8 @@ const SORT_OPTIONS: readonly { value: SortOrder; label: string }[] = [
 
 export default function ActivityScreen() {
   const bottomInset = useSafeAreaInsets().bottom;
+  const { isDesktop } = useResponsive();
+  const searchInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const { colors } = useTheme();
   const transactions = useFinanceStore((s) => s.transactions);
   const accounts = useFinanceStore((s) => s.accounts);
@@ -312,26 +316,34 @@ export default function ActivityScreen() {
       exitSelectionMode();
     };
 
-    if (Platform.OS === 'web') {
-      execute().catch(() => {});
-      return;
-    }
-
-    Alert.alert(
-      `Delete ${ids.length} ${ids.length === 1 ? 'transaction' : 'transactions'}?`,
-      'Account balances will be updated automatically.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => {
-            execute().catch(() => {});
-          },
-        },
-      ],
-    );
+    showConfirm({
+      title: `Delete ${ids.length} ${ids.length === 1 ? 'transaction' : 'transactions'}?`,
+      message: 'Account balances will be updated automatically.',
+      confirmLabel: 'Delete',
+      destructive: true,
+      onConfirm: () => {
+        execute().catch(() => {});
+      },
+    });
   }, [selectedIds, deleteTransactionsBulk, exitSelectionMode]);
+
+  useEffect(() => {
+    if (!isDesktop || typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as { tagName?: string; isContentEditable?: boolean } | null;
+      const tag = (target?.tagName ?? '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      if (event.key === '/') {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isDesktop]);
 
   const handleDeleteOne = useCallback(
     (id: string) => {
@@ -464,7 +476,7 @@ export default function ActivityScreen() {
           </View>
         </View>
       ) : (
-        <View style={styles.listTitle}>
+        <View style={[styles.listTitle, isDesktop && { paddingTop: SPACING.lg }]}>
           <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Activity</Text>
           <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
             {filteredTransactions.length} {filteredTransactions.length === 1 ? 'entry' : 'entries'}
@@ -482,9 +494,10 @@ export default function ActivityScreen() {
         >
           <Search size={17} color={colors.textTertiary} strokeWidth={2} />
           <TextInput
+            ref={searchInputRef}
             value={search}
             onChangeText={setSearch}
-            placeholder="Search transactions"
+            placeholder={isDesktop ? 'Search transactions (press /)' : 'Search transactions'}
             placeholderTextColor={colors.textTertiary}
             selectionColor={colors.accent}
             style={[styles.searchInput, TYPOGRAPHY.body, { color: colors.textPrimary }]}
@@ -551,18 +564,24 @@ export default function ActivityScreen() {
       </View>
 
       {/* Main Date-Grouped Ledger */}
-      <SectionList
-        sections={sections}
-        keyExtractor={(item) => item.id}
-        renderItem={renderItem}
-        renderSectionHeader={renderSectionHeader}
-        stickySectionHeadersEnabled={false}
-        contentContainerStyle={[styles.listContent, { paddingBottom: dockClearance(bottomInset) }]}
-        showsVerticalScrollIndicator={false}
-        initialNumToRender={20}
-        maxToRenderPerBatch={20}
-        windowSize={9}
-        removeClippedSubviews={Platform.OS !== 'web'}
+      <CloudPullToRefresh>
+        {({ scrollProps }) => (
+          <SectionList
+            sections={sections}
+            keyExtractor={(item) => item.id}
+            renderItem={renderItem}
+            renderSectionHeader={renderSectionHeader}
+            stickySectionHeadersEnabled={false}
+            contentContainerStyle={[
+              styles.listContent,
+              { paddingBottom: isDesktop ? 56 : dockClearance(bottomInset) },
+            ]}
+            showsVerticalScrollIndicator={isDesktop}
+            initialNumToRender={20}
+            maxToRenderPerBatch={20}
+            windowSize={9}
+            removeClippedSubviews={Platform.OS !== 'web'}
+            {...scrollProps}
         ListHeaderComponent={
           <View style={styles.listFilters}>
               {/* Quick Type Filter Strip */}
@@ -752,6 +771,8 @@ export default function ActivityScreen() {
           />
         }
       />
+        )}
+      </CloudPullToRefresh>
 
       <UndoBanner aboveDock />
 

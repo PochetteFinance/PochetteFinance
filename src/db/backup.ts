@@ -528,10 +528,6 @@ function validateBackupDataStructure(raw: unknown): {
       : [],
   };
 
-  if (data.settings.isDemoMode) {
-    warnings.push('This backup was created while Demo Mode was active.');
-  }
-
   return { data, errors, warnings };
 }
 

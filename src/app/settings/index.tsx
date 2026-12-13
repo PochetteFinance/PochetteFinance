@@ -19,7 +19,6 @@ import {
   ChevronRight,
   EyeOff,
   FileText,
-  FlaskConical,
   HelpCircle,
   Monitor,
   Moon,
@@ -27,6 +26,8 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { ACCENT_PRESETS, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { AccentPreset, AppearanceMode } from '@/types/domain';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -42,15 +43,12 @@ const ACCENT_KEYS: AccentPreset[] = ['jade', 'slate', 'bronze', 'graphite'];
 
 export default function AppSettingsScreen() {
   const { colors, isDark } = useTheme();
+  const { isDesktop } = useResponsive();
+  const desktopContentStyle = useDesktopContentStyle(860);
   const router = useRouter();
   const settings = useFinanceStore((s) => s.settings);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
-  const enableDemoMode = useFinanceStore((s) => s.enableDemoMode);
-  const exitDemoModeAndReset = useFinanceStore((s) => s.exitDemoModeAndReset);
   const wipeAllData = useFinanceStore((s) => s.wipeAllData);
-
-  const [demoModalOpen, setDemoModalOpen] = useState(false);
-  const [demoWorking, setDemoWorking] = useState(false);
 
   const [wipeStep, setWipeStep] = useState<0 | 1 | 2>(0);
   const [wipeConfirmInput, setWipeConfirmInput] = useState('');
@@ -66,21 +64,6 @@ export default function AppSettingsScreen() {
   const handleAccent = async (preset: AccentPreset) => {
     haptics.selection();
     await updateSettings({ accentPreset: preset });
-  };
-
-  const handleToggleDemo = async () => {
-    setDemoWorking(true);
-    try {
-      if (settings.isDemoMode) {
-        await exitDemoModeAndReset();
-      } else {
-        await enableDemoMode();
-      }
-      haptics.success();
-      setDemoModalOpen(false);
-    } finally {
-      setDemoWorking(false);
-    }
   };
 
   const handleWipeAll = async () => {
@@ -99,20 +82,27 @@ export default function AppSettingsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          style={styles.backBtn}
-        >
-          <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-        </Pressable>
-        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>App Settings</Text>
-        <View style={styles.navSpacer} />
-      </View>
+      {isDesktop ? (
+        <ResponsiveHeader title="App Settings" hideBackOnDesktop maxWidth={860} />
+      ) : (
+        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
+          <Pressable
+            onPress={() => safeGoBack('/(tabs)')}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            style={styles.backBtn}
+          >
+            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
+          </Pressable>
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>App Settings</Text>
+          <View style={styles.navSpacer} />
+        </View>
+      )}
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[styles.content, desktopContentStyle]}
+        showsVerticalScrollIndicator={isDesktop}
+      >
         {/* Appearance */}
         <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
           Appearance
@@ -213,31 +203,6 @@ export default function AppSettingsScreen() {
               thumbColor="#FFFFFF"
             />
           </View>
-
-          <View style={[styles.rowDivider, { backgroundColor: colors.hairline }]} />
-
-          <Pressable
-            onPress={() => {
-              haptics.selection();
-              setDemoModalOpen(true);
-            }}
-            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
-          >
-            <View style={[styles.iconBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
-              <FlaskConical size={18} color={settings.isDemoMode ? colors.warning : colors.textPrimary} strokeWidth={1.85} />
-            </View>
-            <View style={styles.rowCopy}>
-              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
-                {settings.isDemoMode ? 'Exit Demo Mode' : 'Try Demo Mode'}
-              </Text>
-              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                {settings.isDemoMode
-                  ? 'Clear sample ledger and start fresh'
-                  : 'Explore Pochette with realistic sample data'}
-              </Text>
-            </View>
-            <ChevronRight size={18} color={colors.textTertiary} />
-          </Pressable>
         </View>
 
         {/* Legal & Support */}
@@ -322,45 +287,6 @@ export default function AppSettingsScreen() {
           </Text>
         </View>
       </ScrollView>
-
-      {/* Demo Mode Confirmation Modal */}
-      <Modal
-        visible={demoModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setDemoModalOpen(false)}
-      >
-        <View style={[styles.modalScrim, { backgroundColor: colors.scrim }]}>
-          <View style={[styles.modalCard, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
-            <Text style={[TYPOGRAPHY.title2, { color: colors.textPrimary }]}>
-              {settings.isDemoMode ? 'Exit Demo Mode?' : 'Enable Demo Mode?'}
-            </Text>
-            <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, marginTop: SPACING.xs }]}>
-              {settings.isDemoMode
-                ? 'This clears all sample data and resets your ledger to a clean state.'
-                : 'This replaces your current local data with isolated sample accounts, transactions, budgets, goals, and a demo vehicle. Export a backup first if you have real data you want to keep.'}
-            </Text>
-            <View style={styles.modalActions}>
-              <Pressable
-                onPress={() => setDemoModalOpen(false)}
-                disabled={demoWorking}
-                style={[styles.modalBtn, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border, borderWidth: 1 }]}
-              >
-                <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                onPress={handleToggleDemo}
-                disabled={demoWorking}
-                style={[styles.modalBtn, { backgroundColor: colors.accent }]}
-              >
-                <Text style={[TYPOGRAPHY.callout, { color: colors.onAccent, fontWeight: '600' }]}>
-                  {demoWorking ? 'Working...' : settings.isDemoMode ? 'Exit & Reset' : 'Load Demo'}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
 
       {/* Wipe All Data Double-Confirmation Modal */}
       <Modal

@@ -4,7 +4,6 @@ import {
   BackHandler,
   Dimensions,
   Platform,
-  Pressable,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -320,79 +319,100 @@ export function EndOfMonthReportPopup() {
     );
   }, [isExpanded, activeReport, reducedMotion, morph, finishExpand]);
 
-  const panGesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .enabled(!isExpanded)
-        .activeOffsetX([-5, 5])
-        .onStart(() => {
-          'worklet';
-          isDragging.set(true);
-          crossedThreshold.set(false);
-          cancelAnimation(morph);
-          cancelAnimation(dismissX);
-        })
-        .onUpdate(({ translationX }) => {
-          'worklet';
-          if (translationX < 0) {
-            dismissX.set(0);
-            const nextMorph = Math.max(0, Math.min(1, -translationX / DRAG_FULL_DISTANCE));
-            morph.set(nextMorph);
-            if (nextMorph >= OPEN_THRESHOLD && !crossedThreshold.value) {
-              crossedThreshold.set(true);
-              scheduleOnRN(fireThresholdHaptic);
-            } else if (nextMorph < OPEN_THRESHOLD && crossedThreshold.value) {
-              crossedThreshold.set(false);
-            }
-          } else {
-            morph.set(0);
-            dismissX.set(Math.min(110, translationX));
+  const buttonGesture = useMemo(() => {
+    const panGesture = Gesture.Pan()
+      .enabled(!isExpanded)
+      .activeOffsetX([-10, 10])
+      .onStart(() => {
+        'worklet';
+        isDragging.set(true);
+        crossedThreshold.set(false);
+        cancelAnimation(morph);
+        cancelAnimation(dismissX);
+      })
+      .onUpdate(({ translationX }) => {
+        'worklet';
+        if (translationX < 0) {
+          dismissX.set(0);
+          const nextMorph = Math.max(0, Math.min(1, -translationX / DRAG_FULL_DISTANCE));
+          morph.set(nextMorph);
+          if (nextMorph >= OPEN_THRESHOLD && !crossedThreshold.get()) {
+            crossedThreshold.set(true);
+            scheduleOnRN(fireThresholdHaptic);
+          } else if (nextMorph < OPEN_THRESHOLD && crossedThreshold.get()) {
+            crossedThreshold.set(false);
           }
-        })
-        .onEnd(({ translationX, velocityX }) => {
-          'worklet';
-          isDragging.set(false);
-          const progress = Math.max(0, Math.min(1, -translationX / DRAG_FULL_DISTANCE));
+        } else {
+          morph.set(0);
+          dismissX.set(Math.min(110, translationX));
+        }
+      })
+      .onEnd(({ translationX, velocityX }) => {
+        'worklet';
+        isDragging.set(false);
+        const progress = Math.max(0, Math.min(1, -translationX / DRAG_FULL_DISTANCE));
 
-          if (progress >= OPEN_THRESHOLD || velocityX < -380) {
-            morph.set(
-              withTiming(
-                1,
-                { duration: 200, easing: Easing.out(Easing.cubic) },
-                (finished) => {
-                  if (finished) {
-                    scheduleOnRN(finishExpand);
-                  }
-                },
-              ),
-            );
-            return;
-          }
-
-          if (translationX > DISMISS_DRAG_X || velocityX > 360) {
-            dismissX.set(
-              withTiming(140, { duration: 170, easing: Easing.out(Easing.quad) }, (finished) => {
+        if (progress >= OPEN_THRESHOLD || velocityX < -380) {
+          morph.set(
+            withTiming(
+              1,
+              { duration: 200, easing: Easing.out(Easing.cubic) },
+              (finished) => {
                 if (finished) {
-                  scheduleOnRN(dismissReport);
+                  scheduleOnRN(finishExpand);
                 }
-              }),
-            );
-            return;
-          }
+              },
+            ),
+          );
+          return;
+        }
 
+        if (translationX > DISMISS_DRAG_X || velocityX > 360) {
+          dismissX.set(
+            withTiming(140, { duration: 170, easing: Easing.out(Easing.quad) }, (finished) => {
+              if (finished) {
+                scheduleOnRN(dismissReport);
+              }
+            }),
+          );
+          return;
+        }
+
+        morph.set(withSpring(0, { damping: 14, stiffness: 230, mass: 0.8 }));
+        dismissX.set(withSpring(0, { damping: 14, stiffness: 230, mass: 0.8 }));
+      })
+      .onFinalize((_, success) => {
+        'worklet';
+        const wasDragging = isDragging.get();
+        isDragging.set(false);
+        if (!success && wasDragging) {
           morph.set(withSpring(0, { damping: 14, stiffness: 230, mass: 0.8 }));
           dismissX.set(withSpring(0, { damping: 14, stiffness: 230, mass: 0.8 }));
-        })
-        .onFinalize((_, success) => {
-          'worklet';
-          isDragging.set(false);
-          if (!success) {
-            morph.set(withSpring(0, { damping: 14, stiffness: 230, mass: 0.8 }));
-            dismissX.set(withSpring(0, { damping: 14, stiffness: 230, mass: 0.8 }));
-          }
-        }),
-    [isExpanded, morph, dismissX, isDragging, crossedThreshold, fireThresholdHaptic, finishExpand, dismissReport],
-  );
+        }
+      });
+
+    const tapGesture = Gesture.Tap()
+      .enabled(!isExpanded)
+      .maxDistance(12)
+      .onEnd((_, success) => {
+        'worklet';
+        if (success) {
+          scheduleOnRN(animateMorphAndOpen);
+        }
+      });
+
+    return Gesture.Exclusive(panGesture, tapGesture);
+  }, [
+    isExpanded,
+    morph,
+    dismissX,
+    isDragging,
+    crossedThreshold,
+    fireThresholdHaptic,
+    finishExpand,
+    dismissReport,
+    animateMorphAndOpen,
+  ]);
 
   // The button ITSELF transforms smoothly from the tilted 74x74 peeking icon button
   // directly into the interactive full-screen Monthly Report page.
@@ -453,7 +473,7 @@ export function EndOfMonthReportPopup() {
 
   return (
     <View style={styles.overlay} pointerEvents="box-none" onLayout={handleOverlayLayout}>
-      <GestureDetector gesture={panGesture}>
+      <GestureDetector gesture={buttonGesture}>
         <Animated.View
           pointerEvents="auto"
           style={[
@@ -484,16 +504,22 @@ export function EndOfMonthReportPopup() {
 
           {/* Icon-only button face (unmounted once expanded so touches go straight to the report) */}
           {!isExpanded ? (
-            <Pressable
-              onPress={animateMorphAndOpen}
+            <View
+              accessible
               accessibilityRole="button"
               accessibilityLabel="Drag or tap to open Monthly Report"
+              accessibilityActions={[{ name: 'activate', label: 'Open Monthly Report' }]}
+              onAccessibilityAction={(event) => {
+                if (event.nativeEvent.actionName === 'activate') {
+                  animateMorphAndOpen();
+                }
+              }}
               style={styles.iconCenter}
             >
               <Animated.View style={iconAnimStyle}>
                 <FileBarChart2 size={30} color={colors.onAccent} strokeWidth={2.1} />
               </Animated.View>
-            </Pressable>
+            </View>
           ) : null}
         </Animated.View>
       </GestureDetector>

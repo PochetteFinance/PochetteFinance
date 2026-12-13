@@ -1,8 +1,6 @@
 import { CategorySelectField } from '@/components/CategoryPicker';
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -23,6 +21,8 @@ import {
 } from 'lucide-react-native';
 import type { TransactionType } from '@/types/domain';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { showConfirm } from '@/utils/alert';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import {
   formatMoney,
@@ -53,6 +53,7 @@ const EDIT_TYPES: readonly { value: TransactionType; label: string }[] = [
 
 export default function TransactionDetailScreen() {
   const { colors } = useTheme();
+  const { isDesktop } = useResponsive();
   const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
 
   const transactions = useFinanceStore((s) => s.transactions);
@@ -216,33 +217,23 @@ export default function TransactionDetailScreen() {
     const runDelete = async () => {
       haptics.warning();
       await deleteTransaction(tx.id);
-      router.back();
+      safeGoBack('/(tabs)/activity');
     };
 
-    if (Platform.OS === 'web') {
-      runDelete().catch(() => {});
-      return;
-    }
-
-    Alert.alert(
-      'Delete transaction?',
-      'Your account balance will be adjusted automatically. You can undo right after.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => {
-            runDelete().catch(() => {});
-          },
-        },
-      ],
-    );
+    showConfirm({
+      title: 'Delete transaction?',
+      message: 'Your account balance will be adjusted automatically. You can undo right after.',
+      confirmLabel: 'Delete',
+      destructive: true,
+      onConfirm: () => {
+        runDelete().catch(() => {});
+      },
+    });
   };
 
   const handleCancelEdit = () => {
     if (openedInEditMode) {
-      router.back();
+      safeGoBack('/(tabs)/activity');
     } else {
       setIsEditing(false);
     }
@@ -252,15 +243,27 @@ export default function TransactionDetailScreen() {
     <ScreenContainer
       scroll
       keyboardAvoiding
+      maxWidth={780}
       edges={['top', 'left', 'right', 'bottom']}
       header={(
-        <View style={styles.topBar}>
+        <View
+          style={[
+            styles.topBar,
+            isDesktop && {
+              width: '100%',
+              maxWidth: 780,
+              alignSelf: 'center',
+              paddingHorizontal: SPACING.xl,
+              paddingTop: SPACING.lg,
+            },
+          ]}
+        >
           <Pressable
             onPress={() => {
               if (isEditing) {
                 handleCancelEdit();
               } else {
-                router.back();
+                safeGoBack('/(tabs)/activity');
               }
             }}
             hitSlop={10}

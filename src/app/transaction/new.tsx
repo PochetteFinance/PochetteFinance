@@ -4,7 +4,6 @@ import { KeyboardAwareScrollView, useKeyboardHeight } from '@/components/Keyboar
 import { MorphingNoteTab, type MorphingNoteHandle } from '@/components/MorphingNoteTab';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   BackHandler,
   Platform,
   Pressable,
@@ -25,7 +24,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from '@/components/Typography';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import {
   AlertTriangle,
   ArrowRight,
@@ -45,6 +44,8 @@ import type {
   VehicleExpenseKind,
 } from '@/types/domain';
 import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { showAlert } from '@/utils/alert';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import {
@@ -118,6 +119,7 @@ const RECURRENCE_FREQUENCIES: readonly { value: RecurrenceFrequency; label: stri
 
 export default function NewTransactionScreen() {
   const { colors, reducedMotion } = useTheme();
+  const { isDesktop } = useResponsive();
   const { height: windowHeight } = useWindowDimensions();
   const keyboardHeight = useKeyboardHeight();
   const sheetHeight = Math.max(windowHeight, 640);
@@ -126,7 +128,7 @@ export default function NewTransactionScreen() {
   const closingRef = useRef(false);
 
   const finishClose = useCallback(() => {
-    router.back();
+    safeGoBack('/(tabs)');
   }, []);
 
   const closeWithAnimation = useCallback(() => {
@@ -545,7 +547,7 @@ export default function NewTransactionScreen() {
       const msg = err instanceof Error ? err.message : 'Unable to save transaction.';
       setErrorMsg(msg);
       if (activeAccounts.length === 0) {
-        Alert.alert('Account required', 'Please create an account first.');
+        showAlert('Account required', 'Please create an account first.');
       }
     } finally {
       setSubmitting(false);
@@ -595,8 +597,42 @@ export default function NewTransactionScreen() {
 
   const finishSwipeDismiss = useCallback(() => {
     haptics.light();
-    router.back();
+    safeGoBack('/(tabs)');
   }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeWithAnimation();
+        return;
+      }
+      if (mode !== 'quick' || submitting) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as { tagName?: string; isContentEditable?: boolean } | null;
+      const tag = (target?.tagName ?? '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
+        return;
+      }
+      if (/^[0-9]$/.test(event.key)) {
+        event.preventDefault();
+        setAmountInput((prev) => {
+          if (prev === '0') return event.key;
+          if (prev.length >= 12) return prev;
+          return prev + event.key;
+        });
+      } else if (event.key === '.') {
+        event.preventDefault();
+        setAmountInput((prev) => (prev.includes('.') ? prev : `${prev || '0'}.`));
+      } else if (event.key === 'Backspace') {
+        event.preventDefault();
+        setAmountInput((prev) => (prev.length <= 1 ? '' : prev.slice(0, -1)));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [closeWithAnimation, mode, submitting]);
 
   const headerDismissGesture = useMemo(
     () =>
@@ -684,18 +720,39 @@ export default function NewTransactionScreen() {
   }));
 
   return (
-    <View style={styles.modalRoot}>
+    <View style={[styles.modalRoot, isDesktop && styles.desktopModalRoot]}>
       <Animated.View
-        pointerEvents="none"
+        pointerEvents={isDesktop ? 'auto' : 'none'}
         style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, backdropAnimStyle]}
-      />
-      <Animated.View style={[styles.sheetContainer, { backgroundColor: colors.background }, sheetAnimStyle]}>
-        <ScreenContainer keyboardAvoiding padded={false}>
+      >
+        {isDesktop ? (
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={closeWithAnimation}
+            accessibilityRole="button"
+            accessibilityLabel="Close dialog"
+          />
+        ) : null}
+      </Animated.View>
+      <Animated.View
+        style={[
+          styles.sheetContainer,
+          isDesktop && [
+            styles.desktopSheetContainer,
+            { borderColor: colors.borderStrong },
+          ],
+          { backgroundColor: colors.background },
+          sheetAnimStyle,
+        ]}
+      >
+        <ScreenContainer keyboardAvoiding padded={false} maxWidth={isDesktop ? 640 : undefined}>
           <GestureDetector gesture={headerDismissGesture}>
             <View>
-              <View style={styles.dragHandleArea}>
-                <View style={[styles.dragHandle, { backgroundColor: colors.borderStrong }]} />
-              </View>
+              {!isDesktop ? (
+                <View style={styles.dragHandleArea}>
+                  <View style={[styles.dragHandle, { backgroundColor: colors.borderStrong }]} />
+                </View>
+              ) : null}
               <View style={[styles.topHeader, { borderBottomColor: colors.hairline }]}>
                 <Pressable
                   onPress={() => {
@@ -2219,6 +2276,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
     marginTop: SPACING.xs,
+  },
+  dateInputsRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  desktopModalRoot: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: SPACING.lg,
+  },
+  desktopSheetContainer: {
+    width: '100%',
+    maxWidth: 640,
+    maxHeight: '92%',
+    borderRadius: RADII.xl,
+    borderWidth: 1,
   },
   pickerRow: {
     flexDirection: 'row',

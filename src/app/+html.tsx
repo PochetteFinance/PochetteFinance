@@ -21,6 +21,7 @@ export default function RootHtml({ children }: { children: React.ReactNode }) {
                 height: 100%;
                 margin: 0;
                 padding: 0;
+                overflow: hidden;
                 background-color: #000000;
                 -webkit-font-smoothing: antialiased;
                 -moz-osx-font-smoothing: grayscale;
@@ -29,6 +30,31 @@ export default function RootHtml({ children }: { children: React.ReactNode }) {
                 html, body, #root {
                   background-color: #FFFFFF;
                 }
+              }
+              [role="button"], [role="tab"], [role="link"] {
+                cursor: pointer;
+              }
+              :focus-visible {
+                outline: 2px solid #34C796;
+                outline-offset: 2px;
+                border-radius: 6px;
+              }
+              input:focus-visible, textarea:focus-visible {
+                outline: none;
+              }
+              ::-webkit-scrollbar {
+                width: 8px;
+                height: 8px;
+              }
+              ::-webkit-scrollbar-track {
+                background: transparent;
+              }
+              ::-webkit-scrollbar-thumb {
+                background: rgba(128, 128, 140, 0.28);
+                border-radius: 999px;
+              }
+              ::-webkit-scrollbar-thumb:hover {
+                background: rgba(128, 128, 140, 0.45);
               }
             `,
           }}

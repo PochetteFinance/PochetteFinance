@@ -21,6 +21,7 @@ import {
   type AccountType,
 } from '@/types/domain';
 import { useTheme, RADII, SPACING, TYPOGRAPHY, WALLET_CARD_PALETTES } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { computeAccountBalanceHistory } from '@/services/analytics/engine';
 import { formatMoney, minorToMajorNumber, parseAmountToMinor } from '@/utils/money';
@@ -72,6 +73,7 @@ const HISTORY_SPANS: readonly { value: HistorySpan; label: string }[] = [
 
 export default function AccountDetailScreen() {
   const { colors } = useTheme();
+  const { isDesktop } = useResponsive();
   const { id } = useLocalSearchParams<{ id: string }>();
 
   const accounts = useFinanceStore((s) => s.accounts);
@@ -236,9 +238,9 @@ export default function AccountDetailScreen() {
   return (
     <ScreenContainer scroll>
       {/* Top Bar */}
-      <View style={styles.topBar}>
+      <View style={[styles.topBar, isDesktop && { paddingTop: SPACING.md }]}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack('/accounts')}
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Back"

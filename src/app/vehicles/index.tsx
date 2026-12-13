@@ -22,6 +22,8 @@ import {
   Wrench,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { Vehicle, VehicleExpenseKind } from '@/types/domain';
 import {
@@ -29,6 +31,7 @@ import {
   Button,
   CalendarDateField,
   Card,
+  CloudPullToRefresh,
   Divider,
   EmptyState,
   IconBadge,
@@ -72,6 +75,8 @@ interface ExpenseBucket {
 
 export default function VehiclesScreen() {
   const { colors } = useTheme();
+  const { isDesktop } = useResponsive();
+  const desktopContentStyle = useDesktopContentStyle();
   const router = useRouter();
 
   const vehicles = useFinanceStore((s) => s.vehicles);
@@ -351,29 +356,50 @@ export default function VehiclesScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-        <Pressable
-          onPress={() => router.back()}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-        >
-          <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
-        </Pressable>
-        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Vehicle Expenses</Text>
-        <Pressable
-          onPress={openCreate}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Add vehicle"
-          style={[styles.headerActionBtn, { backgroundColor: colors.accent }]}
-        >
-          <Plus size={19} color={colors.onAccent} strokeWidth={2.4} />
-        </Pressable>
-      </View>
+      {isDesktop ? (
+        <ResponsiveHeader
+          title="Vehicle Expenses"
+          hideBackOnDesktop
+          right={(
+            <Button
+              title="Add Vehicle"
+              size="sm"
+              onPress={openCreate}
+              leftElement={<Plus size={16} color={colors.onAccent} strokeWidth={2.4} />}
+            />
+          )}
+        />
+      ) : (
+        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
+          <Pressable
+            onPress={() => safeGoBack('/(tabs)')}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
+          </Pressable>
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Vehicle Expenses</Text>
+          <Pressable
+            onPress={openCreate}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Add vehicle"
+            style={[styles.headerActionBtn, { backgroundColor: colors.accent }]}
+          >
+            <Plus size={19} color={colors.onAccent} strokeWidth={2.4} />
+          </Pressable>
+        </View>
+      )}
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <CloudPullToRefresh>
+        {({ scrollProps }) => (
+          <ScrollView
+            contentContainerStyle={[styles.content, desktopContentStyle]}
+            showsVerticalScrollIndicator={isDesktop}
+            {...scrollProps}
+          >
         {activeVehicles.length === 0 ? (
           <Card>
             <EmptyState
@@ -680,7 +706,9 @@ export default function VehiclesScreen() {
             ) : null}
           </>
         )}
-      </ScrollView>
+          </ScrollView>
+        )}
+      </CloudPullToRefresh>
 
       {/* Streamlined Log Fuel / Log Maintenance Sheet */}
       <BottomSheet
