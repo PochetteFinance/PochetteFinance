@@ -419,4 +419,60 @@ describe('Financial Ledger & Store Invariants', () => {
     expect(useFinanceStore.getState().accounts.some((a) => a.id === bank.id)).toBe(false);
     expect(useFinanceStore.getState().settings.lastUsedAccountId).toBeNull();
   });
+
+  test('deleteCategory removes category, promotes subcategories, unlinks transactions/rules, and deletes linked budgets', async () => {
+    const wallet = await useFinanceStore.getState().addAccount({
+      name: 'Cash',
+      type: 'cash',
+      currencyCode: 'USD',
+      openingBalanceMinor: 50_000,
+    });
+    const parent = await useFinanceStore.getState().addCategory({
+      name: 'Dining',
+      kind: 'expense',
+      icon: 'utensils',
+      color: '#D97757',
+    });
+    const child = await useFinanceStore.getState().addCategory({
+      name: 'Coffee',
+      kind: 'expense',
+      icon: 'coffee',
+      color: '#C98A3A',
+      parentId: parent.id,
+    });
+    const tx = await useFinanceStore.getState().addTransaction({
+      type: 'expense',
+      amountMinor: 1_500,
+      currencyCode: 'USD',
+      accountId: wallet.id,
+      categoryId: parent.id,
+      merchant: 'Bistro',
+    });
+    const budget = await useFinanceStore.getState().addBudget({
+      name: 'Dining Budget',
+      categoryId: parent.id,
+      amountMinor: 30_000,
+      currencyCode: 'USD',
+      period: 'monthly',
+    });
+    const rule = await useFinanceStore.getState().addRecurringRule({
+      title: 'Lunch Club',
+      type: 'expense',
+      amountMinor: 2_000,
+      currencyCode: 'USD',
+      accountId: wallet.id,
+      categoryId: parent.id,
+      frequency: 'monthly',
+      startDate: '2026-12-20',
+    });
+
+    await useFinanceStore.getState().deleteCategory(parent.id);
+
+    const state = useFinanceStore.getState();
+    expect(state.categories.some((c) => c.id === parent.id)).toBe(false);
+    expect(state.categories.find((c) => c.id === child.id)?.parentId).toBeNull();
+    expect(state.transactions.find((t) => t.id === tx.id)?.categoryId).toBeNull();
+    expect(state.budgets.some((b) => b.id === budget.id)).toBe(false);
+    expect(state.recurringRules.find((r) => r.id === rule.id)?.categoryId).toBeNull();
+  });
 });

@@ -1031,6 +1031,115 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     await get().updateCategory(id, { isArchived: archived });
   },
 
+  deleteCategory: async (id) => {
+    const state = get();
+    const existing = state.categories.find((c) => c.id === id && !c.deletedAt);
+    if (!existing) return;
+
+    const nowIso = new Date().toISOString();
+    const deletedCategory: Category = {
+      ...existing,
+      deletedAt: nowIso,
+      updatedAt: nowIso,
+      version: existing.version + 1,
+    };
+
+    const promotedChildren: Category[] = state.categories
+      .filter((c) => !c.deletedAt && c.parentId === id)
+      .map((c) => ({
+        ...c,
+        parentId: null,
+        updatedAt: nowIso,
+        version: c.version + 1,
+      }));
+
+    const updatedTransactions: Transaction[] = state.transactions
+      .filter((t) => !t.deletedAt && t.categoryId === id)
+      .map((t) => ({
+        ...t,
+        categoryId: null,
+        updatedAt: nowIso,
+        version: t.version + 1,
+      }));
+
+    const deletedBudgets: Budget[] = state.budgets
+      .filter((b) => !b.deletedAt && b.categoryId === id)
+      .map((b) => ({
+        ...b,
+        deletedAt: nowIso,
+        updatedAt: nowIso,
+        version: b.version + 1,
+      }));
+
+    const updatedRecurringRules: RecurringRule[] = state.recurringRules
+      .filter((r) => !r.deletedAt && r.categoryId === id)
+      .map((r) => ({
+        ...r,
+        categoryId: null,
+        updatedAt: nowIso,
+        version: r.version + 1,
+      }));
+
+    const db = getDatabase();
+    await db.upsertCategories([deletedCategory, ...promotedChildren]);
+    if (updatedTransactions.length > 0) {
+      await db.saveTransactionsBulkWithBalances(updatedTransactions, []);
+    }
+    for (const budget of deletedBudgets) {
+      await db.upsertBudget(budget);
+    }
+    for (const rule of updatedRecurringRules) {
+      await db.upsertRecurringRule(rule);
+    }
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'categories', entityId: deletedCategory.id, operation: 'delete', payload: deletedCategory },
+      ...promotedChildren.map((c) => ({
+        entityType: 'categories' as const,
+        entityId: c.id,
+        operation: 'upsert' as const,
+        payload: c,
+      })),
+      ...updatedTransactions.map((t) => ({
+        entityType: 'transactions' as const,
+        entityId: t.id,
+        operation: 'upsert' as const,
+        payload: t,
+      })),
+      ...deletedBudgets.map((b) => ({
+        entityType: 'budgets' as const,
+        entityId: b.id,
+        operation: 'delete' as const,
+        payload: b,
+      })),
+      ...updatedRecurringRules.map((r) => ({
+        entityType: 'recurring_rules' as const,
+        entityId: r.id,
+        operation: 'upsert' as const,
+        payload: r,
+      })),
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    const promotedMap = new Map(promotedChildren.map((c) => [c.id, c]));
+    const updatedTxMap = new Map(updatedTransactions.map((t) => [t.id, t]));
+    const deletedBudgetIds = new Set(deletedBudgets.map((b) => b.id));
+    const updatedRuleMap = new Map(updatedRecurringRules.map((r) => [r.id, r]));
+
+    set((s) => ({
+      categories: s.categories
+        .filter((c) => c.id !== id)
+        .map((c) => promotedMap.get(c.id) ?? c),
+      transactions: s.transactions.map((t) => updatedTxMap.get(t.id) ?? t),
+      budgets: s.budgets.filter((b) => !deletedBudgetIds.has(b.id)),
+      recurringRules: s.recurringRules.map((r) => updatedRuleMap.get(r.id) ?? r),
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
   // ==========================================================================
   // Exchange Rates
   // ==========================================================================

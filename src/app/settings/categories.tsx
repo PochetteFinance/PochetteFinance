@@ -16,6 +16,7 @@ import {
   Check,
   Pencil,
   Plus,
+  Trash2,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
@@ -35,6 +36,7 @@ import {
 } from '@/components/ui';
 import { AppIcon, SELECTABLE_ICON_NAMES } from '@/utils/icons';
 import { haptics } from '@/utils/haptics';
+import { showConfirm } from '@/utils/alert';
 
 const CATEGORY_COLORS = [
   '#1F8A65',
@@ -56,9 +58,13 @@ export default function CategoriesSettingsScreen() {
   const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle(860);
   const categories = useFinanceStore((s) => s.categories);
+  const transactions = useFinanceStore((s) => s.transactions);
+  const budgets = useFinanceStore((s) => s.budgets);
+  const recurringRules = useFinanceStore((s) => s.recurringRules);
   const addCategory = useFinanceStore((s) => s.addCategory);
   const updateCategory = useFinanceStore((s) => s.updateCategory);
   const archiveCategory = useFinanceStore((s) => s.archiveCategory);
+  const deleteCategory = useFinanceStore((s) => s.deleteCategory);
 
   const [kind, setKind] = useState<CategoryKind>('expense');
   const [showArchived, setShowArchived] = useState(false);
@@ -71,6 +77,7 @@ export default function CategoriesSettingsScreen() {
   const [parentId, setParentId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const filtered = useMemo(
     () =>
@@ -171,23 +178,81 @@ export default function CategoriesSettingsScreen() {
     await archiveCategory(cat.id, !cat.isArchived);
   };
 
+  const getCategoryUsage = (catId: string) => {
+    const txCount = transactions.filter((t) => !t.deletedAt && t.categoryId === catId).length;
+    const budgetCount = budgets.filter((b) => !b.deletedAt && b.categoryId === catId).length;
+    const recurringCount = recurringRules.filter((r) => !r.deletedAt && r.categoryId === catId).length;
+    const subCount = categories.filter((c) => !c.deletedAt && c.parentId === catId).length;
+    return { txCount, budgetCount, recurringCount, subCount };
+  };
+
+  const buildUsageSummary = (usage: ReturnType<typeof getCategoryUsage>) => {
+    const parts: string[] = [];
+    if (usage.txCount > 0) parts.push(`${usage.txCount} ${usage.txCount === 1 ? 'transaction' : 'transactions'}`);
+    if (usage.budgetCount > 0) parts.push(`${usage.budgetCount} ${usage.budgetCount === 1 ? 'budget' : 'budgets'}`);
+    if (usage.recurringCount > 0) parts.push(`${usage.recurringCount} recurring ${usage.recurringCount === 1 ? 'rule' : 'rules'}`);
+    if (usage.subCount > 0) parts.push(`${usage.subCount} ${usage.subCount === 1 ? 'subcategory' : 'subcategories'}`);
+    return parts.join(', ');
+  };
+
+  const handleDeleteCategory = (cat: Category) => {
+    haptics.selection();
+    const usage = getCategoryUsage(cat.id);
+    const summary = buildUsageSummary(usage);
+    const message = summary
+      ? `Used by ${summary}. Deleting will mark linked transactions as Uncategorized, remove linked budgets, and move subcategories to top-level. Archive it instead if you want to hide it without changing history.`
+      : 'This will permanently remove this category. You can also archive it if you just want to hide it.';
+
+    showConfirm({
+      title: `Delete "${cat.name}"?`,
+      message,
+      confirmLabel: 'Delete Category',
+      destructive: true,
+      onConfirm: async () => {
+        setDeleting(true);
+        try {
+          await deleteCategory(cat.id);
+          haptics.warning();
+          if (editing?.id === cat.id) {
+            setSheetOpen(false);
+          }
+        } finally {
+          setDeleting(false);
+        }
+      },
+    });
+  };
+
+  const editingUsage = editing ? getCategoryUsage(editing.id) : null;
+  const editingUsageSummary = editingUsage ? buildUsageSummary(editingUsage) : '';
+
   const renderCategoryRow = (cat: Category, isSub = false) => (
     <View key={cat.id} style={[styles.catRow, isSub && styles.subRow]}>
-      <IconBadge
-        name={cat.icon}
-        size={isSub ? 32 : 38}
-        color={cat.color}
-        backgroundColor={`${cat.color}1E`}
-      />
-      <View style={styles.catCopy}>
-        <View style={styles.catTitleLine}>
-          <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]} numberOfLines={1}>
-            {cat.name}
-          </Text>
-          {cat.isSystem ? <Badge label="Built-in" tone="neutral" /> : null}
-          {isSub ? <Badge label="Sub" tone="accent" /> : null}
+      <Pressable
+        onPress={() => {
+          haptics.selection();
+          openEdit(cat);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={`Edit ${cat.name}`}
+        style={styles.catMainPress}
+      >
+        <IconBadge
+          name={cat.icon}
+          size={isSub ? 32 : 38}
+          color={cat.color}
+          backgroundColor={`${cat.color}1E`}
+        />
+        <View style={styles.catCopy}>
+          <View style={styles.catTitleLine}>
+            <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flexShrink: 1 }]} numberOfLines={1}>
+              {cat.name}
+            </Text>
+            {cat.isSystem ? <Badge label="Built-in" tone="neutral" /> : null}
+            {isSub ? <Badge label="Sub" tone="accent" /> : null}
+          </View>
         </View>
-      </View>
+      </Pressable>
       <View style={styles.rowActions}>
         <Pressable
           onPress={() => {
@@ -211,6 +276,14 @@ export default function CategoriesSettingsScreen() {
           ) : (
             <Archive size={15} color={colors.textSecondary} strokeWidth={1.9} />
           )}
+        </Pressable>
+        <Pressable
+          onPress={() => handleDeleteCategory(cat)}
+          accessibilityRole="button"
+          accessibilityLabel={`Delete ${cat.name}`}
+          style={[styles.iconActionBtn, { backgroundColor: colors.expenseSoft }]}
+        >
+          <Trash2 size={15} color={colors.expense} strokeWidth={1.9} />
         </Pressable>
       </View>
     </View>
@@ -334,12 +407,33 @@ export default function CategoriesSettingsScreen() {
         onClose={() => setSheetOpen(false)}
         title={editing ? 'Edit Category' : `New ${kind === 'expense' ? 'Expense' : 'Income'} Category`}
         footer={
-          <Button
-            title={editing ? 'Save Changes' : 'Create Category'}
-            onPress={handleSave}
-            loading={saving}
-            fullWidth
-          />
+          <View style={styles.sheetFooter}>
+            {editing ? (
+              <Button
+                title={editing.isArchived ? 'Restore' : 'Archive'}
+                variant="secondary"
+                disabled={saving || deleting}
+                onPress={async () => {
+                  await handleToggleArchive(editing);
+                  setSheetOpen(false);
+                }}
+                leftElement={
+                  editing.isArchived ? (
+                    <ArchiveRestore size={15} color={colors.accent} />
+                  ) : (
+                    <Archive size={15} color={colors.textSecondary} />
+                  )
+                }
+              />
+            ) : null}
+            <Button
+              title={editing ? 'Save Changes' : 'Create Category'}
+              onPress={handleSave}
+              loading={saving}
+              disabled={deleting}
+              style={{ flex: 1 }}
+            />
+          </View>
         }
       >
         <View style={styles.sheetBody}>
@@ -451,6 +545,29 @@ export default function CategoriesSettingsScreen() {
               })}
             </View>
           </View>
+
+          {editing ? (
+            <View style={[styles.sheetSection, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+              <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
+                DELETE CATEGORY
+              </Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 18 }]}>
+                {editingUsageSummary
+                  ? `Used by ${editingUsageSummary}. Deleting will mark linked transactions as Uncategorized and remove linked budgets.`
+                  : 'Not used by any transactions or budgets. You can permanently remove this category.'}
+              </Text>
+              <Button
+                title="Delete Category"
+                variant="danger"
+                size="sm"
+                fullWidth
+                loading={deleting}
+                disabled={saving}
+                onPress={() => handleDeleteCategory(editing)}
+                leftElement={<Trash2 size={15} color={colors.expense} />}
+              />
+            </View>
+          ) : null}
         </View>
       </BottomSheet>
     </SafeAreaView>
@@ -497,9 +614,17 @@ const styles = StyleSheet.create({
   subRow: {
     paddingLeft: 38,
   },
+  catMainPress: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    minWidth: 0,
+  },
   catCopy: { flex: 1 },
   catTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowActions: { flexDirection: 'row', gap: 6 },
+  sheetFooter: { flexDirection: 'row', gap: 10 },
   iconActionBtn: {
     width: 34,
     height: 34,

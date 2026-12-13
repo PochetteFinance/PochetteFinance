@@ -191,6 +191,7 @@ export interface FinanceStoreState {
   addCategory: (input: CreateCategoryInput) => Promise<Category>;
   updateCategory: (id: string, patch: Partial<Category>) => Promise<void>;
   archiveCategory: (id: string, archived: boolean) => Promise<void>;
+  deleteCategory: (id: string) => Promise<void>;
 
   // Exchange rates
   setExchangeRate: (fromCurrency: string, toCurrency: string, rate: number, source?: 'manual' | 'online') => Promise<ExchangeRate>;
