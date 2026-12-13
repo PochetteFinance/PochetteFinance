@@ -8,12 +8,15 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  Easing,
   Extrapolation,
+  FadeIn,
   interpolate,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
   withSpring,
+  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -33,6 +36,7 @@ import {
   Store,
   TrendingDown,
   TrendingUp,
+  X,
 } from 'lucide-react-native';
 import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
@@ -51,6 +55,7 @@ import {
   MetricPill,
   PeriodSelector,
   SegmentedControl,
+  StackedAllocationBar,
   TransactionRow,
   type SelectablePeriodPreset,
 } from '@/components/ui';
@@ -221,7 +226,18 @@ export default function InsightsScreen() {
   const [pageWidth, setPageWidth] = useState(windowWidth);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [drilldown, setDrilldown] = useState<DrilldownState | null>(null);
-  const [drilldownTab, setDrilldownTab] = useState<'transactions' | 'subcategories'>('transactions');
+  const [drilldownTab, setDrilldownTab] = useState<'subcategories' | 'transactions'>('subcategories');
+  const [drilldownSubFilterId, setDrilldownSubFilterId] = useState<string | null>(null);
+  const [drilldownHeightMeasured, setDrilldownHeightMeasured] = useState(false);
+  const drilldownContentHeight = useSharedValue(0);
+
+  const drilldownTabAnimatedStyle = useAnimatedStyle(() => {
+    if (!drilldownHeightMeasured) return {};
+    return {
+      height: drilldownContentHeight.value,
+      overflow: 'hidden',
+    };
+  }, [drilldownHeightMeasured]);
 
   const tabBarWidth = useSharedValue(0);
   const pageWidthSV = useSharedValue(windowWidth);
@@ -468,9 +484,29 @@ export default function InsightsScreen() {
       .sort((a, b) => b.amountMinor - a.amountMinor);
   }, [categoryMap, colors.accent, drilldown, drilldownTransactions, settings.baseCurrency]);
 
+  const filteredDrilldownTransactions = useMemo(() => {
+    if (!drilldown || drilldown.kind !== 'category' || !drilldownSubFilterId) {
+      return drilldownTransactions;
+    }
+    return drilldownTransactions.filter((tx) => {
+      const leafId = tx.subcategoryId ?? tx.categoryId ?? drilldown.categoryId ?? 'uncategorized';
+      return leafId === drilldownSubFilterId;
+    });
+  }, [drilldown, drilldownSubFilterId, drilldownTransactions]);
+
+  const closeDrilldown = useCallback(() => {
+    setDrilldown(null);
+    setDrilldownSubFilterId(null);
+    setDrilldownHeightMeasured(false);
+    drilldownContentHeight.set(0);
+  }, [drilldownContentHeight]);
+
   const openCategoryDrilldown = (item: CategoryBreakdownItem) => {
     haptics.selection();
-    setDrilldownTab('transactions');
+    setDrilldownTab('subcategories');
+    setDrilldownSubFilterId(null);
+    setDrilldownHeightMeasured(false);
+    drilldownContentHeight.set(0);
     setDrilldown({
       kind: 'category',
       categoryId: item.categoryId,
@@ -1029,7 +1065,8 @@ export default function InsightsScreen() {
       {/* Upgraded Drill-down BottomSheet */}
       <BottomSheet
         visible={drilldown !== null}
-        onClose={() => setDrilldown(null)}
+        onClose={closeDrilldown}
+        maxHeightPct={0.88}
         title={drilldown?.headerTitle}
         subtitle={drilldown?.kind === 'insight' ? drilldown.subtitle : range.label}
       >
@@ -1204,128 +1241,219 @@ export default function InsightsScreen() {
             {drilldown.kind === 'category' ? (
               <SegmentedControl
                 options={[
-                  { value: 'transactions', label: `Transactions (${drilldownTransactions.length})` },
                   { value: 'subcategories', label: 'Subcategories' },
+                  { value: 'transactions', label: `Transactions (${drilldownTransactions.length})` },
                 ]}
                 value={drilldownTab}
-                onChange={setDrilldownTab}
+                onChange={(nextTab) => {
+                  setDrilldownTab(nextTab);
+                  if (nextTab === 'subcategories') setDrilldownSubFilterId(null);
+                }}
                 size="sm"
               />
             ) : null}
 
-            {drilldown.kind === 'category' && drilldownTab === 'subcategories' ? (
-              drilldownSubcategories.length === 0 ? (
-                <EmptyState
-                  icon="layers"
-                  title="No subcategory spend"
-                  description="No active transactions found for this category."
-                />
-              ) : (
-                <View style={styles.drilldownListSection}>
-                  <View style={styles.drilldownListHeader}>
-                    <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary, letterSpacing: 0.6 }]}>
-                      SUBCATEGORIES ({drilldownSubcategories.length})
-                    </Text>
-                    <View style={[styles.drilldownListRule, { backgroundColor: colors.border }]} />
-                  </View>
-
-                  <Card padding="none" style={styles.drilldownListCard}>
-                    {drilldownSubcategories.map((sub, idx) => (
-                      <React.Fragment key={sub.id}>
-                        <View style={styles.drilldownSubRow}>
-                          <View style={styles.drilldownSubTop}>
-                            <IconBadge
-                              name={sub.icon}
-                              size={36}
-                              iconSize={16}
-                              color={sub.color}
-                              backgroundColor={`${sub.color}1E`}
-                            />
-                            <View style={styles.drilldownSubCopy}>
-                              <Text
-                                style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, fontWeight: '600' }]}
-                                numberOfLines={1}
-                              >
-                                {sub.name}
-                              </Text>
-                              <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                                {sub.transactionCount} {sub.transactionCount === 1 ? 'transaction' : 'transactions'}
-                              </Text>
-                            </View>
-                            <View style={styles.drilldownSubRight}>
-                              <Text style={[TYPOGRAPHY.amountSm, { color: colors.textPrimary }]}>
-                                {formatMoney(sub.amountMinor, base, { masked })}
-                              </Text>
-                              <Text
-                                style={[
-                                  TYPOGRAPHY.caption,
-                                  { color: colors.textSecondary, fontVariant: ['tabular-nums'], fontWeight: '600' },
-                                ]}
-                              >
-                                {masked ? '••%' : formatPercentage(sub.sharePct, 1)}
-                              </Text>
-                            </View>
-                          </View>
-                          <View style={[styles.drilldownSubBarTrack, { backgroundColor: colors.surfaceSubtle }]}>
-                            <View
-                              style={[
-                                styles.drilldownSubBarFill,
-                                {
-                                  width: `${Math.min(100, Math.max(3, sub.sharePct))}%`,
-                                  backgroundColor: sub.color,
-                                },
-                              ]}
-                            />
-                          </View>
-                        </View>
-                        {idx < drilldownSubcategories.length - 1 && <Divider inset={64} />}
-                      </React.Fragment>
-                    ))}
-                  </Card>
-
-                  {drilldownSubcategories.every((s) => s.isDirectParent) ? (
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, textAlign: 'center', marginTop: 4 }]}>
-                      Add subcategories in Settings → Categories to break down spending further.
-                    </Text>
-                  ) : null}
-                </View>
-              )
-            ) : drilldownTransactions.length === 0 ? (
-              <EmptyState
-                icon="layers"
-                title="No matching transactions"
-                description="No active transactions found for this selection."
-              />
-            ) : (
-              <View style={styles.drilldownListSection}>
-                <View style={styles.drilldownListHeader}>
-                  <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary, letterSpacing: 0.6 }]}>
-                    TRANSACTIONS ({drilldownTransactions.length})
-                  </Text>
-                  <View style={[styles.drilldownListRule, { backgroundColor: colors.border }]} />
-                </View>
-
-                <Card padding="none" style={styles.drilldownListCard}>
-                  {drilldownTransactions.map((tx, idx) => (
-                    <React.Fragment key={tx.id}>
-                      <TransactionRow
-                        transaction={tx}
-                        category={tx.categoryId ? categoryMap.get(tx.categoryId) : null}
-                        account={accountMap.get(tx.accountId)}
-                        toAccount={tx.toAccountId ? accountMap.get(tx.toAccountId) : null}
-                        baseCurrency={base}
-                        masked={masked}
-                        onPress={() => {
-                          setDrilldown(null);
-                          router.push(`/transaction/${tx.id}` as never);
-                        }}
+            <Animated.View style={drilldown.kind === 'category' ? drilldownTabAnimatedStyle : undefined}>
+              <View
+                style={drilldown.kind === 'category' && drilldownHeightMeasured ? styles.drilldownMeasureAbs : undefined}
+                onLayout={(e) => {
+                  if (drilldown.kind !== 'category') return;
+                  const h = Math.ceil(e.nativeEvent.layout.height);
+                  if (h <= 0) return;
+                  if (!drilldownHeightMeasured) {
+                    drilldownContentHeight.set(h);
+                    setDrilldownHeightMeasured(true);
+                  } else {
+                    drilldownContentHeight.set(
+                      reducedMotion
+                        ? h
+                        : withTiming(h, {
+                            duration: 240,
+                            easing: Easing.out(Easing.cubic),
+                          }),
+                    );
+                  }
+                }}
+              >
+                {drilldown.kind === 'category' && drilldownTab === 'subcategories' ? (
+                  <Animated.View
+                    key="subcategories"
+                    entering={reducedMotion ? undefined : FadeIn.duration(180)}
+                  >
+                    {drilldownSubcategories.length === 0 ? (
+                      <EmptyState
+                        icon="layers"
+                        title="No subcategory spend"
+                        description="No active transactions found for this category."
                       />
-                      {idx < drilldownTransactions.length - 1 && <Divider inset={64} />}
-                    </React.Fragment>
-                  ))}
-                </Card>
+                    ) : (
+                      <View style={styles.drilldownListSection}>
+                        <View style={styles.drilldownListHeader}>
+                          <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary, letterSpacing: 0.6 }]}>
+                            SHARE BY SUBCATEGORY ({drilldownSubcategories.length})
+                          </Text>
+                          <View style={[styles.drilldownListRule, { backgroundColor: colors.border }]} />
+                        </View>
+
+                        <Card padding="none" style={styles.drilldownListCard}>
+                          {drilldownSubcategories.length > 1 ? (
+                            <View style={[styles.drilldownAllocWrap, { borderBottomColor: colors.hairline }]}>
+                              <StackedAllocationBar
+                                height={8}
+                                segments={drilldownSubcategories.map((sub) => ({
+                                  key: sub.id,
+                                  sharePct: sub.sharePct,
+                                  color: sub.color,
+                                }))}
+                              />
+                            </View>
+                          ) : null}
+
+                          {drilldownSubcategories.map((sub, idx) => {
+                            const avgSubMinor =
+                              sub.transactionCount > 0 ? Math.round(sub.amountMinor / sub.transactionCount) : 0;
+                            return (
+                              <React.Fragment key={sub.id}>
+                                <Pressable
+                                  onPress={() => {
+                                    haptics.selection();
+                                    setDrilldownSubFilterId(sub.id);
+                                    setDrilldownTab('transactions');
+                                  }}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`View ${sub.name} transactions`}
+                                  style={({ pressed }) => [
+                                    styles.drilldownSubRow,
+                                    pressed && { backgroundColor: colors.surfacePressed },
+                                  ]}
+                                >
+                                  <View style={styles.drilldownSubTop}>
+                                    <IconBadge
+                                      name={sub.icon}
+                                      size={38}
+                                      iconSize={17}
+                                      color={sub.color}
+                                      backgroundColor={`${sub.color}1E`}
+                                    />
+                                    <View style={styles.drilldownSubCopy}>
+                                      <Text
+                                        style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, fontWeight: '600' }]}
+                                        numberOfLines={1}
+                                      >
+                                        {sub.name}
+                                      </Text>
+                                      <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                                        {sub.transactionCount} {sub.transactionCount === 1 ? 'tx' : 'txs'} · avg{' '}
+                                        {formatMoney(avgSubMinor, base, { compact: true, masked })}
+                                      </Text>
+                                    </View>
+                                    <View style={styles.drilldownSubRight}>
+                                      <Text style={[TYPOGRAPHY.amountSm, { color: colors.textPrimary }]}>
+                                        {formatMoney(sub.amountMinor, base, { masked })}
+                                      </Text>
+                                      <View style={[styles.drilldownSubPctPill, { backgroundColor: `${sub.color}1A` }]}>
+                                        <Text
+                                          style={[
+                                            styles.drilldownSubPctText,
+                                            { color: sub.color },
+                                          ]}
+                                        >
+                                          {masked ? '••%' : formatPercentage(sub.sharePct, 1)}
+                                        </Text>
+                                      </View>
+                                    </View>
+                                    <ChevronRight size={15} color={colors.textTertiary} strokeWidth={2} />
+                                  </View>
+                                  <View style={[styles.drilldownSubBarTrack, { backgroundColor: colors.surfaceSubtle }]}>
+                                    <View
+                                      style={[
+                                        styles.drilldownSubBarFill,
+                                        {
+                                          width: `${Math.min(100, Math.max(3, sub.sharePct))}%`,
+                                          backgroundColor: sub.color,
+                                        },
+                                      ]}
+                                    />
+                                  </View>
+                                </Pressable>
+                                {idx < drilldownSubcategories.length - 1 && <Divider inset={66} />}
+                              </React.Fragment>
+                            );
+                          })}
+                        </Card>
+
+                        {drilldownSubcategories.every((s) => s.isDirectParent) ? (
+                          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, textAlign: 'center', marginTop: 4 }]}>
+                            Add subcategories in Settings → Categories to break down spending further.
+                          </Text>
+                        ) : null}
+                      </View>
+                    )}
+                  </Animated.View>
+                ) : (
+                  <Animated.View
+                    key={`transactions-${drilldownSubFilterId ?? 'all'}`}
+                    entering={reducedMotion ? undefined : FadeIn.duration(180)}
+                  >
+                    {filteredDrilldownTransactions.length === 0 ? (
+                      <EmptyState
+                        icon="layers"
+                        title="No matching transactions"
+                        description="No active transactions found for this selection."
+                      />
+                    ) : (
+                      <View style={styles.drilldownListSection}>
+                        <View style={styles.drilldownListHeader}>
+                          <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary, letterSpacing: 0.6 }]}>
+                            TRANSACTIONS ({filteredDrilldownTransactions.length})
+                          </Text>
+                          <View style={[styles.drilldownListRule, { backgroundColor: colors.border }]} />
+                          {drilldownSubFilterId ? (
+                            <Pressable
+                              onPress={() => {
+                                haptics.selection();
+                                setDrilldownSubFilterId(null);
+                              }}
+                              accessibilityRole="button"
+                              accessibilityLabel="Clear subcategory filter"
+                              style={[
+                                styles.drilldownFilterChip,
+                                { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+                              ]}
+                            >
+                              <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]} numberOfLines={1}>
+                                {drilldownSubcategories.find((s) => s.id === drilldownSubFilterId)?.name ?? 'Filtered'}
+                              </Text>
+                              <X size={12} color={colors.accent} strokeWidth={2.4} />
+                            </Pressable>
+                          ) : null}
+                        </View>
+
+                        <Card padding="none" style={styles.drilldownListCard}>
+                          {filteredDrilldownTransactions.map((tx, idx) => (
+                            <React.Fragment key={tx.id}>
+                              <TransactionRow
+                                transaction={tx}
+                                category={tx.categoryId ? categoryMap.get(tx.categoryId) : null}
+                                account={accountMap.get(tx.accountId)}
+                                toAccount={tx.toAccountId ? accountMap.get(tx.toAccountId) : null}
+                                baseCurrency={base}
+                                masked={masked}
+                                onPress={() => {
+                                  closeDrilldown();
+                                  router.push(`/transaction/${tx.id}` as never);
+                                }}
+                              />
+                              {idx < filteredDrilldownTransactions.length - 1 && <Divider inset={64} />}
+                            </React.Fragment>
+                          ))}
+                        </Card>
+                      </View>
+                    )}
+                  </Animated.View>
+                )}
               </View>
-            )}
+            </Animated.View>
           </View>
         ) : null}
       </BottomSheet>
@@ -1520,15 +1648,26 @@ const styles = StyleSheet.create({
   drilldownListCard: {
     overflow: 'hidden',
   },
-  drilldownSubRow: {
+  drilldownMeasureAbs: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  drilldownAllocWrap: {
     paddingHorizontal: SPACING.md,
     paddingVertical: 12,
-    gap: 9,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  drilldownSubRow: {
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 13,
+    gap: 10,
   },
   drilldownSubTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 11,
   },
   drilldownSubCopy: {
     flex: 1,
@@ -1537,7 +1676,18 @@ const styles = StyleSheet.create({
   },
   drilldownSubRight: {
     alignItems: 'flex-end',
-    gap: 2,
+    gap: 4,
+  },
+  drilldownSubPctPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: RADII.pill,
+  },
+  drilldownSubPctText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   drilldownSubBarTrack: {
     height: 6,
@@ -1547,5 +1697,15 @@ const styles = StyleSheet.create({
   drilldownSubBarFill: {
     height: '100%',
     borderRadius: 3,
+  },
+  drilldownFilterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    maxWidth: 160,
   },
 });
