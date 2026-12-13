@@ -480,6 +480,7 @@ export default function CategoriesSettingsScreen() {
           <CategorySelectField
             label="Parent Category (Optional)"
             kind={kind}
+            includeSubcategories={false}
             selectedId={parentId}
             excludeId={editing?.id ?? null}
             onSelect={setParentId}

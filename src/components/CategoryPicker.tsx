@@ -13,12 +13,17 @@ import type { Category, CategoryKind } from '@/types/domain';
 import { haptics } from '@/utils/haptics';
 
 /**
- * Single source of truth for active top-level categories across the app,
+ * Single source of truth for active categories across the app,
  * ordered by recent usage then sortOrder.
+ * Includes subcategories by default unless `includeSubcategories: false` is passed.
  */
-export function useVisibleCategories(kind: CategoryKind | 'all' = 'all'): Category[] {
+export function useVisibleCategories(
+  kind: CategoryKind | 'all' = 'all',
+  options?: { includeSubcategories?: boolean },
+): Category[] {
   const categories = useFinanceStore((s) => s.categories);
   const recentCategoryIds = useFinanceStore((s) => s.settings.recentCategoryIds);
+  const includeSubcategories = options?.includeSubcategories ?? true;
 
   return useMemo(() => {
     const recentOrder = new Map<string, number>();
@@ -29,7 +34,7 @@ export function useVisibleCategories(kind: CategoryKind | 'all' = 'all'): Catego
         (c) =>
           !c.deletedAt &&
           !c.isArchived &&
-          !c.parentId &&
+          (includeSubcategories || !c.parentId) &&
           (kind === 'all' || c.kind === kind),
       )
       .sort((a, b) => {
@@ -40,7 +45,7 @@ export function useVisibleCategories(kind: CategoryKind | 'all' = 'all'): Catego
         if (rb !== undefined) return 1;
         return a.sortOrder - b.sortOrder || a.name.localeCompare(b.name);
       });
-  }, [categories, kind, recentCategoryIds]);
+  }, [categories, includeSubcategories, kind, recentCategoryIds]);
 }
 
 export interface CategoryPickerProps {
@@ -48,6 +53,7 @@ export interface CategoryPickerProps {
   /** Optional explicit list; when omitted, pulls directly from useVisibleCategories(kind). */
   categories?: readonly Category[];
   kind?: CategoryKind | 'all';
+  includeSubcategories?: boolean;
   selectedId: string | null;
   excludeId?: string | null;
   onSelect: (id: string) => void;
@@ -61,6 +67,7 @@ export function CategoryPicker({
   visible,
   categories: providedCategories,
   kind = 'all',
+  includeSubcategories = true,
   selectedId,
   excludeId = null,
   onSelect,
@@ -71,20 +78,29 @@ export function CategoryPicker({
 }: CategoryPickerProps) {
   const { colors, isDark, reducedMotion } = useTheme();
   const { isWideLayout, width: windowWidth, height: windowHeight } = useResponsive();
+  const allStoreCategories = useFinanceStore((state) => state.categories);
   const transactions = useFinanceStore((state) => state.transactions);
-  const storeCategories = useVisibleCategories(kind);
+  const storeCategories = useVisibleCategories(kind, { includeSubcategories });
   const categories = useMemo(() => {
     const base = providedCategories ?? storeCategories;
     return excludeId ? base.filter((c) => c.id !== excludeId) : base;
   }, [excludeId, providedCategories, storeCategories]);
+  const categoryNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of allStoreCategories) {
+      if (!c.deletedAt) map.set(c.id, c.name);
+    }
+    return map;
+  }, [allStoreCategories]);
   const [query, setQuery] = useState('');
 
   const frequent = useMemo(() => {
     if (!visible) return [];
     const counts = new Map<string, number>();
     for (const tx of transactions) {
-      if (tx.deletedAt || !tx.categoryId) continue;
-      counts.set(tx.categoryId, (counts.get(tx.categoryId) ?? 0) + 1);
+      if (tx.deletedAt) continue;
+      if (tx.categoryId) counts.set(tx.categoryId, (counts.get(tx.categoryId) ?? 0) + 1);
+      if (tx.subcategoryId) counts.set(tx.subcategoryId, (counts.get(tx.subcategoryId) ?? 0) + 1);
     }
     return categories
       .filter((category) => counts.has(category.id))
@@ -93,9 +109,50 @@ export function CategoryPicker({
   }, [visible, categories, transactions]);
 
   const search = query.trim().toLocaleLowerCase();
-  const all = [...categories]
-    .filter((item) => item.name.toLocaleLowerCase().includes(search))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const all = useMemo(() => {
+    if (search) {
+      return [...categories]
+        .filter((item) => {
+          const parentName = item.parentId ? categoryNameById.get(item.parentId) : undefined;
+          return (
+            item.name.toLocaleLowerCase().includes(search) ||
+            (parentName ? parentName.toLocaleLowerCase().includes(search) : false)
+          );
+        })
+        .sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    const parents = categories
+      .filter((c) => !c.parentId)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const parentIds = new Set(parents.map((p) => p.id));
+    const childrenByParent = new Map<string, Category[]>();
+    const orphans: Category[] = [];
+
+    for (const c of categories) {
+      if (!c.parentId) continue;
+      if (parentIds.has(c.parentId)) {
+        const list = childrenByParent.get(c.parentId) ?? [];
+        list.push(c);
+        childrenByParent.set(c.parentId, list);
+      } else {
+        orphans.push(c);
+      }
+    }
+
+    const ordered: Category[] = [];
+    for (const parent of parents) {
+      ordered.push(parent);
+      const children = childrenByParent.get(parent.id);
+      if (children) {
+        children.sort((a, b) => a.name.localeCompare(b.name));
+        ordered.push(...children);
+      }
+    }
+    orphans.sort((a, b) => a.name.localeCompare(b.name));
+    ordered.push(...orphans);
+    return ordered;
+  }, [categories, categoryNameById, search]);
 
   function close() {
     setQuery('');
@@ -115,12 +172,13 @@ export function CategoryPicker({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [visible, onClose]);
 
-  function renderItems(items: readonly Category[]) {
+  function renderItems(items: readonly Category[], indentSubcategories = false) {
     if (isWideLayout) {
       return (
         <View style={styles.wideGrid}>
           {items.map((category) => {
             const selected = selectedId === category.id;
+            const parentName = category.parentId ? categoryNameById.get(category.parentId) : null;
             return (
               <Pressable
                 key={category.id}
@@ -152,15 +210,25 @@ export function CategoryPicker({
                   color={category.color}
                   backgroundColor={`${category.color}1F`}
                 />
-                <Text
-                  style={[
-                    TYPOGRAPHY.callout,
-                    { color: colors.textPrimary, fontWeight: selected ? '600' : '500', flex: 1 },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {category.name}
-                </Text>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text
+                    style={[
+                      TYPOGRAPHY.callout,
+                      { color: colors.textPrimary, fontWeight: selected ? '600' : '500' },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {category.name}
+                  </Text>
+                  {parentName ? (
+                    <Text
+                      style={[TYPOGRAPHY.caption, { color: colors.textTertiary, fontSize: 11 }]}
+                      numberOfLines={1}
+                    >
+                      {parentName}
+                    </Text>
+                  ) : null}
+                </View>
                 {selected ? <Check size={16} color={colors.accent} strokeWidth={2.4} /> : null}
               </Pressable>
             );
@@ -171,6 +239,8 @@ export function CategoryPicker({
 
     return items.map((category) => {
       const selected = selectedId === category.id;
+      const isSub = Boolean(category.parentId);
+      const parentName = category.parentId ? categoryNameById.get(category.parentId) : null;
       return (
         <Pressable
           key={category.id}
@@ -183,20 +253,28 @@ export function CategoryPicker({
           }}
           style={({ pressed }) => [
             styles.row,
+            indentSubcategories && isSub && styles.subRow,
             selected && { backgroundColor: colors.accentSoft },
             pressed && { backgroundColor: colors.surfacePressed },
           ]}
         >
           <IconBadge
             name={category.icon}
-            size={36}
-            iconSize={17}
+            size={indentSubcategories && isSub ? 32 : 36}
+            iconSize={indentSubcategories && isSub ? 15 : 17}
             color={category.color}
             backgroundColor={`${category.color}1A`}
           />
-          <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flex: 1 }]}>
-            {category.name}
-          </Text>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]} numberOfLines={1}>
+              {category.name}
+            </Text>
+            {parentName ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]} numberOfLines={1}>
+                {parentName}
+              </Text>
+            ) : null}
+          </View>
           {selected && <Check size={19} color={colors.accent} strokeWidth={2.2} />}
         </Pressable>
       );
@@ -464,7 +542,7 @@ export function CategoryPicker({
           <Text style={[TYPOGRAPHY.headline, styles.section, { color: colors.textPrimary }]}>
             {search ? 'Search results' : 'All categories'}
           </Text>
-          {renderItems(all)}
+          {renderItems(all, !search)}
           {all.length === 0 && (
             <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>No categories found.</Text>
           )}
@@ -477,6 +555,7 @@ export function CategoryPicker({
 export interface CategorySelectFieldProps {
   label?: string;
   kind?: CategoryKind | 'all';
+  includeSubcategories?: boolean;
   selectedId: string | null;
   excludeId?: string | null;
   onSelect: (id: string | null) => void;
@@ -492,6 +571,7 @@ export interface CategorySelectFieldProps {
 export function CategorySelectField({
   label = 'Category',
   kind = 'all',
+  includeSubcategories = true,
   selectedId,
   excludeId = null,
   onSelect,
@@ -501,12 +581,16 @@ export function CategorySelectField({
 }: CategorySelectFieldProps) {
   const { colors } = useTheme();
   const [open, setOpen] = useState(false);
-  const allCategories = useVisibleCategories(kind);
+  const allStoreCategories = useFinanceStore((s) => s.categories);
+  const allCategories = useVisibleCategories(kind, { includeSubcategories });
   const categories = useMemo(
     () => (excludeId ? allCategories.filter((c) => c.id !== excludeId) : allCategories),
     [allCategories, excludeId],
   );
   const selected = categories.find((c) => c.id === selectedId) ?? null;
+  const selectedParentName = selected?.parentId
+    ? allStoreCategories.find((c) => c.id === selected.parentId && !c.deletedAt)?.name ?? null
+    : null;
 
   return (
     <View style={{ gap: 6 }}>
@@ -541,7 +625,13 @@ export function CategorySelectField({
           </View>
         )}
         <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flex: 1 }]} numberOfLines={1}>
-          {selected ? selected.name : allowNone ? noneLabel : placeholder}
+          {selected
+            ? selectedParentName
+              ? `${selectedParentName} · ${selected.name}`
+              : selected.name
+            : allowNone
+              ? noneLabel
+              : placeholder}
         </Text>
         <ChevronRight size={17} color={colors.textTertiary} strokeWidth={2} />
       </Pressable>
@@ -550,6 +640,7 @@ export function CategorySelectField({
         visible={open}
         categories={categories}
         kind={kind}
+        includeSubcategories={includeSubcategories}
         selectedId={selectedId}
         excludeId={excludeId}
         allowNone={allowNone}
@@ -688,6 +779,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 14,
     borderRadius: 12,
+  },
+  subRow: {
+    paddingLeft: 32,
   },
   noneBadge: {
     width: 34,

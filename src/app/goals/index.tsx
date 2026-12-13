@@ -29,6 +29,7 @@ import {
   Badge,
   BottomSheet,
   Button,
+  CalendarDateField,
   Card,
   CloudPullToRefresh,
   EmptyState,
@@ -64,7 +65,6 @@ export default function SavingsGoalsScreen() {
   const [goalSheetOpen, setGoalSheetOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<SavingsGoal | null>(null);
   const targetAmountRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const targetDateRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const contribNoteRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [name, setName] = useState('');
   const [targetInput, setTargetInput] = useState('');
@@ -530,9 +530,7 @@ export default function SavingsGoalsScreen() {
             }}
             keyboardType="decimal-pad"
             placeholder="5000"
-            returnKeyType="next"
-            submitBehavior="submit"
-            onSubmitEditing={() => targetDateRef.current?.focus()}
+            returnKeyType="done"
           />
 
           <View>
@@ -561,18 +559,21 @@ export default function SavingsGoalsScreen() {
             </ScrollView>
           </View>
 
-          <InputField
-            ref={targetDateRef}
-            label="Target Date (Optional, YYYY-MM-DD)"
+          <CalendarDateField
+            label="Target Date (Optional)"
             value={targetDate}
-            onChangeText={(t) => {
-              setTargetDate(t);
+            onChange={(nextKey) => {
+              setTargetDate(nextKey);
               setFormError(null);
             }}
-            placeholder="2027-06-30"
-            returnKeyType="done"
-            error={formError}
+            maxToday={false}
+            placeholder="Select target date"
+            clearable
+            showShortcuts={false}
           />
+          {formError ? (
+            <Text style={[TYPOGRAPHY.caption, { color: colors.expense }]}>{formError}</Text>
+          ) : null}
 
           <View>
             <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>

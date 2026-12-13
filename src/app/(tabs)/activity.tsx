@@ -182,7 +182,8 @@ export default function ActivityScreen() {
       if (selectedTypes.length > 0 && !selectedTypes.includes(tx.type)) continue;
       if (
         selectedCategoryIds.length > 0 &&
-        (!tx.categoryId || !selectedCategoryIds.includes(tx.categoryId))
+        (!tx.categoryId || !selectedCategoryIds.includes(tx.categoryId)) &&
+        (!tx.subcategoryId || !selectedCategoryIds.includes(tx.subcategoryId))
       ) {
         continue;
       }
