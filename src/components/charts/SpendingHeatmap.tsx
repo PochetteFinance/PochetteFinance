@@ -1,3 +1,4 @@
+import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/Typography';
@@ -131,19 +132,13 @@ export function SpendingHeatmap({
                   accessibilityRole="button"
                   accessibilityLabel={`${formatFullDate(day.dateKey)}: ${formatMoney(day.expenseMinor, currencyCode, { masked: hideBalances })}, ${day.transactionCount} transactions`}
                 >
-                  <Text
-                    style={[
-                      TYPOGRAPHY.caption,
-                      TABULAR_NUMS,
-                      {
-                        color: isHighContrast ? colors.onAccent : colors.textSecondary,
-                        fontWeight: isSelected ? '700' : '500',
-                        fontSize: 11,
-                      },
-                    ]}
+                  <SelectionLabel
+                    selected={isSelected}
+                    style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: isHighContrast ? colors.onAccent : colors.textSecondary, fontWeight: '500', fontSize: 11 }]}
+                    selectedStyle={{ fontWeight: '700' }}
                   >
                     {day.dayOfMonth}
-                  </Text>
+                  </SelectionLabel>
                 </Pressable>
               );
             })}

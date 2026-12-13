@@ -1,3 +1,4 @@
+import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import { CategoryPicker, useVisibleCategories } from '@/components/CategoryPicker';
 import { KeyboardAwareScrollView, useKeyboardHeight } from '@/components/KeyboardAwareScrollView';
 import { MorphingNoteTab, type MorphingNoteHandle } from '@/components/MorphingNoteTab';
@@ -977,17 +978,13 @@ export default function NewTransactionScreen() {
                   color={saveAsRecurring ? colors.textPrimary : colors.textTertiary}
                   strokeWidth={1.9}
                 />
-                <Text
-                  style={[
-                    TYPOGRAPHY.caption,
-                    {
-                      color: saveAsRecurring ? colors.textPrimary : colors.textSecondary,
-                      fontWeight: saveAsRecurring ? '600' : '500',
-                    },
-                  ]}
+                <SelectionLabel
+                  selected={saveAsRecurring}
+                  style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '500' }]}
+                  selectedStyle={{ color: colors.textPrimary, fontWeight: '600' }}
                 >
                   Recurring
-                </Text>
+                </SelectionLabel>
                 {saveAsRecurring ? (
                   <View
                     style={[
@@ -1855,14 +1852,13 @@ export default function NewTransactionScreen() {
                     color={active ? colors.textPrimary : colors.textTertiary}
                     strokeWidth={1.9}
                   />
-                  <Text
-                    style={[
-                      TYPOGRAPHY.bodyMedium,
-                      { color: colors.textPrimary, fontWeight: active ? '600' : '500' },
-                    ]}
+                  <SelectionLabel
+                    selected={active}
+                    style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, fontWeight: '500' }]}
+                    selectedStyle={{ fontWeight: '600' }}
                   >
                     {freq.label}
-                  </Text>
+                  </SelectionLabel>
                 </View>
                 {active ? <Check size={18} color={colors.accent} strokeWidth={2.5} /> : null}
               </Pressable>

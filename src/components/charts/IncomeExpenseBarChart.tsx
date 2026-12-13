@@ -1,3 +1,4 @@
+import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useState } from 'react';
 import {
   Pressable,
@@ -209,19 +210,14 @@ export function IncomeExpenseBarChart({
               onPress={() => handlePressCol(idx)}
               style={styles.axisCell}
             >
-              <Text
-                style={[
-                  TYPOGRAPHY.caption,
-                  {
-                    color: isSelected ? colors.textPrimary : colors.textTertiary,
-                    fontWeight: isSelected ? '600' : '400',
-                    opacity: showLabel || isSelected ? 1 : 0,
-                  },
-                ]}
+              <SelectionLabel
+                selected={isSelected}
+                style={[TYPOGRAPHY.caption, { color: colors.textTertiary, fontWeight: '400', opacity: showLabel || isSelected ? 1 : 0 }]}
+                selectedStyle={{ color: colors.textPrimary, fontWeight: '600' }}
                 numberOfLines={1}
               >
                 {pt.label}
-              </Text>
+              </SelectionLabel>
             </Pressable>
           );
         })}

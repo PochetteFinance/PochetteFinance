@@ -1,3 +1,4 @@
+import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { Easing, FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
@@ -226,23 +227,17 @@ export function CalendarDateField({
                       !isSelected && isToday && { borderWidth: 1, borderColor: colors.accent },
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.dayText,
-                        TABULAR_NUMS,
-                        {
-                          color: isSelected
+                    <SelectionLabel
+                      selected={isSelected || isToday}
+                      style={[styles.dayText, TABULAR_NUMS, { color: isSelected
                             ? colors.onAccent
                             : isDisabled
                               ? colors.textTertiary
-                              : colors.textPrimary,
-                          opacity: isDisabled ? 0.35 : 1,
-                          fontWeight: isSelected || isToday ? '700' : '500',
-                        },
-                      ]}
+                              : colors.textPrimary, opacity: isDisabled ? 0.35 : 1, fontWeight: '500' }]}
+                      selectedStyle={{ fontWeight: '700' }}
                     >
                       {dayNum}
-                    </Text>
+                    </SelectionLabel>
                   </Pressable>
                 </View>
               );

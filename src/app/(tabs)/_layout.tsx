@@ -72,6 +72,8 @@ function SwipeableTabs() {
   }, [index]);
 
   const swipe = useMemo(() => Gesture.Pan()
+    // Insights handles its own swipes, including outward swipes at its ends.
+    .enabled(TAB_ORDER[index] !== 'insights')
     .activeOffsetX([-32, 32])
     .failOffsetY([-16, 16])
     .onStart(({ translationX }) => {

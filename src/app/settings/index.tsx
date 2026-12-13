@@ -1,3 +1,4 @@
+import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useState } from 'react';
 import {
   Modal,
@@ -139,14 +140,13 @@ export default function AppSettingsScreen() {
                     color={selected ? colors.accent : colors.textSecondary}
                     strokeWidth={1.85}
                   />
-                  <Text
-                    style={[
-                      TYPOGRAPHY.callout,
-                      { color: selected ? colors.accent : colors.textPrimary, fontWeight: selected ? '600' : '500' },
-                    ]}
+                  <SelectionLabel
+                    selected={selected}
+                    style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '500' }]}
+                    selectedStyle={{ color: colors.accent, fontWeight: '600' }}
                   >
                     {opt.label}
-                  </Text>
+                  </SelectionLabel>
                 </Pressable>
               );
             })}

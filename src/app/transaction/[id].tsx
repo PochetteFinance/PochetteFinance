@@ -249,48 +249,68 @@ export default function TransactionDetailScreen() {
   };
 
   return (
-    <ScreenContainer scroll keyboardAvoiding>
-      {/* Top Bar */}
-      <View style={styles.topBar}>
-        <Pressable
-          onPress={() => {
-            if (isEditing) {
-              handleCancelEdit();
-            } else {
-              router.back();
-            }
-          }}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel={isEditing ? 'Cancel edit' : 'Back'}
-          style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-        >
-          {isEditing ? (
-            <X size={18} color={colors.textPrimary} />
-          ) : (
-            <ArrowLeft size={18} color={colors.textPrimary} />
-          )}
-        </Pressable>
-
-        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-          {isEditing ? 'Edit Transaction' : 'Details'}
-        </Text>
-
-        {!isEditing ? (
+    <ScreenContainer
+      scroll
+      keyboardAvoiding
+      edges={['top', 'left', 'right', 'bottom']}
+      header={(
+        <View style={styles.topBar}>
           <Pressable
-            onPress={startEdit}
+            onPress={() => {
+              if (isEditing) {
+                handleCancelEdit();
+              } else {
+                router.back();
+              }
+            }}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel="Edit transaction"
+            accessibilityLabel={isEditing ? 'Cancel edit' : 'Back'}
             style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
           >
-            <Pencil size={17} color={colors.textPrimary} />
+            {isEditing ? (
+              <X size={18} color={colors.textPrimary} />
+            ) : (
+              <ArrowLeft size={18} color={colors.textPrimary} />
+            )}
           </Pressable>
-        ) : (
-          <View style={{ width: 40 }} />
-        )}
-      </View>
 
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+            {isEditing ? 'Edit Transaction' : 'Details'}
+          </Text>
+
+          {!isEditing ? (
+            <Pressable
+              onPress={startEdit}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Edit transaction"
+              style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            >
+              <Pencil size={17} color={colors.textPrimary} />
+            </Pressable>
+          ) : (
+            <View style={{ width: 40 }} />
+          )}
+        </View>
+      )}
+      footer={isEditing ? (
+        <View style={styles.actionRow}>
+          <Button
+            title="Cancel"
+            variant="secondary"
+            onPress={handleCancelEdit}
+            style={{ flex: 1 }}
+          />
+          <Button
+            title="Save Changes"
+            loading={saving}
+            onPress={handleSaveEdit}
+            style={{ flex: 1.4 }}
+          />
+        </View>
+      ) : null}
+    >
       {!isEditing ? (
         <View style={{ gap: SPACING.md, marginTop: SPACING.sm }}>
           {/* Hero Summary Card */}
@@ -568,20 +588,6 @@ export default function TransactionDetailScreen() {
             </Text>
           ) : null}
 
-          <View style={styles.actionRow}>
-            <Button
-              title="Cancel"
-              variant="secondary"
-              onPress={handleCancelEdit}
-              style={{ flex: 1 }}
-            />
-            <Button
-              title="Save Changes"
-              loading={saving}
-              onPress={handleSaveEdit}
-              style={{ flex: 1.4 }}
-            />
-          </View>
         </View>
       )}
     </ScreenContainer>
@@ -618,6 +624,7 @@ function DetailRow({
 
 const styles = StyleSheet.create({
   topBar: {
+    paddingHorizontal: SPACING.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -660,7 +667,8 @@ const styles = StyleSheet.create({
   actionRow: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 4,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
   },
   catGrid: {
     flexDirection: 'row',

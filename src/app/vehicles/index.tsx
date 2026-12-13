@@ -1,3 +1,4 @@
+import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useState } from 'react';
 import {
   Pressable,
@@ -762,19 +763,15 @@ export default function VehiclesScreen() {
                           size={14}
                           color={active ? colors.accent : colors.textSecondary}
                         />
-                        <Text
-                          style={[
-                            TYPOGRAPHY.caption,
-                            {
-                              color: active ? colors.accent : colors.textPrimary,
-                              fontWeight: active ? '600' : '500',
-                              flexShrink: 1,
-                            },
-                          ]}
+                        <SelectionLabel
+                          selected={active}
+                          style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '500' }]}
+                          selectedStyle={{ color: colors.accent, fontWeight: '600' }}
+                          containerStyle={{ flexShrink: 1 }}
                           numberOfLines={1}
                         >
                           {item.label}
-                        </Text>
+                        </SelectionLabel>
                       </Pressable>
                     );
                   })}
@@ -812,14 +809,13 @@ export default function VehiclesScreen() {
                         size={14}
                         color={active ? colors.accent : colors.textSecondary}
                       />
-                      <Text
-                        style={[
-                          TYPOGRAPHY.caption,
-                          { color: active ? colors.accent : colors.textPrimary, fontWeight: active ? '600' : '500' },
-                        ]}
+                      <SelectionLabel
+                        selected={active}
+                        style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '500' }]}
+                        selectedStyle={{ color: colors.accent, fontWeight: '600' }}
                       >
                         {acc.name}
-                      </Text>
+                      </SelectionLabel>
                     </Pressable>
                   );
                 })}

@@ -1,3 +1,4 @@
+import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/Typography';
@@ -208,15 +209,14 @@ export function SpendingDonutChart({
             >
               <View style={styles.legendLeft}>
                 <View style={[styles.dot, { backgroundColor: seg.color }]} />
-                <Text
-                  style={[
-                    TYPOGRAPHY.callout,
-                    { color: colors.textPrimary, fontWeight: isSelected ? '600' : '500' },
-                  ]}
+                <SelectionLabel
+                  selected={isSelected}
+                  style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '500' }]}
+                  selectedStyle={{ fontWeight: '600' }}
                   numberOfLines={1}
                 >
                   {seg.item.categoryName}
-                </Text>
+                </SelectionLabel>
               </View>
 
               <View style={styles.legendRight}>

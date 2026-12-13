@@ -1,3 +1,4 @@
+import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useState } from 'react';
 import {
   Pressable,
@@ -248,18 +249,14 @@ export function NetSavingsBarChart({
           const active = selectedIndex === idx;
           return (
             <View key={pt.key} style={styles.xLabelSlot}>
-              <Text
-                style={[
-                  styles.xLabel,
-                  {
-                    color: active ? colors.textPrimary : colors.textTertiary,
-                    fontWeight: active ? '700' : '500',
-                  },
-                ]}
+              <SelectionLabel
+                selected={active}
+                style={[styles.xLabel, { color: colors.textTertiary, fontWeight: '500' }]}
+                selectedStyle={{ color: colors.textPrimary, fontWeight: '700' }}
                 numberOfLines={1}
               >
                 {pt.label}
-              </Text>
+              </SelectionLabel>
             </View>
           );
         })}

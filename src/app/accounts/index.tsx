@@ -240,8 +240,7 @@ export default function AccountsIndexScreen() {
   };
 
   return (
-    <ScreenContainer scroll>
-      {/* Top Bar */}
+    <ScreenContainer scroll header={(
       <View style={styles.topBar}>
         <Pressable
           onPress={() => router.back()}
@@ -253,10 +252,6 @@ export default function AccountsIndexScreen() {
           <ArrowLeft size={18} color={colors.textPrimary} />
         </Pressable>
 
-        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-          Accounts & Net Worth
-        </Text>
-
         <Pressable
           onPress={openAddModal}
           hitSlop={10}
@@ -267,6 +262,10 @@ export default function AccountsIndexScreen() {
           <Plus size={19} color={colors.onAccent} strokeWidth={2.4} />
         </Pressable>
       </View>
+    )}>
+      <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
+        Accounts & Net Worth
+      </Text>
 
       {/* Net Worth Hero Summary */}
       <Card padding="lg" style={{ marginTop: SPACING.sm, gap: SPACING.md }}>
@@ -643,7 +642,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: SPACING.sm,
+    paddingVertical: SPACING.xs,
+    paddingHorizontal: SPACING.md,
   },
   iconBtn: {
     width: 40,

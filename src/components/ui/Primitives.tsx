@@ -1,3 +1,4 @@
+import { SelectionLabel } from './SelectionLabel';
 import { dockClearance } from './dockGeometry';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -34,6 +35,8 @@ import { AppIcon } from '@/utils/icons';
 
 export interface ScreenContainerProps {
   children: React.ReactNode;
+  header?: React.ReactNode;
+  footer?: React.ReactNode;
   scroll?: boolean;
   /** Adds bottom inset clearance for FloatingDock on tab screens */
   hasTabBar?: boolean;
@@ -48,6 +51,8 @@ export interface ScreenContainerProps {
 
 export function ScreenContainer({
   children,
+  header,
+  footer,
   scroll = false,
   hasTabBar = false,
   edges = ['top', 'left', 'right'],
@@ -89,6 +94,14 @@ export function ScreenContainer({
     <View style={[styles.flex, padded && styles.screenPad, contentContainerStyle]}>{children}</View>
   );
 
+  const content = (
+    <>
+      {header}
+      {inner}
+      {footer}
+    </>
+  );
+
   return (
     <SafeAreaView
       edges={edges}
@@ -99,10 +112,10 @@ export function ScreenContainer({
           style={styles.flex}
           behavior={Platform.OS === 'web' ? undefined : 'padding'}
         >
-          {inner}
+          {content}
         </KeyboardAvoidingView>
       ) : (
-        inner
+        content
       )}
     </SafeAreaView>
   );
@@ -808,18 +821,14 @@ export function SegmentedControl<T extends string>({
             accessibilityState={{ selected: active }}
             style={styles.segmentedTab}
           >
-            <Text
-              style={[
-                size === 'sm' ? TYPOGRAPHY.caption : TYPOGRAPHY.callout,
-                {
-                  color: active ? colors.textPrimary : colors.textSecondary,
-                  fontWeight: active ? '600' : '500',
-                },
-              ]}
+            <SelectionLabel
+              selected={active}
+              style={[size === 'sm' ? TYPOGRAPHY.caption : TYPOGRAPHY.callout, { color: colors.textSecondary, fontWeight: '500' }]}
+              selectedStyle={{ color: colors.textPrimary, fontWeight: '600' }}
               numberOfLines={1}
             >
               {opt.label}
-            </Text>
+            </SelectionLabel>
           </Pressable>
         );
       })}

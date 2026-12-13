@@ -1,3 +1,4 @@
+import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useState } from 'react';
 import {
   Pressable,
@@ -255,17 +256,13 @@ export default function CategoriesSettingsScreen() {
             ]}
           >
             <Archive size={13} color={showArchived ? colors.accent : colors.textSecondary} strokeWidth={2} />
-            <Text
-              style={[
-                TYPOGRAPHY.caption,
-                {
-                  color: showArchived ? colors.accent : colors.textSecondary,
-                  fontWeight: showArchived ? '600' : '500',
-                },
-              ]}
+            <SelectionLabel
+              selected={showArchived}
+              style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '500' }]}
+              selectedStyle={{ color: colors.accent, fontWeight: '600' }}
             >
               {showArchived ? 'Archived' : 'Show Archived'}
-            </Text>
+            </SelectionLabel>
           </Pressable>
         </View>
 

@@ -197,26 +197,24 @@ export default function BudgetsScreen() {
         >
           <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
         </Pressable>
+        <Pressable
+          onPress={openCreate}
+          accessibilityRole="button"
+          accessibilityLabel="New budget"
+          style={({ pressed }) => [
+            styles.createButton,
+            { backgroundColor: colors.accent, opacity: pressed ? 0.78 : 1 },
+          ]}
+        >
+          <Plus size={17} color={colors.onAccent} strokeWidth={2.2} />
+          <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.onAccent }]}>New budget</Text>
+        </Pressable>
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.pageHeader}>
-          <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]} accessibilityRole="header">
-            Budgets
-          </Text>
-          <Pressable
-            onPress={openCreate}
-            accessibilityRole="button"
-            accessibilityLabel="New budget"
-            style={({ pressed }) => [
-              styles.createButton,
-              { backgroundColor: colors.accent, opacity: pressed ? 0.78 : 1 },
-            ]}
-          >
-            <Plus size={17} color={colors.onAccent} strokeWidth={2.2} />
-            <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.onAccent }]}>New budget</Text>
-          </Pressable>
-        </View>
+        <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]} accessibilityRole="header">
+          Budgets
+        </Text>
 
         {statuses.length > 0 && (
           <View style={[styles.summary, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
@@ -478,8 +476,9 @@ const styles = StyleSheet.create({
   navBar: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: SPACING.md,
-    height: 48,
+    minHeight: 52,
   },
   headerBtn: {
     width: 40,
@@ -488,7 +487,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   content: { paddingHorizontal: SPACING.lg, paddingBottom: 56, paddingTop: SPACING.sm, gap: SPACING.lg },
-  pageHeader: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: SPACING.sm, justifyContent: 'space-between' },
   createButton: { minHeight: 44, borderRadius: RADII.pill, paddingHorizontal: SPACING.sm, flexDirection: 'row', alignItems: 'center', gap: 6 },
   summary: { flexDirection: 'row', borderRadius: RADII.md, borderWidth: StyleSheet.hairlineWidth, paddingVertical: SPACING.sm },
   summaryItem: { flex: 1, paddingHorizontal: SPACING.sm, gap: 2 },

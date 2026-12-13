@@ -11,6 +11,7 @@ import Animated, {
   Extrapolation,
   interpolate,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
   withSpring,
   type SharedValue,
@@ -19,6 +20,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { SpendingPatterns } from '@/components/charts/SpendingPatterns';
 import { BreakdownView } from '@/components/insights/BreakdownView';
 import { FindingsView } from '@/components/insights/FindingsView';
+import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import { dockClearance } from '@/components/ui/dockGeometry';
 import { AssistantMark } from '@/components/AssistantMark';
 import { Text } from '@/components/Typography';
@@ -78,7 +80,8 @@ function InsightsTabItem({
   label,
   active,
   progress,
-  reducedMotion,
+  followsSwipe,
+  swipeOrigin,
   activeColor,
   inactiveColor,
   onPress,
@@ -87,45 +90,36 @@ function InsightsTabItem({
   label: string;
   active: boolean;
   progress: SharedValue<number>;
-  reducedMotion: boolean;
+  followsSwipe: SharedValue<boolean>;
+  swipeOrigin: SharedValue<number | null>;
   activeColor: string;
   inactiveColor: string;
   onPress: () => void;
 }) {
-  const labelStyle = useAnimatedStyle(() => {
-    if (reducedMotion) {
-      return { opacity: active ? 1 : 0.65, transform: [{ scale: 1 }] };
-    }
-    const distance = Math.abs(progress.value - index);
-    const opacity = interpolate(distance, [0, 0.85, 1], [1, 0.68, 0.58], Extrapolation.CLAMP);
-    const scale = interpolate(distance, [0, 1], [1.02, 0.96], Extrapolation.CLAMP);
-    return {
-      opacity,
-      transform: [{ scale }],
-    };
+  const interactiveEmphasis = useDerivedValue(() => {
+    if (!followsSwipe.value) return null;
+    if (index === swipeOrigin.value) return 0;
+    return Math.max(0, 1 - Math.abs(progress.value - index));
   });
 
   return (
     <Pressable
       accessibilityRole="tab"
+      accessibilityLabel={label}
+      aria-selected={active}
       accessibilityState={{ selected: active }}
       onPress={onPress}
       style={styles.sectionTab}
     >
-      <Animated.View style={labelStyle}>
-        <Text
-          style={[
-            TYPOGRAPHY.callout,
-            {
-              color: active ? activeColor : inactiveColor,
-              fontWeight: active ? '700' : '500',
-            },
-          ]}
-          numberOfLines={1}
-        >
-          {label}
-        </Text>
-      </Animated.View>
+      <SelectionLabel
+        selected={active}
+        interactiveEmphasis={interactiveEmphasis}
+        style={[TYPOGRAPHY.callout, styles.tabLabelText, { color: inactiveColor, fontWeight: '500' }]}
+        selectedStyle={{ color: activeColor, fontWeight: '700' }}
+        numberOfLines={1}
+      >
+        {label}
+      </SelectionLabel>
     </Pressable>
   );
 }
@@ -208,6 +202,8 @@ export default function InsightsScreen() {
   const pageWidthSV = useSharedValue(windowWidth);
   const activeTabIdx = INSIGHTS_TABS.indexOf(activeTab);
   const progress = useSharedValue(activeTabIdx);
+  const followsSwipe = useSharedValue(false);
+  const swipeOrigin = useSharedValue<number | null>(null);
   const dragStartProgress = useSharedValue(activeTabIdx);
 
   const commitTabIndex = useCallback((nextIdx: number) => {
@@ -231,6 +227,7 @@ export default function InsightsScreen() {
     (next: InsightsTab) => {
       const nextIdx = INSIGHTS_TABS.indexOf(next);
       if (nextIdx < 0) return;
+      followsSwipe.set(false);
       if (next !== activeTab) {
         haptics.selection();
         setActiveTab(next);
@@ -247,7 +244,7 @@ export default function InsightsScreen() {
         progress.set(withSpring(nextIdx, PAGER_SPRING));
       }
     },
-    [activeTab, progress, reducedMotion],
+    [activeTab, followsSwipe, progress, reducedMotion],
   );
 
   const tabIndicatorStyle = useAnimatedStyle(() => {
@@ -274,44 +271,49 @@ export default function InsightsScreen() {
     transform: [{ translateX: -progress.value * pageWidthSV.value }],
   }));
 
+  const leaveInsights = useCallback((direction: 'previous' | 'next') => {
+    haptics.selection();
+    router.navigate(direction === 'previous' ? '/(tabs)/activity' : '/(tabs)/more');
+  }, [router]);
+
   const swipeGesture = useMemo(
     () =>
       Gesture.Pan()
-        .activeOffsetX([-12, 12])
+        .activeOffsetX([-8, 8])
         .failOffsetY([-12, 12])
-        .onBegin(() => {
+        .onStart(() => {
           'worklet';
           dragStartProgress.set(progress.value);
+          swipeOrigin.set(null);
+          followsSwipe.set(!reducedMotion);
         })
         .onUpdate((e) => {
           'worklet';
           const w = pageWidthSV.value;
-          if (w <= 0) return;
+          if (w <= 0 || reducedMotion) return;
           const raw = dragStartProgress.value - e.translationX / w;
           const maxIdx = INSIGHTS_TABS.length - 1;
-          if (raw < 0) {
-            progress.set(raw * 0.22);
-          } else if (raw > maxIdx) {
-            progress.set(maxIdx + (raw - maxIdx) * 0.22);
-          } else {
-            progress.set(raw);
-          }
+          // Keep the edge page flush so the main pager can slide it away
+          // without exposing an empty strip inside Insights.
+          const next = Math.max(0, Math.min(maxIdx, raw));
+          if (swipeOrigin.value === null && next !== activeTabIdx) swipeOrigin.set(activeTabIdx);
+          progress.set(next);
         })
         .onEnd((e) => {
           'worklet';
           const w = pageWidthSV.value;
           const maxIdx = INSIGHTS_TABS.length - 1;
-          const baseIdx = Math.max(0, Math.min(maxIdx, Math.round(dragStartProgress.value)));
-          let targetIdx = baseIdx;
-
-          if (w > 0) {
-            if (e.translationX < -w * 0.18 || (e.translationX < -24 && e.velocityX < -360)) {
-              targetIdx = Math.min(maxIdx, baseIdx + 1);
-            } else if (e.translationX > w * 0.18 || (e.translationX > 24 && e.velocityX > 360)) {
-              targetIdx = Math.max(0, baseIdx - 1);
-            }
+          const left = w > 0 && (e.translationX < -w * 0.18 || (e.translationX < -24 && e.velocityX < -360));
+          const right = w > 0 && (e.translationX > w * 0.18 || (e.translationX > 24 && e.velocityX > 360));
+          const targetIdx = activeTabIdx + (left ? 1 : right ? -1 : 0);
+          if (targetIdx < 0 || targetIdx > maxIdx) {
+            followsSwipe.set(false);
+            progress.set(activeTabIdx);
+            scheduleOnRN(leaveInsights, targetIdx < 0 ? 'previous' : 'next');
+            return;
           }
 
+          if (targetIdx === activeTabIdx) followsSwipe.set(false);
           if (reducedMotion) {
             progress.set(targetIdx);
           } else {
@@ -327,11 +329,10 @@ export default function InsightsScreen() {
         .onFinalize((_, success) => {
           'worklet';
           if (success) return;
-          const maxIdx = INSIGHTS_TABS.length - 1;
-          const snapIdx = Math.max(0, Math.min(maxIdx, Math.round(progress.value)));
-          progress.set(reducedMotion ? snapIdx : withSpring(snapIdx, PAGER_SPRING));
+          followsSwipe.set(false);
+          progress.set(reducedMotion ? activeTabIdx : withSpring(activeTabIdx, PAGER_SPRING));
         }),
-    [commitTabIndex, dragStartProgress, pageWidthSV, progress, reducedMotion],
+    [activeTabIdx, commitTabIndex, dragStartProgress, followsSwipe, leaveInsights, pageWidthSV, progress, reducedMotion, swipeOrigin],
   );
 
   const shouldRenderTab = (idx: number) =>
@@ -488,14 +489,15 @@ export default function InsightsScreen() {
               tabIndicatorStyle,
             ]}
           />
-          {INSIGHTS_TABS.map((tab, idx) => (
+          {INSIGHTS_TABS.map((tab, index) => (
             <InsightsTabItem
               key={tab}
-              index={idx}
+              index={index}
               label={TAB_LABELS[tab]}
               active={activeTab === tab}
               progress={progress}
-              reducedMotion={reducedMotion}
+              followsSwipe={followsSwipe}
+              swipeOrigin={swipeOrigin}
               activeColor={colors.textPrimary}
               inactiveColor={colors.textSecondary}
               onPress={() => switchTab(tab)}
@@ -1006,6 +1008,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     zIndex: 1,
   },
+  tabLabelText: { textAlign: 'center' },
   pagerViewport: {
     flex: 1,
     overflow: 'hidden',

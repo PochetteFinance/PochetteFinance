@@ -1,3 +1,4 @@
+import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import { dockClearance } from '@/components/ui/dockGeometry';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useCallback, useMemo, useState } from 'react';
@@ -445,48 +446,22 @@ export default function ActivityScreen() {
 
   return (
     <ScreenContainer padded={false}>
-      {/* Header */}
-      <View style={styles.header}>
-        <View>
-          <Text style={[selectionMode ? TYPOGRAPHY.title2 : TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Activity</Text>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}>
-            {filteredTransactions.length}{' '}
-            {filteredTransactions.length === 1 ? 'entry' : 'entries'}
-          </Text>
+      {selectionMode ? (
+        <View style={styles.header}>
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Select entries</Text>
+          <View style={styles.headerActions}>
+            <Button
+              title={`Delete (${selectedIds.size})`}
+              variant="danger"
+              size="sm"
+              disabled={selectedIds.size === 0}
+              onPress={handleBulkDelete}
+              leftElement={<Trash2 size={14} color={colors.expense} strokeWidth={2} />}
+            />
+            <Button title="Done" variant="secondary" size="sm" onPress={exitSelectionMode} />
+          </View>
         </View>
-
-        <View style={styles.headerActions}>
-          {selectionMode ? (
-            <>
-              <Button
-                title={`Delete (${selectedIds.size})`}
-                variant="danger"
-                size="sm"
-                disabled={selectedIds.size === 0}
-                onPress={handleBulkDelete}
-                leftElement={<Trash2 size={14} color={colors.expense} strokeWidth={2} />}
-              />
-              <Button title="Done" variant="secondary" size="sm" onPress={exitSelectionMode} />
-            </>
-          ) : (
-            <Pressable
-              onPress={() => {
-                haptics.selection();
-                setSelectionMode(true);
-              }}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Select transactions"
-              style={[
-                styles.iconAction,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <CheckSquare size={18} color={colors.textSecondary} strokeWidth={1.9} />
-            </Pressable>
-          )}
-        </View>
-      </View>
+      ) : null}
 
       {/* Search + Filter bar */}
       <View style={styles.searchRow}>
@@ -547,176 +522,24 @@ export default function ActivityScreen() {
             </View>
           ) : null}
         </Pressable>
-      </View>
-
-      {/* Quick Type Filter Strip */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.quickFilterRow}
-        style={styles.quickFilterScroll}
-      >
-        <Pressable
-          onPress={() => {
-            haptics.selection();
-            setSelectedTypes([]);
-          }}
-          style={[
-            styles.quickPill,
-            {
-              backgroundColor: selectedTypes.length === 0 ? colors.accent : colors.surface,
-              borderColor: selectedTypes.length === 0 ? colors.accent : colors.border,
-            },
-          ]}
-        >
-          <Text
+        {!selectionMode ? (
+          <Pressable
+            onPress={() => {
+              haptics.selection();
+              setSelectionMode(true);
+            }}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Select transactions"
             style={[
-              TYPOGRAPHY.caption,
-              {
-                color: selectedTypes.length === 0 ? colors.onAccent : colors.textSecondary,
-                fontWeight: '600',
-              },
+              styles.iconAction,
+              { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
-            All
-          </Text>
-        </Pressable>
-
-        {TX_TYPE_FILTERS.map((opt) => {
-          const active = selectedTypes.includes(opt.value);
-          const activeColor =
-            opt.value === 'income'
-              ? colors.income
-              : opt.value === 'expense'
-                ? colors.expense
-                : opt.value === 'transfer'
-                  ? colors.transfer
-                  : colors.accent;
-          const activeBg =
-            opt.value === 'income'
-              ? colors.incomeSoft
-              : opt.value === 'expense'
-                ? colors.expenseSoft
-                : opt.value === 'transfer'
-                  ? colors.transferSoft
-                  : colors.accentSoft;
-
-          return (
-            <Pressable
-              key={opt.value}
-              onPress={() => toggleItem(selectedTypes, opt.value, setSelectedTypes)}
-              style={[
-                styles.quickPill,
-                {
-                  backgroundColor: active ? activeBg : colors.surface,
-                  borderColor: active ? activeColor : colors.border,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  TYPOGRAPHY.caption,
-                  {
-                    color: active ? activeColor : colors.textSecondary,
-                    fontWeight: active ? '600' : '500',
-                  },
-                ]}
-              >
-                {opt.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
-      {/* Active secondary filter chips (horizontal, single tidy row) */}
-      {activeFilterCount > selectedTypes.length ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.activeChipsRow}
-          style={styles.activeChipsScroll}
-        >
-          {sortBy !== 'date_desc' ? (
-            <Pressable
-              onPress={() => {
-                haptics.selection();
-                setSortBy('date_desc');
-              }}
-              style={[styles.activeChip, { backgroundColor: colors.accentSoft, borderColor: colors.accent }]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
-                Sort: {SORT_OPTIONS.find((s) => s.value === sortBy)?.label}
-              </Text>
-              <X size={12} color={colors.accent} strokeWidth={2.4} />
-            </Pressable>
-          ) : null}
-          {selectedAccountIds.map((id) => (
-            <Pressable
-              key={`acc-${id}`}
-              onPress={() => toggleItem(selectedAccountIds, id, setSelectedAccountIds)}
-              style={[styles.activeChip, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>
-                {accountMap.get(id)?.name ?? 'Account'}
-              </Text>
-              <X size={12} color={colors.textTertiary} strokeWidth={2.2} />
-            </Pressable>
-          ))}
-          {selectedCategoryIds.map((id) => (
-            <Pressable
-              key={`cat-${id}`}
-              onPress={() => toggleItem(selectedCategoryIds, id, setSelectedCategoryIds)}
-              style={[styles.activeChip, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>
-                {categoryMap.get(id)?.name ?? 'Category'}
-              </Text>
-              <X size={12} color={colors.textTertiary} strokeWidth={2.2} />
-            </Pressable>
-          ))}
-          {selectedCurrencies.map((c) => (
-            <Pressable
-              key={`cur-${c}`}
-              onPress={() => toggleItem(selectedCurrencies, c, setSelectedCurrencies)}
-              style={[styles.activeChip, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>{c}</Text>
-              <X size={12} color={colors.textTertiary} strokeWidth={2.2} />
-            </Pressable>
-          ))}
-          {selectedTags.map((tag) => (
-            <Pressable
-              key={`tag-${tag}`}
-              onPress={() => toggleItem(selectedTags, tag, setSelectedTags)}
-              style={[styles.activeChip, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>#{tag}</Text>
-              <X size={12} color={colors.textTertiary} strokeWidth={2.2} />
-            </Pressable>
-          ))}
-          {minAmountInput.trim() || maxAmountInput.trim() ? (
-            <Pressable
-              onPress={() => {
-                haptics.selection();
-                setMinAmountInput('');
-                setMaxAmountInput('');
-              }}
-              style={[styles.activeChip, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>
-                {minAmountInput.trim() || '0'}–{maxAmountInput.trim() || '∞'} {baseCurrency}
-              </Text>
-              <X size={12} color={colors.textTertiary} strokeWidth={2.2} />
-            </Pressable>
-          ) : null}
-          <Pressable onPress={clearAllFilters} style={styles.clearChip}>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.expense, fontWeight: '600' }]}>
-              Reset all
-            </Text>
+            <CheckSquare size={18} color={colors.textSecondary} strokeWidth={1.9} />
           </Pressable>
-        </ScrollView>
-      ) : null}
+        ) : null}
+      </View>
 
       {/* Main Date-Grouped Ledger */}
       <SectionList
@@ -731,6 +554,182 @@ export default function ActivityScreen() {
         maxToRenderPerBatch={20}
         windowSize={9}
         removeClippedSubviews={Platform.OS !== 'web'}
+        ListHeaderComponent={
+          <View>
+            <View style={styles.listTitle}>
+              <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Activity</Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                {filteredTransactions.length} {filteredTransactions.length === 1 ? 'entry' : 'entries'}
+              </Text>
+            </View>
+            <View style={styles.listFilters}>
+              {/* Quick Type Filter Strip */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.quickFilterRow}
+                style={styles.quickFilterScroll}
+              >
+                <Pressable
+                  onPress={() => {
+                    haptics.selection();
+                    setSelectedTypes([]);
+                  }}
+                  style={[
+                    styles.quickPill,
+                    {
+                      backgroundColor: selectedTypes.length === 0 ? colors.accent : colors.surface,
+                      borderColor: selectedTypes.length === 0 ? colors.accent : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      TYPOGRAPHY.caption,
+                      {
+                        color: selectedTypes.length === 0 ? colors.onAccent : colors.textSecondary,
+                        fontWeight: '600',
+                      },
+                    ]}
+                  >
+                    All
+                  </Text>
+                </Pressable>
+
+                {TX_TYPE_FILTERS.map((opt) => {
+                  const active = selectedTypes.includes(opt.value);
+                  const activeColor =
+                    opt.value === 'income'
+                      ? colors.income
+                      : opt.value === 'expense'
+                        ? colors.expense
+                        : opt.value === 'transfer'
+                          ? colors.transfer
+                          : colors.accent;
+                  const activeBg =
+                    opt.value === 'income'
+                      ? colors.incomeSoft
+                      : opt.value === 'expense'
+                        ? colors.expenseSoft
+                        : opt.value === 'transfer'
+                          ? colors.transferSoft
+                          : colors.accentSoft;
+
+                  return (
+                    <Pressable
+                      key={opt.value}
+                      onPress={() => toggleItem(selectedTypes, opt.value, setSelectedTypes)}
+                      style={[
+                        styles.quickPill,
+                        {
+                          backgroundColor: active ? activeBg : colors.surface,
+                          borderColor: active ? activeColor : colors.border,
+                        },
+                      ]}
+                    >
+                      <SelectionLabel
+                        selected={active}
+                        style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '500' }]}
+                        selectedStyle={{ color: activeColor, fontWeight: '600' }}
+                      >
+                        {opt.label}
+                      </SelectionLabel>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              {/* Active secondary filter chips (horizontal, single tidy row) */}
+              {activeFilterCount > selectedTypes.length ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.activeChipsRow}
+                  style={styles.activeChipsScroll}
+                >
+                  {sortBy !== 'date_desc' ? (
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        setSortBy('date_desc');
+                      }}
+                      style={[styles.activeChip, { backgroundColor: colors.accentSoft, borderColor: colors.accent }]}
+                    >
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
+                        Sort: {SORT_OPTIONS.find((s) => s.value === sortBy)?.label}
+                      </Text>
+                      <X size={12} color={colors.accent} strokeWidth={2.4} />
+                    </Pressable>
+                  ) : null}
+                  {selectedAccountIds.map((id) => (
+                    <Pressable
+                      key={`acc-${id}`}
+                      onPress={() => toggleItem(selectedAccountIds, id, setSelectedAccountIds)}
+                      style={[styles.activeChip, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]}
+                    >
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>
+                        {accountMap.get(id)?.name ?? 'Account'}
+                      </Text>
+                      <X size={12} color={colors.textTertiary} strokeWidth={2.2} />
+                    </Pressable>
+                  ))}
+                  {selectedCategoryIds.map((id) => (
+                    <Pressable
+                      key={`cat-${id}`}
+                      onPress={() => toggleItem(selectedCategoryIds, id, setSelectedCategoryIds)}
+                      style={[styles.activeChip, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]}
+                    >
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>
+                        {categoryMap.get(id)?.name ?? 'Category'}
+                      </Text>
+                      <X size={12} color={colors.textTertiary} strokeWidth={2.2} />
+                    </Pressable>
+                  ))}
+                  {selectedCurrencies.map((c) => (
+                    <Pressable
+                      key={`cur-${c}`}
+                      onPress={() => toggleItem(selectedCurrencies, c, setSelectedCurrencies)}
+                      style={[styles.activeChip, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]}
+                    >
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>{c}</Text>
+                      <X size={12} color={colors.textTertiary} strokeWidth={2.2} />
+                    </Pressable>
+                  ))}
+                  {selectedTags.map((tag) => (
+                    <Pressable
+                      key={`tag-${tag}`}
+                      onPress={() => toggleItem(selectedTags, tag, setSelectedTags)}
+                      style={[styles.activeChip, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]}
+                    >
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>#{tag}</Text>
+                      <X size={12} color={colors.textTertiary} strokeWidth={2.2} />
+                    </Pressable>
+                  ))}
+                  {minAmountInput.trim() || maxAmountInput.trim() ? (
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        setMinAmountInput('');
+                        setMaxAmountInput('');
+                      }}
+                      style={[styles.activeChip, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]}
+                    >
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>
+                        {minAmountInput.trim() || '0'}–{maxAmountInput.trim() || '∞'} {baseCurrency}
+                      </Text>
+                      <X size={12} color={colors.textTertiary} strokeWidth={2.2} />
+                    </Pressable>
+                  ) : null}
+                  <Pressable onPress={clearAllFilters} style={styles.clearChip}>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.expense, fontWeight: '600' }]}>
+                      Reset all
+                    </Text>
+                  </Pressable>
+                </ScrollView>
+              ) : null}
+            </View>
+          </View>
+        }
         ListEmptyComponent={
           <EmptyState
             icon="layers"
@@ -854,15 +853,14 @@ export default function ActivityScreen() {
                     ]}
                   >
                     <Icon size={15} color={active ? tint : colors.textSecondary} strokeWidth={2} />
-                    <Text
-                      style={[
-                        styles.typeTileLabel,
-                        { color: active ? tint : colors.textPrimary, fontWeight: active ? '600' : '500' },
-                      ]}
+                    <SelectionLabel
+                      selected={active}
+                      style={[styles.typeTileLabel, { color: colors.textPrimary, fontWeight: '500' }]}
+                      selectedStyle={{ color: tint, fontWeight: '600' }}
                       numberOfLines={1}
                     >
                       {shortLabel}
-                    </Text>
+                    </SelectionLabel>
                   </Pressable>
                 );
               })}
@@ -894,21 +892,17 @@ export default function ActivityScreen() {
                 <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flex: 1 }]}>
                   Categories
                 </Text>
-                <Text
-                  style={[
-                    TYPOGRAPHY.caption,
-                    {
-                      color: selectedCategoryIds.length > 0 ? colors.accent : colors.textTertiary,
-                      fontWeight: selectedCategoryIds.length > 0 ? '600' : '500',
-                    },
-                  ]}
+                <SelectionLabel
+                  selected={selectedCategoryIds.length > 0}
+                  style={[TYPOGRAPHY.caption, { color: colors.textTertiary, fontWeight: '500' }]}
+                  selectedStyle={{ color: colors.accent, fontWeight: '600' }}
                 >
                   {selectedCategoryIds.length === 0
                     ? 'All'
                     : selectedCategoryIds.length === 1
                       ? categoryMap.get(selectedCategoryIds[0])?.name ?? '1 selected'
                       : `${selectedCategoryIds.length} selected`}
-                </Text>
+                </SelectionLabel>
                 {expandedFilterSection === 'categories' ? (
                   <ChevronDown size={16} color={colors.textTertiary} />
                 ) : (
@@ -949,15 +943,15 @@ export default function ActivityScreen() {
                         <View style={[styles.checklistIcon, { backgroundColor: `${cat.color}1F` }]}>
                           <AppIcon name={cat.icon} size={15} color={cat.color} />
                         </View>
-                        <Text
-                          style={[
-                            TYPOGRAPHY.callout,
-                            { color: colors.textPrimary, flex: 1, fontWeight: active ? '600' : '400' },
-                          ]}
+                        <SelectionLabel
+                          selected={active}
+                          style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '400' }]}
+                          selectedStyle={{ fontWeight: '600' }}
+                          containerStyle={{ flex: 1 }}
                           numberOfLines={1}
                         >
                           {cat.name}
-                        </Text>
+                        </SelectionLabel>
                         <View
                           style={[
                             styles.checkCircle,
@@ -992,21 +986,17 @@ export default function ActivityScreen() {
                     <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flex: 1 }]}>
                       Accounts
                     </Text>
-                    <Text
-                      style={[
-                        TYPOGRAPHY.caption,
-                        {
-                          color: selectedAccountIds.length > 0 ? colors.accent : colors.textTertiary,
-                          fontWeight: selectedAccountIds.length > 0 ? '600' : '500',
-                        },
-                      ]}
+                    <SelectionLabel
+                      selected={selectedAccountIds.length > 0}
+                      style={[TYPOGRAPHY.caption, { color: colors.textTertiary, fontWeight: '500' }]}
+                      selectedStyle={{ color: colors.accent, fontWeight: '600' }}
                     >
                       {selectedAccountIds.length === 0
                         ? 'All'
                         : selectedAccountIds.length === 1
                           ? accountMap.get(selectedAccountIds[0])?.name ?? '1 selected'
                           : `${selectedAccountIds.length} selected`}
-                    </Text>
+                    </SelectionLabel>
                     {expandedFilterSection === 'accounts' ? (
                       <ChevronDown size={16} color={colors.textTertiary} />
                     ) : (
@@ -1039,15 +1029,14 @@ export default function ActivityScreen() {
                                 <AppIcon name={acc.icon} size={15} color={colors.textSecondary} />
                               </View>
                               <View style={{ flex: 1 }}>
-                                <Text
-                                  style={[
-                                    TYPOGRAPHY.callout,
-                                    { color: colors.textPrimary, fontWeight: active ? '600' : '400' },
-                                  ]}
+                                <SelectionLabel
+                                  selected={active}
+                                  style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '400' }]}
+                                  selectedStyle={{ fontWeight: '600' }}
                                   numberOfLines={1}
                                 >
                                   {acc.name}
-                                </Text>
+                                </SelectionLabel>
                                 <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
                                   {acc.currencyCode}
                                 </Text>
@@ -1088,17 +1077,13 @@ export default function ActivityScreen() {
                     <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flex: 1 }]}>
                       Currency
                     </Text>
-                    <Text
-                      style={[
-                        TYPOGRAPHY.caption,
-                        {
-                          color: selectedCurrencies.length > 0 ? colors.accent : colors.textTertiary,
-                          fontWeight: selectedCurrencies.length > 0 ? '600' : '500',
-                        },
-                      ]}
+                    <SelectionLabel
+                      selected={selectedCurrencies.length > 0}
+                      style={[TYPOGRAPHY.caption, { color: colors.textTertiary, fontWeight: '500' }]}
+                      selectedStyle={{ color: colors.accent, fontWeight: '600' }}
                     >
                       {selectedCurrencies.length === 0 ? 'All' : selectedCurrencies.join(', ')}
-                    </Text>
+                    </SelectionLabel>
                     {expandedFilterSection === 'currencies' ? (
                       <ChevronDown size={16} color={colors.textTertiary} />
                     ) : (
@@ -1119,14 +1104,14 @@ export default function ActivityScreen() {
                               active && { backgroundColor: colors.accentSoft },
                             ]}
                           >
-                            <Text
-                              style={[
-                                TYPOGRAPHY.callout,
-                                { color: colors.textPrimary, flex: 1, fontWeight: active ? '600' : '400' },
-                              ]}
+                            <SelectionLabel
+                              selected={active}
+                              style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '400' }]}
+                              selectedStyle={{ fontWeight: '600' }}
+                              containerStyle={{ flex: 1 }}
                             >
                               {code}
-                            </Text>
+                            </SelectionLabel>
                             <View
                               style={[
                                 styles.checkCircle,
@@ -1163,17 +1148,13 @@ export default function ActivityScreen() {
                     <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flex: 1 }]}>
                       Tags
                     </Text>
-                    <Text
-                      style={[
-                        TYPOGRAPHY.caption,
-                        {
-                          color: selectedTags.length > 0 ? colors.accent : colors.textTertiary,
-                          fontWeight: selectedTags.length > 0 ? '600' : '500',
-                        },
-                      ]}
+                    <SelectionLabel
+                      selected={selectedTags.length > 0}
+                      style={[TYPOGRAPHY.caption, { color: colors.textTertiary, fontWeight: '500' }]}
+                      selectedStyle={{ color: colors.accent, fontWeight: '600' }}
                     >
                       {selectedTags.length === 0 ? 'All' : `${selectedTags.length} selected`}
-                    </Text>
+                    </SelectionLabel>
                     {expandedFilterSection === 'tags' ? (
                       <ChevronDown size={16} color={colors.textTertiary} />
                     ) : (
@@ -1194,14 +1175,14 @@ export default function ActivityScreen() {
                               active && { backgroundColor: colors.accentSoft },
                             ]}
                           >
-                            <Text
-                              style={[
-                                TYPOGRAPHY.callout,
-                                { color: colors.textPrimary, flex: 1, fontWeight: active ? '600' : '400' },
-                              ]}
+                            <SelectionLabel
+                              selected={active}
+                              style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '400' }]}
+                              selectedStyle={{ fontWeight: '600' }}
+                              containerStyle={{ flex: 1 }}
                             >
                               #{tag}
-                            </Text>
+                            </SelectionLabel>
                             <View
                               style={[
                                 styles.checkCircle,
@@ -1292,6 +1273,8 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.sm,
     paddingBottom: SPACING.sm,
   },
+  listTitle: { paddingTop: SPACING.xs, paddingBottom: SPACING.sm, gap: 2 },
+  listFilters: { marginHorizontal: -SPACING.md },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1306,6 +1289,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   searchRow: {
+    paddingTop: SPACING.xs,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,

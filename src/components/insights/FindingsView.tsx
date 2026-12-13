@@ -1,3 +1,4 @@
+import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
@@ -327,17 +328,13 @@ export function FindingsView({
                     },
                   ]}
                 >
-                  <Text
-                    style={[
-                      TYPOGRAPHY.caption,
-                      {
-                        color: active ? colors.textInverse : colors.textSecondary,
-                        fontWeight: active ? '700' : '500',
-                      },
-                    ]}
+                  <SelectionLabel
+                    selected={active}
+                    style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '500' }]}
+                    selectedStyle={{ color: colors.textInverse, fontWeight: '700' }}
                   >
                     −{pct}%
-                  </Text>
+                  </SelectionLabel>
                 </Pressable>
               );
             })}
@@ -435,17 +432,13 @@ export function FindingsView({
                     },
                   ]}
                 >
-                  <Text
-                    style={[
-                      TYPOGRAPHY.caption,
-                      {
-                        color: active ? colors.textInverse : colors.textSecondary,
-                        fontWeight: active ? '600' : '500',
-                      },
-                    ]}
+                  <SelectionLabel
+                    selected={active}
+                    style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '500' }]}
+                    selectedStyle={{ color: colors.textInverse, fontWeight: '600' }}
                   >
                     {pill.label}
-                  </Text>
+                  </SelectionLabel>
                 </Pressable>
               );
             })}

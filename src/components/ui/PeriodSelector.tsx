@@ -1,3 +1,4 @@
+import { SelectionLabel } from './SelectionLabel';
 import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
@@ -98,17 +99,13 @@ export function PeriodSelector({
                   }}
                   style={styles.periodOption}
                 >
-                  <Text
-                    style={[
-                      TYPOGRAPHY.callout,
-                      {
-                        color: active ? colors.textPrimary : colors.textTertiary,
-                        fontWeight: active ? '700' : '500',
-                      },
-                    ]}
+                  <SelectionLabel
+                    selected={active}
+                    style={[TYPOGRAPHY.callout, { color: colors.textTertiary, fontWeight: '500' }]}
+                    selectedStyle={{ color: colors.textPrimary, fontWeight: '700' }}
                   >
                     {option.label}
-                  </Text>
+                  </SelectionLabel>
                 </Pressable>
                 {idx < PERIOD_OPTIONS.length - 1 ? (
                   <View
