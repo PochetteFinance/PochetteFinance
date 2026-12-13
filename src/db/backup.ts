@@ -1,6 +1,7 @@
 import type { Account, Category, Transaction } from '@/types/domain';
 import { readWallet } from './walletImport';
 import { getCurrencyInfo } from '@/utils/currencies';
+import { generateId } from '@/utils/id';
 import { minorToMajorNumber } from '@/utils/money';
 import {
   buildDefaultSettings,
@@ -771,26 +772,145 @@ export async function restoreBackup(
   const nowIso = new Date().toISOString();
   const stampUpdated = <T extends { updatedAt: string }>(items: readonly T[]): T[] =>
     items.map((item) => (item.updatedAt < nowIso ? { ...item, updatedAt: nowIso } : item));
+  const stampedAccounts = stampUpdated(incomingSnapshot.accounts);
+  const stampedCategories = stampUpdated(incomingSnapshot.categories);
+  const stampedTransactions = stampUpdated(incomingSnapshot.transactions);
+  const stampedBudgets = stampUpdated(incomingSnapshot.budgets);
+  const stampedGoals = stampUpdated(incomingSnapshot.savingsGoals);
+  const stampedContributions = stampUpdated(incomingSnapshot.goalContributions);
+  const stampedVehicles = stampUpdated(incomingSnapshot.vehicles);
+  const stampedRules = stampUpdated(incomingSnapshot.recurringRules);
+  const stampedOccurrences = incomingSnapshot.recurringOccurrences.map((o) =>
+    o.createdAt < nowIso ? { ...o, createdAt: nowIso } : o,
+  );
+  const stampedRates = stampUpdated(incomingSnapshot.exchangeRates);
+
+  const shouldQueueSync = Boolean(existing.settings.cloudSyncEnabled || existing.settings.syncOwnerId);
+  const seedOutbox = shouldQueueSync
+    ? [
+        ...stampedCategories.map((c) => ({
+          id: generateId(),
+          entityType: 'categories' as const,
+          entityId: c.id,
+          operation: 'upsert' as const,
+          payloadJson: JSON.stringify(c),
+          createdAt: nowIso,
+          retryCount: 0,
+          lastError: null,
+        })),
+        ...stampedAccounts.map((a) => ({
+          id: generateId(),
+          entityType: 'accounts' as const,
+          entityId: a.id,
+          operation: 'upsert' as const,
+          payloadJson: JSON.stringify(a),
+          createdAt: nowIso,
+          retryCount: 0,
+          lastError: null,
+        })),
+        ...stampedRates.map((r) => ({
+          id: generateId(),
+          entityType: 'exchange_rates' as const,
+          entityId: r.id,
+          operation: 'upsert' as const,
+          payloadJson: JSON.stringify(r),
+          createdAt: nowIso,
+          retryCount: 0,
+          lastError: null,
+        })),
+        ...stampedVehicles.map((v) => ({
+          id: generateId(),
+          entityType: 'vehicles' as const,
+          entityId: v.id,
+          operation: 'upsert' as const,
+          payloadJson: JSON.stringify(v),
+          createdAt: nowIso,
+          retryCount: 0,
+          lastError: null,
+        })),
+        ...stampedGoals.map((g) => ({
+          id: generateId(),
+          entityType: 'savings_goals' as const,
+          entityId: g.id,
+          operation: 'upsert' as const,
+          payloadJson: JSON.stringify(g),
+          createdAt: nowIso,
+          retryCount: 0,
+          lastError: null,
+        })),
+        ...stampedRules.map((rr) => ({
+          id: generateId(),
+          entityType: 'recurring_rules' as const,
+          entityId: rr.id,
+          operation: 'upsert' as const,
+          payloadJson: JSON.stringify(rr),
+          createdAt: nowIso,
+          retryCount: 0,
+          lastError: null,
+        })),
+        ...stampedTransactions.map((tx) => ({
+          id: generateId(),
+          entityType: 'transactions' as const,
+          entityId: tx.id,
+          operation: 'upsert' as const,
+          payloadJson: JSON.stringify(tx),
+          createdAt: nowIso,
+          retryCount: 0,
+          lastError: null,
+        })),
+        ...stampedBudgets.map((b) => ({
+          id: generateId(),
+          entityType: 'budgets' as const,
+          entityId: b.id,
+          operation: 'upsert' as const,
+          payloadJson: JSON.stringify(b),
+          createdAt: nowIso,
+          retryCount: 0,
+          lastError: null,
+        })),
+        ...stampedContributions.map((gc) => ({
+          id: generateId(),
+          entityType: 'goal_contributions' as const,
+          entityId: gc.id,
+          operation: 'upsert' as const,
+          payloadJson: JSON.stringify(gc),
+          createdAt: nowIso,
+          retryCount: 0,
+          lastError: null,
+        })),
+        ...stampedOccurrences.map((occ) => ({
+          id: generateId(),
+          entityType: 'recurring_occurrences' as const,
+          entityId: occ.id,
+          operation: 'upsert' as const,
+          payloadJson: JSON.stringify(occ),
+          createdAt: nowIso,
+          retryCount: 0,
+          lastError: null,
+        })),
+      ]
+    : [];
+
   const replaceSnapshot: DatabaseSnapshot = {
     ...incomingSnapshot,
     settings: buildDefaultSettings({
       ...incomingSnapshot.settings,
       cloudSyncEnabled: existing.settings.cloudSyncEnabled,
       syncOwnerId: existing.settings.syncOwnerId,
+      syncEpoch: existing.settings.syncEpoch,
       lastSyncedAt: null,
     }),
-    accounts: stampUpdated(incomingSnapshot.accounts),
-    categories: stampUpdated(incomingSnapshot.categories),
-    transactions: stampUpdated(incomingSnapshot.transactions),
-    budgets: stampUpdated(incomingSnapshot.budgets),
-    savingsGoals: stampUpdated(incomingSnapshot.savingsGoals),
-    goalContributions: stampUpdated(incomingSnapshot.goalContributions),
-    vehicles: stampUpdated(incomingSnapshot.vehicles),
-    recurringRules: stampUpdated(incomingSnapshot.recurringRules),
-    recurringOccurrences: incomingSnapshot.recurringOccurrences.map((o) =>
-      o.createdAt < nowIso ? { ...o, createdAt: nowIso } : o,
-    ),
-    exchangeRates: stampUpdated(incomingSnapshot.exchangeRates),
+    accounts: stampedAccounts,
+    categories: stampedCategories,
+    transactions: stampedTransactions,
+    budgets: stampedBudgets,
+    savingsGoals: stampedGoals,
+    goalContributions: stampedContributions,
+    vehicles: stampedVehicles,
+    recurringRules: stampedRules,
+    recurringOccurrences: stampedOccurrences,
+    exchangeRates: stampedRates,
+    syncOutbox: seedOutbox,
   };
 
   await db.replaceAllData(replaceSnapshot);

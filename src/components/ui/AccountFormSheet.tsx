@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
-import { Archive } from 'lucide-react-native';
+import { Archive, Trash2 } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import {
   isLiabilityAccount,
@@ -12,6 +12,7 @@ import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { FEATURED_CURRENCIES } from '@/utils/currencies';
 import { minorToMajorNumber, parseAmountToMinor } from '@/utils/money';
 import { haptics } from '@/utils/haptics';
+import { showConfirm } from '@/utils/alert';
 import { AppIcon } from '@/utils/icons';
 import { BottomSheet } from './BottomSheet';
 import { CardStylePicker } from './CardStylePicker';
@@ -54,8 +55,10 @@ export interface AccountFormSheetProps {
   onClose: () => void;
   account?: Account | null;
   baseCurrency: string;
+  transactionCount?: number;
   onSubmit: (payload: AccountFormSubmitPayload) => Promise<void>;
   onArchiveToggle?: (account: Account) => Promise<void>;
+  onDelete?: (account: Account) => Promise<void>;
 }
 
 export function AccountFormSheet({
@@ -63,8 +66,10 @@ export function AccountFormSheet({
   onClose,
   account = null,
   baseCurrency,
+  transactionCount = 0,
   onSubmit,
   onArchiveToggle,
+  onDelete,
 }: AccountFormSheetProps) {
   const { colors } = useTheme();
   const isEditing = Boolean(account);
@@ -84,6 +89,7 @@ export function AccountFormSheet({
   const [includeInNetWorth, setIncludeInNetWorth] = useState(true);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const sessionKey = visible ? (account ? `${account.id}:${account.updatedAt}` : '__new__') : null;
@@ -91,6 +97,7 @@ export function AccountFormSheet({
     setSyncedSession(sessionKey);
     if (sessionKey) {
       setActiveTab('details');
+      setDeleting(false);
       setErrorMsg(null);
       if (account) {
         setName(account.name);
@@ -193,6 +200,31 @@ export function AccountFormSheet({
     deletedAt: null,
   };
 
+  const handleDeletePress = () => {
+    if (!account || !onDelete || transactionCount > 0 || deleting) return;
+    haptics.selection();
+    showConfirm({
+      title: `Delete "${account.name}"?`,
+      message: 'This will remove this account from your wallet. This action cannot be undone.',
+      confirmLabel: 'Delete Account',
+      destructive: true,
+      onConfirm: async () => {
+        setErrorMsg(null);
+        setDeleting(true);
+        try {
+          await onDelete(account);
+          haptics.warning();
+          onClose();
+        } catch (err) {
+          haptics.error();
+          setErrorMsg(err instanceof Error ? err.message : 'Unable to delete account.');
+        } finally {
+          setDeleting(false);
+        }
+      },
+    });
+  };
+
   const showBalanceSection = !isEditing || type === 'credit_card';
 
   return (
@@ -210,17 +242,19 @@ export function AccountFormSheet({
           {account && onArchiveToggle ? (
             <Button
               title={account.isArchived ? 'Restore' : 'Archive'}
-              variant="danger"
+              variant="secondary"
+              disabled={saving || deleting}
               onPress={async () => {
                 await onArchiveToggle(account);
                 onClose();
               }}
-              leftElement={<Archive size={15} color={colors.expense} />}
+              leftElement={<Archive size={15} color={colors.textSecondary} />}
             />
           ) : null}
           <Button
             title={isEditing ? 'Save Changes' : 'Create Account'}
             loading={saving}
+            disabled={deleting}
             onPress={handleSave}
             style={{ flex: 1 }}
           />
@@ -443,6 +477,35 @@ export function AccountFormSheet({
                 returnKeyType="done"
               />
             </View>
+
+            {/* Section 4: Delete Account */}
+            {account && onDelete ? (
+              <View
+                style={[
+                  styles.sectionCard,
+                  { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
+                  DELETE ACCOUNT
+                </Text>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 18 }]}>
+                  {transactionCount > 0
+                    ? `This account has ${transactionCount} recorded ${transactionCount === 1 ? 'transaction' : 'transactions'}. Delete ${transactionCount === 1 ? 'it' : 'them'} manually before deleting this account.`
+                    : 'No transactions are recorded on this account. You can remove it permanently from your wallet.'}
+                </Text>
+                <Button
+                  title="Delete Account"
+                  variant="danger"
+                  size="sm"
+                  fullWidth
+                  loading={deleting}
+                  disabled={transactionCount > 0 || saving}
+                  onPress={handleDeletePress}
+                  leftElement={<Trash2 size={15} color={colors.expense} />}
+                />
+              </View>
+            ) : null}
           </View>
         )}
 

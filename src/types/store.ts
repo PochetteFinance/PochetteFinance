@@ -166,11 +166,16 @@ export interface FinanceStoreState {
     initialRates?: { fromCurrency: string; toCurrency: string; rate: number }[];
   }) => Promise<void>;
   wipeAllData: () => Promise<void>;
+  resetCloudAndLocalData: () => Promise<{ ok: boolean; error?: string }>;
+  deleteAccountPermanently: () => Promise<{ ok: boolean; error?: string }>;
+  signOutAccount: (options?: { keepOfflineCopy?: boolean }) => Promise<{ ok: boolean; error?: string }>;
+  reloadFromStorage: () => Promise<void>;
 
   // Accounts
   addAccount: (input: CreateAccountInput) => Promise<Account>;
   updateAccount: (id: string, patch: Partial<Account>) => Promise<void>;
   archiveAccount: (id: string, archived: boolean) => Promise<void>;
+  deleteAccount: (id: string) => Promise<void>;
   reconcileAccountBalance: (accountId: string, targetBalanceMinor: number, note?: string) => Promise<Transaction | null>;
 
   // Transactions

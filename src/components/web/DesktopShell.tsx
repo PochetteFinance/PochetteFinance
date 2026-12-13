@@ -22,6 +22,7 @@ import {
   Moon,
   PieChart,
   Plus,
+  RefreshCw,
   Repeat,
   Settings,
   Shield,
@@ -63,6 +64,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
   const settings = useFinanceStore((s) => s.settings);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   const syncStatus = useFinanceStore((s) => s.syncStatus);
+  const triggerSync = useFinanceStore((s) => s.triggerSync);
   const monthlyReports = useFinanceStore((s) => s.monthlyReports);
 
   const unseenReportCount = monthlyReports.filter((r) => !r.isSeen && !r.isEmpty).length;
@@ -415,39 +417,84 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
 
         {/* Footer: Cloud Sync Status */}
         <View style={[styles.sidebarFooter, { borderTopColor: colors.hairline }]}>
-          <Pressable
-            onPress={() => router.navigate('/settings/sync' as never)}
-            accessibilityRole="button"
-            accessibilityLabel="Cloud sync settings"
-            style={({ hovered }) => [
-              styles.syncRow,
-              {
-                backgroundColor:
-                  pathname === '/settings/sync'
-                    ? colors.accentSoft
-                    : hovered
-                      ? colors.surfacePressed
-                      : 'transparent',
-              },
-            ]}
-          >
-            <Cloud
-              size={17}
-              color={syncStatus.userEmail ? colors.accent : colors.textSecondary}
-              strokeWidth={1.9}
-            />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text
-                style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
-                numberOfLines={1}
+          <View style={styles.syncFooterWrap}>
+            <Pressable
+              onPress={() => router.navigate('/settings/sync' as never)}
+              accessibilityRole="button"
+              accessibilityLabel="Cloud sync settings"
+              style={({ hovered }) => [
+                styles.syncRow,
+                {
+                  flex: 1,
+                  backgroundColor:
+                    pathname === '/settings/sync'
+                      ? colors.accentSoft
+                      : hovered
+                        ? colors.surfacePressed
+                        : 'transparent',
+                },
+              ]}
+            >
+              <Cloud
+                size={17}
+                color={
+                  syncStatus.lastError
+                    ? colors.expense
+                    : syncStatus.userEmail
+                      ? colors.accent
+                      : colors.textSecondary
+                }
+                strokeWidth={1.9}
+              />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
+                  numberOfLines={1}
+                >
+                  {syncStatus.userEmail || (syncStatus.isConfigured ? 'Sign in to Sync' : 'Local Storage')}
+                </Text>
+                <Text
+                  style={[
+                    styles.syncSub,
+                    { color: syncStatus.lastError ? colors.expense : colors.textTertiary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {syncStatus.isSyncing
+                    ? 'Syncing...'
+                    : syncStatus.lastError
+                      ? 'Sync error · tap to inspect'
+                      : syncStatus.pendingCount > 0
+                        ? `${syncStatus.pendingCount} pending change${syncStatus.pendingCount === 1 ? '' : 's'}`
+                        : syncStatus.userEmail
+                          ? 'Cloud sync active'
+                          : 'Saved in browser'}
+                </Text>
+              </View>
+            </Pressable>
+
+            {syncStatus.userEmail ? (
+              <Pressable
+                onPress={() => void triggerSync({ fullPull: true })}
+                disabled={syncStatus.isSyncing}
+                accessibilityRole="button"
+                accessibilityLabel="Sync now with cloud"
+                style={({ hovered, pressed }) => [
+                  styles.quickSyncBtn,
+                  {
+                    backgroundColor: hovered ? colors.surfacePressed : 'transparent',
+                    opacity: syncStatus.isSyncing ? 0.45 : pressed ? 0.7 : 1,
+                  },
+                ]}
               >
-                {syncStatus.userEmail || (syncStatus.isConfigured ? 'Sign in to Sync' : 'Local Storage')}
-              </Text>
-              <Text style={[styles.syncSub, { color: colors.textTertiary }]} numberOfLines={1}>
-                {syncStatus.userEmail ? 'Cloud sync active' : 'Saved in browser'}
-              </Text>
-            </View>
-          </Pressable>
+                <RefreshCw
+                  size={15}
+                  color={syncStatus.lastError ? colors.expense : colors.textSecondary}
+                  strokeWidth={2}
+                />
+              </Pressable>
+            ) : null}
+          </View>
         </View>
       </View>
 
@@ -564,6 +611,18 @@ const styles = StyleSheet.create({
   sidebarFooter: {
     borderTopWidth: StyleSheet.hairlineWidth,
     padding: SPACING.sm,
+  },
+  syncFooterWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  quickSyncBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: RADII.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   syncRow: {
     flexDirection: 'row',

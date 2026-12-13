@@ -12,9 +12,7 @@ import { Text, TextInput } from '@/components/Typography';
 import Animated, {
   FadeIn,
   FadeInDown,
-  FadeOut,
   interpolateColor,
-  LinearTransition,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -440,14 +438,7 @@ export default function AssistantScreen() {
         <View style={[styles.composerBar, { backgroundColor: colors.background, borderTopColor: colors.hairline }]}>
           {/* Advisor Mode Toggle Row */}
           <View style={styles.modeRow}>
-            <Animated.View
-              layout={
-                reducedMotion
-                  ? undefined
-                  : LinearTransition.springify().damping(18).stiffness(240)
-              }
-              style={[styles.advisorToggleWrap, advisorPillAnimatedStyle]}
-            >
+            <Animated.View style={[styles.advisorToggleWrap, advisorPillAnimatedStyle]}>
               <Pressable
                 onPress={() => {
                   haptics.selection();
@@ -480,7 +471,6 @@ export default function AssistantScreen() {
                 <Animated.View
                   key={advisorMode ? 'on' : 'off'}
                   entering={reducedMotion ? undefined : FadeIn.duration(160)}
-                  exiting={reducedMotion ? undefined : FadeOut.duration(120)}
                 >
                   <Text
                     style={[

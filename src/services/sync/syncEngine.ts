@@ -14,9 +14,21 @@ import type {
 } from '@/types/domain';
 import { getDatabase, type DatabaseRepository, type DatabaseSnapshot } from '@/db/database';
 import { generateId } from '@/utils/id';
-import { getSupabaseClient, getSupabaseUser, isSupabaseConfigured } from './supabaseClient';
+import {
+  getSupabaseClient,
+  getSupabaseEnvConfig,
+  getSupabaseUser,
+  isSupabaseConfigured,
+} from './supabaseClient';
 
 declare const require: ((id: string) => unknown) | undefined;
+
+export interface RemoteSyncState {
+  ledgerEpoch: number;
+  resetAt: string | null;
+  baseCurrency: string | null;
+  settingsUpdatedAt: string | null;
+}
 
 export interface SyncCycleResult {
   ok: boolean;
@@ -24,10 +36,28 @@ export interface SyncCycleResult {
   isConfigured: boolean;
   pushed: number;
   pulled: number;
+  removed: number;
   pendingCount: number;
   syncedAt: string | null;
+  syncEpoch: number | null;
+  remoteBaseCurrency: string | null;
+  remoteResetDetected: boolean;
+  remoteLedgerEmpty: boolean;
   userEmail: string | null;
   error: string | null;
+}
+
+export interface CloudResetResult {
+  ok: boolean;
+  ledgerEpoch: number | null;
+  resetAt: string | null;
+  usedFallback?: boolean;
+  error?: string;
+}
+
+export interface DeleteAccountResult {
+  ok: boolean;
+  error?: string;
 }
 
 export function createOutboxItem(
@@ -79,6 +109,7 @@ function toRemoteRow(
   entityType: SyncEntityType,
   userId: string,
   payload: Record<string, unknown>,
+  options?: { omitExchangeRateDeletedAt?: boolean },
 ): Record<string, unknown> {
   switch (entityType) {
     case 'accounts': {
@@ -285,7 +316,7 @@ function toRemoteRow(
     }
     case 'exchange_rates': {
       const er = payload as unknown as ExchangeRate;
-      return {
+      const row: Record<string, unknown> = {
         id: er.id,
         user_id: userId,
         from_currency: er.fromCurrency,
@@ -295,6 +326,10 @@ function toRemoteRow(
         source: er.source,
         updated_at: er.updatedAt,
       };
+      if (!options?.omitExchangeRateDeletedAt && er.deletedAt !== undefined) {
+        row.deleted_at = er.deletedAt;
+      }
+      return row;
     }
   }
 }
@@ -442,6 +477,7 @@ function mapRemoteSnapshot(rows: Record<SyncEntityType, Record<string, unknown>[
       rateDate: String(r.rate_date),
       source: r.source as ExchangeRate['source'],
       updatedAt: String(r.updated_at),
+      deletedAt: (r.deleted_at as string | null) ?? null,
     })),
     transactions: (rows.transactions ?? []).map((r) => ({
       id: String(r.id),
@@ -496,6 +532,19 @@ const SYNC_TABLE_ORDER: readonly SyncEntityType[] = [
   'recurring_occurrences',
 ];
 
+const CHILD_FIRST_DELETE_ORDER: readonly SyncEntityType[] = [
+  'recurring_occurrences',
+  'goal_contributions',
+  'transactions',
+  'budgets',
+  'recurring_rules',
+  'savings_goals',
+  'vehicles',
+  'exchange_rates',
+  'accounts',
+  'categories',
+];
+
 const INCREMENTAL_PULL_OVERLAP_MS = 5 * 60 * 1000;
 
 function computePullSince(lastSyncedAt: string): string {
@@ -517,17 +566,244 @@ function orderCategoriesParentFirst<T extends { parentId?: string | null }>(item
   return [...roots, ...children];
 }
 
+function isMissingSchemaError(error: { code?: string; message?: string } | null | undefined, token?: string): boolean {
+  if (!error) return false;
+  const code = error.code ?? '';
+  const msg = (error.message ?? '').toLowerCase();
+  if (code === '42P01' || code === '42703' || code === 'PGRST202' || code === 'PGRST204' || code === 'PGRST205') {
+    return true;
+  }
+  if (token && msg.includes(token.toLowerCase())) {
+    return msg.includes('does not exist') || msg.includes('could not find') || msg.includes('schema cache');
+  }
+  return false;
+}
+
+function hasAnyActiveUserLedgerData(snapshot: Partial<DatabaseSnapshot>): boolean {
+  return (
+    (snapshot.accounts ?? []).some((a) => a.deletedAt == null) ||
+    (snapshot.transactions ?? []).some((t) => t.deletedAt == null) ||
+    (snapshot.budgets ?? []).some((b) => b.deletedAt == null) ||
+    (snapshot.savingsGoals ?? []).some((g) => g.deletedAt == null) ||
+    (snapshot.vehicles ?? []).some((v) => v.deletedAt == null) ||
+    (snapshot.recurringRules ?? []).some((r) => r.deletedAt == null)
+  );
+}
+
+async function fetchRemoteSyncState(
+  client: NonNullable<ReturnType<typeof getSupabaseClient>>,
+  userId: string,
+): Promise<RemoteSyncState | null> {
+  try {
+    const query = client.from('user_sync_state') as unknown as {
+      select?: (cols: string) => {
+        eq: (col: string, val: string) => {
+          maybeSingle?: () => Promise<{
+            data: Record<string, unknown> | null;
+            error: { code?: string; message?: string } | null;
+          }>;
+        };
+      };
+    };
+    if (typeof query?.select !== 'function') return null;
+    const eqQuery = query.select('ledger_epoch,reset_at,base_currency,settings_updated_at').eq('user_id', userId);
+    if (typeof eqQuery?.maybeSingle !== 'function') return null;
+    const { data, error } = await eqQuery.maybeSingle();
+    if (error) {
+      if (isMissingSchemaError(error, 'user_sync_state')) return null;
+      return null;
+    }
+    if (!data) {
+      return {
+        ledgerEpoch: 1,
+        resetAt: null,
+        baseCurrency: null,
+        settingsUpdatedAt: null,
+      };
+    }
+    return {
+      ledgerEpoch: Math.max(1, Number(data.ledger_epoch ?? 1)),
+      resetAt: (data.reset_at as string | null) ?? null,
+      baseCurrency: (data.base_currency as string | null) ?? null,
+      settingsUpdatedAt: (data.settings_updated_at as string | null) ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function syncBaseCurrencyToCloud(baseCurrency: string): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  const client = getSupabaseClient();
+  const user = await getSupabaseUser();
+  if (!client || !user) return;
+  try {
+    const nowIso = new Date().toISOString();
+    await client.from('user_sync_state').upsert(
+      {
+        user_id: user.id,
+        base_currency: baseCurrency.toUpperCase(),
+        settings_updated_at: nowIso,
+        updated_at: nowIso,
+      },
+      { onConflict: 'user_id' },
+    );
+  } catch {
+    // Non-fatal if migration 002_sync_v2 is not yet applied or device is offline.
+  }
+}
+
+export async function resetCloudLedger(params?: {
+  baseCurrency?: string | null;
+}): Promise<CloudResetResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, ledgerEpoch: null, resetAt: null, error: 'Cloud Sync is not configured.' };
+  }
+  const client = getSupabaseClient();
+  const user = await getSupabaseUser();
+  if (!client || !user) {
+    return { ok: false, ledgerEpoch: null, resetAt: null, error: 'Sign in first to reset cloud data.' };
+  }
+
+  try {
+    if (typeof client.rpc === 'function') {
+      const { data, error } = await client.rpc('reset_user_ledger', {
+        p_base_currency: params?.baseCurrency ?? null,
+      });
+      if (!error) {
+        const row = Array.isArray(data)
+          ? (data[0] as Record<string, unknown> | undefined)
+          : (data as Record<string, unknown> | null);
+        return {
+          ok: true,
+          ledgerEpoch: row?.ledger_epoch != null ? Number(row.ledger_epoch) : 2,
+          resetAt: (row?.reset_at as string | null) ?? new Date().toISOString(),
+        };
+      }
+      if (!isMissingSchemaError(error, 'reset_user_ledger')) {
+        return {
+          ok: false,
+          ledgerEpoch: null,
+          resetAt: null,
+          error: error.message || 'Could not reset cloud ledger.',
+        };
+      }
+    }
+
+    // Fallback when 002_sync_v2.sql has not been applied yet:
+    // delete all rows in strict child-before-parent foreign-key order via RLS.
+    for (const table of CHILD_FIRST_DELETE_ORDER) {
+      const { error } = await client.from(table).delete().eq('user_id', user.id);
+      if (error) {
+        return {
+          ok: false,
+          ledgerEpoch: null,
+          resetAt: null,
+          usedFallback: true,
+          error: `${table}: ${error.message}`,
+        };
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    let nextEpoch = 2;
+    const prevState = await fetchRemoteSyncState(client, user.id);
+    if (prevState) {
+      nextEpoch = prevState.ledgerEpoch + 1;
+      await client.from('user_sync_state').upsert(
+        {
+          user_id: user.id,
+          ledger_epoch: nextEpoch,
+          reset_at: nowIso,
+          base_currency: params?.baseCurrency ?? null,
+          settings_updated_at: nowIso,
+          updated_at: nowIso,
+        },
+        { onConflict: 'user_id' },
+      );
+    }
+
+    return {
+      ok: true,
+      ledgerEpoch: nextEpoch,
+      resetAt: nowIso,
+      usedFallback: true,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      ledgerEpoch: null,
+      resetAt: null,
+      error: err instanceof Error ? err.message : 'Could not reset cloud ledger.',
+    };
+  }
+}
+
+export async function deleteCloudAccount(): Promise<DeleteAccountResult> {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, error: 'Cloud Sync is not configured.' };
+  }
+  const client = getSupabaseClient();
+  if (!client) {
+    return { ok: false, error: 'Cloud Sync client is unavailable.' };
+  }
+
+  try {
+    const { data: sessionData, error: sessionErr } = await client.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+    if (sessionErr || !accessToken) {
+      return { ok: false, error: 'Sign in first to delete your account.' };
+    }
+
+    const { url, anonKey } = getSupabaseEnvConfig();
+    const endpoint = `${url.replace(/\/+$/, '')}/functions/v1/delete-account`;
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        apikey: anonKey,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    });
+
+    if (response.status === 404) {
+      return {
+        ok: false,
+        error:
+          'Account deletion service is not deployed yet. Deploy the Supabase "delete-account" Edge Function first.',
+      };
+    }
+
+    const body = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    if (!response.ok || !body.ok) {
+      return {
+        ok: false,
+        error: body.error || `Account deletion failed (${response.status}).`,
+      };
+    }
+
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to reach account deletion service.',
+    };
+  }
+}
+
 export async function runSyncCycle(params: {
   db?: DatabaseRepository;
   lastSyncedAt: string | null;
   ownerId?: string;
+  syncEpoch?: number;
   bindOwner?: (userId: string) => Promise<void>;
   fullPull?: boolean;
 }): Promise<SyncCycleResult> {
   // Keep edits made during a multi-table pull eligible for the next cycle.
   const startedAt = new Date().toISOString();
   const db = params.db ?? getDatabase();
-  const outbox = await db.getOutboxItems();
+  let outbox = await db.getOutboxItems();
 
   if (!isSupabaseConfigured()) {
     return {
@@ -536,8 +812,13 @@ export async function runSyncCycle(params: {
       isConfigured: false,
       pushed: 0,
       pulled: 0,
+      removed: 0,
       pendingCount: outbox.length,
       syncedAt: params.lastSyncedAt,
+      syncEpoch: params.syncEpoch ?? null,
+      remoteBaseCurrency: null,
+      remoteResetDetected: false,
+      remoteLedgerEmpty: false,
       userEmail: null,
       error: null,
     };
@@ -552,61 +833,125 @@ export async function runSyncCycle(params: {
       isConfigured: true,
       pushed: 0,
       pulled: 0,
+      removed: 0,
       pendingCount: outbox.length,
       syncedAt: params.lastSyncedAt,
+      syncEpoch: params.syncEpoch ?? null,
+      remoteBaseCurrency: null,
+      remoteResetDetected: false,
+      remoteLedgerEmpty: false,
       userEmail: null,
       error: 'Sign in to your sync account to synchronize.',
     };
   }
 
   const stopped = (error: string): SyncCycleResult => ({
-    ok: false, skipped: true, isConfigured: true, pushed: 0, pulled: 0,
-    pendingCount: outbox.length, syncedAt: params.lastSyncedAt, userEmail: user.email, error,
+    ok: false,
+    skipped: true,
+    isConfigured: true,
+    pushed: 0,
+    pulled: 0,
+    removed: 0,
+    pendingCount: outbox.length,
+    syncedAt: params.lastSyncedAt,
+    syncEpoch: params.syncEpoch ?? null,
+    remoteBaseCurrency: null,
+    remoteResetDetected: false,
+    remoteLedgerEmpty: false,
+    userEmail: user.email,
+    error,
   });
+
   if (params.ownerId && params.ownerId !== user.id) {
     return stopped('This ledger belongs to another account. Sign in to the original account to sync.');
   }
 
-  // Data entered before sync was enabled (or imported from a backup) has no outbox record.
-  // Seed missing rows in dependency order, leaving existing cloud copies untouched.
-  // On explicit full sync, also seed soft-deletable tables so any previously un-uploaded local rows reach the cloud.
-  const isInitialSeed = !params.lastSyncedAt || !params.ownerId;
-  if (isInitialSeed || params.fullPull) {
+  // 1. Check cloud epoch / reset state before pushing anything so stale devices never
+  //    resurrect data after a cloud reset or backup replace on another device.
+  const remoteState = await fetchRemoteSyncState(client, user.id);
+  const localEpoch = params.syncEpoch ?? (params.ownerId && params.lastSyncedAt ? 1 : 0);
+  let remoteResetDetected = false;
+  let effectiveLastSyncedAt = params.lastSyncedAt;
+  let effectiveFullPull = Boolean(params.fullPull);
+
+  if (remoteState && localEpoch > 0 && remoteState.ledgerEpoch > localEpoch) {
+    remoteResetDetected = true;
+    effectiveLastSyncedAt = null;
+    effectiveFullPull = true;
+    const localSnap = await db.loadFullSnapshot();
+    await db.wipeAllData({
+      ...localSnap.settings,
+      baseCurrency: remoteState.baseCurrency ?? localSnap.settings.baseCurrency,
+      cloudSyncEnabled: true,
+      syncOwnerId: user.id,
+      syncEpoch: remoteState.ledgerEpoch,
+      lastSyncedAt: null,
+      lastUsedAccountId: null,
+      recentCategoryIds: [],
+    });
+    outbox = [];
+  }
+
+  // 2. Seed pre-existing local rows ONLY on genuine first-time link to a cloud account
+  //    (never on explicit fullPull for an already-linked device, and never after a remote reset).
+  const isInitialLink = !params.ownerId && !effectiveLastSyncedAt && !remoteResetDetected;
+  if (isInitialLink) {
     try {
       const local = await db.loadFullSnapshot();
-      if (!params.ownerId) await params.bindOwner?.(user.id);
-      const tables: Record<SyncEntityType, readonly { id: string }[]> = {
-        accounts: local.accounts,
-        categories: orderCategoriesParentFirst(local.categories),
-        vehicles: local.vehicles,
-        transactions: local.transactions,
-        budgets: local.budgets,
-        exchange_rates: isInitialSeed ? local.exchangeRates : [],
-        savings_goals: local.savingsGoals,
-        goal_contributions: local.goalContributions,
-        recurring_rules: local.recurringRules,
-        recurring_occurrences: local.recurringOccurrences,
-      };
-      for (const table of SYNC_TABLE_ORDER) {
-        const rows = tables[table];
-        for (let i = 0; i < rows.length; i += 250) {
-          const batch = rows.slice(i, i + 250).map(item => toRemoteRow(table, user.id, { ...item }));
-          const { error } = await client.from(table).upsert(batch, {
-            onConflict: 'user_id,id', ignoreDuplicates: true,
-          });
-          if (error) return stopped(table + ': ' + error.message);
+      await params.bindOwner?.(user.id);
+      const localHasUserData = hasAnyActiveUserLedgerData(local);
+      const cloudWasReset = Boolean(remoteState?.resetAt);
+
+      if (!cloudWasReset || localHasUserData) {
+        const tables: Record<SyncEntityType, readonly { id: string }[]> = {
+          accounts: local.accounts,
+          categories: orderCategoriesParentFirst(local.categories),
+          vehicles: local.vehicles,
+          transactions: local.transactions,
+          budgets: local.budgets,
+          exchange_rates: local.exchangeRates,
+          savings_goals: local.savingsGoals,
+          goal_contributions: local.goalContributions,
+          recurring_rules: local.recurringRules,
+          recurring_occurrences: local.recurringOccurrences,
+        };
+        for (const table of SYNC_TABLE_ORDER) {
+          const rows = tables[table];
+          for (let i = 0; i < rows.length; i += 250) {
+            const batch = rows.slice(i, i + 250).map((item) => toRemoteRow(table, user.id, { ...item }));
+            let { error } = await client.from(table).upsert(batch, {
+              onConflict: 'user_id,id',
+              ignoreDuplicates: true,
+            });
+            if (error && table === 'exchange_rates' && isMissingSchemaError(error, 'deleted_at')) {
+              const fallbackBatch = rows
+                .slice(i, i + 250)
+                .map((item) =>
+                  toRemoteRow(table, user.id, { ...item }, { omitExchangeRateDeletedAt: true }),
+                );
+              const retry = await client.from(table).upsert(fallbackBatch, {
+                onConflict: 'user_id,id',
+                ignoreDuplicates: true,
+              });
+              error = retry.error;
+            }
+            if (error) return stopped(table + ': ' + error.message);
+          }
         }
       }
     } catch (error) {
       return stopped(error instanceof Error ? error.message : 'Could not start sync.');
     }
+  } else if (!params.ownerId) {
+    await params.bindOwner?.(user.id);
   }
 
   let pushed = 0;
   let pulled = 0;
+  let removed = 0;
   const succeededOutboxIds: string[] = [];
 
-  // Deduplicate outbox per (entityType, entityId), keeping the latest item while preserving older IDs for cleanup
+  // 3. Deduplicate outbox per (entityType, entityId), keeping the latest item while preserving older IDs for cleanup
   const latestByKey = new Map<string, { item: SyncOutboxItem; coveredIds: string[] }>();
   for (const item of outbox) {
     const key = `${item.entityType}::${item.entityId}`;
@@ -619,7 +964,7 @@ export async function runSyncCycle(params: {
     }
   }
 
-  // Push in parent-first dependency order
+  // 4. Push queued outbox changes in parent-first dependency order
   for (const table of SYNC_TABLE_ORDER) {
     let entries = Array.from(latestByKey.values()).filter((e) => e.item.entityType === table);
     if (table === 'categories' && entries.length > 1) {
@@ -639,17 +984,45 @@ export async function runSyncCycle(params: {
     for (const entry of entries) {
       const { item, coveredIds } = entry;
       try {
+        const payload = JSON.parse(item.payloadJson) as Record<string, unknown>;
         if (item.operation === 'delete' && table === 'exchange_rates') {
-          const { error } = await client
-            .from(table)
-            .delete()
-            .eq('id', item.entityId)
-            .eq('user_id', user.id);
-          if (error) throw new Error(error.message);
+          const hasFullRate =
+            typeof payload.fromCurrency === 'string' && typeof payload.toCurrency === 'string';
+          if (hasFullRate) {
+            const row = toRemoteRow(table, user.id, payload);
+            const { error } = await client.from(table).upsert(row, { onConflict: 'user_id,id' });
+            if (error) {
+              if (isMissingSchemaError(error, 'deleted_at')) {
+                const del = await client
+                  .from(table)
+                  .delete()
+                  .eq('id', item.entityId)
+                  .eq('user_id', user.id);
+                if (del.error) throw new Error(del.error.message);
+              } else {
+                throw new Error(error.message);
+              }
+            }
+          } else {
+            const { error } = await client
+              .from(table)
+              .delete()
+              .eq('id', item.entityId)
+              .eq('user_id', user.id);
+            if (error) throw new Error(error.message);
+          }
         } else {
-          const payload = JSON.parse(item.payloadJson) as Record<string, unknown>;
           const row = toRemoteRow(table, user.id, payload);
-          const { error } = await client.from(table).upsert(row, { onConflict: 'user_id,id' });
+          let { error } = await client.from(table).upsert(row, { onConflict: 'user_id,id' });
+          if (error && table === 'exchange_rates' && isMissingSchemaError(error, 'deleted_at')) {
+            const fallbackRow = toRemoteRow(table, user.id, payload, {
+              omitExchangeRateDeletedAt: true,
+            });
+            const retry = await client
+              .from(table)
+              .upsert(fallbackRow, { onConflict: 'user_id,id' });
+            error = retry.error;
+          }
           if (error) throw new Error(error.message);
         }
         pushed += 1;
@@ -665,7 +1038,7 @@ export async function runSyncCycle(params: {
     await db.removeOutboxItems(succeededOutboxIds);
   }
 
-  // Incremental pull from Supabase
+  // 5. Pull from Supabase (full reconciliation on fullPull/first-sync/reset, incremental otherwise)
   const remoteRows: Record<SyncEntityType, Record<string, unknown>[]> = {
     accounts: [],
     categories: [],
@@ -679,55 +1052,104 @@ export async function runSyncCycle(params: {
     exchange_rates: [],
   };
 
-  try {
-    for (const table of SYNC_TABLE_ORDER) {
-      const tsColumn = table === 'recurring_occurrences' ? 'created_at' : 'updated_at';
-      let query = client.from(table).select('*').eq('user_id', user.id).order('id');
-      if (params.lastSyncedAt && !params.fullPull) {
-        query = query.gte(tsColumn, computePullSince(params.lastSyncedAt));
-      }
-      const pageSize = 500;
-      for (let start = 0; ; start += pageSize) {
-        const { data, error } = await query.range(start, start + pageSize - 1);
-        if (error) throw new Error(table + ': ' + error.message);
-        if (!data?.length) break;
-        remoteRows[table].push(...data);
-        pulled += data.length;
-        if (data.length < pageSize) break;
-      }
-    }
+  const doFullPull = Boolean(effectiveFullPull || !effectiveLastSyncedAt || remoteResetDetected);
+  let useServerTimestamp = Boolean(remoteState);
 
-    if (pulled > 0) {
-      const partial = mapRemoteSnapshot(remoteRows);
-      const localFull = await db.loadFullSnapshot();
-      const incomingSnapshot: DatabaseSnapshot = {
-        settings: localFull.settings,
-        accounts: partial.accounts ?? [],
-        categories: partial.categories ?? [],
-        transactions: partial.transactions ?? [],
-        budgets: partial.budgets ?? [],
-        savingsGoals: partial.savingsGoals ?? [],
-        goalContributions: partial.goalContributions ?? [],
-        vehicles: partial.vehicles ?? [],
-        recurringRules: partial.recurringRules ?? [],
-        recurringOccurrences: partial.recurringOccurrences ?? [],
-        exchangeRates: partial.exchangeRates ?? [],
-        syncOutbox: [],
-        monthlyReports: [],
+  try {
+    const pullSince = !doFullPull && effectiveLastSyncedAt ? computePullSince(effectiveLastSyncedAt) : null;
+
+    for (const table of SYNC_TABLE_ORDER) {
+      const legacyTsColumn = table === 'recurring_occurrences' ? 'created_at' : 'updated_at';
+      const pageSize = 500;
+
+      const fetchTable = async (tsColumn: string | null): Promise<Record<string, unknown>[]> => {
+        const collected: Record<string, unknown>[] = [];
+        for (let start = 0; ; start += pageSize) {
+          let query = client.from(table).select('*').eq('user_id', user.id).order('id');
+          if (tsColumn && pullSince) {
+            query = query.gte(tsColumn, pullSince);
+          }
+          const { data, error } = await query.range(start, start + pageSize - 1);
+          if (error) {
+            throw error;
+          }
+          if (!data?.length) break;
+          collected.push(...data);
+          if (data.length < pageSize) break;
+        }
+        return collected;
       };
-      await db.mergeAllData(incomingSnapshot);
+
+      let tableRows: Record<string, unknown>[];
+      if (!doFullPull && useServerTimestamp) {
+        try {
+          tableRows = await fetchTable('server_updated_at');
+        } catch (err) {
+          const pgErr = err as { code?: string; message?: string };
+          if (isMissingSchemaError(pgErr, 'server_updated_at')) {
+            useServerTimestamp = false;
+            tableRows = await fetchTable(legacyTsColumn);
+          } else {
+            throw new Error(table + ': ' + (pgErr.message ?? 'Sync pull failed'));
+          }
+        }
+      } else {
+        try {
+          tableRows = await fetchTable(doFullPull ? null : legacyTsColumn);
+        } catch (err) {
+          const pgErr = err as { message?: string };
+          throw new Error(table + ': ' + (pgErr.message ?? 'Sync pull failed'));
+        }
+      }
+
+      remoteRows[table].push(...tableRows);
+      pulled += tableRows.length;
     }
 
     const remainingOutbox = await db.getOutboxItems();
-    const syncedAt = remainingOutbox.length ? params.lastSyncedAt : startedAt;
+    const partial = mapRemoteSnapshot(remoteRows);
+    const localFull = await db.loadFullSnapshot();
+    const incomingSnapshot: DatabaseSnapshot = {
+      settings: localFull.settings,
+      accounts: partial.accounts ?? [],
+      categories: partial.categories ?? [],
+      transactions: partial.transactions ?? [],
+      budgets: partial.budgets ?? [],
+      savingsGoals: partial.savingsGoals ?? [],
+      goalContributions: partial.goalContributions ?? [],
+      vehicles: partial.vehicles ?? [],
+      recurringRules: partial.recurringRules ?? [],
+      recurringOccurrences: partial.recurringOccurrences ?? [],
+      exchangeRates: partial.exchangeRates ?? [],
+      syncOutbox: [],
+      monthlyReports: [],
+    };
+
+    if (doFullPull) {
+      const pendingKeys = new Set(remainingOutbox.map((o) => `${o.entityType}::${o.entityId}`));
+      const mergeRes = await db.reconcileFullRemoteData(incomingSnapshot, pendingKeys);
+      removed = mergeRes.removed ?? 0;
+    } else if (pulled > 0) {
+      await db.mergeAllData(incomingSnapshot);
+    }
+
+    const remoteLedgerEmpty = doFullPull && !hasAnyActiveUserLedgerData(partial);
+    const syncedAt = remainingOutbox.length ? effectiveLastSyncedAt : startedAt;
+    const nextEpoch = remoteState?.ledgerEpoch ?? (params.syncEpoch || 1);
+
     return {
       ok: remainingOutbox.length === 0,
       skipped: false,
       isConfigured: true,
       pushed,
       pulled,
+      removed,
       pendingCount: remainingOutbox.length,
       syncedAt,
+      syncEpoch: nextEpoch,
+      remoteBaseCurrency: remoteState?.baseCurrency ?? null,
+      remoteResetDetected,
+      remoteLedgerEmpty,
       userEmail: user.email,
       error:
         remainingOutbox.length > 0
@@ -742,11 +1164,72 @@ export async function runSyncCycle(params: {
       isConfigured: true,
       pushed,
       pulled,
+      removed,
       pendingCount: remainingOutbox.length,
-      syncedAt: params.lastSyncedAt,
+      syncedAt: effectiveLastSyncedAt,
+      syncEpoch: remoteState?.ledgerEpoch ?? params.syncEpoch ?? null,
+      remoteBaseCurrency: remoteState?.baseCurrency ?? null,
+      remoteResetDetected,
+      remoteLedgerEmpty: false,
       userEmail: user.email,
       error: err instanceof Error ? err.message : 'Sync pull failed.',
     };
+  }
+}
+
+const REALTIME_TABLES = [
+  'user_sync_state',
+  'categories',
+  'accounts',
+  'exchange_rates',
+  'vehicles',
+  'savings_goals',
+  'recurring_rules',
+  'transactions',
+  'budgets',
+  'goal_contributions',
+  'recurring_occurrences',
+] as const;
+
+/**
+ * Subscribes to Supabase Realtime postgres_changes for the signed-in user across all
+ * synced tables + user_sync_state (for instant cross-device cloud resets).
+ */
+export function subscribeToRealtimeSync(
+  userId: string,
+  onRemoteChange: (table: string) => void,
+): () => void {
+  const client = getSupabaseClient();
+  if (!client || !userId || typeof client.channel !== 'function') {
+    return () => {};
+  }
+
+  try {
+    const channel = client.channel(`pochette-sync-${userId}`);
+    for (const table of REALTIME_TABLES) {
+      channel.on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table,
+          filter: `user_id=eq.${userId}`,
+        },
+        () => {
+          onRemoteChange(table);
+        },
+      );
+    }
+    channel.subscribe();
+    return () => {
+      try {
+        void client.removeChannel(channel);
+      } catch {
+        // Ignore cleanup errors on shutdown
+      }
+    };
+  } catch {
+    return () => {};
   }
 }
 

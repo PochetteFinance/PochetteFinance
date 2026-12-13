@@ -22,7 +22,7 @@ const POLICY_SECTIONS = [
   },
   {
     title: 'Cloud Sync',
-    body: 'Cloud Sync is optional. When you sign in and sync, Pochette uploads your ledger to your cloud account so you can access it on other devices. You can turn off Automatic Sync in Settings. Clearing this device’s data only removes the local copy.',
+    body: 'Cloud Sync is optional. When you sign in and sync, Pochette uploads your ledger to your cloud account so you can access it across mobile and web. In App Settings, you can clear only this device, reset all cloud and local data across every device to start fresh, or permanently delete your account and all cloud records.',
   },
   {
     title: 'AI assistant and dictation',

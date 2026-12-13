@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Modal,
   Pressable,
   StyleSheet,
   Switch,
@@ -16,6 +17,7 @@ import {
   CloudOff,
   LogOut,
   RefreshCw,
+  RotateCcw,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
@@ -30,7 +32,6 @@ import {
 } from '@/components/ui';
 import {
   isSupabaseConfigured,
-  signOutSupabase,
 } from '@/services/sync/supabaseClient';
 import { Welcome } from '@/components/Welcome';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
@@ -47,25 +48,35 @@ export default function CloudSyncSettingsScreen() {
   const syncStatus = useFinanceStore((s) => s.syncStatus);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   const triggerSync = useFinanceStore((s) => s.triggerSync);
+  const signOutAccount = useFinanceStore((s) => s.signOutAccount);
 
   const configured = isSupabaseConfigured() || syncStatus.isConfigured;
 
   const userEmail = syncStatus.userEmail;
   const [authBusy, setAuthBusy] = useState(false);
+  const [signOutSheetOpen, setSignOutSheetOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const handleSignOut = async () => {
+  const handleConfirmSignOut = async (keepOfflineCopy: boolean) => {
     setAuthBusy(true);
     try {
-      const result = await signOutSupabase();
+      const result = await signOutAccount({ keepOfflineCopy });
       if (!result.ok) {
         setFeedback({ ok: false, text: result.error || 'Unable to sign out.' });
         return;
       }
       // Signing out leaves the local records intact, including the ledger's ownership.
       await updateSettings({ cloudSyncEnabled: false, lastSyncedAt: null });
+      setSignOutSheetOpen(false);
       haptics.selection();
-      setFeedback({ ok: true, text: 'Signed out. Your local ledger remains safely stored on this device.' });
+      if (keepOfflineCopy) {
+        setFeedback({
+          ok: true,
+          text: 'Signed out. Your offline ledger stays on this device and remains locked to this account.',
+        });
+      } else {
+        router.replace('/onboarding' as never);
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -173,7 +184,7 @@ export default function CloudSyncSettingsScreen() {
                     Automatic Sync
                   </Text>
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    Save on this device first. When enabled, sync after changes, on startup and on reconnect.
+                    Save on this device first. When enabled, sync live across devices, on startup, and on reconnect.
                   </Text>
                 </View>
                 <Switch
@@ -225,30 +236,103 @@ export default function CloudSyncSettingsScreen() {
                   title="Sign Out"
                   disabled={syncStatus.isSyncing}
                   variant="secondary"
-                  onPress={handleSignOut}
+                  onPress={() => {
+                    haptics.selection();
+                    setSignOutSheetOpen(true);
+                  }}
                   loading={authBusy}
                   leftElement={<LogOut size={15} color={colors.textPrimary} />}
                   style={styles.flexBtn}
                 />
               </View>
             </Card>
+
+            <Card style={styles.cardBody}>
+              <View style={styles.headerLine}>
+                <View style={[styles.iconBox, { backgroundColor: colors.expenseSoft }]}>
+                  <RotateCcw size={19} color={colors.expense} strokeWidth={1.9} />
+                </View>
+                <View style={styles.copyCol}>
+                  <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                    Start Fresh or Delete Account
+                  </Text>
+                  <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                    Reset all cloud and local data across every device, clear this device only, or permanently delete your account.
+                  </Text>
+                </View>
+              </View>
+              <Button
+                title="Manage Data Reset & Account Deletion"
+                variant="secondary"
+                onPress={() => router.push('/settings' as never)}
+                fullWidth
+              />
+            </Card>
           </>
         ) : (
           <Welcome
             onSignedIn={async () => {
               await updateSettings({ cloudSyncEnabled: true });
-              setFeedback({ ok: true, text: 'Signed in. Automatic sync is enabled.' });
-              await triggerSync();
+              setFeedback({ ok: true, text: 'Signed in. Syncing with cloud...' });
+              await triggerSync({ fullPull: true });
+              const err = useFinanceStore.getState().syncStatus.lastError;
+              setFeedback(
+                err
+                  ? { ok: false, text: err }
+                  : { ok: true, text: 'Signed in and synced with your cloud account.' },
+              );
             }}
           />
         )}
 
         <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-          This device keeps one local ledger, even after sign-out. Only sync with your own account. Use App Lock to protect your local data.
+          Signing out clears this device by default so another account can never mix with your data. To start completely fresh across all devices, use Reset All Data in App Settings.
         </Text>
           </KeyboardAwareScrollView>
         )}
       </CloudPullToRefresh>
+
+      {/* Sign Out Options Modal */}
+      <Modal
+        visible={signOutSheetOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!authBusy) setSignOutSheetOpen(false);
+        }}
+      >
+        <View style={[styles.modalScrim, { backgroundColor: colors.scrim }]}>
+          <View style={[styles.modalCard, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.title2, { color: colors.textPrimary }]}>Sign Out</Text>
+            <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, marginTop: SPACING.xs }]}>
+              Clearing this device removes local data after sign-out while keeping your cloud data safe. Keeping an offline copy locks it to {userEmail} so another account cannot merge with it.
+            </Text>
+            <View style={styles.modalCol}>
+              <Button
+                title="Sign Out & Clear This Device"
+                variant="danger"
+                loading={authBusy}
+                onPress={() => void handleConfirmSignOut(false)}
+                fullWidth
+              />
+              <Button
+                title="Sign Out & Keep Offline Copy"
+                variant="secondary"
+                disabled={authBusy}
+                onPress={() => void handleConfirmSignOut(true)}
+                fullWidth
+              />
+              <Button
+                title="Cancel"
+                variant="ghost"
+                disabled={authBusy}
+                onPress={() => setSignOutSheetOpen(false)}
+                fullWidth
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -292,4 +376,18 @@ const styles = StyleSheet.create({
   },
   btnRow: { flexDirection: 'row', gap: SPACING.xs },
   flexBtn: { flex: 1 },
+  modalScrim: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: SPACING.lg,
+  },
+  modalCard: {
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    padding: SPACING.lg,
+  },
+  modalCol: {
+    gap: SPACING.xs,
+    marginTop: SPACING.lg,
+  },
 });

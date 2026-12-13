@@ -31,6 +31,7 @@ export interface ExchangeRate {
   rateDate: string; // YYYY-MM-DD
   source: 'manual' | 'online';
   updatedAt: string;
+  deletedAt?: string | null;
 }
 
 export type AccountType =
@@ -312,6 +313,7 @@ export interface AppSettings {
   aiProviderEndpoint: string | null;
   cloudSyncEnabled: boolean;
   syncOwnerId?: string;
+  syncEpoch?: number;
   lastSyncedAt: string | null;
   lastUsedAccountId: string | null;
   lastUsedCurrency: string | null;

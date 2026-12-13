@@ -57,6 +57,7 @@ export default function AccountDetailScreen() {
   const settings = useFinanceStore((s) => s.settings);
   const updateAccount = useFinanceStore((s) => s.updateAccount);
   const archiveAccount = useFinanceStore((s) => s.archiveAccount);
+  const deleteAccount = useFinanceStore((s) => s.deleteAccount);
   const reconcileAccountBalance = useFinanceStore((s) => s.reconcileAccountBalance);
   const deleteTransaction = useFinanceStore((s) => s.deleteTransaction);
 
@@ -427,9 +428,14 @@ export default function AccountDetailScreen() {
         onClose={() => setEditOpen(false)}
         account={account}
         baseCurrency={baseCurrency}
+        transactionCount={accountTransactions.length}
         onArchiveToggle={async (acc) => {
           await archiveAccount(acc.id, !acc.isArchived);
           if (!acc.isArchived) router.back();
+        }}
+        onDelete={async (acc) => {
+          await deleteAccount(acc.id);
+          safeGoBack('/accounts');
         }}
         onSubmit={async (payload) => {
           await updateAccount(account.id, {

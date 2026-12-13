@@ -38,16 +38,27 @@ export default function AccountsIndexScreen() {
   const { colors } = useTheme();
   const { isDesktop } = useResponsive();
   const accounts = useFinanceStore((s) => s.accounts);
+  const transactions = useFinanceStore((s) => s.transactions);
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
   const settings = useFinanceStore((s) => s.settings);
   const addAccount = useFinanceStore((s) => s.addAccount);
   const updateAccount = useFinanceStore((s) => s.updateAccount);
   const archiveAccount = useFinanceStore((s) => s.archiveAccount);
+  const deleteAccount = useFinanceStore((s) => s.deleteAccount);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+
+  const editingAccountTransactionCount = useMemo(() => {
+    if (!editingAccount) return 0;
+    return transactions.filter(
+      (t) =>
+        !t.deletedAt &&
+        (t.accountId === editingAccount.id || t.toAccountId === editingAccount.id),
+    ).length;
+  }, [editingAccount, transactions]);
 
   const baseCurrency = settings.baseCurrency;
   const masked = settings.hideBalances;
@@ -271,14 +282,19 @@ export default function AccountsIndexScreen() {
             <Card padding="none">
               {archivedAccounts.map((acc) => (
                 <View key={acc.id} style={styles.archivedRow}>
-                  <View style={{ flex: 1 }}>
+                  <Pressable
+                    onPress={() => openEditModal(acc)}
+                    style={{ flex: 1 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${acc.name}`}
+                  >
                     <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
                       {acc.name}
                     </Text>
                     <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
                       {formatMoney(acc.currentBalanceMinor, acc.currencyCode, { masked })}
                     </Text>
-                  </View>
+                  </Pressable>
                   <Button
                     title="Restore"
                     variant="secondary"
@@ -298,8 +314,12 @@ export default function AccountsIndexScreen() {
         onClose={() => setSheetOpen(false)}
         account={editingAccount}
         baseCurrency={baseCurrency}
+        transactionCount={editingAccountTransactionCount}
         onArchiveToggle={async (acc) => {
-          await archiveAccount(acc.id, true);
+          await archiveAccount(acc.id, !acc.isArchived);
+        }}
+        onDelete={async (acc) => {
+          await deleteAccount(acc.id);
         }}
         onSubmit={async (payload) => {
           if (editingAccount) {

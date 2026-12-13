@@ -44,11 +44,14 @@ import {
   mergeBalanceDeltas,
   recalculateAccountBalance,
 } from '@/db/ledger';
-import { isSupabaseConfigured } from '@/services/sync/supabaseClient';
+import { isSupabaseConfigured, signOutSupabase } from '@/services/sync/supabaseClient';
 import {
   createOutboxItem,
+  deleteCloudAccount,
+  resetCloudLedger,
   runSyncCycle,
   subscribeToNetworkReconnect,
+  syncBaseCurrencyToCloud,
 } from '@/services/sync/syncEngine';
 import {
   computeSyncedMonthlyReports,
@@ -200,6 +203,15 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     });
     set({ settings: next });
     await getDatabase().saveSettings(next);
+
+    if (
+      patch.baseCurrency &&
+      patch.baseCurrency.toUpperCase() !== prev.baseCurrency.toUpperCase() &&
+      next.cloudSyncEnabled &&
+      get().syncStatus.userEmail
+    ) {
+      void syncBaseCurrencyToCloud(next.baseCurrency);
+    }
   },
 
   completeOnboarding: async ({ baseCurrency, appearanceMode, initialAccount, initialRates }) => {
@@ -213,6 +225,9 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       appearanceMode,
       hasCompletedOnboarding: true,
     });
+    if (get().settings.cloudSyncEnabled && get().syncStatus.userEmail) {
+      void syncBaseCurrencyToCloud(base);
+    }
 
     if (initialRates && initialRates.length > 0) {
       for (const r of initialRates) {
@@ -233,9 +248,17 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
   wipeAllData: async () => {
     set({ isLoading: true });
+    // Sign out locally so an active cloud session does not immediately pull old data back.
+    if (isSupabaseConfigured()) {
+      await signOutSupabase().catch(() => {});
+    }
     const db = getDatabase();
     const fresh = await db.wipeAllData({
       hasCompletedOnboarding: false,
+      cloudSyncEnabled: false,
+      syncOwnerId: '',
+      syncEpoch: 0,
+      lastSyncedAt: null,
     });
 
     set({
@@ -256,11 +279,214 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       undoToast: null,
       syncStatus: {
         ...get().syncStatus,
+        isSyncing: false,
         pendingCount: 0,
         lastSyncedAt: null,
         lastError: null,
+        userEmail: null,
       },
     });
+  },
+
+  resetCloudAndLocalData: async () => {
+    set({ isLoading: true });
+    try {
+      const prevSettings = get().settings;
+      const cloudRes = await resetCloudLedger({ baseCurrency: null });
+      if (!cloudRes.ok) {
+        set({ isLoading: false });
+        return { ok: false, error: cloudRes.error ?? 'Could not reset cloud data.' };
+      }
+
+      const db = getDatabase();
+      const fresh = await db.wipeAllData({
+        hasCompletedOnboarding: false,
+        appearanceMode: prevSettings.appearanceMode,
+        accentPreset: prevSettings.accentPreset,
+        hideBalances: prevSettings.hideBalances,
+        appLockEnabled: prevSettings.appLockEnabled,
+        biometricsEnabled: prevSettings.biometricsEnabled,
+        autoLockTimeoutSec: prevSettings.autoLockTimeoutSec,
+        hideNotificationAmounts: prevSettings.hideNotificationAmounts,
+        notifications: prevSettings.notifications,
+        cloudSyncEnabled: true,
+        syncOwnerId: prevSettings.syncOwnerId,
+        syncEpoch: cloudRes.ledgerEpoch ?? (prevSettings.syncEpoch ?? 1) + 1,
+        lastSyncedAt: cloudRes.resetAt ?? new Date().toISOString(),
+      });
+
+      set({
+        isLoading: false,
+        accounts: fresh.accounts,
+        categories: fresh.categories,
+        transactions: fresh.transactions,
+        budgets: fresh.budgets,
+        savingsGoals: fresh.savingsGoals,
+        goalContributions: fresh.goalContributions,
+        vehicles: fresh.vehicles,
+        recurringRules: fresh.recurringRules,
+        recurringOccurrences: fresh.recurringOccurrences,
+        exchangeRates: fresh.exchangeRates,
+        monthlyReports: fresh.monthlyReports,
+        previewPopupMonthYear: null,
+        settings: fresh.settings,
+        undoToast: null,
+        syncStatus: {
+          ...get().syncStatus,
+          isSyncing: false,
+          pendingCount: 0,
+          lastSyncedAt: fresh.settings.lastSyncedAt,
+          lastError: null,
+        },
+      });
+      return { ok: true };
+    } catch (err) {
+      set({ isLoading: false });
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Could not reset cloud data.',
+      };
+    }
+  },
+
+  deleteAccountPermanently: async () => {
+    set({ isLoading: true });
+    try {
+      const res = await deleteCloudAccount();
+      if (!res.ok) {
+        set({ isLoading: false });
+        return { ok: false, error: res.error ?? 'Could not delete account.' };
+      }
+
+      await signOutSupabase().catch(() => {});
+      const db = getDatabase();
+      const fresh = await db.wipeAllData({
+        hasCompletedOnboarding: false,
+        cloudSyncEnabled: false,
+        syncOwnerId: '',
+        syncEpoch: 0,
+        lastSyncedAt: null,
+      });
+
+      set({
+        isLoading: false,
+        accounts: fresh.accounts,
+        categories: fresh.categories,
+        transactions: fresh.transactions,
+        budgets: fresh.budgets,
+        savingsGoals: fresh.savingsGoals,
+        goalContributions: fresh.goalContributions,
+        vehicles: fresh.vehicles,
+        recurringRules: fresh.recurringRules,
+        recurringOccurrences: fresh.recurringOccurrences,
+        exchangeRates: fresh.exchangeRates,
+        monthlyReports: fresh.monthlyReports,
+        previewPopupMonthYear: null,
+        settings: fresh.settings,
+        undoToast: null,
+        syncStatus: {
+          ...get().syncStatus,
+          isSyncing: false,
+          pendingCount: 0,
+          lastSyncedAt: null,
+          lastError: null,
+          userEmail: null,
+        },
+      });
+      return { ok: true };
+    } catch (err) {
+      set({ isLoading: false });
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Could not delete account.',
+      };
+    }
+  },
+
+  signOutAccount: async (options) => {
+    const keepOfflineCopy = Boolean(options?.keepOfflineCopy);
+    const signOutRes = await signOutSupabase();
+    if (!signOutRes.ok) {
+      return { ok: false, error: signOutRes.error ?? 'Unable to sign out.' };
+    }
+
+    if (keepOfflineCopy) {
+      // Preserve syncOwnerId so another account can never accidentally merge into this local ledger.
+      await get().updateSettings({ cloudSyncEnabled: false });
+      set((s) => ({
+        syncStatus: {
+          ...s.syncStatus,
+          isSyncing: false,
+          lastError: null,
+          userEmail: null,
+        },
+      }));
+      return { ok: true };
+    }
+
+    const db = getDatabase();
+    const fresh = await db.wipeAllData({
+      hasCompletedOnboarding: false,
+      cloudSyncEnabled: false,
+      syncOwnerId: '',
+      syncEpoch: 0,
+      lastSyncedAt: null,
+    });
+
+    set({
+      accounts: fresh.accounts,
+      categories: fresh.categories,
+      transactions: fresh.transactions,
+      budgets: fresh.budgets,
+      savingsGoals: fresh.savingsGoals,
+      goalContributions: fresh.goalContributions,
+      vehicles: fresh.vehicles,
+      recurringRules: fresh.recurringRules,
+      recurringOccurrences: fresh.recurringOccurrences,
+      exchangeRates: fresh.exchangeRates,
+      monthlyReports: fresh.monthlyReports,
+      previewPopupMonthYear: null,
+      settings: fresh.settings,
+      undoToast: null,
+      syncStatus: {
+        ...get().syncStatus,
+        isSyncing: false,
+        pendingCount: 0,
+        lastSyncedAt: null,
+        lastError: null,
+        userEmail: null,
+      },
+    });
+    return { ok: true };
+  },
+
+  reloadFromStorage: async () => {
+    try {
+      const db = getDatabase();
+      await db.reloadFromDisk();
+      const snapshot = await db.loadActiveSnapshot();
+      set((s) => ({
+        accounts: snapshot.accounts,
+        categories: snapshot.categories,
+        transactions: snapshot.transactions,
+        budgets: snapshot.budgets,
+        savingsGoals: snapshot.savingsGoals,
+        goalContributions: snapshot.goalContributions,
+        vehicles: snapshot.vehicles,
+        recurringRules: snapshot.recurringRules,
+        recurringOccurrences: snapshot.recurringOccurrences,
+        exchangeRates: snapshot.exchangeRates,
+        monthlyReports: snapshot.monthlyReports,
+        settings: snapshot.settings,
+        syncStatus: {
+          ...s.syncStatus,
+          pendingCount: snapshot.syncOutbox.length,
+          lastSyncedAt: snapshot.settings.lastSyncedAt,
+        },
+      }));
+    } catch {
+      // Non-fatal cross-tab refresh error
+    }
   },
 
   // ==========================================================================
@@ -353,6 +579,54 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
   archiveAccount: async (id, archived) => {
     await get().updateAccount(id, { isArchived: archived });
+  },
+
+  deleteAccount: async (id) => {
+    const state = get();
+    const existing = state.accounts.find((a) => a.id === id && !a.deletedAt);
+    if (!existing) return;
+
+    const linkedTxCount = state.transactions.filter(
+      (t) => !t.deletedAt && (t.accountId === id || t.toAccountId === id),
+    ).length;
+    if (linkedTxCount > 0) {
+      throw new LedgerValidationError(
+        `Cannot delete "${existing.name}" because it still has ${linkedTxCount} recorded ${linkedTxCount === 1 ? 'transaction' : 'transactions'}. Delete ${linkedTxCount === 1 ? 'it' : 'them'} manually first.`,
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const deleted: Account = {
+      ...existing,
+      deletedAt: nowIso,
+      updatedAt: nowIso,
+      version: existing.version + 1,
+    };
+
+    const db = getDatabase();
+    await db.upsertAccount(deleted);
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'accounts', entityId: deleted.id, operation: 'delete', payload: deleted },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    const shouldClearLastUsed = state.settings.lastUsedAccountId === id;
+    if (shouldClearLastUsed) {
+      await db.saveSettings({ ...state.settings, lastUsedAccountId: null });
+    }
+
+    set((s) => ({
+      accounts: s.accounts.filter((a) => a.id !== id),
+      settings:
+        s.settings.lastUsedAccountId === id
+          ? { ...s.settings, lastUsedAccountId: null }
+          : s.settings,
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
   },
 
   reconcileAccountBalance: async (accountId, targetBalanceMinor, note) => {
@@ -816,10 +1090,15 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
   deleteExchangeRate: async (id) => {
     const state = get();
+    const existing = state.exchangeRates.find((r) => r.id === id);
+    const nowIso = new Date().toISOString();
     const db = getDatabase();
     await db.deleteExchangeRate(id);
+    const payload = existing
+      ? { ...existing, deletedAt: nowIso, updatedAt: nowIso }
+      : { id };
     const outbox = makeOutboxIfEnabled(state.settings, [
-      { entityType: 'exchange_rates', entityId: id, operation: 'delete', payload: { id } },
+      { entityType: 'exchange_rates', entityId: id, operation: 'delete', payload },
     ]);
     if (outbox.length > 0) await db.enqueueOutbox(outbox);
 
@@ -1591,11 +1870,18 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         db,
         lastSyncedAt: state.settings.lastSyncedAt,
         ownerId: state.settings.syncOwnerId,
-        bindOwner: syncOwnerId => get().updateSettings({ syncOwnerId }),
+        syncEpoch: state.settings.syncEpoch,
+        bindOwner: (syncOwnerId) => get().updateSettings({ syncOwnerId }),
         fullPull: options?.fullPull,
       });
 
-      if (result.pulled > 0 || options?.fullPull) {
+      const needsRefresh =
+        result.pulled > 0 ||
+        result.removed > 0 ||
+        result.remoteResetDetected ||
+        Boolean(options?.fullPull);
+
+      if (needsRefresh) {
         const refreshed = await db.loadActiveSnapshot();
         set({
           accounts: refreshed.accounts,
@@ -1609,12 +1895,31 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
           recurringOccurrences: refreshed.recurringOccurrences,
           exchangeRates: refreshed.exchangeRates,
           monthlyReports: refreshed.monthlyReports,
+          settings: refreshed.settings,
+          ...(result.remoteResetDetected ? { undoToast: null, previewPopupMonthYear: null } : {}),
         });
         void get().syncMonthlyReports();
       }
 
-      if (result.syncedAt && result.syncedAt !== state.settings.lastSyncedAt) {
-        await get().updateSettings({ lastSyncedAt: result.syncedAt });
+      const settingsPatch: Partial<AppSettings> = {};
+      if (result.syncedAt && result.syncedAt !== get().settings.lastSyncedAt) {
+        settingsPatch.lastSyncedAt = result.syncedAt;
+      }
+      if (result.syncEpoch != null && result.syncEpoch !== get().settings.syncEpoch) {
+        settingsPatch.syncEpoch = result.syncEpoch;
+      }
+      if (
+        result.remoteBaseCurrency &&
+        result.remoteBaseCurrency.toUpperCase() !== get().settings.baseCurrency.toUpperCase()
+      ) {
+        settingsPatch.baseCurrency = result.remoteBaseCurrency.toUpperCase();
+        settingsPatch.lastUsedCurrency = result.remoteBaseCurrency.toUpperCase();
+      }
+      if (result.remoteResetDetected && result.remoteLedgerEmpty) {
+        settingsPatch.hasCompletedOnboarding = false;
+      }
+      if (Object.keys(settingsPatch).length > 0) {
+        await get().updateSettings(settingsPatch);
       }
 
       set((s) => ({

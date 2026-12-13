@@ -1,4 +1,4 @@
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export interface SchemaMigration {
   version: number;
@@ -271,6 +271,14 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
         transactions_snapshot_json TEXT NOT NULL DEFAULT '[]'
       );`,
       'CREATE UNIQUE INDEX IF NOT EXISTS idx_monthly_reports_month_year ON monthly_reports(month_year DESC);',
+    ],
+  },
+  {
+    version: 3,
+    name: '003_exchange_rates_tombstone',
+    statements: [
+      'ALTER TABLE exchange_rates ADD COLUMN deleted_at TEXT;',
+      'CREATE INDEX IF NOT EXISTS idx_fx_deleted ON exchange_rates(deleted_at);',
     ],
   },
 ];

@@ -20,6 +20,10 @@ function getSupabaseEnv(): { url: string; anonKey: string } {
   return { url, anonKey };
 }
 
+export function getSupabaseEnvConfig(): { url: string; anonKey: string } {
+  return getSupabaseEnv();
+}
+
 export function isSupabaseConfigured(): boolean {
   const { url, anonKey } = getSupabaseEnv();
   return /^https?:\/\/.+/.test(url) && anonKey.length > 10;

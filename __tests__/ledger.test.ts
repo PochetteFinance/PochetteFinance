@@ -355,4 +355,68 @@ describe('Financial Ledger & Store Invariants', () => {
       ),
     ).toBe('remote');
   });
+
+  test('deleteAccount succeeds only when account has no active recorded transactions', async () => {
+    const bank = await useFinanceStore.getState().addAccount({
+      name: 'Bank Account',
+      type: 'bank',
+      currencyCode: 'USD',
+      openingBalanceMinor: 100_000,
+    });
+    const mistakenCard = await useFinanceStore.getState().addAccount({
+      name: 'Mistaken Debt Card',
+      type: 'credit_card',
+      currencyCode: 'USD',
+      openingBalanceMinor: 0,
+    });
+
+    // Empty account can be deleted immediately
+    await useFinanceStore.getState().deleteAccount(mistakenCard.id);
+    expect(useFinanceStore.getState().accounts.some((a) => a.id === mistakenCard.id)).toBe(false);
+
+    // Account with an active transaction cannot be deleted until the transaction is deleted
+    const debtCard = await useFinanceStore.getState().addAccount({
+      name: 'Debt Card',
+      type: 'credit_card',
+      currencyCode: 'USD',
+      openingBalanceMinor: 0,
+    });
+    const tx = await useFinanceStore.getState().addTransaction({
+      type: 'expense',
+      amountMinor: 5_000,
+      currencyCode: 'USD',
+      accountId: debtCard.id,
+      merchant: 'Coffee',
+    });
+    expect(useFinanceStore.getState().settings.lastUsedAccountId).toBe(debtCard.id);
+
+    await expect(useFinanceStore.getState().deleteAccount(debtCard.id)).rejects.toThrow(
+      LedgerValidationError,
+    );
+    expect(useFinanceStore.getState().accounts.some((a) => a.id === debtCard.id)).toBe(true);
+
+    // Transfer destination also blocks deletion
+    const transfer = await useFinanceStore.getState().addTransaction({
+      type: 'transfer',
+      amountMinor: 2_000,
+      currencyCode: 'USD',
+      accountId: bank.id,
+      toAccountId: debtCard.id,
+      merchant: 'Card payment',
+    });
+    await useFinanceStore.getState().deleteTransaction(tx.id);
+    await expect(useFinanceStore.getState().deleteAccount(debtCard.id)).rejects.toThrow(
+      LedgerValidationError,
+    );
+
+    // Once all transactions referencing the account are manually deleted, account deletion succeeds
+    await useFinanceStore.getState().deleteTransaction(transfer.id);
+    await useFinanceStore.getState().deleteAccount(debtCard.id);
+    expect(useFinanceStore.getState().accounts.some((a) => a.id === debtCard.id)).toBe(false);
+
+    // Deleting the last-used account clears lastUsedAccountId
+    await useFinanceStore.getState().deleteAccount(bank.id);
+    expect(useFinanceStore.getState().accounts.some((a) => a.id === bank.id)).toBe(false);
+    expect(useFinanceStore.getState().settings.lastUsedAccountId).toBeNull();
+  });
 });

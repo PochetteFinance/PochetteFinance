@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text } from '@/components/Typography';
@@ -51,10 +51,44 @@ export default function OnboardingScreen() {
   const { isDesktop } = useResponsive();
   const completeOnboarding = useFinanceStore((s) => s.completeOnboarding);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
+  const triggerSync = useFinanceStore((s) => s.triggerSync);
 
-  const email = useFinanceStore(s => s.syncStatus.userEmail);
+  const email = useFinanceStore((s) => s.syncStatus.userEmail);
   const showLogin = isSupabaseConfigured() && !email;
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const startedSignedInRef = useRef(Boolean(email));
+  const [step, setStep] = useState<1 | 2 | 3>(email ? 2 : 1);
+
+  // If user arrives at onboarding already signed in (e.g. after a cloud reset), ensure we start at step 2
+  useEffect(() => {
+    if (startedSignedInRef.current && email && step === 1) {
+      setStep(2);
+    }
+  }, [email, step]);
+
+  const handleSignedInOnboarding = async () => {
+    setSubmitting(true);
+    try {
+      await updateSettings({ cloudSyncEnabled: true });
+      await triggerSync({ fullPull: true });
+      const latest = useFinanceStore.getState();
+      const hasExistingCloudData =
+        latest.accounts.length > 0 ||
+        latest.transactions.length > 0 ||
+        latest.budgets.length > 0 ||
+        latest.savingsGoals.length > 0 ||
+        latest.vehicles.length > 0 ||
+        latest.recurringRules.length > 0;
+      if (hasExistingCloudData) {
+        await updateSettings({ hasCompletedOnboarding: true });
+        haptics.success();
+        router.replace('/(tabs)');
+      } else {
+        setStep(2);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
   const [baseCurrency, setBaseCurrency] = useState<string>('USD');
   const [lbpRateInput, setLbpRateInput] = useState<string>('');
   const [accountName, setAccountName] = useState<string>('Main Wallet');
@@ -130,7 +164,10 @@ export default function OnboardingScreen() {
       >
         {/* Top progress bar */}
         {step > 1 && <View style={styles.topBar}>
-          <Pressable
+          {step === 2 && email ? (
+            <View style={{ width: 38, height: 38 }} />
+          ) : (
+            <Pressable
               onPress={() => {
                 haptics.selection();
                 setStep((s) => (s === 3 ? 2 : 1));
@@ -144,7 +181,8 @@ export default function OnboardingScreen() {
               ]}
             >
               <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
-          </Pressable>
+            </Pressable>
+          )}
 
           <View style={styles.progressTrack}>
             {([1, 2, 3] as const).map((idx) => (
@@ -178,8 +216,7 @@ export default function OnboardingScreen() {
               userEmail={email}
               onBusyChange={setSubmitting}
               onSignedIn={() => {
-                void updateSettings({ cloudSyncEnabled: true });
-                setStep(2);
+                void handleSignedInOnboarding();
               }}
             />
           ) : null}

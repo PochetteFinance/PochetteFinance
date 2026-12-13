@@ -13,7 +13,9 @@ import { AppThemeProvider, useTheme } from '@/theme';
 import { WidgetSync } from '@/widgets/WidgetSync';
 import { setVoiceOwner } from '@/voice/preferences';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { WEB_STORAGE_KEY } from '@/db/database';
 import { getSupabaseClient, handleSupabaseAuthUrl } from '@/services/sync/supabaseClient';
+import { subscribeToRealtimeSync } from '@/services/sync/syncEngine';
 import { AppLoadingScreen } from '@/components/AppLoadingScreen';
 import { AppLockGate } from '@/components/AppLockGate';
 import { EndOfMonthReportPopup } from '@/components/reports/EndOfMonthReportPopup';
@@ -236,6 +238,9 @@ export default function RootLayout() {
   const hydrate = useFinanceStore((s) => s.hydrate);
   const appearanceMode = useFinanceStore((s) => s.settings.appearanceMode);
   const accentPreset = useFinanceStore((s) => s.settings.accentPreset);
+  const cloudSyncEnabled = useFinanceStore((s) => s.settings.cloudSyncEnabled);
+  const isHydrated = useFinanceStore((s) => s.isHydrated);
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
   const initialMotion = useReducedMotion();
   const [systemReducedMotion, setSystemReducedMotion] = useState(initialMotion);
 
@@ -260,7 +265,8 @@ export default function RootLayout() {
     if (!client) return;
     const { data } = client.auth.onAuthStateChange((_event, session) => {
       setVoiceOwner(session?.user.id ?? null);
-      useFinanceStore.setState(state => ({
+      setAuthUserId(session?.user.id ?? null);
+      useFinanceStore.setState((state) => ({
         syncStatus: { ...state.syncStatus, userEmail: session?.user.email ?? null },
       }));
     });
@@ -278,6 +284,33 @@ export default function RootLayout() {
     };
   }, []);
 
+  // Supabase Realtime subscription for live cross-device updates & instant cloud reset propagation
+  useEffect(() => {
+    if (!isHydrated || !cloudSyncEnabled || !authUserId) return;
+    let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+    let needsFullPull = false;
+
+    const unsubscribe = subscribeToRealtimeSync(authUserId, (table) => {
+      if (table === 'user_sync_state') {
+        needsFullPull = true;
+      }
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        const fullPull = needsFullPull;
+        needsFullPull = false;
+        const state = useFinanceStore.getState();
+        if (state.isHydrated && state.settings.cloudSyncEnabled && state.syncStatus.userEmail) {
+          void state.triggerSync({ fullPull });
+        }
+      }, table === 'user_sync_state' ? 150 : 600);
+    });
+
+    return () => {
+      clearTimeout(debounceTimer);
+      unsubscribe();
+    };
+  }, [authUserId, cloudSyncEnabled, isHydrated]);
+
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState !== 'active') return;
@@ -291,7 +324,43 @@ export default function RootLayout() {
         void state.triggerSync();
       }
     });
-    return () => sub.remove();
+
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof document === 'undefined') {
+      return () => sub.remove();
+    }
+
+    let lastWebFocusSyncMs = 0;
+    const triggerWebFocusSync = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastWebFocusSyncMs < 4000) return;
+      const state = useFinanceStore.getState();
+      if (
+        state.isHydrated &&
+        state.settings.cloudSyncEnabled &&
+        state.syncStatus.isConfigured &&
+        state.syncStatus.userEmail
+      ) {
+        lastWebFocusSyncMs = now;
+        void state.triggerSync();
+      }
+    };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === WEB_STORAGE_KEY) {
+        void useFinanceStore.getState().reloadFromStorage();
+      }
+    };
+
+    document.addEventListener('visibilitychange', triggerWebFocusSync);
+    window.addEventListener('focus', triggerWebFocusSync);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      sub.remove();
+      document.removeEventListener('visibilitychange', triggerWebFocusSync);
+      window.removeEventListener('focus', triggerWebFocusSync);
+      window.removeEventListener('storage', handleStorage);
+    };
   }, []);
 
   return (

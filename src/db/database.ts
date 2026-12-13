@@ -41,6 +41,7 @@ export interface MergeResult {
   added: number;
   updated: number;
   skipped: number;
+  removed?: number;
 }
 
 interface TransactionExtras {
@@ -108,10 +109,15 @@ export interface DatabaseRepository {
 
   replaceAllData(snapshot: DatabaseSnapshot): Promise<void>;
   mergeAllData(snapshot: DatabaseSnapshot, options?: { seedCloud?: boolean }): Promise<MergeResult>;
+  reconcileFullRemoteData(
+    snapshot: DatabaseSnapshot,
+    pendingEntityKeys?: ReadonlySet<string>,
+  ): Promise<MergeResult>;
+  reloadFromDisk(): Promise<void>;
   wipeAllData(keepSettings?: Partial<AppSettings>): Promise<DatabaseSnapshot>;
 }
 
-const WEB_STORAGE_KEY = 'mizan_finance_db_v1';
+export const WEB_STORAGE_KEY = 'mizan_finance_db_v1';
 const SETTINGS_ROW_KEY = 'app_settings';
 
 export function buildDefaultCategories(nowIso = new Date().toISOString()): Category[] {
@@ -187,11 +193,13 @@ export function filterActiveSnapshot(full: DatabaseSnapshot): DatabaseSnapshot {
     recurringOccurrences: [...full.recurringOccurrences].sort((a, b) =>
       b.dueDate.localeCompare(a.dueDate),
     ),
-    exchangeRates: [...full.exchangeRates].sort((a, b) =>
-      b.rateDate !== a.rateDate
-        ? b.rateDate.localeCompare(a.rateDate)
-        : b.updatedAt.localeCompare(a.updatedAt),
-    ),
+    exchangeRates: full.exchangeRates
+      .filter((r) => r.deletedAt == null)
+      .sort((a, b) =>
+        b.rateDate !== a.rateDate
+          ? b.rateDate.localeCompare(a.rateDate)
+          : b.updatedAt.localeCompare(a.updatedAt),
+      ),
     syncOutbox: [...full.syncOutbox].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     monthlyReports: [...(full.monthlyReports ?? [])].sort((a, b) =>
       b.monthYear.localeCompare(a.monthYear),
@@ -273,11 +281,13 @@ export function applyTransactionFilter(
   return filtered;
 }
 
-function mergeVersionedList<T extends { id: string; version?: number; updatedAt?: string }>(
+function mergeVersionedList<
+  T extends { id: string; version?: number; updatedAt?: string; deletedAt?: string | null },
+>(
   existing: readonly T[],
   incoming: readonly T[],
   counters: MergeResult,
-  options?: { stampUpdatedAt?: string; onUpdated?: (item: T) => void },
+  options?: { stampUpdatedAt?: string; onAdded?: (item: T) => void; onUpdated?: (item: T) => void },
 ): T[] {
   const map = new Map<string, T>();
   for (const item of existing) {
@@ -292,13 +302,18 @@ function mergeVersionedList<T extends { id: string; version?: number; updatedAt?
           : inc;
       map.set(inc.id, next);
       counters.added += 1;
+      options?.onAdded?.(next);
       continue;
     }
     const curVer = cur.version ?? 0;
     const incVer = inc.version ?? 0;
     const curUpd = cur.updatedAt ?? '';
     const incUpd = inc.updatedAt ?? '';
-    if (incVer > curVer || (incVer === curVer && incUpd > curUpd)) {
+    const incomingWins =
+      incVer > curVer ||
+      (incVer === curVer && incUpd > curUpd) ||
+      (incVer === curVer && incUpd === curUpd && inc.deletedAt != null && cur.deletedAt == null);
+    if (incomingWins) {
       const next =
         options?.stampUpdatedAt && (!inc.updatedAt || inc.updatedAt < options.stampUpdatedAt)
           ? { ...inc, updatedAt: options.stampUpdatedAt }
@@ -311,6 +326,27 @@ function mergeVersionedList<T extends { id: string; version?: number; updatedAt?
     }
   }
   return Array.from(map.values());
+}
+
+function pruneMissingRemoteItems<T extends { id: string }>(
+  merged: readonly T[],
+  remoteItems: readonly T[],
+  entityType: SyncEntityType,
+  pendingEntityKeys: ReadonlySet<string> | undefined,
+  counters: MergeResult,
+  keepPredicate?: (item: T) => boolean,
+): T[] {
+  const remoteIds = new Set(remoteItems.map((i) => i.id));
+  const kept: T[] = [];
+  for (const item of merged) {
+    const pendingKey = `${entityType}::${item.id}`;
+    if (remoteIds.has(item.id) || pendingEntityKeys?.has(pendingKey) || keepPredicate?.(item)) {
+      kept.push(item);
+    } else {
+      counters.removed = (counters.removed ?? 0) + 1;
+    }
+  }
+  return kept;
 }
 
 function buildSeedOutboxItem(
@@ -651,7 +687,10 @@ class LocalStoreRepository implements DatabaseRepository {
   async deleteExchangeRate(id: string): Promise<void> {
     await this.init();
     const s = this.ensureState();
-    s.exchangeRates = s.exchangeRates.filter((r) => r.id !== id);
+    const nowIso = new Date().toISOString();
+    s.exchangeRates = s.exchangeRates.map((r) =>
+      r.id === id ? { ...r, deletedAt: nowIso, updatedAt: nowIso } : r,
+    );
     this.persist();
   }
 
@@ -747,12 +786,17 @@ class LocalStoreRepository implements DatabaseRepository {
     const result: MergeResult = { added: 0, updated: 0, skipped: 0 };
     const nowIso = options?.seedCloud ? new Date().toISOString() : undefined;
     const updatedOutbox: SyncOutboxItem[] = [];
-    const mergeOpts = <T extends { id: string; version?: number; updatedAt?: string }>(
+    const mergeOpts = <
+      T extends { id: string; version?: number; updatedAt?: string; deletedAt?: string | null },
+    >(
       entityType: SyncEntityType,
     ) =>
       nowIso
         ? {
             stampUpdatedAt: nowIso,
+            onAdded: (item: T) => {
+              updatedOutbox.push(buildSeedOutboxItem(entityType, item.id, item, nowIso));
+            },
             onUpdated: (item: T) => {
               updatedOutbox.push(buildSeedOutboxItem(entityType, item.id, item, nowIso));
             },
@@ -797,6 +841,9 @@ class LocalStoreRepository implements DatabaseRepository {
         const next = nowIso && inc.createdAt < nowIso ? { ...inc, createdAt: nowIso } : inc;
         occMap.set(k, next);
         result.added += 1;
+        if (nowIso) {
+          updatedOutbox.push(buildSeedOutboxItem('recurring_occurrences', next.id, next, nowIso));
+        }
       } else {
         result.skipped += 1;
       }
@@ -829,6 +876,117 @@ class LocalStoreRepository implements DatabaseRepository {
     }
     this.persist();
     return result;
+  }
+
+  async reconcileFullRemoteData(
+    snapshot: DatabaseSnapshot,
+    pendingEntityKeys?: ReadonlySet<string>,
+  ): Promise<MergeResult> {
+    await this.init();
+    const s = this.ensureState();
+    const result: MergeResult = { added: 0, updated: 0, skipped: 0, removed: 0 };
+
+    const mergedCategories = mergeVersionedList(s.categories, snapshot.categories, result);
+    const keepDefaultCatsWhenCloudEmpty = snapshot.categories.length === 0;
+    const prunedCategories = pruneMissingRemoteItems(
+      mergedCategories,
+      snapshot.categories,
+      'categories',
+      pendingEntityKeys,
+      result,
+      keepDefaultCatsWhenCloudEmpty ? (c) => c.isSystem : undefined,
+    );
+    s.categories = prunedCategories.length > 0 ? prunedCategories : buildDefaultCategories();
+
+    s.accounts = pruneMissingRemoteItems(
+      mergeVersionedList(s.accounts, snapshot.accounts, result),
+      snapshot.accounts,
+      'accounts',
+      pendingEntityKeys,
+      result,
+    );
+    s.vehicles = pruneMissingRemoteItems(
+      mergeVersionedList(s.vehicles, snapshot.vehicles, result),
+      snapshot.vehicles,
+      'vehicles',
+      pendingEntityKeys,
+      result,
+    );
+    s.savingsGoals = pruneMissingRemoteItems(
+      mergeVersionedList(s.savingsGoals, snapshot.savingsGoals, result),
+      snapshot.savingsGoals,
+      'savings_goals',
+      pendingEntityKeys,
+      result,
+    );
+    s.recurringRules = pruneMissingRemoteItems(
+      mergeVersionedList(s.recurringRules, snapshot.recurringRules, result),
+      snapshot.recurringRules,
+      'recurring_rules',
+      pendingEntityKeys,
+      result,
+    );
+    s.transactions = pruneMissingRemoteItems(
+      mergeVersionedList(s.transactions, snapshot.transactions, result),
+      snapshot.transactions,
+      'transactions',
+      pendingEntityKeys,
+      result,
+    );
+    s.budgets = pruneMissingRemoteItems(
+      mergeVersionedList(s.budgets, snapshot.budgets, result),
+      snapshot.budgets,
+      'budgets',
+      pendingEntityKeys,
+      result,
+    );
+    s.goalContributions = pruneMissingRemoteItems(
+      mergeVersionedList(s.goalContributions, snapshot.goalContributions, result),
+      snapshot.goalContributions,
+      'goal_contributions',
+      pendingEntityKeys,
+      result,
+    );
+    s.exchangeRates = pruneMissingRemoteItems(
+      mergeVersionedList(s.exchangeRates, snapshot.exchangeRates, result),
+      snapshot.exchangeRates,
+      'exchange_rates',
+      pendingEntityKeys,
+      result,
+    );
+
+    const occMap = new Map<string, RecurringOccurrence>();
+    for (const o of s.recurringOccurrences) occMap.set(`${o.recurringId}::${o.dueDate}`, o);
+    for (const inc of snapshot.recurringOccurrences) {
+      const k = `${inc.recurringId}::${inc.dueDate}`;
+      if (!occMap.has(k)) {
+        occMap.set(k, inc);
+        result.added += 1;
+      } else {
+        result.skipped += 1;
+      }
+    }
+    s.recurringOccurrences = pruneMissingRemoteItems(
+      Array.from(occMap.values()),
+      snapshot.recurringOccurrences,
+      'recurring_occurrences',
+      pendingEntityKeys,
+      result,
+    );
+
+    s.accounts = recalculateAllAccountBalances(s.accounts, s.transactions);
+    if (s.transactions.every((t) => t.deletedAt != null)) {
+      s.monthlyReports = [];
+    }
+    this.persist();
+    return result;
+  }
+
+  async reloadFromDisk(): Promise<void> {
+    if (this.backend !== 'web-storage') return;
+    this.state = null;
+    this.initialized = false;
+    await this.init();
   }
 
   async wipeAllData(keepSettings?: Partial<AppSettings>): Promise<DatabaseSnapshot> {
@@ -1028,6 +1186,7 @@ interface ExchangeRateRow {
   rate_date: string;
   source: ExchangeRate['source'];
   updated_at: string;
+  deleted_at?: string | null;
 }
 
 interface OutboxRow {
@@ -1645,9 +1804,9 @@ export class SqliteRepository implements DatabaseRepository {
   private async runUpsertExchangeRate(db: SQLiteDB, r: ExchangeRate): Promise<void> {
     await db.runAsync(
       `INSERT OR REPLACE INTO exchange_rates (
-        id, from_currency, to_currency, rate, rate_date, source, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [r.id, r.fromCurrency, r.toCurrency, r.rate, r.rateDate, r.source, r.updatedAt],
+        id, from_currency, to_currency, rate, rate_date, source, updated_at, deleted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [r.id, r.fromCurrency, r.toCurrency, r.rate, r.rateDate, r.source, r.updatedAt, r.deletedAt ?? null],
     );
   }
 
@@ -1885,6 +2044,7 @@ export class SqliteRepository implements DatabaseRepository {
         rateDate: r.rate_date,
         source: r.source,
         updatedAt: r.updated_at,
+        deletedAt: r.deleted_at ?? null,
       })),
       syncOutbox: outboxRows.map((o) => ({
         id: o.id,
@@ -2103,7 +2263,11 @@ export class SqliteRepository implements DatabaseRepository {
 
   async deleteExchangeRate(id: string): Promise<void> {
     const db = await this.getDb();
-    await db.runAsync('DELETE FROM exchange_rates WHERE id = ?', [id]);
+    const nowIso = new Date().toISOString();
+    await db.runAsync(
+      'UPDATE exchange_rates SET deleted_at = ?, updated_at = ? WHERE id = ?',
+      [nowIso, nowIso, id],
+    );
   }
 
   async upsertMonthlyReport(report: MonthlyReport): Promise<void> {
@@ -2240,12 +2404,17 @@ export class SqliteRepository implements DatabaseRepository {
     const counters: MergeResult = { added: 0, updated: 0, skipped: 0 };
     const nowIso = options?.seedCloud ? new Date().toISOString() : undefined;
     const updatedOutbox: SyncOutboxItem[] = [];
-    const mergeOpts = <T extends { id: string; version?: number; updatedAt?: string }>(
+    const mergeOpts = <
+      T extends { id: string; version?: number; updatedAt?: string; deletedAt?: string | null },
+    >(
       entityType: SyncEntityType,
     ) =>
       nowIso
         ? {
             stampUpdatedAt: nowIso,
+            onAdded: (item: T) => {
+              updatedOutbox.push(buildSeedOutboxItem(entityType, item.id, item, nowIso));
+            },
             onUpdated: (item: T) => {
               updatedOutbox.push(buildSeedOutboxItem(entityType, item.id, item, nowIso));
             },
@@ -2317,6 +2486,9 @@ export class SqliteRepository implements DatabaseRepository {
             const next = nowIso && inc.createdAt < nowIso ? { ...inc, createdAt: nowIso } : inc;
             map.set(k, next);
             counters.added += 1;
+            if (nowIso) {
+              updatedOutbox.push(buildSeedOutboxItem('recurring_occurrences', next.id, next, nowIso));
+            }
           } else {
             counters.skipped += 1;
           }
@@ -2347,6 +2519,126 @@ export class SqliteRepository implements DatabaseRepository {
     if (options?.seedCloud && (counters.added || counters.updated)) merged.settings.lastSyncedAt = null;
     if (counters.added || counters.updated) await this.replaceAllData(merged);
     return counters;
+  }
+
+  async reconcileFullRemoteData(
+    snapshot: DatabaseSnapshot,
+    pendingEntityKeys?: ReadonlySet<string>,
+  ): Promise<MergeResult> {
+    const current = await this.loadFullSnapshot();
+    const counters: MergeResult = { added: 0, updated: 0, skipped: 0, removed: 0 };
+
+    const mergedCategories = mergeVersionedList(current.categories, snapshot.categories, counters);
+    const keepDefaultCatsWhenCloudEmpty = snapshot.categories.length === 0;
+    const prunedCategories = pruneMissingRemoteItems(
+      mergedCategories,
+      snapshot.categories,
+      'categories',
+      pendingEntityKeys,
+      counters,
+      keepDefaultCatsWhenCloudEmpty ? (c) => c.isSystem : undefined,
+    );
+
+    const accounts = pruneMissingRemoteItems(
+      mergeVersionedList(current.accounts, snapshot.accounts, counters),
+      snapshot.accounts,
+      'accounts',
+      pendingEntityKeys,
+      counters,
+    );
+    const vehicles = pruneMissingRemoteItems(
+      mergeVersionedList(current.vehicles, snapshot.vehicles, counters),
+      snapshot.vehicles,
+      'vehicles',
+      pendingEntityKeys,
+      counters,
+    );
+    const savingsGoals = pruneMissingRemoteItems(
+      mergeVersionedList(current.savingsGoals, snapshot.savingsGoals, counters),
+      snapshot.savingsGoals,
+      'savings_goals',
+      pendingEntityKeys,
+      counters,
+    );
+    const recurringRules = pruneMissingRemoteItems(
+      mergeVersionedList(current.recurringRules, snapshot.recurringRules, counters),
+      snapshot.recurringRules,
+      'recurring_rules',
+      pendingEntityKeys,
+      counters,
+    );
+    const transactions = pruneMissingRemoteItems(
+      mergeVersionedList(current.transactions, snapshot.transactions, counters),
+      snapshot.transactions,
+      'transactions',
+      pendingEntityKeys,
+      counters,
+    );
+    const budgets = pruneMissingRemoteItems(
+      mergeVersionedList(current.budgets, snapshot.budgets, counters),
+      snapshot.budgets,
+      'budgets',
+      pendingEntityKeys,
+      counters,
+    );
+    const goalContributions = pruneMissingRemoteItems(
+      mergeVersionedList(current.goalContributions, snapshot.goalContributions, counters),
+      snapshot.goalContributions,
+      'goal_contributions',
+      pendingEntityKeys,
+      counters,
+    );
+    const exchangeRates = pruneMissingRemoteItems(
+      mergeVersionedList(current.exchangeRates, snapshot.exchangeRates, counters),
+      snapshot.exchangeRates,
+      'exchange_rates',
+      pendingEntityKeys,
+      counters,
+    );
+
+    const occMap = new Map<string, RecurringOccurrence>();
+    for (const o of current.recurringOccurrences) occMap.set(`${o.recurringId}::${o.dueDate}`, o);
+    for (const inc of snapshot.recurringOccurrences) {
+      const k = `${inc.recurringId}::${inc.dueDate}`;
+      if (!occMap.has(k)) {
+        occMap.set(k, inc);
+        counters.added += 1;
+      } else {
+        counters.skipped += 1;
+      }
+    }
+    const recurringOccurrences = pruneMissingRemoteItems(
+      Array.from(occMap.values()),
+      snapshot.recurringOccurrences,
+      'recurring_occurrences',
+      pendingEntityKeys,
+      counters,
+    );
+
+    const merged: DatabaseSnapshot = {
+      settings: buildDefaultSettings(current.settings),
+      categories: prunedCategories.length > 0 ? prunedCategories : buildDefaultCategories(),
+      accounts,
+      vehicles,
+      savingsGoals,
+      recurringRules,
+      transactions,
+      budgets,
+      goalContributions,
+      exchangeRates,
+      recurringOccurrences,
+      syncOutbox: current.syncOutbox,
+      monthlyReports: transactions.every((t) => t.deletedAt != null) ? [] : current.monthlyReports,
+    };
+
+    if (counters.added || counters.updated || (counters.removed ?? 0) > 0) {
+      await this.replaceAllData(merged);
+    }
+    return counters;
+  }
+
+  async reloadFromDisk(): Promise<void> {
+    // SQLite reads directly from disk; no in-memory cache to invalidate.
   }
 
   async wipeAllData(keepSettings?: Partial<AppSettings>): Promise<DatabaseSnapshot> {

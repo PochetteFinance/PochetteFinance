@@ -39,6 +39,7 @@ import {
   type BackupPreviewResult,
 } from '@/db/backup';
 import { getDatabase } from '@/db/database';
+import { resetCloudLedger } from '@/services/sync/syncEngine';
 import { formatMoney } from '@/utils/money';
 import { haptics } from '@/utils/haptics';
 
@@ -166,6 +167,33 @@ export default function BackupSettingsScreen() {
     if (!rawImportText || !preview?.valid || restoring || syncing) return;
     setRestoring(true);
     try {
+      const preState = useFinanceStore.getState();
+      const cloudActive = Boolean(
+        preState.settings.cloudSyncEnabled &&
+          preState.syncStatus.isConfigured &&
+          preState.syncStatus.userEmail,
+      );
+
+      // In Replace mode with Cloud Sync active, atomically clear cloud data & bump ledger_epoch
+      // first so old cloud records never merge back in and all other devices switch to the backup.
+      if (restoreMode === 'replace' && !preview.wallet && cloudActive) {
+        const cloudReset = await resetCloudLedger({
+          baseCurrency: preview.data?.settings?.baseCurrency ?? null,
+        });
+        if (!cloudReset.ok) {
+          haptics.error();
+          setStatusBanner({
+            ok: false,
+            text: `Could not clear cloud data before replace: ${cloudReset.error ?? 'Try again.'}`,
+          });
+          setRestoreSheetOpen(false);
+          return;
+        }
+        if (cloudReset.ledgerEpoch != null) {
+          await preState.updateSettings({ syncEpoch: cloudReset.ledgerEpoch });
+        }
+      }
+
       const res = await restoreBackup(rawImportText, {
         password: importPassword || undefined,
         mode: restoreMode,
@@ -182,7 +210,9 @@ export default function BackupSettingsScreen() {
         setRestoreSheetOpen(false);
         const baseText =
           restoreMode === 'replace'
-            ? `Restored backup (${importFilename}) cleanly.`
+            ? cloudActive
+              ? `Replaced local and cloud data from backup (${importFilename}).`
+              : `Restored backup (${importFilename}) cleanly.`
             : `Merged backup (${importFilename}) into your ledger.`;
         setStatusBanner(
           syncError
