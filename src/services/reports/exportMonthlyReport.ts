@@ -662,24 +662,57 @@ export async function exportMonthlyReportPdf(
   const html = buildMonthlyReportHtml(report, options);
   const dialogTitle = `Share ${formatMonthYearLabel(report.monthYear)} PDF`;
 
+  // Print this report's HTML on web, rather than printing the app screen.
+  // The browser's print dialog can save the rendered report as a PDF.
+  if (
+    typeof window !== 'undefined' &&
+    typeof document !== 'undefined' &&
+    typeof window.open === 'function'
+  ) {
+    try {
+      const printWindow = window.open('', '_blank', 'width=900,height=720');
+      if (!printWindow) return { ok: false, error: 'Allow pop-ups to export this report as a PDF.' };
+      printWindow.document.open();
+      printWindow.document.write(html);
+      printWindow.document.close();
+      printWindow.focus();
+      setTimeout(() => printWindow.print(), 250);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'PDF export failed.' };
+    }
+  }
+
   try {
     const Print = await import('expo-print');
-    const { uri } = await Print.printToFileAsync({ html });
-
-    // Browsers open their native print dialog, where the report can be saved as PDF.
-    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-      return { ok: true };
-    }
-
+    const { base64 } = await Print.printToFileAsync({ html, base64: true });
+    const FileSystem = await import('expo-file-system');
     const Sharing = await import('expo-sharing');
+    if (!base64) throw new Error('The PDF could not be prepared for sharing.');
+
+    const shareFile = new FileSystem.File(
+      FileSystem.Paths.cache,
+      `pochette-report-${report.monthYear}.pdf`,
+    );
+    shareFile.create({ overwrite: true });
+    await shareFile.write(base64, { encoding: 'base64' });
+
     if (await Sharing.isAvailableAsync()) {
-      await Sharing.shareAsync(uri, {
-        mimeType: 'application/pdf',
-        UTI: '.pdf',
-        dialogTitle,
-      });
+      try {
+        await Sharing.shareAsync(shareFile.uri, {
+          mimeType: 'application/pdf',
+          UTI: '.pdf',
+          dialogTitle,
+        });
+        return { ok: true };
+      } catch {
+        // Open the generated file in the native print UI if the share provider
+        // cannot grant another app access to the PDF URL.
+        await Print.printAsync({ uri: shareFile.uri });
+        return { ok: true };
+      }
     } else {
-      await Print.printAsync({ uri });
+      await Print.printAsync({ uri: shareFile.uri });
     }
 
     return { ok: true };
