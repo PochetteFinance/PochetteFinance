@@ -7,6 +7,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { ScrollView as GestureHorizontalScrollView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -40,6 +41,7 @@ import {
 } from '@/services/reports/exportMonthlyReport';
 import { formatMoney, formatPercentage } from '@/utils/money';
 import { haptics } from '@/utils/haptics';
+import { AppIcon } from '@/utils/icons';
 import type { CategoryBreakdownItem, TimeSeriesPoint } from '@/types/analytics';
 import type { TransactionType } from '@/types/domain';
 
@@ -61,7 +63,7 @@ export function MonthlyReportContent({
   isMorphPreview = false,
   onBack,
 }: MonthlyReportContentProps) {
-  const { colors, isDark } = useTheme();
+  const { colors, isDark, accentPreset } = useTheme();
   const router = useRouter();
   const handleBack = onBack ?? (() => router.back());
 
@@ -126,13 +128,13 @@ export function MonthlyReportContent({
 
   const ledgerCategories = useMemo(() => {
     if (!report) return [];
-    const map = new Map<string, { id: string; name: string; color: string }>();
+    const map = new Map<string, { id: string; name: string; color: string; icon: string }>();
     for (const c of report.categoryBreakdown) {
-      map.set(c.categoryId, { id: c.categoryId, name: c.categoryName, color: c.color });
+      map.set(c.categoryId, { id: c.categoryId, name: c.categoryName, color: c.color, icon: c.icon });
     }
     for (const c of report.incomeCategoryBreakdown) {
       if (!map.has(c.categoryId)) {
-        map.set(c.categoryId, { id: c.categoryId, name: c.categoryName, color: c.color });
+        map.set(c.categoryId, { id: c.categoryId, name: c.categoryName, color: c.color, icon: c.icon });
       }
     }
     return Array.from(map.values());
@@ -182,7 +184,7 @@ export function MonthlyReportContent({
     haptics.selection();
     setExporting('pdf');
     try {
-      const res = await exportMonthlyReportPrintable(report);
+      const res = await exportMonthlyReportPrintable(report, { isDark, accentPreset });
       if (!res.ok) {
         Alert.alert('Export Failed', res.error ?? 'Could not export printable report.');
       } else {
@@ -746,7 +748,14 @@ export function MonthlyReportContent({
               </View>
 
               {/* Type Filter Chips */}
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+              <GestureHorizontalScrollView
+                horizontal
+                nestedScrollEnabled
+                directionalLockEnabled
+                keyboardShouldPersistTaps="handled"
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipRow}
+              >
                 {(
                   [
                     { key: 'all', label: 'All' },
@@ -785,21 +794,33 @@ export function MonthlyReportContent({
                     </Pressable>
                   );
                 })}
-              </ScrollView>
+              </GestureHorizontalScrollView>
 
               {/* Category Filter Chips */}
               {ledgerCategories.length > 0 && (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                <GestureHorizontalScrollView
+                  horizontal
+                  nestedScrollEnabled
+                  directionalLockEnabled
+                  keyboardShouldPersistTaps="handled"
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.chipRow}
+                >
                   <Pressable
                     onPress={() => {
                       haptics.selection();
                       setSelectedCategoryId(null);
                     }}
+                    accessibilityRole="button"
+                    accessibilityLabel="All categories"
+                    accessibilityState={{ selected: selectedCategoryId === null }}
                     style={[
                       styles.filterChip,
                       {
-                        backgroundColor: selectedCategoryId === null ? colors.textPrimary : colors.surfaceSubtle,
-                        borderColor: selectedCategoryId === null ? colors.textPrimary : colors.border,
+                        backgroundColor:
+                          selectedCategoryId === null ? colors.accent : colors.surfaceSubtle,
+                        borderColor:
+                          selectedCategoryId === null ? colors.accent : colors.border,
                       },
                     ]}
                   >
@@ -807,12 +828,13 @@ export function MonthlyReportContent({
                       style={[
                         TYPOGRAPHY.caption,
                         {
-                          color: selectedCategoryId === null ? colors.textInverse : colors.textSecondary,
-                          fontWeight: '600',
+                          color:
+                            selectedCategoryId === null ? colors.onAccent : colors.textSecondary,
+                          fontWeight: selectedCategoryId === null ? '700' : '500',
                         },
                       ]}
                     >
-                      All Categories
+                      All
                     </Text>
                   </Pressable>
                   {ledgerCategories.map((cat) => {
@@ -824,30 +846,22 @@ export function MonthlyReportContent({
                           haptics.selection();
                           setSelectedCategoryId(selected ? null : cat.id);
                         }}
+                        accessibilityRole="button"
+                        accessibilityLabel={cat.name}
+                        accessibilityState={{ selected }}
                         style={[
-                          styles.filterChip,
+                          styles.categoryIconChip,
                           {
-                            backgroundColor: selected ? colors.accentSoft : colors.surfaceSubtle,
+                            backgroundColor: selected ? colors.accent : colors.surfaceSubtle,
                             borderColor: selected ? colors.accent : colors.border,
                           },
                         ]}
                       >
-                        <View style={[styles.chipDot, { backgroundColor: cat.color }]} />
-                        <Text
-                          style={[
-                            TYPOGRAPHY.caption,
-                            {
-                              color: selected ? colors.accent : colors.textPrimary,
-                              fontWeight: selected ? '700' : '500',
-                            },
-                          ]}
-                        >
-                          {cat.name}
-                        </Text>
+                        <AppIcon name={cat.icon} size={16} color={selected ? colors.onAccent : cat.color} />
                       </Pressable>
                     );
                   })}
-                </ScrollView>
+                </GestureHorizontalScrollView>
               )}
 
               {/* Transactions list */}
@@ -1136,22 +1150,31 @@ const styles = StyleSheet.create({
   },
   chipRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     gap: SPACING.xs,
     paddingTop: SPACING.sm,
+    paddingBottom: 2,
+    paddingRight: SPACING.sm,
   },
   filterChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
+    flexShrink: 0,
+    minHeight: 34,
+    gap: 6,
+    paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: RADII.pill,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
   },
-  chipDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+  categoryIconChip: {
+    width: 34,
+    height: 34,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   ledgerList: {
     marginTop: SPACING.sm,

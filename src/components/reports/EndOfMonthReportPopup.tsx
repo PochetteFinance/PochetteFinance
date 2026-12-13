@@ -134,7 +134,11 @@ export function EndOfMonthReportPopup() {
   const segs: readonly string[] = segments;
   const isHomeTab = segs[0] === '(tabs)' && (!segs[1] || segs[1] === 'index');
   const activeReport = expandedReport ?? report;
-  const isExpanded = expandedReport !== null;
+  const isExpanded = isHomeTab && expandedReport !== null;
+
+  if (!isHomeTab && expandedReport !== null) {
+    setExpandedReport(null);
+  }
   const topOffset = Math.max(insets.top, 16) + 54;
 
   // Entrance (0 -> 1), morph progress (0 = icon button, 1 = full report page),
@@ -263,21 +267,41 @@ export function EndOfMonthReportPopup() {
     void markMonthlyReportSeen(activeReport.monthYear);
   }, [activeReport, isPreview, triggerPreviewMonthlyReportPopup, markMonthlyReportSeen]);
 
+  const finishClose = useCallback(() => {
+    morph.set(0);
+    appear.set(0);
+    dismissX.set(0);
+    setExpandedReport(null);
+    if (isPreview) {
+      triggerPreviewMonthlyReportPopup(null);
+    }
+  }, [morph, appear, dismissX, isPreview, triggerPreviewMonthlyReportPopup]);
+
   const closeExpanded = useCallback(() => {
     haptics.selection();
+    cancelAnimation(morph);
+    cancelAnimation(appear);
     if (reducedMotion) {
-      morph.set(0);
-      setExpandedReport(null);
+      finishClose();
       return;
     }
     appear.set(
-      withTiming(0, { duration: 180, easing: Easing.out(Easing.quad) }, (finished) => {
-        if (finished) {
-          scheduleOnRN(setExpandedReport, null);
-        }
+      withTiming(0, { duration: 180, easing: Easing.out(Easing.quad) }, () => {
+        scheduleOnRN(finishClose);
       }),
     );
-  }, [reducedMotion, morph, appear]);
+  }, [reducedMotion, morph, appear, finishClose]);
+
+  // Reset shared animation values if the user leaves the Home tab
+  useEffect(() => {
+    if (!isHomeTab) {
+      cancelAnimation(morph);
+      cancelAnimation(appear);
+      morph.set(0);
+      appear.set(0);
+      dismissX.set(0);
+    }
+  }, [isHomeTab, morph, appear, dismissX]);
 
   // Handle Android hardware back button while the expanded Monthly Report is open
   useEffect(() => {
