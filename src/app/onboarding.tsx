@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text } from '@/components/Typography';
 import Animated, { FadeInRight } from 'react-native-reanimated';
 import { router } from 'expo-router';
@@ -167,7 +168,7 @@ export default function OnboardingScreen() {
           </Text>
         </View>}
 
-        <ScrollView
+        <KeyboardAwareScrollView
           key={step}
           style={styles.flex}
           contentContainerStyle={[styles.scrollContent, step === 1 && { flexGrow: 1, justifyContent: 'center' }]}
@@ -359,7 +360,7 @@ export default function OnboardingScreen() {
               </View>
             </Animated.View>
           ) : null}
-        </ScrollView>
+        </KeyboardAwareScrollView>
 
         {/* Bottom action dock */}
         <View style={[styles.footer, { borderTopColor: colors.hairline }]}>

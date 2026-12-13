@@ -425,6 +425,38 @@ export default function AccountsIndexScreen() {
         }
       >
         <View style={{ gap: SPACING.md }}>
+          {/* Live Card Preview */}
+          <WalletCard
+            account={{
+              id: editingAccount?.id ?? 'preview',
+              name: name.trim() || (editingAccount ? editingAccount.name : 'My Account'),
+              type,
+              currencyCode,
+              openingBalanceMinor: editingAccount?.openingBalanceMinor ?? 0,
+              currentBalanceMinor: editingAccount
+                ? editingAccount.currentBalanceMinor
+                : (() => {
+                    const parsed = parseAmountToMinor(openingBalance, currencyCode) ?? 0;
+                    return isLiabilityAccount(type) ? -Math.abs(parsed) : parsed;
+                  })(),
+              creditLimitMinor:
+                type === 'credit_card'
+                  ? (parseAmountToMinor(creditLimit, currencyCode) ?? null)
+                  : null,
+              icon: ALL_ACCOUNT_TYPES.find((item) => item.type === type)?.icon ?? 'wallet',
+              cardStyle,
+              includeInNetWorth,
+              isArchived: false,
+              sortOrder: 0,
+              notes: null,
+              createdAt: '',
+              updatedAt: '',
+              version: 1,
+              deletedAt: null,
+            }}
+            fullWidth
+          />
+
           <InputField
             label="Account Name"
             placeholder="e.g. Cash Wallet, Visa Signature"

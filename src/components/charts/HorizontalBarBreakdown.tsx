@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { ChevronRight } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
@@ -70,17 +71,19 @@ export function HorizontalBarBreakdown({
                   <View style={[styles.iconWrap, { backgroundColor: colors.surfaceSubtle }]}>
                     <AppIcon name={item.icon} size={14} color={colors.textSecondary} />
                   </View>
-                ) : null}
+                ) : (
+                  <View style={[styles.dotIndicator, { backgroundColor: barColor }]} />
+                )}
                 <View style={styles.labelTextCol}>
                   <Text
-                    style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}
+                    style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}
                     numberOfLines={1}
                   >
                     {item.label}
                   </Text>
                   {item.sublabel ? (
                     <Text
-                      style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}
+                      style={[styles.sublabel, { color: colors.textTertiary }]}
                       numberOfLines={1}
                     >
                       {item.sublabel}
@@ -89,42 +92,47 @@ export function HorizontalBarBreakdown({
                 </View>
               </View>
 
-              <View style={styles.valueGroup}>
-                <Text
-                  style={[TYPOGRAPHY.amountSm, TABULAR_NUMS, { color: colors.textPrimary }]}
-                  numberOfLines={1}
-                >
-                  {formatMoney(item.amountMinor, currencyCode, { masked: hideBalances })}
-                </Text>
-                {item.secondaryAmountMinor != null ? (
+              <View style={styles.rightCluster}>
+                <View style={styles.valueGroup}>
                   <Text
-                    style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary }]}
+                    style={[TYPOGRAPHY.amountSm, TABULAR_NUMS, { color: colors.textPrimary, fontWeight: '700' }]}
                     numberOfLines={1}
                   >
-                    of {formatMoney(item.secondaryAmountMinor, currencyCode, { masked: hideBalances })}
+                    {formatMoney(item.amountMinor, currencyCode, { masked: hideBalances })}
                   </Text>
-                ) : item.badgeText ? (
-                  <Text
-                    style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary }]}
-                    numberOfLines={1}
-                  >
-                    {item.badgeText}
-                  </Text>
-                ) : item.sharePct != null ? (
-                  <Text
-                    style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary }]}
-                    numberOfLines={1}
-                  >
-                    {formatPercentage(item.sharePct, 0)}
-                  </Text>
+                  {item.secondaryAmountMinor != null ? (
+                    <Text
+                      style={[styles.sublabel, TABULAR_NUMS, { color: colors.textTertiary }]}
+                      numberOfLines={1}
+                    >
+                      of {formatMoney(item.secondaryAmountMinor, currencyCode, { masked: hideBalances })}
+                    </Text>
+                  ) : item.badgeText ? (
+                    <Text
+                      style={[styles.sublabel, TABULAR_NUMS, { color: colors.textSecondary, fontWeight: '600' }]}
+                      numberOfLines={1}
+                    >
+                      {item.badgeText}
+                    </Text>
+                  ) : item.sharePct != null ? (
+                    <Text
+                      style={[styles.sublabel, TABULAR_NUMS, { color: colors.textTertiary }]}
+                      numberOfLines={1}
+                    >
+                      {formatPercentage(item.sharePct, 0)}
+                    </Text>
+                  ) : null}
+                </View>
+                {isInteractive ? (
+                  <ChevronRight size={14} color={colors.textTertiary} strokeWidth={2} />
                 ) : null}
               </View>
             </View>
 
-            <View style={[styles.track, { backgroundColor: colors.accentSoft }]}>
+            <View style={[styles.simpleTrack, { backgroundColor: colors.hairline }]}>
               <View
                 style={[
-                  styles.fill,
+                  styles.simpleFill,
                   {
                     width: `${fillPct}%`,
                     backgroundColor: barColor,
@@ -135,37 +143,46 @@ export function HorizontalBarBreakdown({
           </View>
         );
 
+        const divider =
+          idx < visible.length - 1 ? (
+            <View style={[styles.rowDivider, { backgroundColor: colors.hairline }]} />
+          ) : null;
+
         if (!isInteractive) {
           return (
-            <View
-              key={item.id}
-              accessible
-              accessibilityLabel={`${item.label}: ${formatMoney(item.amountMinor, currencyCode, { masked: hideBalances })}`}
-              style={styles.rowStatic}
-            >
-              {content}
-            </View>
+            <React.Fragment key={item.id}>
+              <View
+                accessible
+                accessibilityLabel={`${item.label}: ${formatMoney(item.amountMinor, currencyCode, { masked: hideBalances })}`}
+                style={styles.rowStatic}
+              >
+                {content}
+              </View>
+              {divider}
+            </React.Fragment>
           );
         }
 
         return (
-          <Pressable
-            key={item.id}
-            onPress={() => {
-              haptics.selection();
-              onPressItem?.(item);
-            }}
-            style={({ pressed }) => [
-              styles.rowPressable,
-              {
-                backgroundColor: pressed ? colors.surfacePressed : 'transparent',
-              },
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel={`${item.label}: ${formatMoney(item.amountMinor, currencyCode, { masked: hideBalances })}`}
-          >
-            {content}
-          </Pressable>
+          <React.Fragment key={item.id}>
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                onPressItem?.(item);
+              }}
+              style={({ pressed }) => [
+                styles.rowPressable,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : 'transparent',
+                },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`${item.label}: ${formatMoney(item.amountMinor, currencyCode, { masked: hideBalances })}`}
+            >
+              {content}
+            </Pressable>
+            {divider}
+          </React.Fragment>
         );
       })}
     </View>
@@ -175,19 +192,22 @@ export function HorizontalBarBreakdown({
 const styles = StyleSheet.create({
   list: {
     width: '100%',
-    gap: SPACING.sm,
   },
   rowStatic: {
-    paddingVertical: 2,
+    paddingVertical: 10,
   },
   rowPressable: {
-    paddingVertical: 6,
+    paddingVertical: 10,
     paddingHorizontal: 6,
     marginHorizontal: -6,
     borderRadius: RADII.sm,
   },
+  rowDivider: {
+    height: StyleSheet.hairlineWidth,
+    width: '100%',
+  },
   rowInner: {
-    gap: 7,
+    gap: 8,
   },
   topRow: {
     flexDirection: 'row',
@@ -198,33 +218,51 @@ const styles = StyleSheet.create({
   labelGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.xs,
+    gap: 10,
     flex: 1,
   },
   iconWrap: {
-    width: 28,
-    height: 28,
-    borderRadius: RADII.xs,
+    width: 30,
+    height: 30,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  dotIndicator: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    marginHorizontal: 3,
+  },
   labelTextCol: {
     flex: 1,
-    gap: 1,
+    gap: 2,
+  },
+  sublabel: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    fontWeight: '400',
+  },
+  rightCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
   },
   valueGroup: {
     alignItems: 'flex-end',
-    flexShrink: 0,
+    gap: 1,
   },
-  track: {
+  simpleTrack: {
     width: '100%',
-    height: 7,
-    borderRadius: RADII.pill,
+    height: 3,
+    borderRadius: 2,
     overflow: 'hidden',
   },
-  fill: {
+  simpleFill: {
     height: '100%',
-    borderRadius: RADII.pill,
+    borderRadius: 2,
+    opacity: 0.85,
   },
   emptyWrap: {
     paddingVertical: SPACING.lg,

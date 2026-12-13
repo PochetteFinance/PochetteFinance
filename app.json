@@ -13,7 +13,9 @@
       "buildNumber": "1",
       "infoPlist": {
         "NSFaceIDUsageDescription": "Pochette uses Face ID to unlock your private financial data.",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSSpeechRecognitionUsageDescription": "Turn speech into an editable question for Pochette.",
+        "NSMicrophoneUsageDescription": "Pochette uses your microphone to dictate a question when you tap the mic."
       }
     },
     "android": {
@@ -27,7 +29,8 @@
       "permissions": [
         "android.permission.USE_BIOMETRIC",
         "android.permission.USE_FINGERPRINT",
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.RECORD_AUDIO"
       ],
       "predictiveBackGestureEnabled": true
     },
@@ -78,8 +81,15 @@
     },
     "extra": {
       "router": {
-        "origin": false
+        "origin": false,
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "c1fd6eb5-fbe7-4a4f-965e-dc5e664eaf70"
       }
-    }
+    },
+    "owner": "douda7"
   }
 }

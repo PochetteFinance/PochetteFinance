@@ -1,16 +1,29 @@
-import { CategoryPicker } from '@/components/CategoryPicker';
-import React, { useMemo, useState } from 'react';
+import { CategoryPicker, useVisibleCategories } from '@/components/CategoryPicker';
+import { KeyboardAwareScrollView, useKeyboardHeight } from '@/components/KeyboardAwareScrollView';
+import { MorphingNoteTab, type MorphingNoteHandle } from '@/components/MorphingNoteTab';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  BackHandler,
   Platform,
-  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import { Text, TextInput } from '@/components/Typography';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  Easing,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { Text } from '@/components/Typography';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   AlertTriangle,
@@ -18,8 +31,12 @@ import {
   Calendar,
   Car,
   Check,
+  ChevronDown,
+  ChevronRight,
+  LayoutGrid,
   Plus,
   Repeat,
+  StickyNote,
   X,
 } from 'lucide-react-native';
 import type {
@@ -27,7 +44,7 @@ import type {
   TransactionType,
   VehicleExpenseKind,
 } from '@/types/domain';
-import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
+import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import {
@@ -44,6 +61,8 @@ import {
   BottomSheet,
   Button,
   Card,
+  Divider,
+  IconBadge,
   InputField,
   NumericKeypad,
   ScreenContainer,
@@ -92,7 +111,63 @@ const RECURRENCE_FREQUENCIES: readonly { value: RecurrenceFrequency; label: stri
 ];
 
 export default function NewTransactionScreen() {
-  const { colors } = useTheme();
+  const { colors, reducedMotion } = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
+  const keyboardHeight = useKeyboardHeight();
+  const sheetHeight = Math.max(windowHeight, 640);
+  const translateY = useSharedValue(reducedMotion ? 0 : sheetHeight);
+  const backdropOpacity = useSharedValue(reducedMotion ? 1 : 0);
+  const closingRef = useRef(false);
+
+  const finishClose = useCallback(() => {
+    router.back();
+  }, []);
+
+  const closeWithAnimation = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    if (reducedMotion) {
+      finishClose();
+      return;
+    }
+    backdropOpacity.set(withTiming(0, { duration: 190 }));
+    translateY.set(
+      withTiming(
+        sheetHeight,
+        { duration: 220, easing: Easing.in(Easing.cubic) },
+        (finished) => {
+          if (finished) {
+            scheduleOnRN(finishClose);
+          }
+        },
+      ),
+    );
+  }, [backdropOpacity, finishClose, reducedMotion, sheetHeight, translateY]);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      translateY.set(0);
+      backdropOpacity.set(1);
+      return;
+    }
+    backdropOpacity.set(withTiming(1, { duration: 200 }));
+    translateY.set(
+      withTiming(0, {
+        duration: 280,
+        easing: Easing.out(Easing.cubic),
+      }),
+    );
+  }, [backdropOpacity, reducedMotion, translateY]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      closeWithAnimation();
+      return true;
+    });
+    return () => sub.remove();
+  }, [closeWithAnimation]);
+
   const params = useLocalSearchParams<{
     vehicleId?: string;
     accountId?: string;
@@ -185,6 +260,9 @@ export default function NewTransactionScreen() {
   const [currencyPickerOpen, setCurrencyPickerOpen] = useState(false);
   const [categoryPickerOpen, setCategoryPickerOpen] = useState(false);
   const [accountPickerTarget, setAccountPickerTarget] = useState<'from' | 'to' | null>(null);
+  const [recurringPickerOpen, setRecurringPickerOpen] = useState(false);
+  const noteRef = useRef<MorphingNoteHandle>(null);
+  const [noteTabTop, setNoteTabTop] = useState<number | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -197,23 +275,8 @@ export default function NewTransactionScreen() {
     selectedToAccount &&
     selectedAccount.currencyCode.toUpperCase() !== selectedToAccount.currencyCode.toUpperCase();
 
-  // Sort categories: matching kind, parent categories first, recently used first
-  const visibleCategories = useMemo(() => {
-    const kind = txType === 'income' ? 'income' : 'expense';
-    const recentOrder = new Map<string, number>();
-    settings.recentCategoryIds.forEach((id, idx) => recentOrder.set(id, idx));
-
-    return categories
-      .filter((c) => !c.deletedAt && !c.isArchived && !c.parentId && c.kind === kind)
-      .sort((a, b) => {
-        const ra = recentOrder.get(a.id);
-        const rb = recentOrder.get(b.id);
-        if (ra !== undefined && rb !== undefined) return ra - rb;
-        if (ra !== undefined) return -1;
-        if (rb !== undefined) return 1;
-        return a.sortOrder - b.sortOrder;
-      });
-  }, [categories, txType, settings.recentCategoryIds]);
+  // Single source of truth for active top-level categories
+  const visibleCategories = useVisibleCategories(txType === 'income' ? 'income' : 'expense');
 
   const effectiveCategoryId = useMemo(() => {
     if (txType === 'transfer' || txType === 'adjustment') return null;
@@ -464,7 +527,7 @@ export default function NewTransactionScreen() {
         setOdometerInput('');
         setSaveAsRecurring(false);
       } else {
-        router.back();
+        closeWithAnimation();
       }
     } catch (err) {
       haptics.error();
@@ -478,9 +541,15 @@ export default function NewTransactionScreen() {
     }
   };
 
-  const quickCategories = visibleCategories.slice(0, 4);
-  const selected = visibleCategories.find(cat => cat.id === effectiveCategoryId);
-  if (selected && !quickCategories.includes(selected)) quickCategories[3] = selected;
+  const quickCategories = visibleCategories.slice(0, 5);
+  const selectedCategoryObj = visibleCategories.find((cat) => cat.id === effectiveCategoryId);
+  if (selectedCategoryObj && !quickCategories.includes(selectedCategoryObj) && quickCategories.length > 0) {
+    quickCategories[quickCategories.length - 1] = selectedCategoryObj;
+  }
+
+  const openNoteSheet = useCallback(() => {
+    noteRef.current?.open();
+  }, []);
 
   const renderCategory = (cat: (typeof visibleCategories)[number]) => {
     const active = cat.id === effectiveCategoryId;
@@ -488,6 +557,7 @@ export default function NewTransactionScreen() {
       <Pressable
         key={cat.id}
         accessibilityRole="button"
+        accessibilityLabel={cat.name}
         accessibilityState={{ selected: active }}
         onPress={() => {
           haptics.selection();
@@ -496,91 +566,179 @@ export default function NewTransactionScreen() {
           setCategoryPickerOpen(false);
         }}
         style={[
-          styles.quickCatChip,
+          styles.quickCatIconBtn,
           {
-            backgroundColor: active ? colors.accentSoft : colors.surface,
-            borderColor: active ? colors.accent : colors.border,
+            backgroundColor: active ? `${cat.color}24` : colors.surface,
+            borderColor: active ? cat.color : colors.border,
           },
         ]}
       >
         <AppIcon
           name={cat.icon}
-          size={16}
-          color={active ? colors.accent : cat.color}
+          size={19}
+          color={active ? cat.color : colors.textSecondary}
         />
-        <Text
-          style={[
-            TYPOGRAPHY.caption,
-            { flexShrink: 1, color: active ? colors.accent : colors.textPrimary },
-          ]}
-          numberOfLines={1}
-        >
-          {cat.name}
-        </Text>
       </Pressable>
     );
   };
 
-  const dismissSwipe = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_event, gesture) =>
-      Platform.OS !== 'ios' && !submitting && gesture.dy > 14 && gesture.dy > Math.abs(gesture.dx) * 1.5,
-    onPanResponderRelease: (_event, gesture) => {
-      if (gesture.dy > 60 || (gesture.dy > 22 && gesture.vy > 0.6)) router.back();
-    },
-  }), [submitting]);
+  const finishSwipeDismiss = useCallback(() => {
+    haptics.light();
+    router.back();
+  }, []);
+
+  const headerDismissGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(!submitting)
+        .activeOffsetY(10)
+        .failOffsetX([-20, 20])
+        .onUpdate((e) => {
+          'worklet';
+          if (e.translationY > 0) {
+            translateY.set(e.translationY);
+            backdropOpacity.set(Math.max(0, 1 - e.translationY / (sheetHeight * 0.7)));
+          } else {
+            translateY.set(e.translationY * 0.12);
+          }
+        })
+        .onEnd((e) => {
+          'worklet';
+          if (e.translationY > 96 || (e.translationY > 32 && e.velocityY > 550)) {
+            backdropOpacity.set(withTiming(0, { duration: 180 }));
+            translateY.set(
+              withTiming(
+                sheetHeight,
+                { duration: 210, easing: Easing.in(Easing.cubic) },
+                (finished) => {
+                  if (finished) scheduleOnRN(finishSwipeDismiss);
+                },
+              ),
+            );
+          } else {
+            translateY.set(withSpring(0, MOTION.springSnappy));
+            backdropOpacity.set(withTiming(1, { duration: 160 }));
+          }
+        }),
+    [backdropOpacity, finishSwipeDismiss, sheetHeight, submitting, translateY],
+  );
+
+  const heroDismissGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(!submitting)
+        .activeOffsetY(10)
+        .failOffsetX([-20, 20])
+        .onUpdate((e) => {
+          'worklet';
+          if (e.translationY > 0) {
+            translateY.set(e.translationY);
+            backdropOpacity.set(Math.max(0, 1 - e.translationY / (sheetHeight * 0.7)));
+          } else {
+            translateY.set(e.translationY * 0.12);
+          }
+        })
+        .onEnd((e) => {
+          'worklet';
+          if (e.translationY > 96 || (e.translationY > 32 && e.velocityY > 550)) {
+            backdropOpacity.set(withTiming(0, { duration: 180 }));
+            translateY.set(
+              withTiming(
+                sheetHeight,
+                { duration: 210, easing: Easing.in(Easing.cubic) },
+                (finished) => {
+                  if (finished) scheduleOnRN(finishSwipeDismiss);
+                },
+              ),
+            );
+          } else {
+            translateY.set(withSpring(0, MOTION.springSnappy));
+            backdropOpacity.set(withTiming(1, { duration: 160 }));
+          }
+        }),
+    [backdropOpacity, finishSwipeDismiss, sheetHeight, submitting, translateY],
+  );
+
+  const sheetAnimStyle = useAnimatedStyle(() => {
+    const radius = interpolate(translateY.value, [0, 40], [0, 24], 'clamp');
+    return {
+      transform: [{ translateY: Math.max(0, translateY.value) }],
+      borderTopLeftRadius: radius,
+      borderTopRightRadius: radius,
+    };
+  });
+
+  const backdropAnimStyle = useAnimatedStyle(() => ({
+    opacity: backdropOpacity.value,
+  }));
 
   return (
-    <ScreenContainer keyboardAvoiding padded={false}>
-      <View {...dismissSwipe.panHandlers} style={styles.dragHandleArea}>
-        <View style={[styles.dragHandle, { backgroundColor: colors.borderStrong }]} />
-      </View>
-      <View style={[styles.topHeader, { borderBottomColor: colors.hairline }]}>
-        <Pressable
-          onPress={() => {
-            haptics.selection();
-            router.back();
-          }}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          style={[styles.closeBtn, { backgroundColor: colors.surfaceSubtle }]}
-        >
-          <X size={18} color={colors.textPrimary} strokeWidth={2} />
-        </Pressable>
+    <View style={styles.modalRoot}>
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, backdropAnimStyle]}
+      />
+      <Animated.View style={[styles.sheetContainer, { backgroundColor: colors.background }, sheetAnimStyle]}>
+        <ScreenContainer keyboardAvoiding padded={false}>
+          <GestureDetector gesture={headerDismissGesture}>
+            <View>
+              <View style={styles.dragHandleArea}>
+                <View style={[styles.dragHandle, { backgroundColor: colors.borderStrong }]} />
+              </View>
+              <View style={[styles.topHeader, { borderBottomColor: colors.hairline }]}>
+                <Pressable
+                  onPress={() => {
+                    haptics.selection();
+                    closeWithAnimation();
+                  }}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close"
+                  style={[styles.closeBtn, { backgroundColor: colors.surfaceSubtle }]}
+                >
+                  <X size={18} color={colors.textPrimary} strokeWidth={2} />
+                </Pressable>
 
-        <View style={{ width: 184 }}>
-          <SegmentedControl
-            options={MODE_OPTIONS}
-            value={mode}
-            onChange={(next) => {
-              setMode(next);
-              if (next === 'quick' && txType === 'adjustment') {
-                setTxType('expense');
-              }
-            }}
-            size="sm"
-          />
-        </View>
+                <View style={{ width: 184 }}>
+                  <SegmentedControl
+                    options={MODE_OPTIONS}
+                    value={mode}
+                    onChange={(next) => {
+                      setMode(next);
+                      if (next === 'quick' && txType === 'adjustment') {
+                        setTxType('expense');
+                      }
+                    }}
+                    size="sm"
+                  />
+                </View>
 
-        <View style={{ width: 38 }} />
-      </View>
+                <View style={{ width: 38 }} />
+              </View>
 
-      {/* Transaction Type Switcher */}
-      <View style={styles.typeBar}>
-        <SegmentedControl
-          options={mode === 'quick' ? QUICK_TYPE_OPTIONS : DETAILED_TYPE_OPTIONS}
-          value={txType}
-          onChange={setTxType}
-          size="sm"
-        />
-      </View>
+              {/* Transaction Type Switcher */}
+              <View style={styles.typeBar}>
+                <SegmentedControl
+                  options={mode === 'quick' ? QUICK_TYPE_OPTIONS : DETAILED_TYPE_OPTIONS}
+                  value={txType}
+                  onChange={setTxType}
+                  size="sm"
+                />
+              </View>
+            </View>
+          </GestureDetector>
 
       {mode === 'quick' ? (
         /* ========================== QUICK MODE (3-5s) ========================== */
         <View style={styles.quickRoot}>
-          <ScrollView contentContainerStyle={styles.quickTopStage} keyboardShouldPersistTaps="handled">
+          <KeyboardAwareScrollView
+            contentContainerStyle={styles.quickTopStage}
+            keyboardShouldPersistTaps="handled"
+            padForKeyboard={false}
+          >
             {/* Hero Amount + Currency Pill */}
-            <View style={styles.heroAmountWrap}>
+            <GestureDetector gesture={heroDismissGesture}>
+              <View style={styles.heroAmountWrap}>
               <Pressable
                 onPress={() => {
                   haptics.selection();
@@ -620,7 +778,8 @@ export default function NewTransactionScreen() {
                   ≈ {formatMoney(previewBaseMinor, baseCurrency)}
                 </Text>
               ) : null}
-            </View>
+              </View>
+            </GestureDetector>
 
             {/* Inline missing exchange rate prompt — NEVER guesses! */}
             {isForeignCurrency && !resolvedRateObj ? (
@@ -655,16 +814,31 @@ export default function NewTransactionScreen() {
               </Text>
             ) : null}
 
-            {/* Account Pill Selector */}
-            <View style={styles.quickAccountRow}>
+            {/* Account Selector ("Pay from" / "Deposit to" / "From → To") */}
+            <View
+              style={styles.quickAccountRow}
+              onLayout={(e) => {
+                const { y, height } = e.nativeEvent.layout;
+                const alignedTop = Math.max(12, Math.round(y + height / 2 - 25));
+                setNoteTabTop((prev) => (prev === alignedTop ? prev : alignedTop));
+              }}
+            >
               <Pressable
                 onPress={() => {
                   haptics.selection();
                   setAccountPickerTarget('from');
                 }}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  txType === 'income'
+                    ? 'Select deposit account'
+                    : txType === 'transfer'
+                      ? 'Select source account'
+                      : 'Select payment account'
+                }
                 style={[
                   styles.accountChip,
-                  { backgroundColor: colors.surface, borderColor: colors.border },
+                  { backgroundColor: colors.surface, borderColor: colors.borderStrong },
                 ]}
               >
                 <AppIcon
@@ -672,25 +846,33 @@ export default function NewTransactionScreen() {
                   size={15}
                   color={colors.accent}
                 />
-                <Text
-                  style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flexShrink: 1 }]}
-                  numberOfLines={1}
-                >
-                  {selectedAccount?.name ?? 'Select Account'}
-                </Text>
+                <View style={styles.accountChipCopy}>
+                  <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
+                    {txType === 'income' ? 'Deposit to' : txType === 'transfer' ? 'From' : 'Pay from'}
+                  </Text>
+                  <Text
+                    style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
+                    numberOfLines={1}
+                  >
+                    {selectedAccount?.name ?? 'Select Account'}
+                  </Text>
+                </View>
+                <ChevronDown size={14} color={colors.textTertiary} strokeWidth={2} />
               </Pressable>
 
               {txType === 'transfer' ? (
                 <>
-                  <ArrowRight size={16} color={colors.textTertiary} />
+                  <ArrowRight size={15} color={colors.textTertiary} />
                   <Pressable
                     onPress={() => {
                       haptics.selection();
                       setAccountPickerTarget('to');
                     }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Select destination account"
                     style={[
                       styles.accountChip,
-                      { backgroundColor: colors.surface, borderColor: colors.border },
+                      { backgroundColor: colors.surface, borderColor: colors.borderStrong },
                     ]}
                   >
                     <AppIcon
@@ -698,66 +880,170 @@ export default function NewTransactionScreen() {
                       size={15}
                       color={colors.transfer}
                     />
-                    <Text
-                      style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flexShrink: 1 }]}
-                      numberOfLines={1}
-                    >
-                      {selectedToAccount?.name ?? 'To Account'}
-                    </Text>
+                    <View style={styles.accountChipCopy}>
+                      <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
+                        To
+                      </Text>
+                      <Text
+                        style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
+                        numberOfLines={1}
+                      >
+                        {selectedToAccount?.name ?? 'Select'}
+                      </Text>
+                    </View>
+                    <ChevronDown size={14} color={colors.textTertiary} strokeWidth={2} />
                   </Pressable>
                 </>
               ) : null}
             </View>
 
-            {/* Compact optional merchant/note pill */}
-            <View style={styles.quickNoteWrap}>
-              <TextInput
-                value={merchant}
-                onChangeText={setMerchant}
-                placeholder={
-                  txType === 'transfer'
-                    ? 'Add transfer note (optional)'
-                    : 'Add merchant or note (optional)'
-                }
-                placeholderTextColor={colors.textTertiary}
-                selectionColor={colors.accent}
-                returnKeyType="done"
-                style={[
-                  styles.quickNoteInput,
-                  TYPOGRAPHY.subheadline,
-                  {
-                    color: colors.textPrimary,
-                    backgroundColor: colors.surfaceSubtle,
-                    borderColor: colors.border,
-                  },
-                ]}
-              />
-            </View>
+            {/* Compact preview pill when a merchant or note is attached */}
+            {merchant.trim() || notes.trim() ? (
+              <View style={styles.notePreviewWrap}>
+                <Pressable
+                  onPress={openNoteSheet}
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit note"
+                  style={[
+                    styles.notePreviewPill,
+                    { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong },
+                  ]}
+                >
+                  <StickyNote size={13} color={colors.textSecondary} strokeWidth={2} />
+                  <Text
+                    style={[TYPOGRAPHY.caption, { color: colors.textPrimary, flexShrink: 1 }]}
+                    numberOfLines={1}
+                  >
+                    {[merchant.trim(), notes.trim()].filter(Boolean).join(' · ')}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
 
-            {txType !== 'transfer' ? (
-              <View style={styles.quickCatRow}>
-                {quickCategories.map(renderCategory)}
-                {visibleCategories.length > 0 && (
+            {/* Compact Icon-Only Recent Categories Dock */}
+            {txType !== 'transfer' && visibleCategories.length > 0 ? (
+              <View style={styles.quickCatSection}>
+                <Text
+                  style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}
+                  numberOfLines={1}
+                >
+                  {selectedCategoryObj?.name ?? 'Category'}
+                </Text>
+                <View style={styles.quickCatRow}>
+                  {quickCategories.map(renderCategory)}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="All categories"
-                    onPress={() => setCategoryPickerOpen(true)}
-                    style={[styles.quickCatChip, { borderColor: colors.borderStrong }]}
+                    onPress={() => {
+                      haptics.selection();
+                      setCategoryPickerOpen(true);
+                    }}
+                    style={[
+                      styles.quickCatIconBtn,
+                      { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong },
+                    ]}
                   >
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.accent }]}>All categories</Text>
+                    <LayoutGrid size={18} color={colors.accent} strokeWidth={1.9} />
                   </Pressable>
-                )}
+                </View>
               </View>
             ) : null}
-          </ScrollView>
+          </KeyboardAwareScrollView>
 
-          {/* Custom Fintech Numeric Keypad */}
-          <NumericKeypad
-            value={amountInput}
-            currencyCode={currencyCode}
-            onChange={setAmountInput}
-            style={{ paddingHorizontal: SPACING.md }}
-          />
+          {/* Clean Single-Row Recurring Strip (opens animated frequency popup when turned on) */}
+          {txType !== 'adjustment' && keyboardHeight === 0 ? (
+            <View
+              style={[
+                styles.quickRecurringBar,
+                { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+              ]}
+            >
+              <Pressable
+                onPress={() => {
+                  haptics.selection();
+                  if (saveAsRecurring) {
+                    setRecurringPickerOpen(true);
+                  } else {
+                    setSaveAsRecurring(true);
+                    setRecurringPickerOpen(true);
+                  }
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Configure recurring frequency"
+                style={styles.quickRecurringLeft}
+              >
+                <Repeat
+                  size={15}
+                  color={saveAsRecurring ? colors.textPrimary : colors.textTertiary}
+                  strokeWidth={1.9}
+                />
+                <Text
+                  style={[
+                    TYPOGRAPHY.caption,
+                    {
+                      color: saveAsRecurring ? colors.textPrimary : colors.textSecondary,
+                      fontWeight: saveAsRecurring ? '600' : '500',
+                    },
+                  ]}
+                >
+                  Recurring
+                </Text>
+                {saveAsRecurring ? (
+                  <View
+                    style={[
+                      styles.freqBadge,
+                      { backgroundColor: colors.surface, borderColor: colors.borderStrong },
+                    ]}
+                  >
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+                      {RECURRENCE_FREQUENCIES.find((f) => f.value === recurringFreq)?.label}
+                    </Text>
+                    <ChevronDown size={12} color={colors.textTertiary} strokeWidth={2} />
+                  </View>
+                ) : null}
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  haptics.selection();
+                  const next = !saveAsRecurring;
+                  setSaveAsRecurring(next);
+                  if (next) setRecurringPickerOpen(true);
+                }}
+                hitSlop={10}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: saveAsRecurring }}
+                accessibilityLabel="Toggle recurring payment"
+              >
+                <View
+                  style={[
+                    styles.miniSwitchTrack,
+                    {
+                      backgroundColor: saveAsRecurring ? colors.accent : colors.borderStrong,
+                      alignItems: saveAsRecurring ? 'flex-end' : 'flex-start',
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.miniSwitchThumb,
+                      { backgroundColor: saveAsRecurring ? colors.onAccent : colors.surface },
+                    ]}
+                  />
+                </View>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {/* Custom Fintech Numeric Keypad (hidden while system keyboard is open for note/FX input) */}
+          {keyboardHeight === 0 ? (
+            <NumericKeypad
+              value={amountInput}
+              currencyCode={currencyCode}
+              onChange={setAmountInput}
+              style={{ paddingHorizontal: SPACING.md }}
+            />
+          ) : null}
 
           {/* Quick Save Buttons */}
           <View style={styles.quickFooter}>
@@ -778,17 +1064,32 @@ export default function NewTransactionScreen() {
               style={{ flex: 1.5 }}
             />
           </View>
+
+          {/* Edge-docked note button that morphs into the note card along a CCW quarter arc */}
+          <MorphingNoteTab
+            ref={noteRef}
+            merchant={merchant}
+            notes={notes}
+            onChangeMerchant={setMerchant}
+            onChangeNotes={setNotes}
+            title={txType === 'transfer' ? 'Transfer Note' : 'Note'}
+            merchantLabel={txType === 'transfer' ? 'Title' : 'Merchant / Payee'}
+            merchantPlaceholder={txType === 'transfer' ? 'Title, e.g. Monthly savings' : 'Merchant, e.g. Starbucks'}
+            suggestions={merchantSuggestions}
+            tabTop={noteTabTop}
+          />
         </View>
       ) : (
         /* =========================== DETAILED MODE =========================== */
-        <ScrollView
+        <View style={styles.flex}>
+        <KeyboardAwareScrollView
           style={styles.flex}
           contentContainerStyle={styles.detailedContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Amount & Currency */}
-          <Card style={{ gap: SPACING.sm }}>
+          {/* 1. HERO AMOUNT CARD */}
+          <Card elevated style={{ gap: SPACING.sm }}>
             <View style={styles.detailAmountRow}>
               <InputField
                 label="Amount"
@@ -797,7 +1098,18 @@ export default function NewTransactionScreen() {
                 value={amountInput}
                 onChangeText={setAmountInput}
                 containerStyle={{ flex: 1 }}
-                style={[TYPOGRAPHY.amountLg, { fontSize: 22 }]}
+                style={[
+                  TYPOGRAPHY.amountLg,
+                  {
+                    fontSize: 26,
+                    color:
+                      txType === 'income'
+                        ? colors.income
+                        : txType === 'transfer'
+                          ? colors.transfer
+                          : colors.textPrimary,
+                  },
+                ]}
               />
               <View style={{ paddingTop: 22 }}>
                 <Pressable
@@ -813,6 +1125,7 @@ export default function NewTransactionScreen() {
                   <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
                     {currencyCode}
                   </Text>
+                  <ChevronDown size={15} color={colors.textTertiary} strokeWidth={2} />
                 </Pressable>
               </View>
             </View>
@@ -887,260 +1200,355 @@ export default function NewTransactionScreen() {
             ) : null}
           </Card>
 
-          {/* Merchant + Smart Suggestions */}
-          <Card style={{ gap: SPACING.sm }}>
-            <InputField
-              label={txType === 'transfer' ? 'Description' : 'Merchant / Title'}
-              placeholder={
-                txType === 'transfer'
-                  ? 'e.g. Credit card payment'
-                  : 'e.g. Spinneys, Starbucks, Monthly Salary'
-              }
-              value={merchant}
-              onChangeText={setMerchant}
-            />
-            {merchantSuggestions.length > 0 ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                {merchantSuggestions.map((m) => (
+          {/* 2. ESSENTIALS (Merchant, Account, Category grouped together) */}
+          <Text style={[TYPOGRAPHY.eyebrow, styles.detailSectionEyebrow, { color: colors.textTertiary }]}>
+            ESSENTIALS
+          </Text>
+          <Card style={{ gap: SPACING.md }}>
+            {/* Merchant + Smart Suggestions */}
+            <View style={{ gap: SPACING.xs }}>
+              <InputField
+                label={txType === 'transfer' ? 'Description' : 'Merchant / Payee'}
+                placeholder={
+                  txType === 'transfer'
+                    ? 'e.g. Credit card payment'
+                    : 'e.g. Spinneys, Starbucks, Monthly Salary'
+                }
+                value={merchant}
+                onChangeText={setMerchant}
+              />
+              {merchantSuggestions.length > 0 ? (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                  {merchantSuggestions.map((m) => (
+                    <Pressable
+                      key={m}
+                      onPress={() => {
+                        haptics.selection();
+                        setMerchant(m);
+                      }}
+                      style={[
+                        styles.suggestionChip,
+                        { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                      ]}
+                    >
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>{m}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              ) : null}
+            </View>
+
+            <Divider />
+
+            {/* Accounts */}
+            <View style={{ gap: SPACING.xs }}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                {txType === 'income' ? 'Deposit to' : txType === 'transfer' ? 'From Account' : 'Pay from'}
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                {activeAccounts.map((acc) => {
+                  const active = acc.id === accountId;
+                  return (
+                    <Pressable
+                      key={acc.id}
+                      onPress={() => {
+                        haptics.selection();
+                        setAccountId(acc.id);
+                        setCurrencyCode(acc.currencyCode);
+                      }}
+                      style={[
+                        styles.pillOption,
+                        {
+                          backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
+                          borderColor: active ? colors.accent : colors.border,
+                        },
+                      ]}
+                    >
+                      <AppIcon
+                        name={acc.icon}
+                        size={15}
+                        color={active ? colors.accent : colors.textSecondary}
+                      />
+                      <Text
+                        style={[
+                          TYPOGRAPHY.callout,
+                          { color: active ? colors.accent : colors.textPrimary },
+                        ]}
+                      >
+                        {acc.name}
+                      </Text>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                        {acc.currencyCode}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              {txType === 'transfer' ? (
+                <View style={{ gap: SPACING.xs, marginTop: SPACING.xs }}>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                    Destination Account
+                  </Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ gap: 8 }}
+                  >
+                    {activeAccounts
+                      .filter((a) => a.id !== accountId)
+                      .map((acc) => {
+                        const active = acc.id === toAccountId;
+                        return (
+                          <Pressable
+                            key={acc.id}
+                            onPress={() => {
+                              haptics.selection();
+                              setToAccountId(acc.id);
+                            }}
+                            style={[
+                              styles.pillOption,
+                              {
+                                backgroundColor: active ? colors.transferSoft : colors.surfaceSubtle,
+                                borderColor: active ? colors.transfer : colors.border,
+                              },
+                            ]}
+                          >
+                            <AppIcon
+                              name={acc.icon}
+                              size={15}
+                              color={active ? colors.transfer : colors.textSecondary}
+                            />
+                            <Text
+                              style={[
+                                TYPOGRAPHY.callout,
+                                { color: active ? colors.transfer : colors.textPrimary },
+                              ]}
+                            >
+                              {acc.name}
+                            </Text>
+                            <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                              {acc.currencyCode}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                  </ScrollView>
+
+                  {isCrossCurrencyTransfer && selectedToAccount ? (
+                    <InputField
+                      label={`Received Amount (${selectedToAccount.currencyCode})`}
+                      placeholder="Auto-converted if left empty"
+                      keyboardType="decimal-pad"
+                      value={toAmountInput}
+                      onChangeText={setToAmountInput}
+                    />
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+
+            {/* Category & Subcategory */}
+            {txType === 'expense' || txType === 'income' ? (
+              <>
+                <Divider />
+                <View style={{ gap: SPACING.xs }}>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                    Category
+                  </Text>
                   <Pressable
-                    key={m}
                     onPress={() => {
                       haptics.selection();
-                      setMerchant(m);
+                      setCategoryPickerOpen(true);
                     }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Choose category"
                     style={[
-                      styles.suggestionChip,
+                      styles.detailCategoryRow,
                       { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
                     ]}
                   >
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>{m}</Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-            ) : null}
-          </Card>
-
-          {/* Accounts */}
-          <Card style={{ gap: SPACING.sm }}>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-              {txType === 'transfer' ? 'From Account' : 'Account'}
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              {activeAccounts.map((acc) => {
-                const active = acc.id === accountId;
-                return (
-                  <Pressable
-                    key={acc.id}
-                    onPress={() => {
-                      haptics.selection();
-                      setAccountId(acc.id);
-                      setCurrencyCode(acc.currencyCode);
-                    }}
-                    style={[
-                      styles.pillOption,
-                      {
-                        backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: active ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <AppIcon
-                      name={acc.icon}
-                      size={15}
-                      color={active ? colors.accent : colors.textSecondary}
+                    <IconBadge
+                      name={selectedCategoryObj?.icon ?? 'tag'}
+                      size={34}
+                      iconSize={16}
+                      color={selectedCategoryObj?.color ?? colors.accent}
+                      backgroundColor={`${selectedCategoryObj?.color ?? colors.accent}1F`}
                     />
-                    <Text
-                      style={[
-                        TYPOGRAPHY.callout,
-                        { color: active ? colors.accent : colors.textPrimary },
-                      ]}
-                    >
-                      {acc.name}
+                    <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flex: 1 }]}>
+                      {selectedCategoryObj?.name ?? 'Choose category'}
                     </Text>
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                      {acc.currencyCode}
-                    </Text>
+                    <ChevronRight size={17} color={colors.textTertiary} strokeWidth={2} />
                   </Pressable>
-                );
-              })}
-            </ScrollView>
 
-            {txType === 'transfer' ? (
-              <View style={{ gap: SPACING.sm, marginTop: 4 }}>
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                  Destination Account
-                </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 8 }}
-                >
-                  {activeAccounts
-                    .filter((a) => a.id !== accountId)
-                    .map((acc) => {
-                      const active = acc.id === toAccountId;
-                      return (
-                        <Pressable
-                          key={acc.id}
-                          onPress={() => {
-                            haptics.selection();
-                            setToAccountId(acc.id);
-                          }}
-                          style={[
-                            styles.pillOption,
-                            {
-                              backgroundColor: active ? colors.transferSoft : colors.surfaceSubtle,
-                              borderColor: active ? colors.transfer : colors.border,
-                            },
-                          ]}
-                        >
-                          <AppIcon
-                            name={acc.icon}
-                            size={15}
-                            color={active ? colors.transfer : colors.textSecondary}
-                          />
-                          <Text
-                            style={[
-                              TYPOGRAPHY.callout,
-                              { color: active ? colors.transfer : colors.textPrimary },
-                            ]}
-                          >
-                            {acc.name}
-                          </Text>
-                          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                            {acc.currencyCode}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                </ScrollView>
-
-                {isCrossCurrencyTransfer && selectedToAccount ? (
-                  <InputField
-                    label={`Received Amount (${selectedToAccount.currencyCode})`}
-                    placeholder="Auto-converted if left empty"
-                    keyboardType="decimal-pad"
-                    value={toAmountInput}
-                    onChangeText={setToAmountInput}
-                  />
-                ) : null}
-              </View>
+                  {subcategories.length > 0 ? (
+                    <View style={{ gap: 6, marginTop: 4 }}>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                        Subcategory
+                      </Text>
+                      <View style={styles.catGrid}>
+                        {subcategories.map((sub) => {
+                          const active = sub.id === subcategoryId;
+                          return (
+                            <Pressable
+                              key={sub.id}
+                              onPress={() => {
+                                haptics.selection();
+                                setSubcategoryId(active ? null : sub.id);
+                              }}
+                              style={[
+                                styles.catChip,
+                                {
+                                  backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
+                                  borderColor: active ? colors.accent : colors.border,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  TYPOGRAPHY.caption,
+                                  { color: active ? colors.accent : colors.textSecondary },
+                                ]}
+                              >
+                                {sub.name}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  ) : null}
+                </View>
+              </>
             ) : null}
           </Card>
 
-          {/* Category & Subcategory */}
-          {txType === 'expense' || txType === 'income' ? (
-            <Card style={{ gap: SPACING.sm }}>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Category</Text>
-              <Button title={selected?.name ?? 'Choose category'} variant="secondary"
-                onPress={() => setCategoryPickerOpen(true)} />
-
-              {subcategories.length > 0 ? (
-                <View style={{ gap: 6, marginTop: 4 }}>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                    Subcategory
+          {/* 3. SCHEDULE & DETAILS */}
+          <Text style={[TYPOGRAPHY.eyebrow, styles.detailSectionEyebrow, { color: colors.textTertiary }]}>
+            SCHEDULE & DETAILS
+          </Text>
+          <Card style={{ gap: SPACING.md }}>
+            <View style={{ gap: SPACING.xs }}>
+              <View style={styles.detailRowBetween}>
+                <View style={styles.cardHeaderInline}>
+                  <Calendar size={15} color={colors.textSecondary} />
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                    Date & Time
                   </Text>
-                  <View style={styles.catGrid}>
-                    {subcategories.map((sub) => {
-                      const active = sub.id === subcategoryId;
-                      return (
-                        <Pressable
-                          key={sub.id}
-                          onPress={() => {
-                            haptics.selection();
-                            setSubcategoryId(active ? null : sub.id);
-                          }}
+                </View>
+                <View style={styles.quickDateBtns}>
+                  {[
+                    { label: 'Today', daysAgo: 0 },
+                    { label: 'Yesterday', daysAgo: 1 },
+                  ].map((preset) => {
+                    const target = new Date();
+                    target.setDate(target.getDate() - preset.daysAgo);
+                    const key = toDateKey(target);
+                    const active = dateKey === key;
+                    return (
+                      <Pressable
+                        key={preset.label}
+                        onPress={() => {
+                          haptics.selection();
+                          setDateKey(key);
+                        }}
+                        style={[
+                          styles.suggestionChip,
+                          {
+                            backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
+                            borderColor: active ? colors.accent : colors.border,
+                          },
+                        ]}
+                      >
+                        <Text
                           style={[
-                            styles.catChip,
-                            {
-                              backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                              borderColor: active ? colors.accent : colors.border,
-                            },
+                            TYPOGRAPHY.caption,
+                            { color: active ? colors.accent : colors.textPrimary },
                           ]}
                         >
-                          <Text
-                            style={[
-                              TYPOGRAPHY.caption,
-                              { color: active ? colors.accent : colors.textSecondary },
-                            ]}
-                          >
-                            {sub.name}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
+                          {preset.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+              <View style={styles.dateInputsRow}>
+                <InputField
+                  label="Date (YYYY-MM-DD)"
+                  value={dateKey}
+                  onChangeText={setDateKey}
+                  placeholder="YYYY-MM-DD"
+                  containerStyle={{ flex: 1.4 }}
+                />
+                <InputField
+                  label="Time (HH:MM)"
+                  value={timeStr}
+                  onChangeText={setTimeStr}
+                  placeholder="14:30"
+                  containerStyle={{ flex: 1 }}
+                />
+              </View>
+            </View>
+
+            <Divider />
+
+            <InputField
+              label="Notes"
+              placeholder="Optional details..."
+              multiline
+              value={notes}
+              onChangeText={setNotes}
+            />
+
+            <View style={{ gap: 8 }}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                Tags
+              </Text>
+              <View style={styles.tagInputRow}>
+                <InputField
+                  placeholder="Add tag (e.g. work, trip)"
+                  value={tagDraft}
+                  onChangeText={setTagDraft}
+                  onSubmitEditing={handleAddTag}
+                  returnKeyType="done"
+                  containerStyle={{ flex: 1 }}
+                />
+                <Pressable
+                  onPress={handleAddTag}
+                  style={[styles.addTagBtn, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}
+                >
+                  <Plus size={18} color={colors.textPrimary} />
+                </Pressable>
+              </View>
+              {tags.length > 0 ? (
+                <View style={styles.catGrid}>
+                  {tags.map((t) => (
+                    <Pressable
+                      key={t}
+                      onPress={() => setTags(tags.filter((x) => x !== t))}
+                    >
+                      <Badge label={`#${t} ×`} tone="accent" size="md" />
+                    </Pressable>
+                  ))}
                 </View>
               ) : null}
-            </Card>
-          ) : null}
-
-          {/* Date & Time */}
-          <Card style={{ gap: SPACING.sm }}>
-            <View style={styles.cardHeaderInline}>
-              <Calendar size={15} color={colors.textSecondary} />
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Date & Time</Text>
-            </View>
-            <View style={styles.quickDateBtns}>
-              {[
-                { label: 'Today', daysAgo: 0 },
-                { label: 'Yesterday', daysAgo: 1 },
-              ].map((preset) => {
-                const target = new Date();
-                target.setDate(target.getDate() - preset.daysAgo);
-                const key = toDateKey(target);
-                const active = dateKey === key;
-                return (
-                  <Pressable
-                    key={preset.label}
-                    onPress={() => {
-                      haptics.selection();
-                      setDateKey(key);
-                    }}
-                    style={[
-                      styles.suggestionChip,
-                      {
-                        backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: active ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        TYPOGRAPHY.caption,
-                        { color: active ? colors.accent : colors.textPrimary },
-                      ]}
-                    >
-                      {preset.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <View style={styles.dateInputsRow}>
-              <InputField
-                label="Date (YYYY-MM-DD)"
-                value={dateKey}
-                onChangeText={setDateKey}
-                placeholder="YYYY-MM-DD"
-                containerStyle={{ flex: 1.4 }}
-              />
-              <InputField
-                label="Time (HH:MM)"
-                value={timeStr}
-                onChangeText={setTimeStr}
-                placeholder="14:30"
-                containerStyle={{ flex: 1 }}
-              />
             </View>
           </Card>
+
+          {/* 4. AUTOMATION & EXTRAS */}
+          {txType !== 'adjustment' ? (
+            <Text style={[TYPOGRAPHY.eyebrow, styles.detailSectionEyebrow, { color: colors.textTertiary }]}>
+              AUTOMATION & EXTRAS
+            </Text>
+          ) : null}
 
           {/* Optional Vehicle & Fuel Logging */}
           {txType === 'expense' && activeVehicles.length > 0 ? (
             <Card style={{ gap: SPACING.sm }}>
               <View style={styles.cardHeaderInline}>
                 <Car size={15} color={isVehicleRelevant ? colors.accent : colors.textSecondary} />
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
                   Link to Vehicle (Optional)
                 </Text>
               </View>
@@ -1276,49 +1684,6 @@ export default function NewTransactionScreen() {
             </Card>
           ) : null}
 
-          {/* Tags & Notes */}
-          <Card style={{ gap: SPACING.sm }}>
-            <InputField
-              label="Notes"
-              placeholder="Optional details..."
-              multiline
-              value={notes}
-              onChangeText={setNotes}
-            />
-
-            <View style={{ gap: 8 }}>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Tags</Text>
-              <View style={styles.tagInputRow}>
-                <InputField
-                  placeholder="Add tag (e.g. work, trip)"
-                  value={tagDraft}
-                  onChangeText={setTagDraft}
-                  onSubmitEditing={handleAddTag}
-                  returnKeyType="done"
-                  containerStyle={{ flex: 1 }}
-                />
-                <Pressable
-                  onPress={handleAddTag}
-                  style={[styles.addTagBtn, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}
-                >
-                  <Plus size={18} color={colors.textPrimary} />
-                </Pressable>
-              </View>
-              {tags.length > 0 ? (
-                <View style={styles.catGrid}>
-                  {tags.map((t) => (
-                    <Pressable
-                      key={t}
-                      onPress={() => setTags(tags.filter((x) => x !== t))}
-                    >
-                      <Badge label={`#${t} ×`} tone="accent" size="md" />
-                    </Pressable>
-                  ))}
-                </View>
-              ) : null}
-            </View>
-          </Card>
-
           {/* Optional Save as Recurring */}
           {txType !== 'adjustment' ? (
             <Card style={{ gap: SPACING.sm }}>
@@ -1378,26 +1743,33 @@ export default function NewTransactionScreen() {
               {errorMsg}
             </Text>
           ) : null}
+        </KeyboardAwareScrollView>
 
-          <View style={styles.detailedFooterBtns}>
-            <Button
-              title="Save & Add Another"
-              variant="secondary"
-              size="lg"
-              disabled={submitting}
-              onPress={() => handleSave(true)}
-              style={{ flex: 1 }}
-            />
-            <Button
-              title="Save Transaction"
-              variant="primary"
-              size="lg"
-              loading={submitting}
-              onPress={() => handleSave(false)}
-              style={{ flex: 1.3 }}
-            />
-          </View>
-        </ScrollView>
+        {/* Pinned Sticky Action Footer */}
+        <View
+          style={[
+            styles.detailedStickyFooter,
+            { backgroundColor: colors.background, borderTopColor: colors.hairline },
+          ]}
+        >
+          <Button
+            title="Save & Add"
+            variant="secondary"
+            size="md"
+            disabled={submitting}
+            onPress={() => handleSave(true)}
+            style={{ flex: 1 }}
+          />
+          <Button
+            title="Save Transaction"
+            variant="primary"
+            size="md"
+            loading={submitting}
+            onPress={() => handleSave(false)}
+            style={{ flex: 1.4 }}
+          />
+        </View>
+        </View>
       )}
 
       <CategoryPicker visible={categoryPickerOpen} categories={visibleCategories} selectedId={effectiveCategoryId}
@@ -1441,6 +1813,55 @@ export default function NewTransactionScreen() {
                   </Text>
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
                     {info.name}
+                  </Text>
+                </View>
+                {active ? <Check size={18} color={colors.accent} strokeWidth={2.5} /> : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      </BottomSheet>
+
+      {/* Recurring Frequency Animated Popup */}
+      <BottomSheet
+        visible={recurringPickerOpen}
+        onClose={() => setRecurringPickerOpen(false)}
+        title="Repeat Frequency"
+        subtitle="How often should this entry repeat?"
+      >
+        <View style={{ gap: 8 }}>
+          {RECURRENCE_FREQUENCIES.map((freq) => {
+            const active = recurringFreq === freq.value;
+            return (
+              <Pressable
+                key={freq.value}
+                onPress={() => {
+                  haptics.selection();
+                  setRecurringFreq(freq.value);
+                  setSaveAsRecurring(true);
+                  setRecurringPickerOpen(false);
+                }}
+                style={[
+                  styles.pickerRow,
+                  {
+                    backgroundColor: active ? colors.surfaceElevated : colors.surfaceSubtle,
+                    borderColor: active ? colors.textPrimary : colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.cardHeaderInline}>
+                  <Repeat
+                    size={16}
+                    color={active ? colors.textPrimary : colors.textTertiary}
+                    strokeWidth={1.9}
+                  />
+                  <Text
+                    style={[
+                      TYPOGRAPHY.bodyMedium,
+                      { color: colors.textPrimary, fontWeight: active ? '600' : '500' },
+                    ]}
+                  >
+                    {freq.label}
                   </Text>
                 </View>
                 {active ? <Check size={18} color={colors.accent} strokeWidth={2.5} /> : null}
@@ -1502,11 +1923,21 @@ export default function NewTransactionScreen() {
             })}
         </View>
       </BottomSheet>
-    </ScreenContainer>
+        </ScreenContainer>
+      </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  modalRoot: {
+    flex: 1,
+    backgroundColor: 'transparent',
+  },
+  sheetContainer: {
+    flex: 1,
+    overflow: 'hidden',
+  },
   dragHandleArea: { height: 26, alignItems: 'center', justifyContent: 'center' },
   dragHandle: { width: 38, height: 4, borderRadius: 2 },
   flex: {
@@ -1598,28 +2029,118 @@ const styles = StyleSheet.create({
   accountChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    gap: 8,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
     borderRadius: RADII.pill,
     borderWidth: 1,
-    maxWidth: '46%',
+    maxWidth: '47%',
   },
-  quickCatRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: SPACING.md,
-    gap: 8,
+  accountChipCopy: {
+    flexShrink: 1,
   },
-  quickCatChip: {
-    maxWidth: '100%',
+  accountChipLabel: {
+    fontSize: 10,
+    lineHeight: 12,
+    fontWeight: '600',
+    letterSpacing: 0.2,
+  },
+  notePreviewWrap: {
+    alignItems: 'center',
+    paddingHorizontal: SPACING.lg,
+    marginBottom: SPACING.xs,
+  },
+  notePreviewPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingVertical: 5,
     borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    maxWidth: '88%',
+  },
+  quickCatSection: {
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: SPACING.md,
+    marginTop: 2,
+  },
+  quickCatRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  quickCatIconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickNoteAnimatedWrap: {
+    overflow: 'hidden',
+    paddingHorizontal: SPACING.lg,
+  },
+  quickNoteField: {
+    height: 42,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  quickNoteTextInput: {
+    flex: 1,
+    height: '100%',
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
+  },
+  quickRecurringBar: {
+    marginHorizontal: SPACING.md,
+    marginBottom: SPACING.xs,
+    height: 42,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  quickRecurringLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  freqBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  miniSwitchTrack: {
+    width: 32,
+    height: 18,
+    borderRadius: 9,
+    padding: 2,
+    justifyContent: 'center',
+  },
+  miniSwitchThumb: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+  },
+  suggestionPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   quickFooter: {
     flexDirection: 'row',
@@ -1629,8 +2150,35 @@ const styles = StyleSheet.create({
   },
   detailedContent: {
     padding: SPACING.md,
-    paddingBottom: SPACING.xxxl,
-    gap: SPACING.md,
+    paddingBottom: SPACING.xxl,
+    gap: SPACING.sm,
+  },
+  detailSectionEyebrow: {
+    marginTop: SPACING.sm,
+    marginLeft: 4,
+    letterSpacing: 0.8,
+  },
+  detailCategoryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  detailRowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  detailedStickyFooter: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   detailAmountRow: {
     flexDirection: 'row',
@@ -1639,11 +2187,13 @@ const styles = StyleSheet.create({
   },
   detailCurrencyBtn: {
     height: 48,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     borderRadius: RADII.md,
     borderWidth: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 4,
   },
   fxResolvedRow: {
     flexDirection: 'row',

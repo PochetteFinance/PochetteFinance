@@ -124,7 +124,7 @@ export function WalletCard({
       </View>
 
       {!compact && ['credit_card', 'bank', 'debit'].includes(account.type) && (
-        <Svg width={40} height={30} viewBox="0 0 40 30" style={{ marginTop: 16 }}>
+        <Svg width={40} height={30} viewBox="0 0 40 30" style={{ marginTop: 12 }}>
           <Rect width={40} height={30} rx={6} fill="#E7C991" />
           <Path d="M12 0v7q0 3 3 3h10q3 0 3-3V0M12 30v-7q0-3 3-3h10q3 0 3 3v7M0 10h15v10H0M40 10H25v10h15" stroke="#87662D" strokeWidth={0.85} fill="none" />
         </Svg>
@@ -241,16 +241,16 @@ const styles = StyleSheet.create({
   },
   cardStandard: {
     width: 314,
-    minHeight: 198,
+    height: 214,
     padding: SPACING.lg,
   },
   cardCompact: {
     width: 212,
-    minHeight: 126,
+    height: 138,
   },
   cardFullWidth: {
     width: '100%',
-    minHeight: 214,
+    height: 224,
   },
   topRow: {
     flexDirection: 'row',
@@ -287,7 +287,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   bottomSection: {
-    marginTop: SPACING.md,
+    marginTop: 'auto',
     gap: 3,
   },
   name: {

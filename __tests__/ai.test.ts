@@ -411,6 +411,30 @@ describe('AI Financial Assistant & Safe Proxy', () => {
       customEndpoint: 'https://proxy.example.com/ai',
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    const sentBody = JSON.parse(
+      (fetchMock.mock.calls[0][1] as { body: string }).body,
+    ) as {
+      responseStyle?: string;
+      summary?: unknown;
+      ledger?: {
+        accounts?: unknown[];
+        transactions?: { categoryName?: string | null; notes?: unknown }[];
+        budgets?: unknown[];
+        savingsGoals?: unknown[];
+        vehicles?: unknown[];
+        recurringRules?: unknown[];
+      };
+    };
+    expect(sentBody.responseStyle).toBe('brief');
+    expect(sentBody.summary).toBeDefined();
+    expect(sentBody.ledger?.accounts?.length).toBe(1);
+    expect(sentBody.ledger?.transactions?.length).toBe(4);
+    expect(sentBody.ledger?.transactions?.some((t) => t.categoryName === 'Food & Dining')).toBe(true);
+    expect(sentBody.ledger?.transactions?.every((t) => t.notes === undefined)).toBe(true);
+    expect(sentBody.ledger?.budgets?.length).toBe(1);
+    expect(sentBody.ledger?.savingsGoals?.length).toBe(1);
+    expect(sentBody.ledger?.vehicles?.length).toBe(1);
+    expect(sentBody.ledger?.recurringRules?.length).toBe(1);
     expect(cloudRes.source).toBe('cloud_ai');
     expect(cloudRes.content).toBe('You spent $400.00 this month.');
     expect(cloudRes.supportingTransactionIds).toContain('tx_food_jun');

@@ -7,13 +7,13 @@ import {
   Platform,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   type TextInputProps,
   View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text, TextInput } from '@/components/Typography';
 import Animated, {
   useAnimatedStyle,
@@ -63,7 +63,7 @@ export function ScreenContainer({
   const bottomPad = hasTabBar ? dockClearance(insets.bottom) : 32;
 
   const inner = scroll ? (
-    <ScrollView
+    <KeyboardAwareScrollView
       style={styles.flex}
       contentContainerStyle={[
         padded && styles.screenPad,
@@ -84,7 +84,7 @@ export function ScreenContainer({
       }
     >
       {children}
-    </ScrollView>
+    </KeyboardAwareScrollView>
   ) : (
     <View style={[styles.flex, padded && styles.screenPad, contentContainerStyle]}>{children}</View>
   );
@@ -97,7 +97,7 @@ export function ScreenContainer({
       {keyboardAvoiding ? (
         <KeyboardAvoidingView
           style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'web' ? undefined : 'padding'}
         >
           {inner}
         </KeyboardAvoidingView>

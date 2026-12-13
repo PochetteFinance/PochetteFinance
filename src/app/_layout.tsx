@@ -56,8 +56,20 @@ function RootNavigator() {
   const baseTheme = isDark ? DarkTheme : DefaultTheme;
   const navigationTheme = {
     ...baseTheme,
-    colors: { ...baseTheme.colors, background: colors.background, card: colors.surface, text: colors.textPrimary },
+    colors: {
+      ...baseTheme.colors,
+      background: colors.background,
+      card: colors.surface,
+      text: colors.textPrimary,
+      border: colors.border,
+      primary: colors.accent,
+    },
   };
+  const stackContentStyle =
+    Platform.OS === 'web' && !reducedMotion
+      ? [{ backgroundColor: colors.background }, webTransition]
+      : { backgroundColor: colors.background };
+
   return (
     <ThemeProvider value={navigationTheme}>
     <AppLockGate>
@@ -65,12 +77,23 @@ function RootNavigator() {
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: [{ backgroundColor: colors.background }, !reducedMotion && webTransition],
-          animation: reducedMotion ? 'none' : 'slide_from_right',
-          animationDuration: 240,
+          contentStyle: stackContentStyle,
+          navigationBarColor: colors.background,
+          gestureEnabled: true,
+          fullScreenGestureEnabled: true,
+          gestureDirection: 'horizontal',
+          animation: reducedMotion ? 'none' : 'ios_from_right',
+          animationMatchesGesture: true,
+          animationTypeForReplace: 'pop',
         }}
       >
-        <Stack.Screen name="(tabs)" options={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }} />
+        <Stack.Screen
+          name="(tabs)"
+          options={{
+            headerShown: false,
+            contentStyle: { backgroundColor: colors.background },
+          }}
+        />
         <Stack.Screen
           name="onboarding"
           options={{
@@ -82,12 +105,11 @@ function RootNavigator() {
         <Stack.Screen
           name="transaction/new"
           options={{
-            gestureDirection: 'vertical',
-            gestureEnabled: true,
-            presentation: 'card',
-            animation: reducedMotion ? 'none' : 'slide_from_bottom',
-            animationDuration: 300,
+            presentation: 'transparentModal',
+            animation: 'none',
+            gestureEnabled: false,
             headerShown: false,
+            contentStyle: { backgroundColor: 'transparent' },
           }}
         />
         <Stack.Screen
@@ -100,8 +122,10 @@ function RootNavigator() {
           name="assistant"
           options={{
             presentation: 'card',
-            animation: reducedMotion ? 'none' : 'fade_from_bottom',
-            animationDuration: 300,
+            gestureEnabled: true,
+            gestureDirection: 'vertical',
+            animation: reducedMotion ? 'none' : 'slide_from_bottom',
+            animationMatchesGesture: true,
             headerShown: false,
           }}
         />
@@ -110,6 +134,17 @@ function RootNavigator() {
       </Stack>
     </AppLockGate>
     </ThemeProvider>
+  );
+}
+
+function ThemedRootContainer({ ready }: { ready: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.background }]}>
+      <SafeAreaProvider style={[styles.root, { backgroundColor: colors.background }]}>
+        {ready ? <RootNavigator /> : null}
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 
@@ -155,17 +190,13 @@ export default function RootLayout() {
   }, []);
 
   return (
-    <GestureHandlerRootView style={styles.root}>
-      <SafeAreaProvider>
-        <AppThemeProvider
-          appearanceMode={appearanceMode}
-          accentPreset={accentPreset}
-          reducedMotion={Boolean(systemReducedMotion)}
-        >
-          {loaded || fontError ? <RootNavigator /> : null}
-        </AppThemeProvider>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <AppThemeProvider
+      appearanceMode={appearanceMode}
+      accentPreset={accentPreset}
+      reducedMotion={Boolean(systemReducedMotion)}
+    >
+      <ThemedRootContainer ready={Boolean(loaded || fontError)} />
+    </AppThemeProvider>
   );
 }
 

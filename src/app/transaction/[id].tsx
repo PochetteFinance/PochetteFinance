@@ -1,4 +1,4 @@
-import { CategoryPicker } from '@/components/CategoryPicker';
+import { CategorySelectField } from '@/components/CategoryPicker';
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
@@ -69,7 +69,8 @@ export default function TransactionDetailScreen() {
     [transactions, id],
   );
 
-  const [isEditing, setIsEditing] = useState(edit === '1');
+  const openedInEditMode = edit === '1';
+  const [isEditing, setIsEditing] = useState(openedInEditMode);
   const [saving, setSaving] = useState(false);
 
   // Edit form state initialized from tx
@@ -81,7 +82,6 @@ export default function TransactionDetailScreen() {
   const [notes, setNotes] = useState(tx?.notes ?? '');
   const [accountId, setAccountId] = useState(tx?.accountId ?? '');
   const [toAccountId, setToAccountId] = useState(tx?.toAccountId ?? '');
-  const [categoryPickerOpen, setCategoryPickerOpen] = useState(false);
   const [categoryId, setCategoryId] = useState<string | null>(tx?.categoryId ?? null);
   const [dateKey, setDateKey] = useState(() => (tx ? toDateKey(tx.occurredAt) : toDateKey(new Date())));
   const [tagsInput, setTagsInput] = useState(tx?.tags.join(', ') ?? '');
@@ -91,13 +91,6 @@ export default function TransactionDetailScreen() {
     () => accounts.filter((a) => !a.deletedAt && (!a.isArchived || a.id === tx?.accountId)),
     [accounts, tx?.accountId],
   );
-
-  const visibleCategories = useMemo(() => {
-    const kind = txType === 'income' ? 'income' : 'expense';
-    return categories
-      .filter((c) => !c.deletedAt && !c.isArchived && !c.parentId && c.kind === kind)
-      .sort((a, b) => a.sortOrder - b.sortOrder);
-  }, [categories, txType]);
 
   if (!tx) {
     return (
@@ -247,6 +240,14 @@ export default function TransactionDetailScreen() {
     );
   };
 
+  const handleCancelEdit = () => {
+    if (openedInEditMode) {
+      router.back();
+    } else {
+      setIsEditing(false);
+    }
+  };
+
   return (
     <ScreenContainer scroll keyboardAvoiding>
       {/* Top Bar */}
@@ -254,7 +255,7 @@ export default function TransactionDetailScreen() {
         <Pressable
           onPress={() => {
             if (isEditing) {
-              setIsEditing(false);
+              handleCancelEdit();
             } else {
               router.back();
             }
@@ -552,13 +553,12 @@ export default function TransactionDetailScreen() {
 
           {/* Category Picker */}
           {txType === 'expense' || txType === 'income' ? (
-            <Card style={{ gap: SPACING.sm }}>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Category</Text>
-              <Button title={visibleCategories.find(cat => cat.id === categoryId)?.name ?? 'Choose category'}
-                variant="secondary" onPress={() => setCategoryPickerOpen(true)} />
-              <CategoryPicker visible={categoryPickerOpen} categories={visibleCategories} selectedId={categoryId}
-                onClose={() => setCategoryPickerOpen(false)}
-                onSelect={id => { setCategoryId(id); setCategoryPickerOpen(false); }} />
+            <Card>
+              <CategorySelectField
+                kind={txType === 'income' ? 'income' : 'expense'}
+                selectedId={categoryId}
+                onSelect={setCategoryId}
+              />
             </Card>
           ) : null}
 
@@ -572,7 +572,7 @@ export default function TransactionDetailScreen() {
             <Button
               title="Cancel"
               variant="secondary"
-              onPress={() => setIsEditing(false)}
+              onPress={handleCancelEdit}
               style={{ flex: 1 }}
             />
             <Button

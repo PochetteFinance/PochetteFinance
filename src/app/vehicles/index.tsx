@@ -14,37 +14,60 @@ import {
   Calendar,
   Car,
   Fuel,
-  Gauge,
   Pencil,
   Plus,
+  Receipt,
   ShieldCheck,
   Wrench,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import type { Vehicle } from '@/types/domain';
+import type { Vehicle, VehicleExpenseKind } from '@/types/domain';
 import {
-  Badge,
   BottomSheet,
   Button,
+  CalendarDateField,
   Card,
   Divider,
   EmptyState,
+  IconBadge,
   InputField,
-  MetricPill,
-  SegmentedControl,
+  PremiumBar,
+  StackedAllocationBar,
   TransactionRow,
 } from '@/components/ui';
-import {
-  ChartCard,
-  HorizontalBarBreakdown,
-  ScrubLineChart,
-  type HorizontalBarItem,
-} from '@/components/charts';
+import { ChartCard, ScrubLineChart } from '@/components/charts';
 import { computeVehicleAnalytics } from '@/services/analytics/engine';
-import { formatMoney, parseAmountToMinor } from '@/utils/money';
+import { formatMoney, parseAmountToMinor, resolveExchangeRate } from '@/utils/money';
+import { toDateKey } from '@/utils/date';
 import { FEATURED_CURRENCIES } from '@/utils/currencies';
 import { haptics } from '@/utils/haptics';
+import { AppIcon } from '@/utils/icons';
+
+const MAINTENANCE_CATEGORIES: readonly {
+  kind: VehicleExpenseKind;
+  label: string;
+  icon: string;
+  categoryId: string;
+}[] = [
+  { kind: 'oil_change', label: 'Oil Change', icon: 'droplets', categoryId: 'cat_car_maint' },
+  { kind: 'tires', label: 'Tires', icon: 'car', categoryId: 'cat_car_maint' },
+  { kind: 'repair', label: 'Repair', icon: 'wrench', categoryId: 'cat_car_maint' },
+  { kind: 'maintenance', label: 'Routine Service', icon: 'shield-check', categoryId: 'cat_car_maint' },
+  { kind: 'insurance', label: 'Insurance', icon: 'shield', categoryId: 'cat_car_ins' },
+  { kind: 'registration', label: 'Registration', icon: 'file-text', categoryId: 'cat_car_ins' },
+  { kind: 'wash', label: 'Wash & Care', icon: 'bath', categoryId: 'cat_car_maint' },
+  { kind: 'other', label: 'Other', icon: 'tag', categoryId: 'cat_car_maint' },
+];
+
+interface ExpenseBucket {
+  id: string;
+  label: string;
+  amountMinor: number;
+  sharePct: number;
+  icon: string;
+  color: string;
+}
 
 export default function VehiclesScreen() {
   const { colors } = useTheme();
@@ -59,6 +82,16 @@ export default function VehiclesScreen() {
   const addVehicle = useFinanceStore((s) => s.addVehicle);
   const updateVehicle = useFinanceStore((s) => s.updateVehicle);
   const archiveVehicle = useFinanceStore((s) => s.archiveVehicle);
+  const addTransaction = useFinanceStore((s) => s.addTransaction);
+
+  const activeAccounts = useMemo(
+    () => accounts.filter((a) => !a.deletedAt && !a.isArchived),
+    [accounts],
+  );
+  const defaultAccountId =
+    (settings.lastUsedAccountId && activeAccounts.some((a) => a.id === settings.lastUsedAccountId)
+      ? settings.lastUsedAccountId
+      : activeAccounts[0]?.id) ?? '';
 
   const activeVehicles = useMemo(
     () => vehicles.filter((v) => !v.deletedAt && !v.isArchived),
@@ -72,22 +105,117 @@ export default function VehiclesScreen() {
     [activeVehicles, selectedId],
   );
 
-  // Add/Edit Vehicle sheet
+  // Streamlined Add/Edit Vehicle sheet (expense-focused, minimal fields)
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<Vehicle | null>(null);
   const [name, setName] = useState('');
-  const [make, setMake] = useState('');
-  const [model, setModel] = useState('');
-  const [yearInput, setYearInput] = useState('');
-  const [odometerInput, setOdometerInput] = useState('');
-  const [mileageUnit, setMileageUnit] = useState<'km' | 'mi'>('km');
-  const [purchasePriceInput, setPurchasePriceInput] = useState('');
   const [currencyCode, setCurrencyCode] = useState(settings.baseCurrency);
-  const [nextServiceOdo, setNextServiceOdo] = useState('');
   const [nextServiceDate, setNextServiceDate] = useState('');
   const [nextInsuranceDate, setNextInsuranceDate] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Streamlined Log Fuel / Log Maintenance sheets
+  const [logMode, setLogMode] = useState<'fuel' | 'maintenance' | null>(null);
+  const [logAmount, setLogAmount] = useState('');
+  const [logDate, setLogDate] = useState(() => toDateKey(new Date()));
+  const [logAccountId, setLogAccountId] = useState(defaultAccountId);
+  const [fixProblem, setFixProblem] = useState('');
+  const [fixKind, setFixKind] = useState<VehicleExpenseKind>('repair');
+  const [logError, setLogError] = useState<string | null>(null);
+  const [logSaving, setLogSaving] = useState(false);
+
+  const openLogSheet = (mode: 'fuel' | 'maintenance') => {
+    haptics.selection();
+    setLogMode(mode);
+    setLogAmount('');
+    setLogDate(toDateKey(new Date()));
+    setLogAccountId(defaultAccountId);
+    setFixProblem('');
+    setFixKind('repair');
+    setLogError(null);
+  };
+
+  const handleSaveVehicleExpense = async () => {
+    if (!selectedVehicle || !logMode) return;
+    setLogError(null);
+
+    const chosenAccount = activeAccounts.find((a) => a.id === logAccountId) ?? activeAccounts[0];
+    if (!chosenAccount) {
+      setLogError('Create an account first before logging an expense.');
+      return;
+    }
+
+    const currency = chosenAccount.currencyCode;
+    const minor = parseAmountToMinor(logAmount, currency) ?? 0;
+    if (minor <= 0) {
+      haptics.error();
+      setLogError('Enter an amount greater than zero.');
+      return;
+    }
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(logDate.trim())) {
+      setLogError('Date must be in YYYY-MM-DD format.');
+      return;
+    }
+
+    const [y, m, d] = logDate.trim().split('-').map(Number);
+    const now = new Date();
+    const occurredDate = new Date(
+      y || now.getFullYear(),
+      (m || 1) - 1,
+      d || 1,
+      now.getHours(),
+      now.getMinutes(),
+    );
+
+    const isForeign = currency.toUpperCase() !== settings.baseCurrency.toUpperCase();
+    const fxRate = isForeign
+      ? resolveExchangeRate(currency, settings.baseCurrency, exchangeRates)?.rate ?? null
+      : 1;
+
+    const fixMeta = MAINTENANCE_CATEGORIES.find((c) => c.kind === fixKind) ?? MAINTENANCE_CATEGORIES[2];
+    const resolvedCategoryId = logMode === 'fuel' ? 'cat_fuel' : fixMeta.categoryId;
+    const resolvedKind: VehicleExpenseKind = logMode === 'fuel' ? 'fuel' : fixKind;
+    const resolvedMerchant =
+      logMode === 'fuel'
+        ? `Fuel · ${selectedVehicle.name}`
+        : fixProblem.trim() || `${fixMeta.label} · ${selectedVehicle.name}`;
+
+    setLogSaving(true);
+    try {
+      await addTransaction({
+        type: 'expense',
+        amountMinor: minor,
+        adjustmentSign: null,
+        currencyCode: currency,
+        exchangeRate: fxRate,
+        accountId: chosenAccount.id,
+        toAccountId: null,
+        toAmountMinor: null,
+        toCurrencyCode: null,
+        categoryId: resolvedCategoryId,
+        subcategoryId: null,
+        merchant: resolvedMerchant,
+        notes: logMode === 'maintenance' && fixProblem.trim() ? fixProblem.trim() : null,
+        tags: [],
+        occurredAt: occurredDate.toISOString(),
+        vehicleId: selectedVehicle.id,
+        vehicleExpenseKind: resolvedKind,
+        fuelLiters: null,
+        fuelPricePerLiterMinor: null,
+        odometerKm: null,
+        isFullTank: null,
+      });
+      haptics.success();
+      setLogMode(null);
+    } catch (err) {
+      haptics.error();
+      setLogError(err instanceof Error ? err.message : 'Unable to save expense.');
+    } finally {
+      setLogSaving(false);
+    }
+  };
 
   const analytics = useMemo(() => {
     if (!selectedVehicle) return null;
@@ -104,23 +232,23 @@ export default function VehiclesScreen() {
     return transactions
       .filter((t) => !t.deletedAt && t.vehicleId === selectedVehicle.id)
       .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
-      .slice(0, 10);
+      .slice(0, 12);
   }, [selectedVehicle, transactions]);
 
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
-  const breakdownItems = useMemo<HorizontalBarItem[]>(() => {
+  const expenseBuckets = useMemo<ExpenseBucket[]>(() => {
     if (!analytics || analytics.totalSpentMinor <= 0) return [];
     const total = analytics.totalSpentMinor;
-    const raw: HorizontalBarItem[] = [
+    const raw: ExpenseBucket[] = [
       {
         id: 'fuel',
         label: 'Fuel',
         amountMinor: analytics.fuelSpentMinor,
         sharePct: (analytics.fuelSpentMinor / total) * 100,
         icon: 'fuel',
-        color: colors.accent,
+        color: colors.chartSeries[0],
       },
       {
         id: 'maintenance',
@@ -128,7 +256,7 @@ export default function VehiclesScreen() {
         amountMinor: analytics.maintenanceSpentMinor,
         sharePct: (analytics.maintenanceSpentMinor / total) * 100,
         icon: 'wrench',
-        color: colors.chartSecondary,
+        color: colors.chartSeries[2],
       },
       {
         id: 'insurance',
@@ -136,7 +264,7 @@ export default function VehiclesScreen() {
         amountMinor: analytics.insuranceSpentMinor,
         sharePct: (analytics.insuranceSpentMinor / total) * 100,
         icon: 'shield-check',
-        color: colors.transfer,
+        color: colors.chartSeries[4],
       },
       {
         id: 'other',
@@ -144,23 +272,16 @@ export default function VehiclesScreen() {
         amountMinor: analytics.otherSpentMinor,
         sharePct: (analytics.otherSpentMinor / total) * 100,
         icon: 'car',
-        color: colors.chartMuted,
+        color: colors.chartSeries[5],
       },
     ];
-    return raw.filter((item) => item.amountMinor > 0);
-  }, [analytics, colors.accent, colors.chartMuted, colors.chartSecondary, colors.transfer]);
+    return raw.filter((item) => item.amountMinor > 0).sort((a, b) => b.amountMinor - a.amountMinor);
+  }, [analytics, colors.chartSeries]);
 
   const openCreate = () => {
     setEditing(null);
     setName('');
-    setMake('');
-    setModel('');
-    setYearInput('');
-    setOdometerInput('');
-    setMileageUnit('km');
-    setPurchasePriceInput('');
     setCurrencyCode(settings.baseCurrency);
-    setNextServiceOdo('');
     setNextServiceDate('');
     setNextInsuranceDate('');
     setFormError(null);
@@ -170,15 +291,7 @@ export default function VehiclesScreen() {
   const openEdit = (v: Vehicle) => {
     setEditing(v);
     setName(v.name);
-    setMake(v.make);
-    setModel(v.model);
-    setYearInput(v.year ? String(v.year) : '');
-    setOdometerInput(String(v.currentOdometerKm));
-    setMileageUnit(v.mileageUnit);
-    const digits = v.currencyCode === 'LBP' || v.currencyCode === 'JPY' ? 0 : 2;
-    setPurchasePriceInput(v.purchasePriceMinor != null ? String(v.purchasePriceMinor / 10 ** digits) : '');
     setCurrencyCode(v.currencyCode);
-    setNextServiceOdo(v.nextServiceOdometerKm != null ? String(v.nextServiceOdometerKm) : '');
     setNextServiceDate(v.nextServiceDate ?? '');
     setNextInsuranceDate(v.nextInsuranceDate ?? '');
     setFormError(null);
@@ -186,25 +299,13 @@ export default function VehiclesScreen() {
   };
 
   const handleSave = async () => {
-    const cleanMake = make.trim();
-    const cleanModel = model.trim();
-    const cleanName = name.trim() || [yearInput.trim(), cleanMake, cleanModel].filter(Boolean).join(' ');
-    if (!cleanName || !cleanMake || !cleanModel) {
-      setFormError('Please enter make and model.');
+    const cleanName = name.trim();
+    if (!cleanName) {
+      setFormError('Please enter a vehicle name.');
       return;
     }
-
-    const odo = Number.parseFloat(odometerInput.replace(/,/g, '')) || 0;
-    const yearNum = yearInput.trim() ? Number.parseInt(yearInput.trim(), 10) : null;
-    const purchaseMinor = purchasePriceInput.trim()
-      ? parseAmountToMinor(purchasePriceInput, currencyCode)
-      : null;
-    const nextSvcOdoNum = nextServiceOdo.trim()
-      ? Number.parseFloat(nextServiceOdo.replace(/,/g, ''))
-      : null;
-
     if (nextServiceDate.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(nextServiceDate.trim())) {
-      setFormError('Next service date must be YYYY-MM-DD.');
+      setFormError('Service date must be YYYY-MM-DD.');
       return;
     }
     if (nextInsuranceDate.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(nextInsuranceDate.trim())) {
@@ -217,28 +318,21 @@ export default function VehiclesScreen() {
       if (editing) {
         await updateVehicle(editing.id, {
           name: cleanName,
-          make: cleanMake,
-          model: cleanModel,
-          year: Number.isFinite(yearNum) ? yearNum : null,
-          currentOdometerKm: Math.max(0, Math.round(odo)),
-          mileageUnit,
-          purchasePriceMinor: purchaseMinor,
           currencyCode,
-          nextServiceOdometerKm: nextSvcOdoNum != null && Number.isFinite(nextSvcOdoNum) ? Math.round(nextSvcOdoNum) : null,
           nextServiceDate: nextServiceDate.trim() || null,
           nextInsuranceDate: nextInsuranceDate.trim() || null,
         });
       } else {
         const created = await addVehicle({
           name: cleanName,
-          make: cleanMake,
-          model: cleanModel,
-          year: Number.isFinite(yearNum) ? yearNum : null,
-          currentOdometerKm: Math.max(0, Math.round(odo)),
-          mileageUnit,
-          purchasePriceMinor: purchaseMinor,
+          make: cleanName,
+          model: '',
+          year: null,
+          currentOdometerKm: 0,
+          mileageUnit: 'km',
+          purchasePriceMinor: null,
           currencyCode,
-          nextServiceOdometerKm: nextSvcOdoNum != null && Number.isFinite(nextSvcOdoNum) ? Math.round(nextSvcOdoNum) : null,
+          nextServiceOdometerKm: null,
           nextServiceDate: nextServiceDate.trim() || null,
           nextInsuranceDate: nextInsuranceDate.trim() || null,
         });
@@ -253,12 +347,6 @@ export default function VehiclesScreen() {
 
   const base = settings.baseCurrency;
   const masked = settings.hideBalances;
-  const selectedVehicleSubtitle = selectedVehicle
-    ? [selectedVehicle.year, selectedVehicle.make, selectedVehicle.model].filter(Boolean).join(' ')
-    : '';
-  const showVehicleSubtitle =
-    Boolean(selectedVehicleSubtitle) &&
-    selectedVehicleSubtitle.trim().toLowerCase() !== (selectedVehicle?.name.trim().toLowerCase() ?? '');
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
@@ -272,7 +360,7 @@ export default function VehiclesScreen() {
         >
           <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
         </Pressable>
-        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Vehicles</Text>
+        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Vehicle Expenses</Text>
         <Pressable
           onPress={openCreate}
           hitSlop={10}
@@ -289,61 +377,75 @@ export default function VehiclesScreen() {
           <Card>
             <EmptyState
               icon="car"
-              title="Your Garage is Empty"
-              description="Add a car or motorcycle to track fuel consumption, L/100km efficiency, cost per km, maintenance, and insurance renewals."
+              title="No Vehicles Yet"
+              description="Add a vehicle to group and track fuel, maintenance, insurance, and parking expenses in one place."
               actionLabel="Add Vehicle"
               onAction={openCreate}
             />
           </Card>
         ) : (
           <>
-            {/* Garage Selector */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.garageRow}>
-              {activeVehicles.map((v) => {
-                const active = selectedVehicle?.id === v.id;
-                return (
-                  <Pressable
-                    key={v.id}
-                    onPress={() => {
-                      haptics.selection();
-                      setSelectedId(v.id);
-                    }}
-                    style={[
-                      styles.garageChip,
-                      {
-                        backgroundColor: active ? colors.textPrimary : colors.surface,
-                        borderColor: active ? colors.textPrimary : colors.border,
-                      },
-                    ]}
-                  >
-                    <Car size={15} color={active ? colors.textInverse : colors.textSecondary} />
-                    <Text
+            {/* Vehicle Switcher (only shown when tracking multiple vehicles) */}
+            {activeVehicles.length > 1 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.garageRow}
+              >
+                {activeVehicles.map((v) => {
+                  const active = selectedVehicle?.id === v.id;
+                  return (
+                    <Pressable
+                      key={v.id}
+                      onPress={() => {
+                        haptics.selection();
+                        setSelectedId(v.id);
+                      }}
                       style={[
-                        TYPOGRAPHY.callout,
-                        { color: active ? colors.textInverse : colors.textPrimary, fontWeight: '600' },
+                        styles.garageChip,
+                        {
+                          backgroundColor: active ? colors.textPrimary : colors.surface,
+                          borderColor: active ? colors.textPrimary : colors.border,
+                        },
                       ]}
                     >
-                      {v.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+                      <Car size={15} color={active ? colors.textInverse : colors.textSecondary} />
+                      <Text
+                        style={[
+                          TYPOGRAPHY.callout,
+                          { color: active ? colors.textInverse : colors.textPrimary, fontWeight: '600' },
+                        ]}
+                      >
+                        {v.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
 
             {selectedVehicle && analytics ? (
               <>
-                {/* Vehicle Hero Card */}
+                {/* Expense-First Hero Summary */}
                 <Card elevated style={styles.heroCard}>
                   <View style={styles.heroTop}>
-                    <View style={styles.heroTitleCol}>
-                      <Text style={[TYPOGRAPHY.title2, { color: colors.textPrimary }]}>
-                        {selectedVehicle.name}
-                      </Text>
-                      {showVehicleSubtitle ? (
-                        <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                          {selectedVehicleSubtitle}
+                    <View style={styles.heroTitleRow}>
+                      <IconBadge
+                        name="car"
+                        size={38}
+                        iconSize={18}
+                        color={colors.accent}
+                        backgroundColor={colors.accentSoft}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[TYPOGRAPHY.title2, { color: colors.textPrimary }]} numberOfLines={1}>
+                          {selectedVehicle.name}
                         </Text>
-                      ) : null}
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                          {analytics.transactionCount}{' '}
+                          {analytics.transactionCount === 1 ? 'expense logged' : 'expenses logged'}
+                        </Text>
+                      </View>
                     </View>
                     <Pressable
                       onPress={() => openEdit(selectedVehicle)}
@@ -355,184 +457,220 @@ export default function VehiclesScreen() {
                     </Pressable>
                   </View>
 
-                  <View style={styles.odoLine}>
-                    <Gauge size={15} color={colors.accent} />
-                    <Text style={[TYPOGRAPHY.amountMd, { color: colors.textPrimary }]}>
-                      {selectedVehicle.currentOdometerKm.toLocaleString('en-US')} {selectedVehicle.mileageUnit}
+                  <View style={styles.heroAmountBlock}>
+                    <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
+                      THIS YEAR
                     </Text>
-                    <Badge label={`${analytics.transactionCount} logs`} tone="neutral" />
+                    <Text style={[TYPOGRAPHY.display, { color: colors.textPrimary }]}>
+                      {formatMoney(analytics.yearlyTotalMinor, base, { masked })}
+                    </Text>
+                    <View style={styles.heroSubMetrics}>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        Avg {formatMoney(analytics.monthlyAverageMinor, base, { compact: true, masked })}/mo
+                      </Text>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>·</Text>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        All-time {formatMoney(analytics.totalSpentMinor, base, { compact: true, masked })}
+                      </Text>
+                    </View>
                   </View>
 
-                  {/* Quick Log Buttons */}
+                  {/* Quick Log Actions */}
                   <View style={styles.quickLogRow}>
                     <Button
-                      title="Log Fuel"
+                      title="Fuel"
                       size="sm"
                       leftElement={<Fuel size={15} color={colors.onAccent} />}
-                      onPress={() =>
-                        router.push(
-                          `/transaction/new?vehicleId=${selectedVehicle.id}&vehicleExpenseKind=fuel` as never,
-                        )
-                      }
+                      onPress={() => openLogSheet('fuel')}
                       style={styles.flexBtn}
                     />
                     <Button
-                      title="Log Service"
+                      title="Maintenance"
                       variant="secondary"
                       size="sm"
                       leftElement={<Wrench size={15} color={colors.textPrimary} />}
-                      onPress={() =>
-                        router.push(
-                          `/transaction/new?vehicleId=${selectedVehicle.id}&vehicleExpenseKind=maintenance` as never,
-                        )
-                      }
+                      onPress={() => openLogSheet('maintenance')}
                       style={styles.flexBtn}
                     />
+                    <Pressable
+                      onPress={() =>
+                        router.push(`/transaction/new?vehicleId=${selectedVehicle.id}` as never)
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel="Log other vehicle expense"
+                      style={[
+                        styles.otherExpenseBtn,
+                        { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                      ]}
+                    >
+                      <Receipt size={16} color={colors.textSecondary} strokeWidth={1.9} />
+                    </Pressable>
                   </View>
                 </Card>
 
-                {/* Ownership KPIs */}
-                <View style={styles.metricsRow}>
-                  <MetricPill
-                    label="Yearly Cost"
-                    value={formatMoney(analytics.yearlyTotalMinor, base, { compact: true, masked })}
-                    delta={`Total ${formatMoney(analytics.totalSpentMinor, base, { compact: true, masked })}`}
-                  />
-                  <MetricPill
-                    label="Monthly Avg"
-                    value={formatMoney(analytics.monthlyAverageMinor, base, { compact: true, masked })}
-                    tone="accent"
-                  />
-                </View>
-
-                <View style={styles.metricsRow}>
-                  <MetricPill
-                    label="Fuel Efficiency"
-                    value={analytics.litersPer100Km !== null ? `${analytics.litersPer100Km} L/100km` : '—'}
-                    delta={
-                      analytics.litersPer100Km !== null
-                        ? `${analytics.totalLiters} L logged`
-                        : 'Needs 2+ full tanks'
-                    }
-                  />
-                  <MetricPill
-                    label={`Cost / ${selectedVehicle.mileageUnit}`}
-                    value={
-                      analytics.costPerKmMinor !== null
-                        ? formatMoney(analytics.costPerKmMinor, base, { masked })
-                        : '—'
-                    }
-                    delta={
-                      analytics.averageFuelPricePerLiterMinor !== null
-                        ? `Avg ${formatMoney(analytics.averageFuelPricePerLiterMinor, base, { masked })}/L`
-                        : 'Log odometer spans'
-                    }
-                  />
-                </View>
-
-                {/* Maintenance & Insurance Reminders */}
-                {(selectedVehicle.nextServiceOdometerKm ||
-                  selectedVehicle.nextServiceDate ||
-                  selectedVehicle.nextInsuranceDate) && (
-                  <Card style={styles.remindersCard}>
-                    <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
-                      Service & Insurance Reminders
-                    </Text>
-                    {selectedVehicle.nextServiceOdometerKm || selectedVehicle.nextServiceDate ? (
-                      <View style={styles.reminderRow}>
-                        <Wrench size={16} color={colors.accent} />
-                        <View style={styles.reminderCopy}>
-                          <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>
-                            Next Scheduled Service
-                          </Text>
-                          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
-                            {[
-                              selectedVehicle.nextServiceDate ? `Date: ${selectedVehicle.nextServiceDate}` : null,
-                              selectedVehicle.nextServiceOdometerKm
-                                ? `Odometer: ${selectedVehicle.nextServiceOdometerKm.toLocaleString('en-US')} ${selectedVehicle.mileageUnit}`
-                                : null,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </Text>
-                        </View>
-                        {selectedVehicle.nextServiceOdometerKm &&
-                        selectedVehicle.currentOdometerKm >= selectedVehicle.nextServiceOdometerKm - 500 ? (
-                          <Badge label="Due Soon" tone="warning" />
-                        ) : null}
-                      </View>
-                    ) : null}
-
-                    {selectedVehicle.nextInsuranceDate ? (
-                      <View style={styles.reminderRow}>
-                        <ShieldCheck size={16} color={colors.transfer} />
-                        <View style={styles.reminderCopy}>
-                          <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>
-                            Insurance Renewal
-                          </Text>
-                          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                            Renewal date: {selectedVehicle.nextInsuranceDate}
-                          </Text>
-                        </View>
-                        <Calendar size={15} color={colors.textTertiary} />
-                      </View>
-                    ) : null}
-                  </Card>
-                )}
-
-                {/* Cost Breakdown */}
-                <ChartCard
-                  title="Ownership Breakdown"
-                  subtitle="Fuel, maintenance, insurance & other vehicle costs"
-                  isEmpty={breakdownItems.length === 0}
-                  emptyTitle="No vehicle expenses yet"
-                  emptyMessage="Tap Log Fuel or Log Service above to record your first entry."
-                  emptyIcon="car"
-                >
-                  <HorizontalBarBreakdown
-                    items={breakdownItems}
-                    currencyCode={base}
-                    hideBalances={masked}
-                  />
-                </ChartCard>
-
-                {/* Fuel Spending Trend */}
-                <ChartCard
-                  title="Monthly Fuel Spend Trend"
-                  subtitle="Drag to inspect fuel cost over time"
-                  isEmpty={analytics.fuelTrend.length === 0}
-                  emptyTitle="No fuel logs yet"
-                  emptyMessage="Record fuel fill-ups to visualize monthly fuel cost trends."
-                  emptyIcon="fuel"
-                >
-                  <ScrubLineChart
-                    data={analytics.fuelTrend}
-                    currencyCode={base}
-                    hideBalances={masked}
-                    lineColor={colors.accent}
-                  />
-                </ChartCard>
-
-                {/* Recent Vehicle Transactions */}
-                {vehicleTransactions.length > 0 ? (
-                  <View style={styles.recentWrap}>
-                    <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary, marginLeft: 4 }]}>
-                      Recent Vehicle Logs
-                    </Text>
-                    <Card padding="none">
-                      {vehicleTransactions.map((tx, idx) => (
-                        <React.Fragment key={tx.id}>
-                          <TransactionRow
-                            transaction={tx}
-                            category={tx.categoryId ? categoryMap.get(tx.categoryId) : null}
-                            account={accountMap.get(tx.accountId)}
-                            toAccount={tx.toAccountId ? accountMap.get(tx.toAccountId) : null}
-                            baseCurrency={base}
-                            masked={masked}
-                            onPress={() => router.push(`/transaction/${tx.id}` as never)}
+                {/* Expense Breakdown (Fuel, Maintenance, Insurance, Other) */}
+                <View style={styles.sectionWrap}>
+                  <Text style={[TYPOGRAPHY.eyebrow, styles.sectionEyebrow, { color: colors.textTertiary }]}>
+                    EXPENSE BREAKDOWN
+                  </Text>
+                  {expenseBuckets.length === 0 ? (
+                    <Card>
+                      <EmptyState
+                        icon="fuel"
+                        title="No expenses yet"
+                        description="Tap Fuel or Maintenance above to log your first vehicle expense."
+                        style={{ paddingVertical: SPACING.md }}
+                      />
+                    </Card>
+                  ) : (
+                    <Card style={{ gap: 14 }}>
+                      <StackedAllocationBar
+                        height={8}
+                        segments={expenseBuckets.map((b) => ({
+                          key: b.id,
+                          sharePct: b.sharePct,
+                          color: b.color,
+                        }))}
+                      />
+                      {expenseBuckets.map((item) => (
+                        <View key={item.id} style={{ gap: 7 }}>
+                          <View style={styles.bucketRowTop}>
+                            <View style={styles.bucketTitleGroup}>
+                              <IconBadge
+                                name={item.icon}
+                                size={28}
+                                iconSize={14}
+                                color={item.color}
+                                backgroundColor={`${item.color}1A`}
+                              />
+                              <Text
+                                style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flexShrink: 1 }]}
+                                numberOfLines={1}
+                              >
+                                {item.label}
+                              </Text>
+                            </View>
+                            <View style={styles.bucketAmountGroup}>
+                              <Text style={[TYPOGRAPHY.amountSm, { color: colors.textPrimary }]}>
+                                {formatMoney(item.amountMinor, base, { masked })}
+                              </Text>
+                              <Text
+                                style={[
+                                  TYPOGRAPHY.caption,
+                                  {
+                                    color: colors.textTertiary,
+                                    fontVariant: ['tabular-nums'],
+                                    minWidth: 30,
+                                    textAlign: 'right',
+                                  },
+                                ]}
+                              >
+                                {Math.round(item.sharePct)}%
+                              </Text>
+                            </View>
+                          </View>
+                          <PremiumBar
+                            progress={item.sharePct}
+                            height={6}
+                            tone="custom"
+                            color={item.color}
+                            minFillPct={4}
                           />
-                          {idx < vehicleTransactions.length - 1 && <Divider inset={64} />}
-                        </React.Fragment>
+                        </View>
+                      ))}
+                    </Card>
+                  )}
+                </View>
+
+                {/* Monthly Fuel Spend Trend (only shown when fuel data exists) */}
+                {analytics.fuelTrend.length > 0 ? (
+                  <ChartCard
+                    title="Monthly Fuel Spend"
+                    subtitle="Drag to inspect monthly fuel cost"
+                    isEmpty={false}
+                  >
+                    <ScrubLineChart
+                      data={analytics.fuelTrend}
+                      currencyCode={base}
+                      hideBalances={masked}
+                      lineColor={colors.accent}
+                    />
+                  </ChartCard>
+                ) : null}
+
+                {/* Optional Renewal & Service Dates (only shown if configured) */}
+                {(selectedVehicle.nextServiceDate || selectedVehicle.nextInsuranceDate) ? (
+                  <View style={styles.sectionWrap}>
+                    <Text style={[TYPOGRAPHY.eyebrow, styles.sectionEyebrow, { color: colors.textTertiary }]}>
+                      UPCOMING DATES
+                    </Text>
+                    <Card style={{ gap: SPACING.sm }}>
+                      {selectedVehicle.nextServiceDate ? (
+                        <View style={styles.reminderRow}>
+                          <IconBadge
+                            name="wrench"
+                            size={32}
+                            iconSize={15}
+                            color={colors.accent}
+                            backgroundColor={colors.accentSoft}
+                          />
+                          <View style={styles.reminderCopy}>
+                            <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>
+                              Next Service
+                            </Text>
+                            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                              {selectedVehicle.nextServiceDate}
+                            </Text>
+                          </View>
+                          <Calendar size={15} color={colors.textTertiary} />
+                        </View>
+                      ) : null}
+                      {selectedVehicle.nextServiceDate && selectedVehicle.nextInsuranceDate ? (
+                        <Divider inset={44} />
+                      ) : null}
+                      {selectedVehicle.nextInsuranceDate ? (
+                        <View style={styles.reminderRow}>
+                          <IconBadge
+                            name="shield-check"
+                            size={32}
+                            iconSize={15}
+                            color={colors.transfer}
+                            backgroundColor={colors.transferSoft}
+                          />
+                          <View style={styles.reminderCopy}>
+                            <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>
+                              Insurance Renewal
+                            </Text>
+                            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                              {selectedVehicle.nextInsuranceDate}
+                            </Text>
+                          </View>
+                          <ShieldCheck size={15} color={colors.textTertiary} />
+                        </View>
+                      ) : null}
+                    </Card>
+                  </View>
+                ) : null}
+
+                {/* Recent Vehicle Expenses */}
+                {vehicleTransactions.length > 0 ? (
+                  <View style={styles.sectionWrap}>
+                    <Text style={[TYPOGRAPHY.eyebrow, styles.sectionEyebrow, { color: colors.textTertiary }]}>
+                      RECENT EXPENSES
+                    </Text>
+                    <Card padding="none" style={{ overflow: 'hidden' }}>
+                      {vehicleTransactions.map((tx, idx) => (
+                        <TransactionRow
+                          key={tx.id}
+                          transaction={tx}
+                          category={tx.categoryId ? categoryMap.get(tx.categoryId) : null}
+                          account={accountMap.get(tx.accountId)}
+                          toAccount={tx.toAccountId ? accountMap.get(tx.toAccountId) : null}
+                          baseCurrency={base}
+                          masked={masked}
+                          showDivider={idx < vehicleTransactions.length - 1}
+                          onPress={() => router.push(`/transaction/${tx.id}` as never)}
+                        />
                       ))}
                     </Card>
                   </View>
@@ -543,15 +681,168 @@ export default function VehiclesScreen() {
         )}
       </ScrollView>
 
-      {/* Add / Edit Vehicle BottomSheet */}
+      {/* Streamlined Log Fuel / Log Maintenance Sheet */}
+      <BottomSheet
+        visible={logMode !== null}
+        onClose={() => setLogMode(null)}
+        maxHeightPct={0.94}
+        title={logMode === 'fuel' ? 'Log Fuel' : 'Log Maintenance'}
+        subtitle={
+          logMode === 'fuel'
+            ? `${selectedVehicle?.name ?? 'Vehicle'} · Quick fuel entry`
+            : `${selectedVehicle?.name ?? 'Vehicle'} · Service & repair`
+        }
+        footer={
+          <Button
+            title={logMode === 'fuel' ? 'Save Fuel Expense' : 'Save Maintenance'}
+            onPress={handleSaveVehicleExpense}
+            loading={logSaving}
+            fullWidth
+          />
+        }
+      >
+        <View style={styles.logSheetFields}>
+          {/* Amount */}
+          <InputField
+            label={`Amount (${(activeAccounts.find((a) => a.id === logAccountId) ?? activeAccounts[0])?.currencyCode ?? base})`}
+            value={logAmount}
+            onChangeText={(t) => {
+              setLogAmount(t);
+              setLogError(null);
+            }}
+            keyboardType="decimal-pad"
+            placeholder="0.00"
+            style={[TYPOGRAPHY.amountLg, { fontSize: 22 }]}
+          />
+
+          {/* Interactive Calendar Date Picker (defaults to Today) */}
+          <CalendarDateField
+            label="Date"
+            value={logDate}
+            onChange={(nextKey) => {
+              setLogDate(nextKey);
+              setLogError(null);
+            }}
+          />
+
+          {/* Maintenance-only structured fields */}
+          {logMode === 'maintenance' ? (
+            <>
+              <InputField
+                label="What was fixed?"
+                value={fixProblem}
+                onChangeText={setFixProblem}
+                placeholder="e.g. Replaced brake pads, front tire"
+              />
+
+              <View style={{ gap: 6 }}>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                  Fix Category
+                </Text>
+                <View style={styles.fixGrid}>
+                  {MAINTENANCE_CATEGORIES.map((item) => {
+                    const active = fixKind === item.kind;
+                    return (
+                      <Pressable
+                        key={item.kind}
+                        onPress={() => {
+                          haptics.selection();
+                          setFixKind(item.kind);
+                        }}
+                        style={[
+                          styles.fixTile,
+                          {
+                            backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
+                            borderColor: active ? colors.accent : colors.border,
+                          },
+                        ]}
+                      >
+                        <AppIcon
+                          name={item.icon}
+                          size={14}
+                          color={active ? colors.accent : colors.textSecondary}
+                        />
+                        <Text
+                          style={[
+                            TYPOGRAPHY.caption,
+                            {
+                              color: active ? colors.accent : colors.textPrimary,
+                              fontWeight: active ? '600' : '500',
+                              flexShrink: 1,
+                            },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {item.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            </>
+          ) : null}
+
+          {/* Pay from Account */}
+          {activeAccounts.length > 0 ? (
+            <View style={{ gap: 6 }}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                Pay from
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                {activeAccounts.map((acc) => {
+                  const active = acc.id === logAccountId;
+                  return (
+                    <Pressable
+                      key={acc.id}
+                      onPress={() => {
+                        haptics.selection();
+                        setLogAccountId(acc.id);
+                      }}
+                      style={[
+                        styles.accountLogChip,
+                        {
+                          backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
+                          borderColor: active ? colors.accent : colors.border,
+                        },
+                      ]}
+                    >
+                      <AppIcon
+                        name={acc.icon}
+                        size={14}
+                        color={active ? colors.accent : colors.textSecondary}
+                      />
+                      <Text
+                        style={[
+                          TYPOGRAPHY.caption,
+                          { color: active ? colors.accent : colors.textPrimary, fontWeight: active ? '600' : '500' },
+                        ]}
+                      >
+                        {acc.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
+
+          {logError ? (
+            <Text style={[TYPOGRAPHY.caption, { color: colors.expense }]}>{logError}</Text>
+          ) : null}
+        </View>
+      </BottomSheet>
+
+      {/* Streamlined Add / Edit Vehicle Sheet */}
       <BottomSheet
         visible={sheetOpen}
         onClose={() => setSheetOpen(false)}
         title={editing ? 'Edit Vehicle' : 'Add Vehicle'}
+        subtitle="Track fuel, maintenance, and insurance costs"
         footer={
           <View style={styles.footerStack}>
             <Button
-              title={editing ? 'Save Vehicle' : 'Add to Garage'}
+              title={editing ? 'Save Changes' : 'Add Vehicle'}
               onPress={handleSave}
               loading={saving}
               fullWidth
@@ -575,82 +866,30 @@ export default function VehiclesScreen() {
       >
         <View style={styles.sheetFields}>
           <InputField
-            label="Nickname (Optional)"
+            label="Vehicle Name"
             value={name}
-            onChangeText={setName}
-            placeholder="e.g. Daily Civic"
-          />
-          <View style={styles.twoCol}>
-            <InputField
-              label="Make"
-              value={make}
-              onChangeText={(t) => {
-                setMake(t);
-                setFormError(null);
-              }}
-              placeholder="Honda"
-              containerStyle={styles.flexField}
-            />
-            <InputField
-              label="Model"
-              value={model}
-              onChangeText={(t) => {
-                setModel(t);
-                setFormError(null);
-              }}
-              placeholder="Civic"
-              containerStyle={styles.flexField}
-            />
-          </View>
-          <View style={styles.twoCol}>
-            <InputField
-              label="Year"
-              value={yearInput}
-              onChangeText={(t) => setYearInput(t.replace(/\D/g, '').slice(0, 4))}
-              keyboardType="number-pad"
-              placeholder="2022"
-              containerStyle={styles.flexField}
-            />
-            <InputField
-              label={`Odometer (${mileageUnit})`}
-              value={odometerInput}
-              onChangeText={(t) => setOdometerInput(t.replace(/[^\d.]/g, ''))}
-              keyboardType="decimal-pad"
-              placeholder="48500"
-              containerStyle={styles.flexField}
-            />
-          </View>
-
-          <View>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>Distance Unit</Text>
-            <SegmentedControl
-              options={[
-                { value: 'km', label: 'Kilometers (km)' },
-                { value: 'mi', label: 'Miles (mi)' },
-              ]}
-              value={mileageUnit}
-              onChange={setMileageUnit}
-              size="sm"
-            />
-          </View>
-
-          <InputField
-            label={`Purchase Price (Optional, ${currencyCode})`}
-            value={purchasePriceInput}
-            onChangeText={setPurchasePriceInput}
-            keyboardType="decimal-pad"
-            placeholder="24000"
+            onChangeText={(t) => {
+              setName(t);
+              setFormError(null);
+            }}
+            placeholder="e.g. Honda Civic, Daily Car"
+            error={formError}
           />
 
           <View>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>Currency</Text>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>
+              Currency
+            </Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
               {FEATURED_CURRENCIES.map((code) => {
                 const selected = currencyCode === code;
                 return (
                   <Pressable
                     key={code}
-                    onPress={() => setCurrencyCode(code)}
+                    onPress={() => {
+                      haptics.selection();
+                      setCurrencyCode(code);
+                    }}
                     style={[
                       styles.chip,
                       {
@@ -668,32 +907,22 @@ export default function VehiclesScreen() {
             </ScrollView>
           </View>
 
-          <InputField
-            label={`Next Service Odometer (${mileageUnit}, Optional)`}
-            value={nextServiceOdo}
-            onChangeText={(t) => setNextServiceOdo(t.replace(/[^\d]/g, ''))}
-            keyboardType="number-pad"
-            placeholder="55000"
-          />
           <View style={styles.twoCol}>
             <InputField
-              label="Next Service Date"
+              label="Next Service (Optional)"
               value={nextServiceDate}
               onChangeText={setNextServiceDate}
               placeholder="YYYY-MM-DD"
               containerStyle={styles.flexField}
             />
             <InputField
-              label="Insurance Renewal"
+              label="Insurance (Optional)"
               value={nextInsuranceDate}
               onChangeText={setNextInsuranceDate}
               placeholder="YYYY-MM-DD"
               containerStyle={styles.flexField}
             />
           </View>
-          {formError ? (
-            <Text style={[TYPOGRAPHY.caption, { color: colors.expense }]}>{formError}</Text>
-          ) : null}
         </View>
       </BottomSheet>
     </SafeAreaView>
@@ -732,13 +961,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 9,
     borderRadius: RADII.pill,
     borderWidth: 1,
   },
-  heroCard: { gap: SPACING.sm },
-  heroTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
-  heroTitleCol: { flex: 1, gap: 2 },
+  heroCard: { gap: SPACING.md },
+  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  heroTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
   editBtn: {
     width: 34,
     height: 34,
@@ -746,14 +975,47 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  odoLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  quickLogRow: { flexDirection: 'row', gap: SPACING.xs, marginTop: 4 },
+  heroAmountBlock: {
+    gap: 3,
+  },
+  heroSubMetrics: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+  },
+  quickLogRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs },
   flexBtn: { flex: 1 },
-  metricsRow: { flexDirection: 'row', gap: SPACING.xs },
-  remindersCard: { gap: SPACING.sm },
+  otherExpenseBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionWrap: { gap: SPACING.xs },
+  sectionEyebrow: { marginLeft: 4, letterSpacing: 0.8 },
+  bucketRowTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  bucketTitleGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  bucketAmountGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   reminderRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   reminderCopy: { flex: 1, gap: 2 },
-  recentWrap: { gap: SPACING.xs },
   footerStack: { gap: SPACING.xs },
   sheetFields: { gap: SPACING.md, paddingBottom: SPACING.sm },
   twoCol: { flexDirection: 'row', gap: SPACING.xs },
@@ -762,6 +1024,32 @@ const styles = StyleSheet.create({
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 8,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+  },
+  logSheetFields: { gap: 11, paddingBottom: 4 },
+  fixGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  fixTile: {
+    width: '48.5%',
+    flexGrow: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+  },
+  accountLogChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     borderRadius: RADII.pill,
     borderWidth: 1,
   },

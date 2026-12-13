@@ -1,9 +1,14 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import type { DatePeriodPreset } from '@/types/domain';
-import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
+import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { SegmentedControl } from './Primitives';
 
@@ -37,23 +42,89 @@ export function PeriodSelector({
   variant = 'segmented',
   style,
 }: PeriodSelectorProps) {
-  const { colors } = useTheme();
+  const { colors, reducedMotion } = useTheme();
   const canGoForward = allowFuture || offset < 0;
+  const activeIdx = Math.max(0, PERIOD_OPTIONS.findIndex((o) => o.value === preset));
+  const trackWidth = useSharedValue(0);
+  const pillIndex = useSharedValue(activeIdx);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      pillIndex.set(activeIdx);
+    } else {
+      pillIndex.set(withSpring(activeIdx, MOTION.springSnappy));
+    }
+  }, [activeIdx, pillIndex, reducedMotion]);
+
+  const slidingPillStyle = useAnimatedStyle(() => {
+    const slotW = trackWidth.value / PERIOD_OPTIONS.length;
+    if (slotW <= 0) return { opacity: 0, width: 0 };
+    return {
+      opacity: 1,
+      width: Math.max(0, slotW - 10),
+      transform: [{ translateX: pillIndex.value * slotW + 5 }],
+    };
+  });
 
   return (
     <View style={[styles.container, style]}>
       {variant === 'plain' ? (
-        <View style={[styles.periodOptions, { borderBottomColor: colors.border }]}>
-          {PERIOD_OPTIONS.map(option => (
-            <Pressable key={option.value} accessibilityRole="tab"
-              accessibilityState={{ selected: preset === option.value }}
-              onPress={() => { haptics.selection(); onPresetChange(option.value); onOffsetChange(0); }}
-              style={styles.periodOption}>
-              <Text style={[TYPOGRAPHY.callout, { color: preset === option.value ? colors.accent : colors.textSecondary }]}>
-                {option.label}
-              </Text>
-            </Pressable>
-          ))}
+        <View
+          style={styles.periodOptions}
+          onLayout={(e) => trackWidth.set(e.nativeEvent.layout.width)}
+        >
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.slidingPill,
+              {
+                backgroundColor: colors.surfaceSubtle,
+                borderColor: colors.borderStrong,
+              },
+              slidingPillStyle,
+            ]}
+          />
+          {PERIOD_OPTIONS.map((option, idx) => {
+            const active = preset === option.value;
+            return (
+              <React.Fragment key={option.value}>
+                <Pressable
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => {
+                    haptics.selection();
+                    onPresetChange(option.value);
+                    onOffsetChange(0);
+                  }}
+                  style={styles.periodOption}
+                >
+                  <Text
+                    style={[
+                      TYPOGRAPHY.callout,
+                      {
+                        color: active ? colors.textPrimary : colors.textTertiary,
+                        fontWeight: active ? '700' : '500',
+                      },
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                </Pressable>
+                {idx < PERIOD_OPTIONS.length - 1 ? (
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.periodDivider,
+                      {
+                        backgroundColor: colors.borderStrong,
+                        opacity: active || activeIdx === idx + 1 ? 0.25 : 0.9,
+                      },
+                    ]}
+                  />
+                ) : null}
+              </React.Fragment>
+            );
+          })}
         </View>
       ) : <SegmentedControl
         options={PERIOD_OPTIONS}
@@ -128,8 +199,30 @@ export function PeriodSelector({
 }
 
 const styles = StyleSheet.create({
-  periodOptions: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth },
-  periodOption: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44 },
+  periodOptions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    position: 'relative',
+  },
+  slidingPill: {
+    position: 'absolute',
+    top: 3,
+    bottom: 3,
+    left: 0,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  periodOption: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 40,
+  },
+  periodDivider: {
+    width: 1.5,
+    height: 16,
+    borderRadius: 1,
+  },
   container: {
     gap: 10,
   },

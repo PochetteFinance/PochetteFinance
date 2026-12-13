@@ -17,7 +17,21 @@ import {
   Home,
   Plane,
   Gift,
-  Sparkles,
+  Bath,
+  Scissors,
+  Shirt,
+  BookOpen,
+  Music,
+  Tv,
+  Wifi,
+  PawPrint,
+  Receipt,
+  Bus,
+  Stethoscope,
+  Heart,
+  Bike,
+  Package,
+  Percent,
   Briefcase,
   Laptop,
   Award,
@@ -47,28 +61,42 @@ export const ICON_REGISTRY: Record<string, React.ComponentType<LucideProps>> = {
   utensils: Utensils,
   coffee: Coffee,
   'shopping-cart': ShoppingCart,
+  'shopping-bag': ShoppingBag,
+  shirt: Shirt,
   fuel: Fuel,
   wrench: Wrench,
   'shield-check': ShieldCheck,
   car: Car,
+  bus: Bus,
+  bike: Bike,
   parking: SquareParking,
-  'shopping-bag': ShoppingBag,
   repeat: Repeat,
+  receipt: Receipt,
+  wifi: Wifi,
+  tv: Tv,
   film: Film,
+  music: Music,
+  'book-open': BookOpen,
   'graduation-cap': GraduationCap,
   'heart-pulse': HeartPulse,
+  stethoscope: Stethoscope,
   dumbbell: Dumbbell,
+  bath: Bath,
+  scissors: Scissors,
+  heart: Heart,
+  'paw-print': PawPrint,
   zap: Zap,
   home: Home,
   plane: Plane,
   gift: Gift,
-  sparkles: Sparkles,
+  package: Package,
   briefcase: Briefcase,
   laptop: Laptop,
   award: Award,
   coins: Coins,
   dollar: CircleDollarSign,
   banknote: Banknote,
+  percent: Percent,
   wallet: Wallet,
   landmark: Landmark,
   'credit-card': CreditCard,
@@ -84,15 +112,17 @@ export const ICON_REGISTRY: Record<string, React.ComponentType<LucideProps>> = {
   droplets: Droplets,
   gauge: Gauge,
   'file-text': FileText,
+  // Legacy fallback for previously seeded Personal Care rows (avoids AI-sparkles cliché)
+  sparkles: Bath,
 };
 
-export const SELECTABLE_ICON_NAMES = Object.keys(ICON_REGISTRY);
+export const SELECTABLE_ICON_NAMES = Object.keys(ICON_REGISTRY).filter((k) => k !== 'sparkles');
 
 interface AppIconProps extends LucideProps {
   name: string;
 }
 
-export function AppIcon({ name, size = 18, strokeWidth = 1.9, ...rest }: AppIconProps) {
+export function AppIcon({ name, size = 18, strokeWidth = 1.75, ...rest }: AppIconProps) {
   const Component = ICON_REGISTRY[name] ?? Tag;
   return <Component size={size} strokeWidth={strokeWidth} {...rest} />;
 }

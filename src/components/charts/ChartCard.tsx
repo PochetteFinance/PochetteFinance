@@ -5,6 +5,7 @@ import { RADII, SPACING, TYPOGRAPHY, getElevation, useTheme } from '@/theme';
 import { AppIcon } from '@/utils/icons';
 
 export interface ChartCardProps {
+  eyebrow?: string;
   title: string;
   subtitle?: string;
   headerRight?: React.ReactNode;
@@ -18,6 +19,7 @@ export interface ChartCardProps {
 }
 
 export function ChartCard({
+  eyebrow,
   title,
   subtitle,
   headerRight,
@@ -45,14 +47,19 @@ export function ChartCard({
         style,
       ]}
     >
-      <View style={styles.header}>
+      <View style={[styles.header, !isEmpty && { borderBottomColor: colors.hairline, borderBottomWidth: StyleSheet.hairlineWidth, paddingBottom: SPACING.sm }]}>
         <View style={styles.headerText}>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]} numberOfLines={1}>
+          {eyebrow ? (
+            <Text style={[TYPOGRAPHY.eyebrow, styles.eyebrow, { color: colors.textTertiary }]}>
+              {eyebrow}
+            </Text>
+          ) : null}
+          <Text style={[TYPOGRAPHY.title2, { color: colors.textPrimary, fontWeight: '700' }]} numberOfLines={1}>
             {title}
           </Text>
           {subtitle ? (
             <Text
-              style={[TYPOGRAPHY.caption, styles.subtitle, { color: colors.textSecondary }]}
+              style={[TYPOGRAPHY.caption, styles.subtitle, { color: colors.textTertiary }]}
               numberOfLines={2}
             >
               {subtitle}
@@ -102,8 +109,12 @@ const styles = StyleSheet.create({
   headerText: {
     flex: 1,
   },
+  eyebrow: {
+    letterSpacing: 0.8,
+    marginBottom: 3,
+  },
   subtitle: {
-    marginTop: 2,
+    marginTop: 3,
   },
   headerRight: {
     flexShrink: 0,

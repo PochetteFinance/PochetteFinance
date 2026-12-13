@@ -218,7 +218,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
   const isFaceId = biometricCap.label.toLowerCase().includes('face');
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
       {children}
       {isLocked && (
         <View

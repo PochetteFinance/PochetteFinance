@@ -38,7 +38,7 @@ import { formatFullDate } from '@/utils/date';
 import { FEATURED_CURRENCIES } from '@/utils/currencies';
 import { haptics } from '@/utils/haptics';
 
-const GOAL_ICONS = ['target', 'piggy-bank', 'plane', 'car', 'home', 'graduation-cap', 'shield', 'sparkles'] as const;
+const GOAL_ICONS = ['target', 'piggy-bank', 'plane', 'car', 'home', 'graduation-cap', 'shield', 'award'] as const;
 
 export default function SavingsGoalsScreen() {
   const { colors } = useTheme();

@@ -1,22 +1,27 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardAwareScrollView, useKeyboardHeight } from '@/components/KeyboardAwareScrollView';
 import { Text } from '@/components/Typography';
 import Animated, {
+  Easing,
+  LinearTransition,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
 import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY } from '@/theme';
@@ -47,23 +52,106 @@ export function BottomSheet({
 }: BottomSheetProps) {
   const { colors, reducedMotion } = useTheme();
   const insets = useSafeAreaInsets();
-  const translateY = useSharedValue(320);
+  const { height: windowHeight } = useWindowDimensions();
+  const keyboardHeight = useKeyboardHeight();
+  const dismissDistance = Math.max(420, Math.round(windowHeight * maxHeightPct));
+
+  const [mounted, setMounted] = useState(visible);
+  const translateY = useSharedValue(dismissDistance);
   const scrimOpacity = useSharedValue(0);
+  const sheetHeightSV = useSharedValue(Math.min(dismissDistance, 560));
+  const isSwipeDismissing = useSharedValue(false);
+
+  if (visible && !mounted) {
+    setMounted(true);
+  } else if (!visible && mounted && reducedMotion) {
+    setMounted(false);
+  }
+
+  const finishUnmount = useCallback(() => {
+    setMounted(false);
+  }, []);
 
   useEffect(() => {
     if (visible) {
+      isSwipeDismissing.set(false);
       if (reducedMotion) {
-        translateY.value = 0;
-        scrimOpacity.value = 1;
+        translateY.set(0);
+        scrimOpacity.set(1);
       } else {
-        scrimOpacity.value = withTiming(1, { duration: 180 });
-        translateY.value = withSpring(0, MOTION.springGentle);
+        const startY = Math.max(260, sheetHeightSV.value + 24);
+        translateY.set(startY);
+        scrimOpacity.set(withTiming(1, { duration: 190, easing: Easing.out(Easing.quad) }));
+        translateY.set(withSpring(0, MOTION.springGentle));
       }
-    } else {
-      translateY.value = 320;
-      scrimOpacity.value = 0;
+    } else if (mounted) {
+      if (isSwipeDismissing.value) {
+        // Exit animation already running seamlessly on the UI thread from dismissPan
+        return;
+      }
+      if (reducedMotion) {
+        translateY.set(dismissDistance);
+        scrimOpacity.set(0);
+      } else {
+        const exitY = Math.max(260, sheetHeightSV.value + 32);
+        scrimOpacity.set(withTiming(0, { duration: 165, easing: Easing.out(Easing.quad) }));
+        translateY.set(
+          withTiming(
+            exitY,
+            { duration: 185, easing: Easing.out(Easing.cubic) },
+            (finished) => {
+              if (finished) scheduleOnRN(finishUnmount);
+            },
+          ),
+        );
+      }
     }
-  }, [visible, reducedMotion, translateY, scrimOpacity]);
+  }, [visible, mounted, reducedMotion, dismissDistance, translateY, scrimOpacity, sheetHeightSV, isSwipeDismissing, finishUnmount]);
+
+  const triggerDismiss = useCallback(() => {
+    haptics.light();
+    onClose();
+  }, [onClose]);
+
+  const dismissPan = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(visible)
+        .activeOffsetY(8)
+        .failOffsetX([-20, 20])
+        .onUpdate((e) => {
+          'worklet';
+          if (e.translationY > 0) {
+            const denom = Math.max(240, sheetHeightSV.value * 0.85);
+            translateY.set(e.translationY);
+            scrimOpacity.set(Math.max(0, 1 - e.translationY / denom));
+          }
+        })
+        .onEnd((e) => {
+          'worklet';
+          if (e.translationY > 85 || (e.translationY > 28 && e.velocityY > 550)) {
+            isSwipeDismissing.set(true);
+            const exitY = Math.max(260, sheetHeightSV.value + 32);
+            const remaining = Math.max(0, exitY - translateY.value);
+            const duration = Math.max(110, Math.min(180, Math.round((remaining / exitY) * 180)));
+            scrimOpacity.set(withTiming(0, { duration: Math.min(150, duration), easing: Easing.out(Easing.quad) }));
+            translateY.set(
+              withTiming(
+                exitY,
+                { duration, easing: Easing.out(Easing.cubic) },
+                (finished) => {
+                  if (finished) scheduleOnRN(finishUnmount);
+                },
+              ),
+            );
+            scheduleOnRN(triggerDismiss);
+          } else {
+            translateY.set(withSpring(0, MOTION.springSnappy));
+            scrimOpacity.set(withTiming(1, { duration: 140 }));
+          }
+        }),
+    [finishUnmount, isSwipeDismissing, scrimOpacity, sheetHeightSV, translateY, triggerDismiss, visible],
+  );
 
   const sheetAnim = useAnimatedStyle(() => ({
     transform: [{ translateY: translateY.value }],
@@ -73,17 +161,20 @@ export function BottomSheet({
     opacity: scrimOpacity.value,
   }));
 
-  if (!visible) return null;
+  if (!mounted) return null;
 
   return (
     <Modal
-      visible={visible}
+      visible={mounted}
       transparent
       animationType="none"
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <View style={styles.root}>
+      <GestureHandlerRootView
+        style={styles.root}
+        pointerEvents={visible ? 'auto' : 'none'}
+      >
         <Animated.View
           style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, scrimAnim]}
         >
@@ -97,72 +188,93 @@ export function BottomSheet({
 
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.kav}
+          style={[
+            styles.kav,
+            Platform.OS === 'android' && keyboardHeight > 0
+              ? { paddingBottom: keyboardHeight }
+              : null,
+          ]}
           pointerEvents="box-none"
         >
           <Animated.View
+            onLayout={(e) => {
+              const h = e.nativeEvent.layout.height;
+              if (h > 0) sheetHeightSV.set(h);
+            }}
+            layout={
+              visible && !reducedMotion
+                ? LinearTransition.duration(200).easing(Easing.out(Easing.cubic))
+                : undefined
+            }
             style={[
               styles.sheet,
               {
                 backgroundColor: colors.surfaceElevated,
                 borderColor: colors.borderStrong,
-                maxHeight: `${Math.round(maxHeightPct * 100)}%`,
-                paddingBottom: Math.max(insets.bottom, SPACING.md),
+                maxHeight: Math.round(windowHeight * maxHeightPct),
+                paddingBottom: Math.max(
+                  insets.bottom + SPACING.sm,
+                  Platform.OS === 'android' ? 28 : SPACING.lg,
+                ),
               },
               sheetAnim,
             ]}
           >
-            {/* Drag handle */}
-            <View style={styles.handleRow}>
-              <View style={[styles.handle, { backgroundColor: colors.borderStrong }]} />
-            </View>
-
-            {/* Header */}
-            {title || subtitle ? (
-              <View style={[styles.header, { borderBottomColor: colors.hairline }]}>
-                <View style={styles.headerText}>
-                  {title ? (
-                    <Text
-                      style={[TYPOGRAPHY.title2, { color: colors.textPrimary }]}
-                      numberOfLines={1}
-                    >
-                      {title}
-                    </Text>
-                  ) : null}
-                  {subtitle ? (
-                    <Text
-                      style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 2 }]}
-                      numberOfLines={2}
-                    >
-                      {subtitle}
-                    </Text>
-                  ) : null}
+            {/* Drag handle + Header (swipe down to dismiss) */}
+            <GestureDetector gesture={dismissPan}>
+              <View>
+                <View style={styles.handleRow}>
+                  <View style={[styles.handle, { backgroundColor: colors.borderStrong }]} />
                 </View>
-                <Pressable
-                  onPress={() => {
-                    haptics.selection();
-                    onClose();
-                  }}
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel="Close"
-                  style={[styles.closeBtn, { backgroundColor: colors.surfaceSubtle }]}
-                >
-                  <X size={18} color={colors.textSecondary} strokeWidth={2} />
-                </Pressable>
+
+                {title || subtitle ? (
+                  <View style={[styles.header, { borderBottomColor: colors.hairline }]}>
+                    <View style={styles.headerText}>
+                      {title ? (
+                        <Text
+                          style={[TYPOGRAPHY.title2, { color: colors.textPrimary }]}
+                          numberOfLines={1}
+                        >
+                          {title}
+                        </Text>
+                      ) : null}
+                      {subtitle ? (
+                        <Text
+                          style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 2 }]}
+                          numberOfLines={2}
+                        >
+                          {subtitle}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        onClose();
+                      }}
+                      hitSlop={10}
+                      accessibilityRole="button"
+                      accessibilityLabel="Close"
+                      style={[styles.closeBtn, { backgroundColor: colors.surfaceSubtle }]}
+                    >
+                      <X size={18} color={colors.textSecondary} strokeWidth={2} />
+                    </Pressable>
+                  </View>
+                ) : null}
               </View>
-            ) : null}
+            </GestureDetector>
 
             {/* Body */}
             {scrollable ? (
-              <ScrollView
+              <KeyboardAwareScrollView
                 style={styles.bodyScroll}
                 contentContainerStyle={[styles.bodyContent, contentStyle]}
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
+                padForKeyboard={false}
               >
                 {children}
-              </ScrollView>
+              </KeyboardAwareScrollView>
             ) : (
               <View style={[styles.bodyContent, contentStyle]}>{children}</View>
             )}
@@ -173,7 +285,7 @@ export function BottomSheet({
             ) : null}
           </Animated.View>
         </KeyboardAvoidingView>
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -229,6 +341,7 @@ const styles = StyleSheet.create({
   },
   bodyScroll: {
     flexGrow: 0,
+    flexShrink: 1,
   },
   bodyContent: {
     paddingHorizontal: SPACING.lg,
@@ -236,6 +349,7 @@ const styles = StyleSheet.create({
     paddingBottom: SPACING.md,
   },
   footer: {
+    flexShrink: 0,
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.sm,
     borderTopWidth: StyleSheet.hairlineWidth,

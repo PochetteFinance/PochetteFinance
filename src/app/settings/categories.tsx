@@ -6,6 +6,7 @@ import {
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
+import { CategorySelectField } from '@/components/CategoryPicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -235,8 +236,10 @@ export default function CategoriesSettingsScreen() {
         />
 
         <View style={styles.filterLine}>
-          <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-            Archiving hides a category from new entries while preserving historical reports.
+          <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary, letterSpacing: 0.7 }]}>
+            {showArchived
+              ? `ARCHIVED (${filtered.length})`
+              : `${kind === 'expense' ? 'EXPENSE' : 'INCOME'} CATEGORIES (${filtered.length})`}
           </Text>
           <Pressable
             onPress={() => {
@@ -251,8 +254,17 @@ export default function CategoriesSettingsScreen() {
               },
             ]}
           >
-            <Text style={[TYPOGRAPHY.caption, { color: showArchived ? colors.accent : colors.textSecondary }]}>
-              {showArchived ? 'Viewing Archived' : 'Show Archived'}
+            <Archive size={13} color={showArchived ? colors.accent : colors.textSecondary} strokeWidth={2} />
+            <Text
+              style={[
+                TYPOGRAPHY.caption,
+                {
+                  color: showArchived ? colors.accent : colors.textSecondary,
+                  fontWeight: showArchived ? '600' : '500',
+                },
+              ]}
+            >
+              {showArchived ? 'Archived' : 'Show Archived'}
             </Text>
           </Pressable>
         </View>
@@ -313,6 +325,34 @@ export default function CategoriesSettingsScreen() {
         }
       >
         <View style={styles.sheetBody}>
+          {/* Live Category Preview */}
+          <View
+            style={[
+              styles.previewCard,
+              { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+            ]}
+          >
+            <IconBadge
+              name={icon}
+              size={40}
+              iconSize={19}
+              color={color}
+              backgroundColor={`${color}1F`}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]} numberOfLines={1}>
+                {name.trim() || 'Category Preview'}
+              </Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 1 }]}>
+                {parentId
+                  ? `Subcategory of ${availableParents.find((p) => p.id === parentId)?.name ?? 'Parent'}`
+                  : kind === 'expense'
+                    ? 'Expense Category'
+                    : 'Income Category'}
+              </Text>
+            </View>
+          </View>
+
           <InputField
             label="Category Name"
             value={name}
@@ -324,101 +364,71 @@ export default function CategoriesSettingsScreen() {
             error={formError}
           />
 
-          {/* Parent Category (Optional Subcategory) */}
-          <View>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>
-              Parent Category (Optional)
-            </Text>
-            <View style={styles.parentRow}>
-              <Pressable
-                onPress={() => setParentId(null)}
-                style={[
-                  styles.parentChip,
-                  {
-                    backgroundColor: parentId === null ? colors.accentSoft : colors.surfaceSubtle,
-                    borderColor: parentId === null ? colors.accent : colors.border,
-                  },
-                ]}
-              >
-                <Text style={[TYPOGRAPHY.caption, { color: parentId === null ? colors.accent : colors.textPrimary }]}>
-                  Top-Level
-                </Text>
-              </Pressable>
-              {availableParents.map((p) => {
-                const selected = parentId === p.id;
-                return (
-                  <Pressable
-                    key={p.id}
-                    onPress={() => setParentId(p.id)}
-                    style={[
-                      styles.parentChip,
-                      {
-                        backgroundColor: selected ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: selected ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <Text style={[TYPOGRAPHY.caption, { color: selected ? colors.accent : colors.textPrimary }]}>
-                      {p.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
+          {/* Parent Category (Unified Searchable Picker) */}
+          <CategorySelectField
+            label="Parent Category (Optional)"
+            kind={kind}
+            selectedId={parentId}
+            excludeId={editing?.id ?? null}
+            onSelect={setParentId}
+            allowNone
+            noneLabel="Top-Level (No Parent)"
+          />
 
-          {/* Color Swatches */}
-          <View>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 8 }]}>
+          {/* Accent Color Swatches (2 neat rows of 6) */}
+          <View style={[styles.sheetSection, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
               Accent Color
             </Text>
             <View style={styles.swatchGrid}>
               {CATEGORY_COLORS.map((hex) => {
                 const selected = color === hex;
                 return (
-                  <Pressable
-                    key={hex}
-                    onPress={() => {
-                      haptics.selection();
-                      setColor(hex);
-                    }}
-                    style={[
-                      styles.swatch,
-                      { backgroundColor: hex, borderColor: selected ? colors.textPrimary : 'transparent' },
-                    ]}
-                  >
-                    {selected ? <Check size={14} color="#FFFFFF" strokeWidth={2.5} /> : null}
-                  </Pressable>
+                  <View key={hex} style={styles.swatchCell}>
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        setColor(hex);
+                      }}
+                      style={[
+                        styles.swatch,
+                        { backgroundColor: hex, borderColor: selected ? colors.textPrimary : 'transparent' },
+                      ]}
+                    >
+                      {selected ? <Check size={14} color="#FFFFFF" strokeWidth={2.5} /> : null}
+                    </Pressable>
+                  </View>
                 );
               })}
             </View>
           </View>
 
-          {/* Icon Picker */}
-          <View>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 8 }]}>
+          {/* Icon Picker (Clean 6-column aligned grid) */}
+          <View style={[styles.sheetSection, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
               Icon
             </Text>
             <View style={styles.iconGrid}>
               {SELECTABLE_ICON_NAMES.map((iconName) => {
                 const selected = icon === iconName;
                 return (
-                  <Pressable
-                    key={iconName}
-                    onPress={() => {
-                      haptics.selection();
-                      setIcon(iconName);
-                    }}
-                    style={[
-                      styles.iconOption,
-                      {
-                        backgroundColor: selected ? `${color}22` : colors.surfaceSubtle,
-                        borderColor: selected ? color : colors.border,
-                      },
-                    ]}
-                  >
-                    <AppIcon name={iconName} size={18} color={selected ? color : colors.textSecondary} />
-                  </Pressable>
+                  <View key={iconName} style={styles.iconCell}>
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        setIcon(iconName);
+                      }}
+                      style={[
+                        styles.iconOption,
+                        {
+                          backgroundColor: selected ? `${color}22` : colors.surface,
+                          borderColor: selected ? color : colors.border,
+                        },
+                      ]}
+                    >
+                      <AppIcon name={iconName} size={18} color={selected ? color : colors.textSecondary} />
+                    </Pressable>
+                  </View>
                 );
               })}
             </View>
@@ -446,8 +456,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
+    paddingHorizontal: 2,
   },
   archivePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexShrink: 0,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: RADII.pill,
@@ -475,17 +490,49 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sheetBody: { gap: SPACING.md, paddingBottom: SPACING.sm },
-  parentRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 2 },
+  previewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 12,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  sheetSection: {
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: SPACING.sm,
+    gap: 10,
+  },
+  sheetSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  parentScrollRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 2,
+  },
   parentChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 7,
     borderRadius: RADII.pill,
     borderWidth: 1,
   },
   swatchGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    rowGap: 10,
+  },
+  swatchCell: {
+    width: '16.666%',
+    alignItems: 'center',
   },
   swatch: {
     width: 34,
@@ -498,11 +545,15 @@ const styles = StyleSheet.create({
   iconGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    rowGap: 8,
+  },
+  iconCell: {
+    width: '16.666%',
+    alignItems: 'center',
   },
   iconOption: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
     borderRadius: RADII.sm,
     borderWidth: 1,
     alignItems: 'center',
