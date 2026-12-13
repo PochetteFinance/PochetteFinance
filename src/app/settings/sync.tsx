@@ -217,7 +217,13 @@ export default function CloudSyncSettingsScreen() {
             </Card>
           </>
         ) : (
-          <Welcome onSignedIn={() => setFeedback({ ok: true, text: 'Signed in. Enable automatic sync or use Sync Now.' })} />
+          <Welcome
+            onSignedIn={async () => {
+              await updateSettings({ cloudSyncEnabled: true });
+              setFeedback({ ok: true, text: 'Signed in. Automatic sync is enabled.' });
+              await triggerSync();
+            }}
+          />
         )}
 
         <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>

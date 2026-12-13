@@ -177,7 +177,14 @@ export default function OnboardingScreen() {
           keyboardShouldPersistTaps="handled"
         >
           {step === 1 ? (
-            <Welcome userEmail={email} onBusyChange={setSubmitting} onSignedIn={() => setStep(2)} />
+            <Welcome
+              userEmail={email}
+              onBusyChange={setSubmitting}
+              onSignedIn={() => {
+                void updateSettings({ cloudSyncEnabled: true });
+                setStep(2);
+              }}
+            />
           ) : null}
 
           {step === 2 ? (

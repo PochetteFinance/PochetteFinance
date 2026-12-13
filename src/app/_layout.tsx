@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, AppState, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -246,6 +246,23 @@ export default function RootLayout() {
       data.subscription.unsubscribe();
       urlSub.remove();
     };
+  }, []);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') return;
+      const state = useFinanceStore.getState();
+      if (
+        state.isHydrated &&
+        state.settings.cloudSyncEnabled &&
+        !state.settings.isDemoMode &&
+        state.syncStatus.isConfigured &&
+        state.syncStatus.userEmail
+      ) {
+        void state.triggerSync();
+      }
+    });
+    return () => sub.remove();
   }, []);
 
   return (
