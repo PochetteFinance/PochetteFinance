@@ -1,5 +1,13 @@
-import { Column, Text } from '@expo/ui/jetpack-compose';
-import { background, fillMaxSize, openURL, paddingAll } from '@expo/ui/jetpack-compose/modifiers';
+import { Column, Image, Row, Spacer, Text } from '@expo/ui/jetpack-compose';
+import {
+  background,
+  clip,
+  fillMaxSize,
+  openURL,
+  paddingAll,
+  size,
+  Shapes,
+} from '@expo/ui/jetpack-compose/modifiers';
 import { createWidget } from 'expo-widgets';
 
 function QuickExpenseWidget() {
@@ -9,15 +17,34 @@ function QuickExpenseWidget() {
       verticalArrangement="spaceBetween"
       modifiers={[
         fillMaxSize(),
-        background('#142B25'),
-        paddingAll(14),
+        background('#FFFFFF'),
+        paddingAll(16),
         openURL('pochette://transaction/new?type=expense'),
       ]}
     >
-      <Text color="#8EE4BD" style={{ fontSize: 31, fontWeight: '500' }}>+</Text>
       <Column>
-        <Text color="#A8C7B8" style={{ fontSize: 11 }}>Pochette</Text>
-        <Text color="#FFFFFF" style={{ fontSize: 15, fontWeight: '700' }} maxLines={1}>Add expense</Text>
+        <Row horizontalArrangement="spaceBetween" verticalAlignment="center">
+          <Row verticalAlignment="center">
+            <Image
+              source={require('../../assets/images/pochette.png')}
+              contentDescription="Pochette logo"
+              modifiers={[size(24, 24), clip(Shapes.RoundedCorner(6))]}
+            />
+            <Text color="#45665A" style={{ fontSize: 12, fontWeight: '700' }}>  POCHETTE</Text>
+          </Row>
+          <Text color="#829087" style={{ fontSize: 11, fontWeight: '600' }}>OPEN</Text>
+        </Row>
+        <Spacer modifiers={[size(0, 12)]} />
+        <Text color="#13231C" style={{ fontSize: 22, fontWeight: '700' }}>Add expense</Text>
+        <Spacer modifiers={[size(0, 4)]} />
+        <Text color="#65766C" style={{ fontSize: 12 }} maxLines={2}>Capture it while it is fresh.</Text>
+        <Spacer modifiers={[size(0, 12)]} />
+        <Row
+          verticalAlignment="center"
+          modifiers={[background('#087654'), clip(Shapes.RoundedCorner(22)), paddingAll(10)]}
+        >
+          <Text color="#FFFFFF" style={{ fontSize: 13, fontWeight: '700' }}>+  New expense</Text>
+        </Row>
       </Column>
     </Column>
   );

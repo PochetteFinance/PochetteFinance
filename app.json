@@ -75,7 +75,7 @@
             {
               "name": "QuickExpense",
               "displayName": "Add expense",
-              "description": "Open Pochette’s quick expense form.",
+              "description": "Add a purchase from your home screen.",
               "ios": {
                 "supportedFamilies": [
                   "systemSmall"
@@ -90,6 +90,27 @@
                 "targetCellHeight": 2,
                 "resizeMode": "none",
                 "initialLayout": "src/widgets/QuickExpenseAndroid.tsx"
+              }
+            },
+            {
+              "name": "UpcomingReminders",
+              "displayName": "Bills & reminders",
+              "description": "Review upcoming bills and scheduled payments.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium"
+                ],
+                "contentMarginsDisabled": true,
+                "initialLayout": "src/widgets/UpcomingRemindersIOS.tsx"
+              },
+              "android": {
+                "minWidth": 110,
+                "minHeight": 110,
+                "targetCellWidth": 2,
+                "targetCellHeight": 2,
+                "resizeMode": "none",
+                "initialLayout": "src/widgets/UpcomingRemindersAndroid.tsx"
               }
             }
           ]
