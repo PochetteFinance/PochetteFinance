@@ -6,6 +6,7 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { Text } from '@/components/Typography';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import Svg, {
   Circle,
   Defs,
@@ -18,6 +19,7 @@ import type { TimeSeriesPoint } from '@/types/analytics';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { formatMoney } from '@/utils/money';
+import { useChartReveal } from './useChartReveal';
 
 export interface ScrubLineChartProps {
   data: readonly TimeSeriesPoint[];
@@ -93,6 +95,20 @@ export function ScrubLineChart({
   const lastIndexRef = useRef<number | null>(null);
   const containerRef = useRef<React.ComponentRef<typeof View>>(null);
   const originXRef = useRef<number>(0);
+
+  const dataSignature = useMemo(
+    () =>
+      data.length === 0
+        ? 'empty'
+        : `${data.length}:${data[0].key}:${data[data.length - 1].key}:${data[data.length - 1].valueMinor}`,
+    [data],
+  );
+  const reveal = useChartReveal(dataSignature, { duration: 640 });
+  const clipRevealStyle = useAnimatedStyle(() => ({
+    width: `${Math.max(0.01, reveal.value) * 100}%`,
+    opacity: Math.min(1, reveal.value * 1.6),
+    overflow: 'hidden',
+  }));
 
   const padH = compact ? 6 : 10;
   const padTop = compact ? 10 : 16;
@@ -284,7 +300,8 @@ export function ScrubLineChart({
         onResponderRelease={clearActive}
         onResponderTerminate={clearActive}
       >
-        <Svg width={chartWidth} height={height}>
+        <Animated.View style={clipRevealStyle}>
+          <Svg width={chartWidth} height={height}>
           <Defs>
             <LinearGradient id={`area_${gradientId}`} x1="0" y1="0" x2="0" y2="1">
               <Stop
@@ -364,7 +381,8 @@ export function ScrubLineChart({
               />
             </>
           ) : null}
-        </Svg>
+          </Svg>
+        </Animated.View>
       </View>
 
       {!compact ? (

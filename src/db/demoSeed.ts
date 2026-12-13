@@ -16,6 +16,7 @@ import {
   type DatabaseSnapshot,
 } from './database';
 import { recalculateAllAccountBalances } from './ledger';
+import { computeSyncedMonthlyReports } from '@/services/reports/monthlyReportEngine';
 
 /**
  * Explicit demonstration rate used ONLY inside isolated Demo Mode.
@@ -862,6 +863,22 @@ export function buildDemoDataset(referenceDate = new Date()): DatabaseSnapshot {
     recentCategoryIds: ['cat_restaurants', 'cat_groceries', 'cat_fuel', 'cat_shopping', 'cat_subscriptions'],
   });
 
+  const monthlyReports = computeSyncedMonthlyReports({
+    transactions,
+    accounts,
+    categories,
+    budgets,
+    existingReports: [],
+    baseCurrency: settings.baseCurrency,
+    now: referenceDate,
+  });
+
+  // Mark the most recent non-empty report as unseen in Demo Mode so the user sees the "New" badge
+  const latestNonEmpty = monthlyReports.find((r) => !r.isEmpty);
+  if (latestNonEmpty) {
+    latestNonEmpty.isSeen = false;
+  }
+
   return {
     settings,
     accounts,
@@ -875,5 +892,6 @@ export function buildDemoDataset(referenceDate = new Date()): DatabaseSnapshot {
     recurringOccurrences: [],
     exchangeRates,
     syncOutbox: [],
+    monthlyReports,
   };
 }

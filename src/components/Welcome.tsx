@@ -1,7 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from '@/components/Typography';
-import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
+import Animated, {
+  FadeInDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withSpring,
+} from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button, InputField, SegmentedControl } from '@/components/ui';
@@ -13,6 +19,76 @@ interface WelcomeProps {
   onSignedIn: (email: string) => void;
   onBusyChange?: (busy: boolean) => void;
   userEmail?: string | null;
+}
+
+const DECK_COLORS = ['#B9DDCB', '#308B70', '#102E29'] as const;
+
+function WelcomeDeckCard({
+  color,
+  index,
+  isDark,
+  reducedMotion,
+}: {
+  color: string;
+  index: number;
+  isDark: boolean;
+  reducedMotion: boolean;
+}) {
+  const offsetY = useSharedValue(reducedMotion ? 0 : 40);
+  const scale = useSharedValue(reducedMotion ? 1 : 0.92);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      offsetY.set(0);
+      scale.set(1);
+      return;
+    }
+    offsetY.set(
+      withDelay(index * 95, withSpring(0, { damping: 14, stiffness: 190, mass: 0.9 })),
+    );
+    scale.set(
+      withDelay(index * 95, withSpring(1, { damping: 14, stiffness: 190, mass: 0.9 })),
+    );
+  }, [index, reducedMotion, offsetY, scale]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: 1,
+    transform: [{ translateY: offsetY.value }, { scale: scale.value }],
+  }));
+
+  return (
+    <Animated.View style={[styles.layer, { zIndex: index + 1 }, animStyle]}>
+      <View
+        style={[
+          styles.card,
+          getElevation(2, isDark),
+          {
+            backgroundColor: color,
+            transform: [
+              { translateX: (index - 1) * 26 },
+              { rotate: `${index * 14 - 15}deg` },
+            ],
+          },
+        ]}
+      >
+        <LinearGradient colors={['#FFFFFF26', '#FFFFFF00']} style={styles.face}>
+          {index === 2 && (
+            <>
+              <BrandLogo size={32} inverted={!isDark} monochrome />
+              <Text
+                style={[
+                  TYPOGRAPHY.pageTitle,
+                  { color: '#FFFFFF', fontSize: 18, lineHeight: 23, letterSpacing: -0.6 },
+                ]}
+              >
+                Pochette
+              </Text>
+            </>
+          )}
+        </LinearGradient>
+      </View>
+    </Animated.View>
+  );
 }
 
 export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
@@ -59,21 +135,14 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
   return (
     <View style={styles.wrap}>
       <View style={styles.deck} accessible={false}>
-        {(['#B9DDCB', '#308B70', '#102E29'] as const).map((color, i) => (
-          <Animated.View key={color} style={styles.layer}
-            entering={reducedMotion ? undefined : FadeInUp.delay(i * 95).springify().damping(16)}>
-            <View style={[styles.card, getElevation(2, isDark), {
-              backgroundColor: color,
-              transform: [{ translateX: (i - 1) * 26 }, { rotate: (i * 14 - 15) + 'deg' }],
-            }]}>
-              <LinearGradient colors={['#FFFFFF26', '#FFFFFF00']} style={styles.face}>
-                {i === 2 && <>
-                  <BrandLogo size={32} inverted={!isDark} monochrome />
-                  <Text style={[TYPOGRAPHY.pageTitle, { color: '#FFFFFF', fontSize: 18, lineHeight: 23, letterSpacing: -0.6 }]}>Pochette</Text>
-                </>}
-              </LinearGradient>
-            </View>
-          </Animated.View>
+        {DECK_COLORS.map((color, i) => (
+          <WelcomeDeckCard
+            key={color}
+            color={color}
+            index={i}
+            isDark={isDark}
+            reducedMotion={reducedMotion}
+          />
         ))}
       </View>
       <Animated.View entering={reducedMotion ? undefined : FadeInDown.duration(380).delay(180)} style={styles.form}>

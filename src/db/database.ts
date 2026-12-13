@@ -5,6 +5,7 @@ import type {
   Category,
   ExchangeRate,
   GoalContribution,
+  MonthlyReport,
   RecurringOccurrence,
   RecurringRule,
   SavingsGoal,
@@ -31,6 +32,7 @@ export interface DatabaseSnapshot {
   recurringOccurrences: RecurringOccurrence[];
   exchangeRates: ExchangeRate[];
   syncOutbox: SyncOutboxItem[];
+  monthlyReports: MonthlyReport[];
 }
 
 export interface MergeResult {
@@ -92,6 +94,10 @@ export interface DatabaseRepository {
   upsertExchangeRate(rate: ExchangeRate): Promise<void>;
   deleteExchangeRate(id: string): Promise<void>;
 
+  upsertMonthlyReport(report: MonthlyReport): Promise<void>;
+  upsertMonthlyReports(reports: MonthlyReport[]): Promise<void>;
+  markMonthlyReportSeen(monthYear: string, isSeen?: boolean): Promise<void>;
+
   enqueueOutbox(items: SyncOutboxItem[]): Promise<void>;
   getOutboxItems(): Promise<SyncOutboxItem[]>;
   removeOutboxItems(ids: string[]): Promise<void>;
@@ -145,6 +151,7 @@ export function createEmptySnapshot(
     recurringOccurrences: [],
     exchangeRates: [],
     syncOutbox: [],
+    monthlyReports: [],
   };
 }
 
@@ -184,6 +191,9 @@ export function filterActiveSnapshot(full: DatabaseSnapshot): DatabaseSnapshot {
         : b.updatedAt.localeCompare(a.updatedAt),
     ),
     syncOutbox: [...full.syncOutbox].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    monthlyReports: [...(full.monthlyReports ?? [])].sort((a, b) =>
+      b.monthYear.localeCompare(a.monthYear),
+    ),
   };
 }
 
@@ -305,6 +315,24 @@ function cloneSnapshot(s: DatabaseSnapshot): DatabaseSnapshot {
     recurringOccurrences: s.recurringOccurrences.map((x) => ({ ...x })),
     exchangeRates: s.exchangeRates.map((x) => ({ ...x })),
     syncOutbox: s.syncOutbox.map((x) => ({ ...x })),
+    monthlyReports: (s.monthlyReports ?? []).map((r) => ({
+      ...r,
+      categoryBreakdown: r.categoryBreakdown.map((c) => ({ ...c })),
+      incomeCategoryBreakdown: (r.incomeCategoryBreakdown ?? []).map((c) => ({ ...c })),
+      dailyTrend: r.dailyTrend.map((d) => ({ ...d })),
+      fixedVsDiscretionary: { ...r.fixedVsDiscretionary },
+      highlights: {
+        highestSingleExpense: r.highlights.highestSingleExpense
+          ? { ...r.highlights.highestSingleExpense }
+          : null,
+        mostFrequentCategory: r.highlights.mostFrequentCategory
+          ? { ...r.highlights.mostFrequentCategory }
+          : null,
+        topMerchant: r.highlights.topMerchant ? { ...r.highlights.topMerchant } : null,
+        overAverageCategories: r.highlights.overAverageCategories.map((o) => ({ ...o })),
+      },
+      transactionsSnapshot: r.transactionsSnapshot.map((t) => ({ ...t })),
+    })),
   };
 }
 
@@ -371,6 +399,7 @@ class LocalStoreRepository implements DatabaseRepository {
                 : [],
               exchangeRates: Array.isArray(parsed.exchangeRates) ? parsed.exchangeRates : [],
               syncOutbox: Array.isArray(parsed.syncOutbox) ? parsed.syncOutbox : [],
+              monthlyReports: Array.isArray(parsed.monthlyReports) ? parsed.monthlyReports : [],
             };
           }
         }
@@ -591,6 +620,42 @@ class LocalStoreRepository implements DatabaseRepository {
     this.persist();
   }
 
+  async upsertMonthlyReport(report: MonthlyReport): Promise<void> {
+    await this.init();
+    const s = this.ensureState();
+    const idx = s.monthlyReports.findIndex((r) => r.monthYear === report.monthYear);
+    if (idx >= 0) {
+      s.monthlyReports[idx] = { ...report };
+    } else {
+      s.monthlyReports.push({ ...report });
+    }
+    this.persist();
+  }
+
+  async upsertMonthlyReports(reports: MonthlyReport[]): Promise<void> {
+    await this.init();
+    const s = this.ensureState();
+    for (const report of reports) {
+      const idx = s.monthlyReports.findIndex((r) => r.monthYear === report.monthYear);
+      if (idx >= 0) {
+        s.monthlyReports[idx] = { ...report };
+      } else {
+        s.monthlyReports.push({ ...report });
+      }
+    }
+    this.persist();
+  }
+
+  async markMonthlyReportSeen(monthYear: string, isSeen = true): Promise<void> {
+    await this.init();
+    const s = this.ensureState();
+    const idx = s.monthlyReports.findIndex((r) => r.monthYear === monthYear);
+    if (idx >= 0) {
+      s.monthlyReports[idx] = { ...s.monthlyReports[idx], isSeen };
+      this.persist();
+    }
+  }
+
   async enqueueOutbox(items: SyncOutboxItem[]): Promise<void> {
     await this.init();
     const s = this.ensureState();
@@ -672,6 +737,22 @@ class LocalStoreRepository implements DatabaseRepository {
       }
     }
     s.recurringOccurrences = Array.from(occMap.values());
+
+    const reportMap = new Map<string, MonthlyReport>();
+    for (const r of s.monthlyReports ?? []) reportMap.set(r.monthYear, r);
+    for (const inc of snapshot.monthlyReports ?? []) {
+      const existing = reportMap.get(inc.monthYear);
+      if (!existing) {
+        reportMap.set(inc.monthYear, inc);
+        result.added += 1;
+      } else if (inc.generatedAt > existing.generatedAt) {
+        reportMap.set(inc.monthYear, { ...inc, isSeen: existing.isSeen || inc.isSeen });
+        result.updated += 1;
+      } else {
+        result.skipped += 1;
+      }
+    }
+    s.monthlyReports = Array.from(reportMap.values());
 
     // Recalculate account balances cleanly from opening balances + merged transactions
     s.accounts = recalculateAllAccountBalances(s.accounts, s.transactions);
@@ -887,6 +968,73 @@ interface OutboxRow {
   created_at: string;
   retry_count: number;
   last_error: string | null;
+}
+
+interface MonthlyReportRow {
+  id: string;
+  month_year: string;
+  generated_at: string;
+  is_seen: number;
+  is_empty: number;
+  base_currency: string;
+  total_income_minor: number;
+  total_expenses_minor: number;
+  net_savings_minor: number;
+  savings_rate_pct: number | null;
+  daily_burn_rate_minor: number;
+  total_transfers_minor: number;
+  transfer_count: number;
+  transaction_count: number;
+  category_breakdown_json: string;
+  income_category_breakdown_json: string;
+  daily_trend_json: string;
+  fixed_vs_discretionary_json: string;
+  highlights_json: string;
+  transactions_snapshot_json: string;
+}
+
+function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function mapMonthlyReportRow(r: MonthlyReportRow): MonthlyReport {
+  return {
+    id: r.id,
+    monthYear: r.month_year,
+    generatedAt: r.generated_at,
+    isSeen: r.is_seen === 1,
+    isEmpty: r.is_empty === 1,
+    baseCurrency: r.base_currency,
+    totalIncomeMinor: r.total_income_minor,
+    totalExpensesMinor: r.total_expenses_minor,
+    netSavingsMinor: r.net_savings_minor,
+    savingsRatePct: r.savings_rate_pct,
+    dailyBurnRateMinor: r.daily_burn_rate_minor,
+    totalTransfersMinor: r.total_transfers_minor,
+    transferCount: r.transfer_count,
+    transactionCount: r.transaction_count,
+    categoryBreakdown: safeParseJson(r.category_breakdown_json, []),
+    incomeCategoryBreakdown: safeParseJson(r.income_category_breakdown_json, []),
+    dailyTrend: safeParseJson(r.daily_trend_json, []),
+    fixedVsDiscretionary: safeParseJson(r.fixed_vs_discretionary_json, {
+      fixedMinor: 0,
+      discretionaryMinor: 0,
+      fixedPct: 0,
+      discretionaryPct: 0,
+    }),
+    highlights: safeParseJson(r.highlights_json, {
+      highestSingleExpense: null,
+      mostFrequentCategory: null,
+      topMerchant: null,
+      overAverageCategories: [],
+    }),
+    transactionsSnapshot: safeParseJson(r.transactions_snapshot_json, []),
+  };
 }
 
 function mapAccountRow(r: AccountRow): Account {
@@ -1450,6 +1598,59 @@ export class SqliteRepository implements DatabaseRepository {
     );
   }
 
+  private async runUpsertMonthlyReport(db: SQLiteDB, r: MonthlyReport): Promise<void> {
+    await db.runAsync(
+      `INSERT INTO monthly_reports (
+        id, month_year, generated_at, is_seen, is_empty, base_currency,
+        total_income_minor, total_expenses_minor, net_savings_minor, savings_rate_pct,
+        daily_burn_rate_minor, total_transfers_minor, transfer_count, transaction_count,
+        category_breakdown_json, income_category_breakdown_json, daily_trend_json,
+        fixed_vs_discretionary_json, highlights_json, transactions_snapshot_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(month_year) DO UPDATE SET
+        generated_at=excluded.generated_at,
+        is_seen=excluded.is_seen,
+        is_empty=excluded.is_empty,
+        base_currency=excluded.base_currency,
+        total_income_minor=excluded.total_income_minor,
+        total_expenses_minor=excluded.total_expenses_minor,
+        net_savings_minor=excluded.net_savings_minor,
+        savings_rate_pct=excluded.savings_rate_pct,
+        daily_burn_rate_minor=excluded.daily_burn_rate_minor,
+        total_transfers_minor=excluded.total_transfers_minor,
+        transfer_count=excluded.transfer_count,
+        transaction_count=excluded.transaction_count,
+        category_breakdown_json=excluded.category_breakdown_json,
+        income_category_breakdown_json=excluded.income_category_breakdown_json,
+        daily_trend_json=excluded.daily_trend_json,
+        fixed_vs_discretionary_json=excluded.fixed_vs_discretionary_json,
+        highlights_json=excluded.highlights_json,
+        transactions_snapshot_json=excluded.transactions_snapshot_json`,
+      [
+        r.id,
+        r.monthYear,
+        r.generatedAt,
+        r.isSeen ? 1 : 0,
+        r.isEmpty ? 1 : 0,
+        r.baseCurrency,
+        r.totalIncomeMinor,
+        r.totalExpensesMinor,
+        r.netSavingsMinor,
+        r.savingsRatePct,
+        r.dailyBurnRateMinor,
+        r.totalTransfersMinor,
+        r.transferCount,
+        r.transactionCount,
+        JSON.stringify(r.categoryBreakdown),
+        JSON.stringify(r.incomeCategoryBreakdown),
+        JSON.stringify(r.dailyTrend),
+        JSON.stringify(r.fixedVsDiscretionary),
+        JSON.stringify(r.highlights),
+        JSON.stringify(r.transactionsSnapshot),
+      ],
+    );
+  }
+
   async loadFullSnapshot(): Promise<DatabaseSnapshot> {
     const db = await this.getDb();
 
@@ -1466,6 +1667,7 @@ export class SqliteRepository implements DatabaseRepository {
       occRows,
       rateRows,
       outboxRows,
+      monthlyReportRows,
     ] = await Promise.all([
       db.getFirstAsync<{ value_json: string }>('SELECT value_json FROM app_settings WHERE key = ?', [
         SETTINGS_ROW_KEY,
@@ -1489,6 +1691,7 @@ export class SqliteRepository implements DatabaseRepository {
         'SELECT * FROM exchange_rates ORDER BY rate_date DESC, updated_at DESC',
       ),
       db.getAllAsync<OutboxRow>('SELECT * FROM sync_outbox ORDER BY created_at ASC'),
+      db.getAllAsync<MonthlyReportRow>('SELECT * FROM monthly_reports ORDER BY month_year DESC'),
     ]);
 
     let parsedSettings: Partial<AppSettings> = {};
@@ -1622,6 +1825,7 @@ export class SqliteRepository implements DatabaseRepository {
         retryCount: o.retry_count,
         lastError: o.last_error,
       })),
+      monthlyReports: monthlyReportRows.map(mapMonthlyReportRow),
     };
   }
 
@@ -1827,6 +2031,29 @@ export class SqliteRepository implements DatabaseRepository {
     await db.runAsync('DELETE FROM exchange_rates WHERE id = ?', [id]);
   }
 
+  async upsertMonthlyReport(report: MonthlyReport): Promise<void> {
+    const db = await this.getDb();
+    await this.runUpsertMonthlyReport(db, report);
+  }
+
+  async upsertMonthlyReports(reports: MonthlyReport[]): Promise<void> {
+    if (reports.length === 0) return;
+    const db = await this.getDb();
+    await db.withTransactionAsync(async () => {
+      for (const report of reports) {
+        await this.runUpsertMonthlyReport(db, report);
+      }
+    });
+  }
+
+  async markMonthlyReportSeen(monthYear: string, isSeen = true): Promise<void> {
+    const db = await this.getDb();
+    await db.runAsync('UPDATE monthly_reports SET is_seen = ? WHERE month_year = ?', [
+      isSeen ? 1 : 0,
+      monthYear,
+    ]);
+  }
+
   async enqueueOutbox(items: SyncOutboxItem[]): Promise<void> {
     if (items.length === 0) return;
     const db = await this.getDb();
@@ -1899,6 +2126,7 @@ export class SqliteRepository implements DatabaseRepository {
         DELETE FROM accounts;
         DELETE FROM categories;
         DELETE FROM sync_outbox;
+        DELETE FROM monthly_reports;
       `);
 
       // Insert parent-first (categories with null parent first, then subcategories)
@@ -1919,6 +2147,7 @@ export class SqliteRepository implements DatabaseRepository {
         await this.runUpsertRecurringOccurrence(db, occ);
       }
       for (const ob of snapshot.syncOutbox) await this.runUpsertOutbox(db, ob);
+      for (const mr of snapshot.monthlyReports ?? []) await this.runUpsertMonthlyReport(db, mr);
 
       await db.runAsync(
         'INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)',
@@ -1965,6 +2194,23 @@ export class SqliteRepository implements DatabaseRepository {
         return Array.from(map.values());
       })(),
       syncOutbox: current.syncOutbox,
+      monthlyReports: (() => {
+        const map = new Map<string, MonthlyReport>();
+        for (const r of current.monthlyReports ?? []) map.set(r.monthYear, r);
+        for (const inc of snapshot.monthlyReports ?? []) {
+          const existing = map.get(inc.monthYear);
+          if (!existing) {
+            map.set(inc.monthYear, inc);
+            counters.added += 1;
+          } else if (inc.generatedAt > existing.generatedAt) {
+            map.set(inc.monthYear, { ...inc, isSeen: existing.isSeen || inc.isSeen });
+            counters.updated += 1;
+          } else {
+            counters.skipped += 1;
+          }
+        }
+        return Array.from(map.values());
+      })(),
     };
 
     if (counters.added || counters.updated) await this.replaceAllData(merged);

@@ -1,8 +1,10 @@
 import React from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import Animated, { interpolate, useAnimatedStyle } from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
 import { RADII, SPACING, TYPOGRAPHY, getElevation, useTheme } from '@/theme';
 import { AppIcon } from '@/utils/icons';
+import { useChartReveal } from './useChartReveal';
 
 export interface ChartCardProps {
   eyebrow?: string;
@@ -32,9 +34,17 @@ export function ChartCard({
   style,
 }: ChartCardProps) {
   const { colors, isDark } = useTheme();
+  const reveal = useChartReveal(isEmpty ? 'empty' : 'ready', { duration: 420 });
+  const cardAnimStyle = useAnimatedStyle(() => ({
+    opacity: reveal.value,
+    transform: [
+      { translateY: interpolate(reveal.value, [0, 1], [12, 0]) },
+      { scale: interpolate(reveal.value, [0, 1], [0.985, 1]) },
+    ],
+  }));
 
   return (
-    <View
+    <Animated.View
       accessible={Boolean(accessibilitySummary)}
       accessibilityLabel={accessibilitySummary}
       style={[
@@ -44,6 +54,7 @@ export function ChartCard({
           borderColor: colors.border,
         },
         getElevation(1, isDark),
+        cardAnimStyle,
         style,
       ]}
     >
@@ -89,7 +100,7 @@ export function ChartCard({
       ) : (
         <View style={styles.body}>{children}</View>
       )}
-    </View>
+    </Animated.View>
   );
 }
 

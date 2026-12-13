@@ -1,11 +1,35 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { ChevronRight } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
 import { formatMoney, formatPercentage } from '@/utils/money';
+import { useChartReveal } from './useChartReveal';
+
+function AnimatedProgressFill({
+  fillPct,
+  color,
+  index,
+  triggerKey,
+}: {
+  fillPct: number;
+  color: string;
+  index: number;
+  triggerKey: string;
+}) {
+  const reveal = useChartReveal(triggerKey, {
+    duration: 520,
+    delay: Math.min(index * 45, 280),
+  });
+  const animStyle = useAnimatedStyle(() => ({
+    width: `${fillPct * reveal.value}%`,
+  }), [fillPct]);
+
+  return <Animated.View style={[styles.simpleFill, { backgroundColor: color }, animStyle]} />;
+}
 
 export interface HorizontalBarItem {
   id: string;
@@ -130,14 +154,11 @@ export function HorizontalBarBreakdown({
             </View>
 
             <View style={[styles.simpleTrack, { backgroundColor: colors.hairline }]}>
-              <View
-                style={[
-                  styles.simpleFill,
-                  {
-                    width: `${fillPct}%`,
-                    backgroundColor: barColor,
-                  },
-                ]}
+              <AnimatedProgressFill
+                fillPct={fillPct}
+                color={barColor}
+                index={idx}
+                triggerKey={`${visible.length}:${maxAmount}:${item.id}:${item.amountMinor}`}
               />
             </View>
           </View>

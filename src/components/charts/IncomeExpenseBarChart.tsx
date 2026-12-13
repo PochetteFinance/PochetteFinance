@@ -7,11 +7,13 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { Text } from '@/components/Typography';
+import Animated, { interpolate, useAnimatedStyle } from 'react-native-reanimated';
 import Svg, { Line, Rect } from 'react-native-svg';
 import type { IncomeExpenseBarPoint } from '@/types/analytics';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { formatMoney } from '@/utils/money';
+import { useChartReveal } from './useChartReveal';
 
 export interface IncomeExpenseBarChartProps {
   data: readonly IncomeExpenseBarPoint[];
@@ -46,6 +48,14 @@ export function IncomeExpenseBarChart({
     }
     return max;
   }, [data]);
+  const reveal = useChartReveal(`${data.length}:${maxValue}`, { duration: 560 });
+  const barsAnimStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, reveal.value * 1.4),
+    transform: [
+      { translateY: interpolate(reveal.value, [0, 1], [height * 0.45, 0]) },
+      { scaleY: interpolate(reveal.value, [0, 1], [0.05, 1]) },
+    ],
+  }), [height]);
 
   const handleLayout = (e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
@@ -118,7 +128,8 @@ export function IncomeExpenseBarChart({
 
       {/* SVG Bars */}
       <View style={[styles.chartArea, { height }]} onLayout={handleLayout}>
-        <Svg width={chartWidth} height={height}>
+        <Animated.View style={barsAnimStyle}>
+          <Svg width={chartWidth} height={height}>
           {[0, 0.5, 1].map((ratio) => {
             const y = padTop + ratio * plotH;
             return (
@@ -183,7 +194,8 @@ export function IncomeExpenseBarChart({
               </React.Fragment>
             );
           })}
-        </Svg>
+          </Svg>
+        </Animated.View>
 
         {/* Cross-platform tap columns overlaying SVG cleanly */}
         <View style={styles.hitOverlay} pointerEvents="box-none">

@@ -51,6 +51,10 @@ import {
   runSyncCycle,
   subscribeToNetworkReconnect,
 } from '@/services/sync/syncEngine';
+import {
+  computeSyncedMonthlyReports,
+  toMonthYear,
+} from '@/services/reports/monthlyReportEngine';
 import { advanceRecurrenceDate, toDateKey } from '@/utils/date';
 import { generateId } from '@/utils/id';
 
@@ -118,6 +122,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
   recurringRules: [],
   recurringOccurrences: [],
   exchangeRates: [],
+  monthlyReports: [],
+  previewPopupMonthYear: null,
   settings: buildDefaultSettings(),
   undoToast: null,
   syncStatus: {
@@ -154,6 +160,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         recurringRules: snapshot.recurringRules,
         recurringOccurrences: snapshot.recurringOccurrences,
         exchangeRates: snapshot.exchangeRates,
+        monthlyReports: snapshot.monthlyReports,
         settings: snapshot.settings,
         syncStatus: {
           isConfigured: configured,
@@ -174,6 +181,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
           }
         });
       }
+
+      await get().syncMonthlyReports();
     } catch {
       set({ isHydrated: true, isLoading: false });
     }
@@ -245,6 +254,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       recurringRules: active.recurringRules,
       recurringOccurrences: active.recurringOccurrences,
       exchangeRates: active.exchangeRates,
+      monthlyReports: active.monthlyReports,
+      previewPopupMonthYear: null,
       settings: active.settings,
       undoToast: null,
       syncStatus: {
@@ -282,6 +293,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       recurringRules: fresh.recurringRules,
       recurringOccurrences: fresh.recurringOccurrences,
       exchangeRates: fresh.exchangeRates,
+      monthlyReports: fresh.monthlyReports,
+      previewPopupMonthYear: null,
       settings: fresh.settings,
       undoToast: null,
       syncStatus: {
@@ -312,6 +325,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       recurringRules: fresh.recurringRules,
       recurringOccurrences: fresh.recurringOccurrences,
       exchangeRates: fresh.exchangeRates,
+      monthlyReports: fresh.monthlyReports,
+      previewPopupMonthYear: null,
       settings: fresh.settings,
       undoToast: null,
       syncStatus: {
@@ -508,6 +523,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       },
     }));
 
+    void get().syncMonthlyReports([toMonthYear(transaction.occurredAt)]);
     return transaction;
   },
 
@@ -558,6 +574,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       },
     }));
 
+    void get().syncMonthlyReports([
+      toMonthYear(existing.occurredAt),
+      toMonthYear(updated.occurredAt),
+    ]);
     return updated;
   },
 
@@ -601,6 +621,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         pendingCount: s.syncStatus.pendingCount + outbox.length,
       },
     }));
+
+    void get().syncMonthlyReports([toMonthYear(existing.occurredAt)]);
   },
 
   deleteTransactionsBulk: async (ids) => {
@@ -655,6 +677,9 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         pendingCount: s.syncStatus.pendingCount + outbox.length,
       },
     }));
+
+    const affected = Array.from(new Set(targets.map((t) => toMonthYear(t.occurredAt))));
+    void get().syncMonthlyReports(affected);
   },
 
   restoreTransaction: async (id) => {
@@ -698,6 +723,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         pendingCount: s.syncStatus.pendingCount + outbox.length,
       },
     }));
+
+    void get().syncMonthlyReports([toMonthYear(restored.occurredAt)]);
   },
 
   duplicateTransaction: async (id) => {
@@ -1462,6 +1489,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       },
     }));
 
+    void get().syncMonthlyReports([toMonthYear(transaction.occurredAt)]);
     return transaction;
   },
 
@@ -1591,6 +1619,47 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
   },
 
   // ==========================================================================
+  // Monthly Reports
+  // ==========================================================================
+
+  syncMonthlyReports: async (affectedMonthYears = [], now = new Date()) => {
+    const state = get();
+    const nextReports = computeSyncedMonthlyReports({
+      transactions: state.transactions,
+      accounts: state.accounts,
+      categories: state.categories,
+      budgets: state.budgets,
+      existingReports: state.monthlyReports,
+      baseCurrency: state.settings.baseCurrency,
+      now,
+      affectedMonthYears,
+    });
+
+    set({ monthlyReports: nextReports });
+    try {
+      await getDatabase().upsertMonthlyReports(nextReports);
+    } catch {
+      // Non-fatal persistence error; keep in-memory reports available
+    }
+    return nextReports;
+  },
+
+  markMonthlyReportSeen: async (monthYear) => {
+    set((s) => ({
+      monthlyReports: s.monthlyReports.map((r) =>
+        r.monthYear === monthYear ? { ...r, isSeen: true } : r,
+      ),
+      previewPopupMonthYear:
+        s.previewPopupMonthYear === monthYear ? null : s.previewPopupMonthYear,
+    }));
+    await getDatabase().markMonthlyReportSeen(monthYear, true);
+  },
+
+  triggerPreviewMonthlyReportPopup: (monthYear) => {
+    set({ previewPopupMonthYear: monthYear });
+  },
+
+  // ==========================================================================
   // Sync
   // ==========================================================================
 
@@ -1628,7 +1697,9 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
           recurringRules: refreshed.recurringRules,
           recurringOccurrences: refreshed.recurringOccurrences,
           exchangeRates: refreshed.exchangeRates,
+          monthlyReports: refreshed.monthlyReports,
         });
+        void get().syncMonthlyReports();
       }
 
       if (result.syncedAt && result.syncedAt !== state.settings.lastSyncedAt) {

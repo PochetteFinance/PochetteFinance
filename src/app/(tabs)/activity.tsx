@@ -1,4 +1,5 @@
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
+import { NativeTabSwipeWrapper } from '@/components/ui/NativeTabSwipeWrapper';
 import { dockClearance } from '@/components/ui/dockGeometry';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useCallback, useMemo, useState } from 'react';
@@ -445,6 +446,7 @@ export default function ActivityScreen() {
   );
 
   return (
+    <NativeTabSwipeWrapper currentTab="activity">
     <ScreenContainer padded={false}>
       {selectionMode ? (
         <View style={styles.header}>
@@ -461,7 +463,14 @@ export default function ActivityScreen() {
             <Button title="Done" variant="secondary" size="sm" onPress={exitSelectionMode} />
           </View>
         </View>
-      ) : null}
+      ) : (
+        <View style={styles.listTitle}>
+          <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Activity</Text>
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+            {filteredTransactions.length} {filteredTransactions.length === 1 ? 'entry' : 'entries'}
+          </Text>
+        </View>
+      )}
 
       {/* Search + Filter bar */}
       <View style={styles.searchRow}>
@@ -555,14 +564,7 @@ export default function ActivityScreen() {
         windowSize={9}
         removeClippedSubviews={Platform.OS !== 'web'}
         ListHeaderComponent={
-          <View>
-            <View style={styles.listTitle}>
-              <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Activity</Text>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                {filteredTransactions.length} {filteredTransactions.length === 1 ? 'entry' : 'entries'}
-              </Text>
-            </View>
-            <View style={styles.listFilters}>
+          <View style={styles.listFilters}>
               {/* Quick Type Filter Strip */}
               <ScrollView
                 horizontal
@@ -727,7 +729,6 @@ export default function ActivityScreen() {
                   </Pressable>
                 </ScrollView>
               ) : null}
-            </View>
           </View>
         }
         ListEmptyComponent={
@@ -1261,6 +1262,7 @@ export default function ActivityScreen() {
         </View>
       </BottomSheet>
     </ScreenContainer>
+    </NativeTabSwipeWrapper>
   );
 }
 
@@ -1273,7 +1275,12 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.sm,
     paddingBottom: SPACING.sm,
   },
-  listTitle: { paddingTop: SPACING.xs, paddingBottom: SPACING.sm, gap: 2 },
+  listTitle: {
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.xs,
+    gap: 2,
+  },
   listFilters: { marginHorizontal: -SPACING.md },
   headerActions: {
     flexDirection: 'row',

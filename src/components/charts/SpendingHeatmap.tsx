@@ -1,12 +1,34 @@
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import Animated, { interpolate, useAnimatedStyle } from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
 import type { HeatmapDay } from '@/types/analytics';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { formatFullDate } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { formatMoney } from '@/utils/money';
+import { useChartReveal } from './useChartReveal';
+
+function AnimatedHeatmapRow({
+  rowIdx,
+  triggerKey,
+  children,
+}: {
+  rowIdx: number;
+  triggerKey: string;
+  children: React.ReactNode;
+}) {
+  const reveal = useChartReveal(triggerKey, {
+    duration: 420,
+    delay: Math.min(rowIdx * 55, 260),
+  });
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: reveal.value,
+    transform: [{ translateY: interpolate(reveal.value, [0, 1], [8, 0]) }],
+  }));
+  return <Animated.View style={[styles.gridRow, animStyle]}>{children}</Animated.View>;
+}
 
 export interface SpendingHeatmapProps {
   days: readonly HeatmapDay[];
@@ -107,7 +129,11 @@ export function SpendingHeatmap({
       {/* Matrix rows */}
       <View style={styles.matrix}>
         {rows.map((row, rowIdx) => (
-          <View key={`row_${rowIdx}`} style={styles.gridRow}>
+          <AnimatedHeatmapRow
+            key={`row_${rowIdx}`}
+            rowIdx={rowIdx}
+            triggerKey={`${days.length}:${days[0]?.dateKey ?? ''}:${days[days.length - 1]?.dateKey ?? ''}`}
+          >
             {row.map((day, colIdx) => {
               if (!day) {
                 return <View key={`blank_${rowIdx}_${colIdx}`} style={styles.cellSlot} />;
@@ -142,7 +168,7 @@ export function SpendingHeatmap({
                 </Pressable>
               );
             })}
-          </View>
+          </AnimatedHeatmapRow>
         ))}
       </View>
 

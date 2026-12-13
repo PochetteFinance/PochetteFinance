@@ -407,6 +407,7 @@ function stripOutbox(snapshot: DatabaseSnapshot): BackupDataSection {
     recurringRules: snapshot.recurringRules,
     recurringOccurrences: snapshot.recurringOccurrences,
     exchangeRates: snapshot.exchangeRates,
+    monthlyReports: snapshot.monthlyReports ?? [],
   };
 }
 
@@ -522,6 +523,9 @@ function validateBackupDataStructure(raw: unknown): {
       ? (obj.recurringOccurrences as DatabaseSnapshot['recurringOccurrences'])
       : [],
     exchangeRates: obj.exchangeRates as DatabaseSnapshot['exchangeRates'],
+    monthlyReports: Array.isArray(obj.monthlyReports)
+      ? (obj.monthlyReports as DatabaseSnapshot['monthlyReports'])
+      : [],
   };
 
   if (data.settings.isDemoMode) {

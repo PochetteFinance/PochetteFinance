@@ -2,11 +2,13 @@ import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/Typography';
+import Animated, { interpolate, useAnimatedStyle } from 'react-native-reanimated';
 import Svg, { Circle, G } from 'react-native-svg';
 import type { CategoryBreakdownItem } from '@/types/analytics';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { formatMoney, formatPercentage } from '@/utils/money';
+import { useChartReveal } from './useChartReveal';
 
 // Web needs DOM click events on SVG shapes instead of native responders.
 const Segment = Platform.OS === 'web' ? 'circle' : Circle;
@@ -44,6 +46,14 @@ export function SpendingDonutChart({
     () => items.reduce((sum, item) => sum + Math.max(0, item.amountMinor), 0),
     [items],
   );
+  const reveal = useChartReveal(`${items.length}:${totalMinor}`, { duration: 620 });
+  const ringAnimStyle = useAnimatedStyle(() => ({
+    opacity: reveal.value,
+    transform: [
+      { scale: interpolate(reveal.value, [0, 1], [0.86, 1]) },
+      { rotate: `${interpolate(reveal.value, [0, 1], [-28, 0])}deg` },
+    ],
+  }));
 
   const center = size / 2;
   const radius = (size - strokeWidth - 8) / 2;
@@ -101,7 +111,8 @@ export function SpendingDonutChart({
         accessible
         accessibilityLabel={`Spending breakdown donut chart. Total ${formatMoney(totalMinor, currencyCode, { masked: hideBalances })}. Top category ${items[0].categoryName} at ${formatPercentage(items[0].sharePct, 0)}.`}
       >
-        <Svg width={size} height={size}>
+        <Animated.View style={ringAnimStyle}>
+          <Svg width={size} height={size}>
           <Circle
             cx={center}
             cy={center}
@@ -134,7 +145,8 @@ export function SpendingDonutChart({
               );
             })}
           </G>
-        </Svg>
+          </Svg>
+        </Animated.View>
 
         <Pressable
           onPress={() => {

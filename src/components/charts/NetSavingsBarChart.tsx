@@ -7,11 +7,13 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import Svg, { Defs, Line, LinearGradient as SvgGradient, Rect, Stop } from 'react-native-svg';
+import Animated, { interpolate, useAnimatedStyle } from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
 import type { IncomeExpenseBarPoint } from '@/types/analytics';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { formatMoney } from '@/utils/money';
+import { useChartReveal } from './useChartReveal';
 
 export interface NetSavingsBarChartProps {
   data: readonly IncomeExpenseBarPoint[];
@@ -60,6 +62,11 @@ export function NetSavingsBarChart({
       hasPositive: pos,
     };
   }, [data]);
+  const reveal = useChartReveal(`${data.length}:${totalNetMinor}`, { duration: 560 });
+  const plotAnimStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, reveal.value * 1.4),
+    transform: [{ scaleY: interpolate(reveal.value, [0, 1], [0.05, 1]) }],
+  }));
 
   const handleLayout = (e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
@@ -131,7 +138,8 @@ export function NetSavingsBarChart({
 
       {/* SVG Diverging Column Plot */}
       <View onLayout={handleLayout} style={[styles.svgWrap, { height }]}>
-        <Svg width={chartWidth} height={height}>
+        <Animated.View style={plotAnimStyle}>
+          <Svg width={chartWidth} height={height}>
           <Defs>
             <SvgGradient id="surplusGrad" x1="0" y1="0" x2="0" y2="1">
               <Stop offset="0" stopColor={colors.income} stopOpacity={1} />
@@ -224,7 +232,8 @@ export function NetSavingsBarChart({
               />
             );
           })}
-        </Svg>
+          </Svg>
+        </Animated.View>
 
         {/* Transparent Tap Targets per Bar */}
         <View style={[StyleSheet.absoluteFill, styles.touchOverlay, { paddingHorizontal: padH }]}>

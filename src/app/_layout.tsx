@@ -13,6 +13,7 @@ import { useFinanceStore } from '@/store/useFinanceStore';
 import { getSupabaseClient } from '@/services/sync/supabaseClient';
 import { AppLockGate } from '@/components/AppLockGate';
 import { BrandLogo } from '@/components/BrandLogo';
+import { EndOfMonthReportPopup } from '@/components/reports/EndOfMonthReportPopup';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -102,6 +103,10 @@ function RootNavigator() {
               name="assistant"
               options={{ gestureDirection: 'vertical', cardStyleInterpolator: CardStyleInterpolators.forVerticalIOS }}
             />
+            <AndroidStack.Screen
+              name="reports/[monthYear]"
+              options={{ animation: 'none' }}
+            />
           </AndroidStack>
         ) : (
           <Stack
@@ -163,8 +168,17 @@ function RootNavigator() {
             />
             <Stack.Screen name="accounts/index" options={{ headerShown: false }} />
             <Stack.Screen name="accounts/[id]" options={{ headerShown: false }} />
+            <Stack.Screen name="reports/index" options={{ headerShown: false }} />
+            <Stack.Screen
+              name="reports/[monthYear]"
+              options={{
+                headerShown: false,
+                animation: 'none',
+              }}
+            />
           </Stack>
         )}
+        <EndOfMonthReportPopup />
       </AppLockGate>
     </ThemeProvider>
   );

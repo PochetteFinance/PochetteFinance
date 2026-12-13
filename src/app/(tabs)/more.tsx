@@ -1,4 +1,5 @@
 import { dockClearance } from '@/components/ui/dockGeometry';
+import { NativeTabSwipeWrapper } from '@/components/ui/NativeTabSwipeWrapper';
 import React, { useState } from 'react';
 import {
   Modal,
@@ -17,6 +18,7 @@ import {
   Cloud,
   Coins,
   Download,
+  FileBarChart2,
   FlaskConical,
   PieChart,
   Repeat,
@@ -46,7 +48,10 @@ export default function MoreHubScreen() {
   const router = useRouter();
   const settings = useFinanceStore((s) => s.settings);
   const syncStatus = useFinanceStore((s) => s.syncStatus);
+  const monthlyReports = useFinanceStore((s) => s.monthlyReports);
   const exitDemoModeAndReset = useFinanceStore((s) => s.exitDemoModeAndReset);
+
+  const unseenReportCount = monthlyReports.filter((r) => !r.isSeen && !r.isEmpty).length;
 
   const [confirmExitDemo, setConfirmExitDemo] = useState(false);
   const [exitingDemo, setExitingDemo] = useState(false);
@@ -57,6 +62,18 @@ export default function MoreHubScreen() {
     { id: 'goals', label: 'Savings goals', route: '/goals', icon: Target },
     { id: 'recurring', label: 'Recurring payments', route: '/recurring', icon: Repeat },
     { id: 'vehicles', label: 'Vehicles', route: '/vehicles', icon: Car },
+    {
+      id: 'monthly-reports',
+      label: 'Monthly reports',
+      detail:
+        unseenReportCount > 0
+          ? `${unseenReportCount} New`
+          : monthlyReports.length > 0
+            ? `${monthlyReports.length}`
+            : undefined,
+      route: '/reports',
+      icon: FileBarChart2,
+    },
   ];
   const preferences: HubRowItem[] = [
     { id: 'settings', label: 'App settings', route: '/settings', icon: Settings },
@@ -135,6 +152,7 @@ export default function MoreHubScreen() {
   );
 
   return (
+    <NativeTabSwipeWrapper currentTab="more">
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
       <ScrollView
         contentContainerStyle={[styles.scrollContent, { paddingBottom: dockClearance(bottomInset) }]}
@@ -236,6 +254,7 @@ export default function MoreHubScreen() {
         </View>
       </Modal>
     </SafeAreaView>
+    </NativeTabSwipeWrapper>
   );
 }
 

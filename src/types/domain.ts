@@ -352,3 +352,113 @@ export const LIABILITY_ACCOUNT_TYPES: ReadonlySet<AccountType> = new Set([
 export function isLiabilityAccount(type: AccountType): boolean {
   return LIABILITY_ACCOUNT_TYPES.has(type);
 }
+
+// ============================================================================
+// Monthly Reports (End-of-Month Financial Archive)
+// ============================================================================
+
+export interface MonthlyReportCategoryItem {
+  categoryId: string;
+  categoryName: string;
+  kind: CategoryKind;
+  icon: string;
+  color: string;
+  amountMinor: number;
+  sharePct: number;
+  transactionCount: number;
+  budgetLimitMinor: number | null;
+  budgetUtilizationPct: number | null;
+  previousAmountMinor: number;
+  deltaPct: number | null;
+}
+
+export interface MonthlyReportDailyPoint {
+  dateKey: string; // YYYY-MM-DD
+  dayOfMonth: number;
+  expenseMinor: number;
+  incomeMinor: number;
+  transferMinor: number;
+  transactionCount: number;
+}
+
+export interface MonthlyReportFixedDiscretionary {
+  fixedMinor: number;
+  discretionaryMinor: number;
+  fixedPct: number;
+  discretionaryPct: number;
+}
+
+export interface MonthlyReportOverAverageAlert {
+  categoryId: string;
+  categoryName: string;
+  currentMinor: number;
+  threeMonthAvgMinor: number;
+  exceedPct: number;
+}
+
+export interface MonthlyReportHighlights {
+  highestSingleExpense: {
+    transactionId: string;
+    merchant: string;
+    amountMinor: number;
+    categoryName: string;
+    occurredAt: string;
+  } | null;
+  mostFrequentCategory: {
+    categoryId: string;
+    categoryName: string;
+    count: number;
+    amountMinor: number;
+  } | null;
+  topMerchant: {
+    merchant: string;
+    amountMinor: number;
+    transactionCount: number;
+  } | null;
+  overAverageCategories: MonthlyReportOverAverageAlert[];
+}
+
+export interface MonthlyReportTransactionSnapshot {
+  id: string;
+  type: TransactionType;
+  amountMinor: number;
+  adjustmentSign: 1 | -1 | null;
+  currencyCode: string;
+  convertedBaseAmountMinor: number | null;
+  accountId: string;
+  accountName: string;
+  toAccountId: string | null;
+  toAccountName: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  categoryIcon: string | null;
+  categoryColor: string | null;
+  merchant: string;
+  notes: string | null;
+  occurredAt: string;
+  recurringId: string | null;
+}
+
+export interface MonthlyReport {
+  id: string;
+  /** Unique YYYY-MM key (e.g. "2026-11") */
+  monthYear: string;
+  generatedAt: string; // ISO-8601
+  isSeen: boolean;
+  isEmpty: boolean;
+  baseCurrency: string;
+  totalIncomeMinor: number;
+  totalExpensesMinor: number;
+  netSavingsMinor: number;
+  savingsRatePct: number | null;
+  dailyBurnRateMinor: number;
+  totalTransfersMinor: number;
+  transferCount: number;
+  transactionCount: number;
+  categoryBreakdown: MonthlyReportCategoryItem[];
+  incomeCategoryBreakdown: MonthlyReportCategoryItem[];
+  dailyTrend: MonthlyReportDailyPoint[];
+  fixedVsDiscretionary: MonthlyReportFixedDiscretionary;
+  highlights: MonthlyReportHighlights;
+  transactionsSnapshot: MonthlyReportTransactionSnapshot[];
+}

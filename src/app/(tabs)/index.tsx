@@ -24,6 +24,7 @@ import { formatShortDate, getPeriodRange } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { AssistantMark } from '@/components/AssistantMark';
 import { ScrubLineChart } from '@/components/charts';
+import { NativeTabSwipeWrapper } from '@/components/ui/NativeTabSwipeWrapper';
 import {
   AnimatedBalance,
   Badge,
@@ -189,6 +190,7 @@ export default function HomeDashboardScreen() {
   };
 
   return (
+    <NativeTabSwipeWrapper currentTab="index">
     <ScreenContainer scroll hasTabBar>
       <View style={styles.header}>
         <View style={styles.brandGroup}>
@@ -760,6 +762,7 @@ export default function HomeDashboardScreen() {
 
       <UndoBanner aboveDock />
     </ScreenContainer>
+    </NativeTabSwipeWrapper>
   );
 }
 

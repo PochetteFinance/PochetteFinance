@@ -670,6 +670,7 @@ export async function runSyncCycle(params: {
         recurringOccurrences: partial.recurringOccurrences ?? [],
         exchangeRates: partial.exchangeRates ?? [],
         syncOutbox: [],
+        monthlyReports: [],
       };
       await db.mergeAllData(incomingSnapshot);
     }

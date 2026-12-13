@@ -9,6 +9,7 @@ import type {
   CategoryKind,
   ExchangeRate,
   GoalContribution,
+  MonthlyReport,
   RecurrenceFrequency,
   RecurringOccurrence,
   RecurringRule,
@@ -149,6 +150,8 @@ export interface FinanceStoreState {
   recurringRules: RecurringRule[];
   recurringOccurrences: RecurringOccurrence[];
   exchangeRates: ExchangeRate[];
+  monthlyReports: MonthlyReport[];
+  previewPopupMonthYear: string | null;
   settings: AppSettings;
   undoToast: UndoToastState | null;
   syncStatus: SyncStatusState;
@@ -218,6 +221,11 @@ export interface FinanceStoreState {
   confirmRecurringOccurrence: (ruleId: string, dueDate: string, overrideAmountMinor?: number) => Promise<Transaction>;
   skipRecurringOccurrence: (ruleId: string, dueDate: string) => Promise<void>;
   rescheduleRecurringOccurrence: (ruleId: string, dueDate: string, newDueDate: string) => Promise<void>;
+
+  // Monthly Reports
+  syncMonthlyReports: (affectedMonthYears?: string[], now?: Date) => Promise<MonthlyReport[]>;
+  markMonthlyReportSeen: (monthYear: string) => Promise<void>;
+  triggerPreviewMonthlyReportPopup: (monthYear: string | null) => void;
 
   // Sync
   triggerSync: () => Promise<void>;

@@ -1,4 +1,4 @@
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 
 export interface SchemaMigration {
   version: number;
@@ -242,6 +242,35 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       'CREATE INDEX IF NOT EXISTS idx_fx_pair_date ON exchange_rates(from_currency, to_currency, rate_date DESC);',
       'CREATE INDEX IF NOT EXISTS idx_goal_contrib_goal ON goal_contributions(goal_id);',
       'CREATE INDEX IF NOT EXISTS idx_outbox_created ON sync_outbox(created_at ASC);',
+    ],
+  },
+  {
+    version: 2,
+    name: '002_monthly_reports',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS monthly_reports (
+        id TEXT PRIMARY KEY NOT NULL,
+        month_year TEXT NOT NULL UNIQUE,
+        generated_at TEXT NOT NULL,
+        is_seen INTEGER NOT NULL DEFAULT 0,
+        is_empty INTEGER NOT NULL DEFAULT 0,
+        base_currency TEXT NOT NULL,
+        total_income_minor INTEGER NOT NULL DEFAULT 0,
+        total_expenses_minor INTEGER NOT NULL DEFAULT 0,
+        net_savings_minor INTEGER NOT NULL DEFAULT 0,
+        savings_rate_pct REAL,
+        daily_burn_rate_minor INTEGER NOT NULL DEFAULT 0,
+        total_transfers_minor INTEGER NOT NULL DEFAULT 0,
+        transfer_count INTEGER NOT NULL DEFAULT 0,
+        transaction_count INTEGER NOT NULL DEFAULT 0,
+        category_breakdown_json TEXT NOT NULL DEFAULT '[]',
+        income_category_breakdown_json TEXT NOT NULL DEFAULT '[]',
+        daily_trend_json TEXT NOT NULL DEFAULT '[]',
+        fixed_vs_discretionary_json TEXT NOT NULL DEFAULT '{}',
+        highlights_json TEXT NOT NULL DEFAULT '{}',
+        transactions_snapshot_json TEXT NOT NULL DEFAULT '[]'
+      );`,
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_monthly_reports_month_year ON monthly_reports(month_year DESC);',
     ],
   },
 ];
