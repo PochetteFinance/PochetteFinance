@@ -192,9 +192,19 @@ export default function HomeDashboardScreen() {
     <ScreenContainer scroll hasTabBar>
       <View style={styles.header}>
         <View style={styles.brandGroup}>
-          <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary, fontSize: width < 365 ? 24 : 30, letterSpacing: -1.3 }]}>
-            Pochette
-          </Text>
+          <View
+            style={styles.brandWordmark}
+            accessible
+            accessibilityRole="header"
+            accessibilityLabel="Pochette"
+          >
+            <View style={{ marginRight: 0, marginTop: 1 }}>
+              <AssistantMark size={width < 365 ? 19 : 22} />
+            </View>
+            <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary, fontSize: width < 365 ? 24 : 30, letterSpacing: -1.3 }]}>
+              ochette
+            </Text>
+          </View>
           {settings.isDemoMode ? (
             <Pressable
               onPress={() => router.push('/(tabs)/more')}
@@ -771,6 +781,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  brandWordmark: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   headerActions: {
     flexDirection: 'row',
