@@ -139,6 +139,38 @@ function buildTestSnapshot(): DatabaseSnapshot {
 }
 
 describe('Backup, Encryption, Integrity Verification & CSV Export', () => {
+  test('Wallet merges once, pairs transfers and preserves a one-sided debit outside spending', async () => {
+    const time = '2026-11-01T12:00:00.000Z';
+    const common = { reservedCreatedAt: time, reservedUpdatedAt: time, currencyId: 'usd' };
+    const record = {
+      ...common, recordDate: time, recordState: 1, type: 1, amount: 125, decimalAmount: '1.25',
+      currencyCode: 'USD', categoryId: 'cat', categoryName: 'Transfer', accountId: 'a', transferId: 'pair',
+    };
+    const file = {
+      source: 'Wallet by BudgetBakers', schemaVersion: 1, exportedAt: time,
+      summary: { currencies: 1, accounts: 2, categories: 1, transactions: 3 },
+      currencies: [{ id: 'usd', code: 'USD' }],
+      accounts: ['a', 'b'].map(id => ({ ...common, id, name: id, initAmount: 500, decimalInitAmount: '5' })),
+      categories: [{ ...common, id: 'cat', name: 'Transfer' }],
+      transactions: [
+        { ...record, id: 'one' },
+        { ...record, id: 'two', type: 0, accountId: 'b' },
+        { ...record, id: 'three', transferId: 'single' },
+      ],
+    };
+    const db = createInMemoryRepository();
+    await db.init();
+    const raw = JSON.stringify(file);
+    expect((await restoreBackup(raw, { db, mode: 'replace' })).mode).toBe('merge');
+    expect((await restoreBackup(raw, { db })).mergeResult?.added).toBe(0);
+    const data = await db.loadFullSnapshot();
+    expect(data.accounts.map(a => a.currentBalanceMinor)).toEqual([250, 625]);
+    expect(data.transactions.map(tx => tx.type)).toEqual(['transfer', 'adjustment']);
+    file.transactions.pop();
+    expect((await restoreBackup(JSON.stringify(file), { db })).ok).toBe(false);
+    expect((await db.loadFullSnapshot()).transactions).toHaveLength(2);
+  });
+
   test('pure-JS SHA-256 matches NIST test vectors', () => {
     expect(sha256Hex('')).toBe(
       'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',

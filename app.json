@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "mizan",
+    "scheme": "pochette",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
@@ -65,6 +65,36 @@
         }
       ],
       "expo-sharing",
+      [
+        "expo-widgets",
+        {
+          "bundleIdentifier": "com.mizan.finance.widgets",
+          "groupIdentifier": "group.com.mizan.finance",
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "QuickExpense",
+              "displayName": "Add expense",
+              "description": "Open Pochette’s quick expense form.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall"
+                ],
+                "contentMarginsDisabled": true,
+                "initialLayout": "src/widgets/QuickExpenseIOS.tsx"
+              },
+              "android": {
+                "minWidth": 110,
+                "minHeight": 110,
+                "targetCellWidth": 2,
+                "targetCellHeight": 2,
+                "resizeMode": "none",
+                "initialLayout": "src/widgets/QuickExpenseAndroid.tsx"
+              }
+            }
+          ]
+        }
+      ],
       [
         "expo-speech-recognition",
         {

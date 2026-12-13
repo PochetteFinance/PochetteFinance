@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
   Switch,
+  TextInput,
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
@@ -79,6 +80,9 @@ export default function AccountsIndexScreen() {
   const [showArchived, setShowArchived] = useState(false);
 
   // Form states
+  const openingBalanceRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const creditLimitRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const notesRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [name, setName] = useState('');
   const [type, setType] = useState<AccountType>('bank');
   const [currencyCode, setCurrencyCode] = useState(settings.baseCurrency);
@@ -525,6 +529,17 @@ export default function AccountsIndexScreen() {
             placeholder="e.g. Cash Wallet, Visa Signature"
             value={name}
             onChangeText={setName}
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => {
+              if (!editingAccount) {
+                openingBalanceRef.current?.focus();
+              } else if (type === 'credit_card') {
+                creditLimitRef.current?.focus();
+              } else {
+                notesRef.current?.focus();
+              }
+            }}
           />
 
           <View style={{ gap: 8 }}>
@@ -603,6 +618,7 @@ export default function AccountsIndexScreen() {
               </View>
 
               <InputField
+                ref={openingBalanceRef}
                 label={
                   isLiabilityAccount(type)
                     ? `Current Owed Balance (${currencyCode})`
@@ -613,17 +629,26 @@ export default function AccountsIndexScreen() {
                 value={openingBalance}
                 onChangeText={setOpeningBalance}
                 helperText="Opening balance never counts as income or expense."
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() =>
+                  (type === 'credit_card' ? creditLimitRef.current : notesRef.current)?.focus()
+                }
               />
             </>
           ) : null}
 
           {type === 'credit_card' ? (
             <InputField
+              ref={creditLimitRef}
               label={`Credit Limit (${currencyCode})`}
               placeholder="e.g. 3000"
               keyboardType="decimal-pad"
               value={creditLimit}
               onChangeText={setCreditLimit}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => notesRef.current?.focus()}
             />
           ) : null}
 
@@ -644,10 +669,12 @@ export default function AccountsIndexScreen() {
           </View>
 
           <InputField
+            ref={notesRef}
             label="Notes (Optional)"
             placeholder="Institution, last 4 digits, etc."
             value={notes}
             onChangeText={setNotes}
+            returnKeyType="done"
           />
 
           {errorMsg ? (

@@ -10,6 +10,7 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -253,6 +254,8 @@ export default function NewTransactionScreen() {
 
   // Inline FX rate entry when missing
   const [customRateInput, setCustomRateInput] = useState('');
+  const [editingQuickRate, setEditingQuickRate] = useState(false);
+  const hideKeypad = keyboardHeight > 0 && (Platform.OS !== 'android' || editingQuickRate);
   const [saveCustomRate, setSaveCustomRate] = useState(true);
 
   // Vehicle / Fuel fields
@@ -275,6 +278,9 @@ export default function NewTransactionScreen() {
   const [accountPickerTarget, setAccountPickerTarget] = useState<'from' | 'to' | null>(null);
   const [recurringPickerOpen, setRecurringPickerOpen] = useState(false);
   const noteRef = useRef<MorphingNoteHandle>(null);
+  const detailNotesRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const fuelLitersRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const fuelPriceRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [noteTabTop, setNoteTabTop] = useState<number | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -745,7 +751,11 @@ export default function NewTransactionScreen() {
           sheetAnimStyle,
         ]}
       >
-        <ScreenContainer keyboardAvoiding padded={false} maxWidth={isDesktop ? 640 : undefined}>
+        <ScreenContainer
+          keyboardAvoiding={mode !== 'quick' || Platform.OS !== 'android'}
+          padded={false}
+          maxWidth={isDesktop ? 640 : undefined}
+        >
           <GestureDetector gesture={headerDismissGesture}>
             <View>
               {!isDesktop ? (
@@ -871,6 +881,8 @@ export default function NewTransactionScreen() {
                   }
                   keyboardType="decimal-pad"
                   value={customRateInput}
+                  onFocus={() => setEditingQuickRate(true)}
+                  onBlur={() => setEditingQuickRate(false)}
                   onChangeText={setCustomRateInput}
                 />
               </View>
@@ -1019,7 +1031,7 @@ export default function NewTransactionScreen() {
           </KeyboardAwareScrollView>
 
           {/* Clean Single-Row Recurring Strip (opens animated frequency popup when turned on) */}
-          {txType !== 'adjustment' && keyboardHeight === 0 ? (
+          {txType !== 'adjustment' && !hideKeypad ? (
             <View
               style={[
                 styles.quickRecurringBar,
@@ -1100,7 +1112,7 @@ export default function NewTransactionScreen() {
           ) : null}
 
           {/* Custom Fintech Numeric Keypad (hidden while system keyboard is open for note/FX input) */}
-          {keyboardHeight === 0 ? (
+          {!hideKeypad ? (
             <NumericKeypad
               value={amountInput}
               currencyCode={currencyCode}
@@ -1513,12 +1525,16 @@ export default function NewTransactionScreen() {
                 value={timeStr}
                 onChangeText={setTimeStr}
                 placeholder="14:30"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => detailNotesRef.current?.focus()}
               />
             </View>
 
             <Divider />
 
             <InputField
+              ref={detailNotesRef}
               label="Notes"
               placeholder="Optional details..."
               multiline
@@ -1664,15 +1680,24 @@ export default function NewTransactionScreen() {
                       keyboardType="number-pad"
                       value={odometerInput}
                       onChangeText={setOdometerInput}
+                      returnKeyType={vehicleExpenseKind === 'fuel' ? 'next' : 'done'}
+                      submitBehavior={vehicleExpenseKind === 'fuel' ? 'submit' : 'blurAndSubmit'}
+                      onSubmitEditing={() => {
+                        if (vehicleExpenseKind === 'fuel') fuelLitersRef.current?.focus();
+                      }}
                       containerStyle={{ flex: 1 }}
                     />
                     {vehicleExpenseKind === 'fuel' ? (
                       <InputField
+                        ref={fuelLitersRef}
                         label="Fuel Liters"
                         placeholder="e.g. 38.5"
                         keyboardType="decimal-pad"
                         value={fuelLitersInput}
                         onChangeText={setFuelLitersInput}
+                        returnKeyType="next"
+                        submitBehavior="submit"
+                        onSubmitEditing={() => fuelPriceRef.current?.focus()}
                         containerStyle={{ flex: 1 }}
                       />
                     ) : null}
@@ -1681,11 +1706,13 @@ export default function NewTransactionScreen() {
                   {vehicleExpenseKind === 'fuel' ? (
                     <>
                       <InputField
+                        ref={fuelPriceRef}
                         label={`Price per Liter (${currencyCode})`}
                         placeholder="Optional"
                         keyboardType="decimal-pad"
                         value={fuelPriceInput}
                         onChangeText={setFuelPriceInput}
+                        returnKeyType="done"
                       />
                       <View style={styles.switchRow}>
                         <View style={{ flex: 1 }}>
@@ -2264,6 +2291,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  dateInputsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
   addTagBtn: {
     width: 48,
     height: 48,
@@ -2276,10 +2307,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
     marginTop: SPACING.xs,
-  },
-  dateInputsRow: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
   },
   desktopModalRoot: {
     alignItems: 'center',

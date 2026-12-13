@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
+import { AccessibilityInfo, AppState, Platform, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -7,10 +7,11 @@ import { DarkTheme, DefaultTheme, ThemeProvider, Stack, router, useSegments } fr
 import { Stack as AndroidStack, CardStyleInterpolators, TransitionSpecs } from 'expo-router/js-stack';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
+import * as Linking from 'expo-linking';
 import * as SplashScreen from 'expo-splash-screen';
 import { AppThemeProvider, useTheme } from '@/theme';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import { getSupabaseClient } from '@/services/sync/supabaseClient';
+import { getSupabaseClient, handleSupabaseAuthUrl } from '@/services/sync/supabaseClient';
 import { AppLoadingScreen } from '@/components/AppLoadingScreen';
 import { AppLockGate } from '@/components/AppLockGate';
 import { EndOfMonthReportPopup } from '@/components/reports/EndOfMonthReportPopup';
@@ -19,23 +20,32 @@ import { DesktopShell } from '@/components/web/DesktopShell';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
+export const unstable_settings = { anchor: '(tabs)' };
+
 function RootNavigator() {
   const { colors, isDark, reducedMotion } = useTheme();
   const isHydrated = useFinanceStore((s) => s.isHydrated);
   const hasCompletedOnboarding = useFinanceStore((s) => s.settings.hasCompletedOnboarding);
   const segments = useSegments();
+  const firstSegment = segments[0];
+  const inOnboarding = firstSegment === 'onboarding';
+  const inPasswordRecovery = firstSegment === 'reset-password';
 
   useEffect(() => {
-    if (!isHydrated) return;
-    const firstSegment = segments[0];
-    const inOnboarding = firstSegment === 'onboarding';
+    if (isHydrated && (inPasswordRecovery || (hasCompletedOnboarding ? !inOnboarding : inOnboarding))) {
+      SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [hasCompletedOnboarding, inOnboarding, inPasswordRecovery, isHydrated]);
+
+  useEffect(() => {
+    if (!isHydrated || inPasswordRecovery) return;
 
     if (!hasCompletedOnboarding && !inOnboarding) {
       router.replace('/onboarding');
     } else if (hasCompletedOnboarding && inOnboarding) {
       router.replace('/(tabs)');
     }
-  }, [isHydrated, hasCompletedOnboarding, segments]);
+  }, [isHydrated, hasCompletedOnboarding, inOnboarding, inPasswordRecovery]);
 
   if (!isHydrated) {
     return null;
@@ -251,7 +261,34 @@ export default function RootLayout() {
         syncStatus: { ...state.syncStatus, userEmail: session?.user.email ?? null },
       }));
     });
-    return () => data.subscription.unsubscribe();
+    Linking.getInitialURL()
+      .then((url) => {
+        if (url) void handleSupabaseAuthUrl(url);
+      })
+      .catch(() => {});
+    const urlSub = Linking.addEventListener('url', ({ url }) => {
+      void handleSupabaseAuthUrl(url);
+    });
+    return () => {
+      data.subscription.unsubscribe();
+      urlSub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') return;
+      const state = useFinanceStore.getState();
+      if (
+        state.isHydrated &&
+        state.settings.cloudSyncEnabled &&
+        state.syncStatus.isConfigured &&
+        state.syncStatus.userEmail
+      ) {
+        void state.triggerSync();
+      }
+    });
+    return () => sub.remove();
   }, []);
 
   return (

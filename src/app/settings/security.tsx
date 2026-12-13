@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
+  TextInput,
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
@@ -52,6 +53,8 @@ export default function SecuritySettingsScreen() {
   const settings = useFinanceStore((s) => s.settings);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
 
+  const newPinRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const confirmPinRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [pinConfigured, setPinConfigured] = useState(false);
   const [bioCap, setBioCap] = useState<BiometricCapability>({
     supported: false,
@@ -408,12 +411,18 @@ export default function SecuritySettingsScreen() {
               secureTextEntry
               maxLength={6}
               placeholder="••••••"
+              returnKeyType={pinMode === 'change' ? 'next' : 'done'}
+              submitBehavior={pinMode === 'change' ? 'submit' : 'blurAndSubmit'}
+              onSubmitEditing={() => {
+                if (pinMode === 'change') newPinRef.current?.focus();
+              }}
             />
           )}
 
           {pinMode !== 'remove' && (
             <>
               <InputField
+                ref={newPinRef}
                 label="New 6-Digit PIN"
                 value={newPin}
                 onChangeText={(t) => setNewPin(t.replace(/\D/g, '').slice(0, 6))}
@@ -421,8 +430,12 @@ export default function SecuritySettingsScreen() {
                 secureTextEntry
                 maxLength={6}
                 placeholder="Enter 6 digits"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => confirmPinRef.current?.focus()}
               />
               <InputField
+                ref={confirmPinRef}
                 label="Confirm New PIN"
                 value={confirmPin}
                 onChangeText={(t) => setConfirmPin(t.replace(/\D/g, '').slice(0, 6))}
@@ -430,6 +443,7 @@ export default function SecuritySettingsScreen() {
                 secureTextEntry
                 maxLength={6}
                 placeholder="Re-enter 6 digits"
+                returnKeyType="done"
                 error={pinError}
               />
             </>

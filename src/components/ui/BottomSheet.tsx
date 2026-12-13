@@ -36,7 +36,6 @@ export interface BottomSheetProps {
   scrollable?: boolean;
   maxHeightPct?: number;
   footer?: React.ReactNode;
-  hideFooterWhileTyping?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
 }
 
@@ -49,7 +48,6 @@ export function BottomSheet({
   scrollable = true,
   maxHeightPct = 0.88,
   footer,
-  hideFooterWhileTyping = false,
   contentStyle,
 }: BottomSheetProps) {
   const { colors, isDark, reducedMotion } = useTheme();
@@ -81,6 +79,7 @@ export function BottomSheet({
 
   const finishUnmount = useCallback(() => {
     setMounted(false);
+    setModalHeight(0);
   }, []);
 
   useEffect(() => {
@@ -223,7 +222,7 @@ export function BottomSheet({
               if (h > 0) sheetHeightSV.set(h);
             }}
             layout={
-              visible && !reducedMotion && !keyboardFrame && !isDesktop
+              Platform.OS !== 'android' && visible && !reducedMotion && !keyboardFrame && !isDesktop
                 ? LinearTransition.duration(200).easing(Easing.out(Easing.cubic))
                 : undefined
             }
@@ -309,13 +308,16 @@ export function BottomSheet({
                 padForKeyboard={false}
               >
                 {children}
+                {footer ? (
+                  <View style={[styles.inlineFooter, { borderTopColor: colors.hairline }]}>{footer}</View>
+                ) : null}
               </KeyboardAwareScrollView>
             ) : (
               <View style={[styles.bodyContent, contentStyle]}>{children}</View>
             )}
 
             {/* Footer */}
-            {footer && !(hideFooterWhileTyping && keyboardFrame) ? (
+            {footer && !scrollable ? (
               <View style={[styles.footer, { borderTopColor: colors.hairline }]}>{footer}</View>
             ) : null}
           </Animated.View>
@@ -394,6 +396,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.md,
     paddingBottom: SPACING.md,
+  },
+  inlineFooter: {
+    marginTop: SPACING.md,
+    paddingTop: SPACING.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   footer: {
     flexShrink: 0,

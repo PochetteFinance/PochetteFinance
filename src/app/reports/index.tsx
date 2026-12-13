@@ -47,7 +47,11 @@ export default function MonthlyReportsArchiveScreen() {
     if (!latestNonEmpty) return;
     haptics.medium();
     triggerPreviewMonthlyReportPopup(latestNonEmpty.monthYear);
-    router.navigate('/(tabs)' as never);
+    if (router.canDismiss()) {
+      router.dismissTo('/(tabs)' as never);
+    } else {
+      router.navigate('/(tabs)' as never);
+    }
   };
 
   return (

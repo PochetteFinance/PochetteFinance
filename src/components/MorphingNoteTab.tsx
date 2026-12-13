@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, us
 import {
   BackHandler,
   Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -23,6 +24,8 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { StickyNote, Store, X } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
+import { BottomSheet } from '@/components/ui/BottomSheet';
+import { useKeyboardScroll } from '@/components/KeyboardAwareScrollView';
 import { useTheme, SPACING, TYPOGRAPHY } from '@/theme';
 import { haptics } from '@/utils/haptics';
 
@@ -96,7 +99,64 @@ function progressVelocity(p: number, vx: number, vy: number, rx: number, dy: num
   return Math.min(MAX_P_VELOCITY, Math.max(-MAX_P_VELOCITY, pv));
 }
 
-export function MorphingNoteTab({
+export function MorphingNoteTab(props: MorphingNoteTabProps) {
+  return Platform.OS === 'android' ? <AndroidNoteTab {...props} /> : <InlineNoteTab {...props} />;
+}
+
+function AndroidNoteTab({ ref, tabTop = DEFAULT_TAB_TOP, title, ...fields }: MorphingNoteTabProps) {
+  const { colors } = useTheme();
+  const [open, setOpen] = useState(false);
+  const noteInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const hasContent = fields.merchant.trim().length > 0 || fields.notes.trim().length > 0;
+  const show = useCallback(() => {
+    haptics.medium();
+    setOpen(true);
+  }, []);
+  const close = useCallback(() => {
+    Keyboard.dismiss();
+    setOpen(false);
+  }, []);
+
+  useImperativeHandle(ref, () => ({ open: show, close }), [show, close]);
+
+  const pull = useMemo(() => Gesture.Pan()
+    .activeOffsetX(-10)
+    .failOffsetY([-18, 18])
+    .onEnd(({ translationX, velocityX }) => {
+      if (translationX < -36 || velocityX < -440) scheduleOnRN(show);
+    }), [show]);
+
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+      <GestureDetector gesture={pull}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={hasContent ? 'Edit note' : 'Add note'}
+          onPress={show}
+          style={[
+            styles.androidTab,
+            { top: tabTop, backgroundColor: colors.surfaceElevated, borderColor: hasContent ? colors.accent : colors.borderStrong },
+          ]}
+        >
+          <StickyNote size={19} color={hasContent ? colors.accent : colors.textPrimary} strokeWidth={1.9} />
+          {hasContent ? <View style={[styles.dot, { backgroundColor: colors.accent }]} /> : null}
+        </Pressable>
+      </GestureDetector>
+      <BottomSheet visible={open} onClose={close} title={title}
+        footer={<Pressable onPress={close} accessibilityRole="button" style={[styles.doneBtn, styles.androidDone, { backgroundColor: colors.accent }]}>
+          <Text style={[TYPOGRAPHY.callout, { color: colors.onAccent, fontWeight: '700' }]}>Done</Text>
+        </Pressable>}
+      >
+        <NoteFields {...fields} noteInputRef={noteInputRef} />
+        {fields.notes.length > 0 ? (
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>{fields.notes.length}/500</Text>
+        ) : null}
+      </BottomSheet>
+    </View>
+  );
+}
+
+function InlineNoteTab({
   ref,
   merchant,
   notes,
@@ -400,65 +460,15 @@ export function MorphingNoteTab({
                 </View>
               </GestureDetector>
 
-              <View style={[styles.merchantRow, { borderColor: colors.border, backgroundColor: colors.surfaceSubtle }]}>
-                <Store size={15} color={colors.textTertiary} strokeWidth={2} />
-                <TextInput
-                  value={merchant}
-                  onChangeText={onChangeMerchant}
-                  placeholder={merchantPlaceholder}
-                  placeholderTextColor={colors.textTertiary}
-                  accessibilityLabel={merchantLabel}
-                  returnKeyType="next"
-                  onSubmitEditing={() => noteInputRef.current?.focus()}
-                  style={[TYPOGRAPHY.callout, styles.merchantInput, { color: colors.textPrimary }]}
-                />
-              </View>
-
-              {suggestions.length > 0 ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                  style={styles.suggestions}
-                  contentContainerStyle={styles.suggestionsContent}
-                >
-                  {suggestions.map((m) => {
-                    const active = merchant.trim() === m;
-                    return (
-                      <Pressable
-                        key={m}
-                        onPress={() => {
-                          haptics.selection();
-                          onChangeMerchant(m);
-                        }}
-                        style={[
-                          styles.chip,
-                          {
-                            backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                            borderColor: active ? colors.accent : colors.border,
-                          },
-                        ]}
-                      >
-                        <Text style={[TYPOGRAPHY.caption, { color: active ? colors.accent : colors.textPrimary }]}>
-                          {m}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              ) : null}
-
-              <TextInput
-                ref={noteInputRef}
-                value={notes}
-                onChangeText={onChangeNotes}
-                placeholder="Write a note…"
-                placeholderTextColor={colors.textTertiary}
-                accessibilityLabel="Note"
-                multiline
-                maxLength={500}
-                textAlignVertical="top"
-                style={[TYPOGRAPHY.body, styles.noteInput, { color: colors.textPrimary }]}
+              <NoteFields
+                merchant={merchant}
+                notes={notes}
+                onChangeMerchant={onChangeMerchant}
+                onChangeNotes={onChangeNotes}
+                merchantLabel={merchantLabel}
+                merchantPlaceholder={merchantPlaceholder}
+                suggestions={suggestions}
+                noteInputRef={noteInputRef}
               />
 
               <View style={styles.footer}>
@@ -485,7 +495,108 @@ export function MorphingNoteTab({
   );
 }
 
+
+function NoteFields({
+  merchant, notes, onChangeMerchant, onChangeNotes, merchantLabel, merchantPlaceholder, suggestions, noteInputRef,
+}: Omit<MorphingNoteTabProps, 'ref' | 'title' | 'tabTop'> & {
+  noteInputRef: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
+}) {
+  const { colors } = useTheme();
+  const keyboardScroll = useKeyboardScroll();
+  const merchantInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  return (
+    <>
+      <View style={[styles.merchantRow, { borderColor: colors.border, backgroundColor: colors.surfaceSubtle }]}>
+        <Store size={15} color={colors.textTertiary} strokeWidth={2} />
+        <TextInput
+          ref={merchantInputRef}
+          onFocus={() => keyboardScroll?.notifyFocus(merchantInputRef.current)}
+          onBlur={() => keyboardScroll?.notifyBlur(merchantInputRef.current)}
+          value={merchant}
+          onChangeText={onChangeMerchant}
+          placeholder={merchantPlaceholder}
+          placeholderTextColor={colors.textTertiary}
+          accessibilityLabel={merchantLabel}
+          returnKeyType="next"
+          onSubmitEditing={() => noteInputRef.current?.focus()}
+          style={[TYPOGRAPHY.callout, styles.merchantInput, { color: colors.textPrimary }]}
+        />
+      </View>
+
+      {suggestions.length > 0 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          style={styles.suggestions}
+          contentContainerStyle={styles.suggestionsContent}
+        >
+          {suggestions.map((m) => {
+            const active = merchant.trim() === m;
+            return (
+              <Pressable
+                key={m}
+                onPress={() => {
+                  haptics.selection();
+                  onChangeMerchant(m);
+                }}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
+                    borderColor: active ? colors.accent : colors.border,
+                  },
+                ]}
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: active ? colors.accent : colors.textPrimary }]}>
+                  {m}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : null}
+
+      <TextInput
+        ref={noteInputRef}
+        autoFocus={Platform.OS === 'android'}
+        onFocus={() => keyboardScroll?.notifyFocus(noteInputRef.current)}
+        onBlur={() => keyboardScroll?.notifyBlur(noteInputRef.current)}
+        value={notes}
+        onChangeText={onChangeNotes}
+        placeholder="Write a note…"
+        placeholderTextColor={colors.textTertiary}
+        accessibilityLabel="Note"
+        multiline
+        maxLength={500}
+        textAlignVertical="top"
+        style={[TYPOGRAPHY.body, styles.noteInput, Platform.OS === 'android' && styles.androidNoteInput, { color: colors.textPrimary }]}
+      />
+
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
+  androidTab: {
+    position: 'absolute',
+    right: -TAB_OVERHANG,
+    width: TAB_W,
+    height: TAB_H,
+    paddingRight: TAB_OVERHANG - 2,
+    borderWidth: 1,
+    borderRadius: CARD_RADIUS,
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 3,
+  },
+  androidDone: {
+    alignItems: 'center',
+  },
+  androidNoteInput: {
+    minHeight: 100,
+  },
+
   morph: {
     position: 'absolute',
     left: 0,

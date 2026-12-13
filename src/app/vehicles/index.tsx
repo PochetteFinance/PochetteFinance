@@ -1,9 +1,10 @@
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
   StyleSheet,
+  TextInput,
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
@@ -114,6 +115,9 @@ export default function VehiclesScreen() {
   // Streamlined Add/Edit Vehicle sheet (expense-focused, minimal fields)
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<Vehicle | null>(null);
+  const fixProblemRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const nextServiceRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const nextInsuranceRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [name, setName] = useState('');
   const [currencyCode, setCurrencyCode] = useState(settings.baseCurrency);
   const [nextServiceDate, setNextServiceDate] = useState('');
@@ -741,6 +745,11 @@ export default function VehiclesScreen() {
             }}
             keyboardType="decimal-pad"
             placeholder="0.00"
+            returnKeyType={logMode === 'maintenance' ? 'next' : 'done'}
+            submitBehavior={logMode === 'maintenance' ? 'submit' : 'blurAndSubmit'}
+            onSubmitEditing={() => {
+              if (logMode === 'maintenance') fixProblemRef.current?.focus();
+            }}
             style={[TYPOGRAPHY.amountLg, { fontSize: 22 }]}
           />
 
@@ -758,10 +767,12 @@ export default function VehiclesScreen() {
           {logMode === 'maintenance' ? (
             <>
               <InputField
+                ref={fixProblemRef}
                 label="What was fixed?"
                 value={fixProblem}
                 onChangeText={setFixProblem}
                 placeholder="e.g. Replaced brake pads, front tire"
+                returnKeyType="done"
               />
 
               <View style={{ gap: 6 }}>
@@ -897,6 +908,9 @@ export default function VehiclesScreen() {
               setFormError(null);
             }}
             placeholder="e.g. Honda Civic, Daily Car"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => nextServiceRef.current?.focus()}
             error={formError}
           />
 
@@ -933,17 +947,23 @@ export default function VehiclesScreen() {
 
           <View style={styles.twoCol}>
             <InputField
+              ref={nextServiceRef}
               label="Next Service (Optional)"
               value={nextServiceDate}
               onChangeText={setNextServiceDate}
               placeholder="YYYY-MM-DD"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => nextInsuranceRef.current?.focus()}
               containerStyle={styles.flexField}
             />
             <InputField
+              ref={nextInsuranceRef}
               label="Insurance (Optional)"
               value={nextInsuranceDate}
               onChangeText={setNextInsuranceDate}
               placeholder="YYYY-MM-DD"
+              returnKeyType="done"
               containerStyle={styles.flexField}
             />
           </View>

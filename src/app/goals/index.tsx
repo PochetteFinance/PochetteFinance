@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
   StyleSheet,
+  TextInput,
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
@@ -62,6 +63,9 @@ export default function SavingsGoalsScreen() {
   // Add/Edit Goal sheet
   const [goalSheetOpen, setGoalSheetOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<SavingsGoal | null>(null);
+  const targetAmountRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const targetDateRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const contribNoteRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [name, setName] = useState('');
   const [targetInput, setTargetInput] = useState('');
   const [currencyCode, setCurrencyCode] = useState(settings.baseCurrency);
@@ -511,9 +515,13 @@ export default function SavingsGoalsScreen() {
               setFormError(null);
             }}
             placeholder="e.g. Emergency Reserve"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => targetAmountRef.current?.focus()}
           />
 
           <InputField
+            ref={targetAmountRef}
             label={`Target Amount (${currencyCode})`}
             value={targetInput}
             onChangeText={(t) => {
@@ -522,6 +530,9 @@ export default function SavingsGoalsScreen() {
             }}
             keyboardType="decimal-pad"
             placeholder="5000"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => targetDateRef.current?.focus()}
           />
 
           <View>
@@ -551,6 +562,7 @@ export default function SavingsGoalsScreen() {
           </View>
 
           <InputField
+            ref={targetDateRef}
             label="Target Date (Optional, YYYY-MM-DD)"
             value={targetDate}
             onChangeText={(t) => {
@@ -558,6 +570,7 @@ export default function SavingsGoalsScreen() {
               setFormError(null);
             }}
             placeholder="2027-06-30"
+            returnKeyType="done"
             error={formError}
           />
 
@@ -660,13 +673,18 @@ export default function SavingsGoalsScreen() {
             }}
             keyboardType="decimal-pad"
             placeholder="250"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => contribNoteRef.current?.focus()}
             error={contribError}
           />
           <InputField
+            ref={contribNoteRef}
             label="Note (Optional)"
             value={contribNote}
             onChangeText={setContribNote}
             placeholder="Monthly savings transfer"
+            returnKeyType="done"
           />
           <View style={[styles.noteBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
             <Target size={15} color={colors.accent} />

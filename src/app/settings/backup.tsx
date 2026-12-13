@@ -39,6 +39,7 @@ import {
   type BackupPreviewResult,
 } from '@/db/backup';
 import { getDatabase } from '@/db/database';
+import { formatMoney } from '@/utils/money';
 import { haptics } from '@/utils/haptics';
 
 async function readPickedAssetText(asset: DocumentPicker.DocumentPickerAsset): Promise<string> {
@@ -61,6 +62,7 @@ export default function BackupSettingsScreen() {
   const accounts = useFinanceStore((s) => s.accounts);
   const categories = useFinanceStore((s) => s.categories);
   const hydrate = useFinanceStore((s) => s.hydrate);
+  const syncing = useFinanceStore((s) => s.syncStatus.isSyncing);
 
   const [backupPassword, setBackupPassword] = useState('');
   const [exportingCsv, setExportingCsv] = useState(false);
@@ -137,7 +139,7 @@ export default function BackupSettingsScreen() {
       setImportFilename(asset.name);
       setImportPassword('');
       setPreview(initialPreview);
-      setRestoreMode('replace');
+      setRestoreMode(initialPreview.wallet ? 'merge' : 'replace');
       setRestoreSheetOpen(true);
     } catch (err) {
       haptics.error();
@@ -161,7 +163,7 @@ export default function BackupSettingsScreen() {
   };
 
   const handleConfirmRestore = async () => {
-    if (!rawImportText || !preview?.valid) return;
+    if (!rawImportText || !preview?.valid || restoring || syncing) return;
     setRestoring(true);
     try {
       const res = await restoreBackup(rawImportText, {
@@ -170,6 +172,10 @@ export default function BackupSettingsScreen() {
       });
       if (res.ok) {
         await hydrate();
+        const state = useFinanceStore.getState();
+        if (preview.wallet && state.settings.cloudSyncEnabled) {
+          void state.triggerSync();
+        }
         haptics.success();
         setRestoreSheetOpen(false);
         setStatusBanner({
@@ -183,6 +189,10 @@ export default function BackupSettingsScreen() {
         haptics.error();
         setStatusBanner({ ok: false, text: res.error ?? 'Restore failed.' });
       }
+    } catch (error) {
+      haptics.error();
+      setStatusBanner({ ok: false, text: error instanceof Error ? error.message : 'Import failed.' });
+      setRestoreSheetOpen(false);
     } finally {
       setRestoring(false);
     }
@@ -271,7 +281,7 @@ export default function BackupSettingsScreen() {
 
         {/* Restore Backup */}
         <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
-          Restore from Backup
+          Import data
         </Text>
         <Card style={styles.cardBody}>
           <View style={styles.cardHeader}>
@@ -279,9 +289,9 @@ export default function BackupSettingsScreen() {
               <Upload size={19} color={colors.textPrimary} strokeWidth={1.9} />
             </View>
             <View style={styles.copyCol}>
-              <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Import Pochette Archive</Text>
+              <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Pochette or Wallet by BudgetBakers</Text>
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                Inspect record counts, date span, and duplicates before choosing Replace or Merge.
+                Preview a Pochette backup or merge a Wallet USD JSON export into your ledger.
               </Text>
             </View>
           </View>
@@ -323,14 +333,15 @@ export default function BackupSettingsScreen() {
       <BottomSheet
         visible={restoreSheetOpen}
         onClose={() => setRestoreSheetOpen(false)}
-        title="Backup Import Preview"
+        title={preview?.wallet ? 'Import from Wallet' : 'Backup Import Preview'}
         subtitle={importFilename}
         footer={
           preview?.valid ? (
             <Button
-              title={restoreMode === 'replace' ? 'Replace Local Data' : 'Merge Into Local Data'}
+              title={syncing ? 'Waiting for sync…' : restoreMode === 'replace' ? 'Replace Local Data' : 'Merge Into Local Data'}
               variant={restoreMode === 'replace' ? 'danger' : 'primary'}
               onPress={handleConfirmRestore}
+              disabled={syncing}
               loading={restoring}
               fullWidth
             />
@@ -372,12 +383,31 @@ export default function BackupSettingsScreen() {
 
               <View style={[styles.countsGrid, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
                 <CountCell label="Accounts" value={preview.counts.accounts} />
+                {preview.wallet && <CountCell label="Categories" value={preview.counts.categories} />}
                 <CountCell label="Transactions" value={preview.counts.transactions} />
-                <CountCell label="Budgets" value={preview.counts.budgets} />
-                <CountCell label="Goals" value={preview.counts.savingsGoals} />
-                <CountCell label="Recurring" value={preview.counts.recurringRules} />
-                <CountCell label="Vehicles" value={preview.counts.vehicles} />
+                {!preview.wallet && (
+                  <>
+                    <CountCell label="Budgets" value={preview.counts.budgets} />
+                    <CountCell label="Goals" value={preview.counts.savingsGoals} />
+                    <CountCell label="Recurring" value={preview.counts.recurringRules} />
+                    <CountCell label="Vehicles" value={preview.counts.vehicles} />
+                  </>
+                )}
               </View>
+
+              {preview.wallet && preview.data && (
+                <View style={{ gap: SPACING.sm }}>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Balances in this export</Text>
+                  {preview.data.accounts.map(account => (
+                    <View key={account.id} style={{ flexDirection: 'row', gap: SPACING.sm }}>
+                      <Text style={[TYPOGRAPHY.subheadline, { flex: 1, color: colors.textPrimary }]}>{account.name}</Text>
+                      <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                        {formatMoney(account.currentBalanceMinor, account.currencyCode)}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
 
               {preview.dateRange?.earliest && preview.dateRange?.latest ? (
                 <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
@@ -394,7 +424,7 @@ export default function BackupSettingsScreen() {
                 </View>
               ) : null}
 
-              <View>
+              {preview.wallet ? null : <View>
                 <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>
                   Restore Mode
                 </Text>
@@ -407,7 +437,7 @@ export default function BackupSettingsScreen() {
                   onChange={setRestoreMode}
                   size="sm"
                 />
-              </View>
+              </View>}
             </>
           ) : null}
         </View>

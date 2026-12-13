@@ -56,7 +56,7 @@ export const DEFAULT_APP_SETTINGS = {
   },
   aiConsentGranted: false,
   aiProviderEndpoint: null,
-  cloudSyncEnabled: false,
+  cloudSyncEnabled: true,
   lastSyncedAt: null,
   lastUsedAccountId: null,
   lastUsedCurrency: 'USD',
