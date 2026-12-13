@@ -759,7 +759,7 @@ export async function restoreBackup(
   };
 
   if (mode === 'merge') {
-    const mergeResult = await db.mergeAllData(incomingSnapshot, { seedCloud: preview.wallet });
+    const mergeResult = await db.mergeAllData(incomingSnapshot, { seedCloud: true });
     return {
       ok: true,
       mode,
@@ -768,7 +768,32 @@ export async function restoreBackup(
     };
   }
 
-  await db.replaceAllData(incomingSnapshot);
+  const nowIso = new Date().toISOString();
+  const stampUpdated = <T extends { updatedAt: string }>(items: readonly T[]): T[] =>
+    items.map((item) => (item.updatedAt < nowIso ? { ...item, updatedAt: nowIso } : item));
+  const replaceSnapshot: DatabaseSnapshot = {
+    ...incomingSnapshot,
+    settings: buildDefaultSettings({
+      ...incomingSnapshot.settings,
+      cloudSyncEnabled: existing.settings.cloudSyncEnabled,
+      syncOwnerId: existing.settings.syncOwnerId,
+      lastSyncedAt: null,
+    }),
+    accounts: stampUpdated(incomingSnapshot.accounts),
+    categories: stampUpdated(incomingSnapshot.categories),
+    transactions: stampUpdated(incomingSnapshot.transactions),
+    budgets: stampUpdated(incomingSnapshot.budgets),
+    savingsGoals: stampUpdated(incomingSnapshot.savingsGoals),
+    goalContributions: stampUpdated(incomingSnapshot.goalContributions),
+    vehicles: stampUpdated(incomingSnapshot.vehicles),
+    recurringRules: stampUpdated(incomingSnapshot.recurringRules),
+    recurringOccurrences: incomingSnapshot.recurringOccurrences.map((o) =>
+      o.createdAt < nowIso ? { ...o, createdAt: nowIso } : o,
+    ),
+    exchangeRates: stampUpdated(incomingSnapshot.exchangeRates),
+  };
+
+  await db.replaceAllData(replaceSnapshot);
   return {
     ok: true,
     mode,

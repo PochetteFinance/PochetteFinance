@@ -9,11 +9,13 @@ import type {
   RecurringOccurrence,
   RecurringRule,
   SavingsGoal,
+  SyncEntityType,
   SyncOutboxItem,
   Transaction,
   TransactionFilter,
   Vehicle,
 } from '@/types/domain';
+import { generateId } from '@/utils/id';
 import { DEFAULT_APP_SETTINGS, DEFAULT_CATEGORIES } from './defaultCategories';
 import { recalculateAllAccountBalances } from './ledger';
 import { SCHEMA_MIGRATIONS, SQLITE_PRAGMAS } from './schema';
@@ -275,6 +277,7 @@ function mergeVersionedList<T extends { id: string; version?: number; updatedAt?
   existing: readonly T[],
   incoming: readonly T[],
   counters: MergeResult,
+  options?: { stampUpdatedAt?: string; onUpdated?: (item: T) => void },
 ): T[] {
   const map = new Map<string, T>();
   for (const item of existing) {
@@ -283,7 +286,11 @@ function mergeVersionedList<T extends { id: string; version?: number; updatedAt?
   for (const inc of incoming) {
     const cur = map.get(inc.id);
     if (!cur) {
-      map.set(inc.id, inc);
+      const next =
+        options?.stampUpdatedAt && (!inc.updatedAt || inc.updatedAt < options.stampUpdatedAt)
+          ? { ...inc, updatedAt: options.stampUpdatedAt }
+          : inc;
+      map.set(inc.id, next);
       counters.added += 1;
       continue;
     }
@@ -292,13 +299,36 @@ function mergeVersionedList<T extends { id: string; version?: number; updatedAt?
     const curUpd = cur.updatedAt ?? '';
     const incUpd = inc.updatedAt ?? '';
     if (incVer > curVer || (incVer === curVer && incUpd > curUpd)) {
-      map.set(inc.id, inc);
+      const next =
+        options?.stampUpdatedAt && (!inc.updatedAt || inc.updatedAt < options.stampUpdatedAt)
+          ? { ...inc, updatedAt: options.stampUpdatedAt }
+          : inc;
+      map.set(inc.id, next);
       counters.updated += 1;
+      options?.onUpdated?.(next);
     } else {
       counters.skipped += 1;
     }
   }
   return Array.from(map.values());
+}
+
+function buildSeedOutboxItem(
+  entityType: SyncEntityType,
+  entityId: string,
+  payload: unknown,
+  nowIso: string,
+): SyncOutboxItem {
+  return {
+    id: generateId(),
+    entityType,
+    entityId,
+    operation: 'upsert',
+    payloadJson: JSON.stringify(payload),
+    createdAt: nowIso,
+    retryCount: 0,
+    lastError: null,
+  };
 }
 
 function cloneSnapshot(s: DatabaseSnapshot): DatabaseSnapshot {
@@ -710,27 +740,57 @@ class LocalStoreRepository implements DatabaseRepository {
     await this.init();
     const s = this.ensureState();
     const result: MergeResult = { added: 0, updated: 0, skipped: 0 };
+    const nowIso = options?.seedCloud ? new Date().toISOString() : undefined;
+    const updatedOutbox: SyncOutboxItem[] = [];
+    const mergeOpts = <T extends { id: string; version?: number; updatedAt?: string }>(
+      entityType: SyncEntityType,
+    ) =>
+      nowIso
+        ? {
+            stampUpdatedAt: nowIso,
+            onUpdated: (item: T) => {
+              updatedOutbox.push(buildSeedOutboxItem(entityType, item.id, item, nowIso));
+            },
+          }
+        : undefined;
 
-    s.categories = mergeVersionedList(s.categories, snapshot.categories, result);
-    s.accounts = mergeVersionedList(s.accounts, snapshot.accounts, result);
-    s.vehicles = mergeVersionedList(s.vehicles, snapshot.vehicles, result);
-    s.savingsGoals = mergeVersionedList(s.savingsGoals, snapshot.savingsGoals, result);
-    s.recurringRules = mergeVersionedList(s.recurringRules, snapshot.recurringRules, result);
-    s.transactions = mergeVersionedList(s.transactions, snapshot.transactions, result);
-    s.budgets = mergeVersionedList(s.budgets, snapshot.budgets, result);
+    s.categories = mergeVersionedList(s.categories, snapshot.categories, result, mergeOpts('categories'));
+    s.accounts = mergeVersionedList(s.accounts, snapshot.accounts, result, mergeOpts('accounts'));
+    s.vehicles = mergeVersionedList(s.vehicles, snapshot.vehicles, result, mergeOpts('vehicles'));
+    s.savingsGoals = mergeVersionedList(s.savingsGoals, snapshot.savingsGoals, result, mergeOpts('savings_goals'));
+    s.recurringRules = mergeVersionedList(
+      s.recurringRules,
+      snapshot.recurringRules,
+      result,
+      mergeOpts('recurring_rules'),
+    );
+    s.transactions = mergeVersionedList(
+      s.transactions,
+      snapshot.transactions,
+      result,
+      mergeOpts('transactions'),
+    );
+    s.budgets = mergeVersionedList(s.budgets, snapshot.budgets, result, mergeOpts('budgets'));
     s.goalContributions = mergeVersionedList(
       s.goalContributions,
       snapshot.goalContributions,
       result,
+      mergeOpts('goal_contributions'),
     );
-    s.exchangeRates = mergeVersionedList(s.exchangeRates, snapshot.exchangeRates, result);
+    s.exchangeRates = mergeVersionedList(
+      s.exchangeRates,
+      snapshot.exchangeRates,
+      result,
+      mergeOpts('exchange_rates'),
+    );
 
     const occMap = new Map<string, RecurringOccurrence>();
     for (const o of s.recurringOccurrences) occMap.set(`${o.recurringId}::${o.dueDate}`, o);
     for (const inc of snapshot.recurringOccurrences) {
       const k = `${inc.recurringId}::${inc.dueDate}`;
       if (!occMap.has(k)) {
-        occMap.set(k, inc);
+        const next = nowIso && inc.createdAt < nowIso ? { ...inc, createdAt: nowIso } : inc;
+        occMap.set(k, next);
         result.added += 1;
       } else {
         result.skipped += 1;
@@ -756,7 +816,12 @@ class LocalStoreRepository implements DatabaseRepository {
 
     // Recalculate account balances cleanly from opening balances + merged transactions
     s.accounts = recalculateAllAccountBalances(s.accounts, s.transactions);
-    if (options?.seedCloud && result.added) s.settings.lastSyncedAt = null;
+    if (options?.seedCloud && (result.added || result.updated)) {
+      s.settings.lastSyncedAt = null;
+      if (updatedOutbox.length > 0) {
+        s.syncOutbox = [...s.syncOutbox, ...updatedOutbox];
+      }
+    }
     this.persist();
     return result;
   }
@@ -2164,29 +2229,84 @@ export class SqliteRepository implements DatabaseRepository {
   async mergeAllData(snapshot: DatabaseSnapshot, options?: { seedCloud?: boolean }): Promise<MergeResult> {
     const current = await this.loadFullSnapshot();
     const counters: MergeResult = { added: 0, updated: 0, skipped: 0 };
+    const nowIso = options?.seedCloud ? new Date().toISOString() : undefined;
+    const updatedOutbox: SyncOutboxItem[] = [];
+    const mergeOpts = <T extends { id: string; version?: number; updatedAt?: string }>(
+      entityType: SyncEntityType,
+    ) =>
+      nowIso
+        ? {
+            stampUpdatedAt: nowIso,
+            onUpdated: (item: T) => {
+              updatedOutbox.push(buildSeedOutboxItem(entityType, item.id, item, nowIso));
+            },
+          }
+        : undefined;
 
     const merged: DatabaseSnapshot = {
       settings: buildDefaultSettings(current.settings),
-      categories: mergeVersionedList(current.categories, snapshot.categories, counters),
-      accounts: mergeVersionedList(current.accounts, snapshot.accounts, counters),
-      vehicles: mergeVersionedList(current.vehicles, snapshot.vehicles, counters),
-      savingsGoals: mergeVersionedList(current.savingsGoals, snapshot.savingsGoals, counters),
-      recurringRules: mergeVersionedList(current.recurringRules, snapshot.recurringRules, counters),
-      transactions: mergeVersionedList(current.transactions, snapshot.transactions, counters),
-      budgets: mergeVersionedList(current.budgets, snapshot.budgets, counters),
+      categories: mergeVersionedList(
+        current.categories,
+        snapshot.categories,
+        counters,
+        mergeOpts('categories'),
+      ),
+      accounts: mergeVersionedList(
+        current.accounts,
+        snapshot.accounts,
+        counters,
+        mergeOpts('accounts'),
+      ),
+      vehicles: mergeVersionedList(
+        current.vehicles,
+        snapshot.vehicles,
+        counters,
+        mergeOpts('vehicles'),
+      ),
+      savingsGoals: mergeVersionedList(
+        current.savingsGoals,
+        snapshot.savingsGoals,
+        counters,
+        mergeOpts('savings_goals'),
+      ),
+      recurringRules: mergeVersionedList(
+        current.recurringRules,
+        snapshot.recurringRules,
+        counters,
+        mergeOpts('recurring_rules'),
+      ),
+      transactions: mergeVersionedList(
+        current.transactions,
+        snapshot.transactions,
+        counters,
+        mergeOpts('transactions'),
+      ),
+      budgets: mergeVersionedList(
+        current.budgets,
+        snapshot.budgets,
+        counters,
+        mergeOpts('budgets'),
+      ),
       goalContributions: mergeVersionedList(
         current.goalContributions,
         snapshot.goalContributions,
         counters,
+        mergeOpts('goal_contributions'),
       ),
-      exchangeRates: mergeVersionedList(current.exchangeRates, snapshot.exchangeRates, counters),
+      exchangeRates: mergeVersionedList(
+        current.exchangeRates,
+        snapshot.exchangeRates,
+        counters,
+        mergeOpts('exchange_rates'),
+      ),
       recurringOccurrences: (() => {
         const map = new Map<string, RecurringOccurrence>();
         for (const o of current.recurringOccurrences) map.set(`${o.recurringId}::${o.dueDate}`, o);
         for (const inc of snapshot.recurringOccurrences) {
           const k = `${inc.recurringId}::${inc.dueDate}`;
           if (!map.has(k)) {
-            map.set(k, inc);
+            const next = nowIso && inc.createdAt < nowIso ? { ...inc, createdAt: nowIso } : inc;
+            map.set(k, next);
             counters.added += 1;
           } else {
             counters.skipped += 1;
@@ -2194,7 +2314,7 @@ export class SqliteRepository implements DatabaseRepository {
         }
         return Array.from(map.values());
       })(),
-      syncOutbox: current.syncOutbox,
+      syncOutbox: updatedOutbox.length > 0 ? [...current.syncOutbox, ...updatedOutbox] : current.syncOutbox,
       monthlyReports: (() => {
         const map = new Map<string, MonthlyReport>();
         for (const r of current.monthlyReports ?? []) map.set(r.monthYear, r);
@@ -2215,7 +2335,7 @@ export class SqliteRepository implements DatabaseRepository {
     };
 
     // Persist the seed request atomically so the next sync uploads missing rows even after a restart.
-    if (options?.seedCloud && counters.added) merged.settings.lastSyncedAt = null;
+    if (options?.seedCloud && (counters.added || counters.updated)) merged.settings.lastSyncedAt = null;
     if (counters.added || counters.updated) await this.replaceAllData(merged);
     return counters;
   }

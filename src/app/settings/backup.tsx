@@ -173,18 +173,22 @@ export default function BackupSettingsScreen() {
       if (res.ok) {
         await hydrate();
         const state = useFinanceStore.getState();
-        if (preview.wallet && state.settings.cloudSyncEnabled) {
-          void state.triggerSync();
+        let syncError: string | null = null;
+        if (state.settings.cloudSyncEnabled && state.syncStatus.isConfigured && state.syncStatus.userEmail) {
+          await state.triggerSync();
+          syncError = useFinanceStore.getState().syncStatus.lastError;
         }
         haptics.success();
         setRestoreSheetOpen(false);
-        setStatusBanner({
-          ok: true,
-          text:
-            restoreMode === 'replace'
-              ? `Restored backup (${importFilename}) cleanly.`
-              : `Merged backup (${importFilename}) into your ledger.`,
-        });
+        const baseText =
+          restoreMode === 'replace'
+            ? `Restored backup (${importFilename}) cleanly.`
+            : `Merged backup (${importFilename}) into your ledger.`;
+        setStatusBanner(
+          syncError
+            ? { ok: false, text: `${baseText} Cloud sync failed: ${syncError}` }
+            : { ok: true, text: baseText },
+        );
       } else {
         haptics.error();
         setStatusBanner({ ok: false, text: res.error ?? 'Restore failed.' });

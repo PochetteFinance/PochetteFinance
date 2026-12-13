@@ -73,7 +73,7 @@ export default function CloudSyncSettingsScreen() {
   const handleSyncNow = async () => {
     setFeedback(null);
     haptics.light();
-    await triggerSync();
+    await triggerSync({ fullPull: true });
   };
 
   const lastSyncedLabel = syncStatus.lastSyncedAt ?? settings.lastSyncedAt;

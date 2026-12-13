@@ -496,6 +496,27 @@ const SYNC_TABLE_ORDER: readonly SyncEntityType[] = [
   'recurring_occurrences',
 ];
 
+const INCREMENTAL_PULL_OVERLAP_MS = 5 * 60 * 1000;
+
+function computePullSince(lastSyncedAt: string): string {
+  const parsed = Date.parse(lastSyncedAt);
+  if (!Number.isFinite(parsed)) return lastSyncedAt;
+  return new Date(Math.max(0, parsed - INCREMENTAL_PULL_OVERLAP_MS)).toISOString();
+}
+
+function orderCategoriesParentFirst<T extends { parentId?: string | null }>(items: readonly T[]): T[] {
+  const roots: T[] = [];
+  const children: T[] = [];
+  for (const item of items) {
+    if (item.parentId) {
+      children.push(item);
+    } else {
+      roots.push(item);
+    }
+  }
+  return [...roots, ...children];
+}
+
 export async function runSyncCycle(params: {
   db?: DatabaseRepository;
   lastSyncedAt: string | null;
@@ -546,17 +567,25 @@ export async function runSyncCycle(params: {
     return stopped('This ledger belongs to another account. Sign in to the original account to sync.');
   }
 
-  // Data entered before sync was enabled has no outbox record. Seed missing
-  // rows in dependency order, leaving existing cloud copies untouched.
-  if (!params.lastSyncedAt || !params.ownerId) {
+  // Data entered before sync was enabled (or imported from a backup) has no outbox record.
+  // Seed missing rows in dependency order, leaving existing cloud copies untouched.
+  // On explicit full sync, also seed soft-deletable tables so any previously un-uploaded local rows reach the cloud.
+  const isInitialSeed = !params.lastSyncedAt || !params.ownerId;
+  if (isInitialSeed || params.fullPull) {
     try {
       const local = await db.loadFullSnapshot();
       if (!params.ownerId) await params.bindOwner?.(user.id);
       const tables: Record<SyncEntityType, readonly { id: string }[]> = {
-        accounts: local.accounts, categories: local.categories, vehicles: local.vehicles,
-        transactions: local.transactions, budgets: local.budgets, exchange_rates: local.exchangeRates,
-        savings_goals: local.savingsGoals, goal_contributions: local.goalContributions,
-        recurring_rules: local.recurringRules, recurring_occurrences: local.recurringOccurrences,
+        accounts: local.accounts,
+        categories: orderCategoriesParentFirst(local.categories),
+        vehicles: local.vehicles,
+        transactions: local.transactions,
+        budgets: local.budgets,
+        exchange_rates: isInitialSeed ? local.exchangeRates : [],
+        savings_goals: local.savingsGoals,
+        goal_contributions: local.goalContributions,
+        recurring_rules: local.recurringRules,
+        recurring_occurrences: local.recurringOccurrences,
       };
       for (const table of SYNC_TABLE_ORDER) {
         const rows = tables[table];
@@ -592,7 +621,21 @@ export async function runSyncCycle(params: {
 
   // Push in parent-first dependency order
   for (const table of SYNC_TABLE_ORDER) {
-    const entries = Array.from(latestByKey.values()).filter((e) => e.item.entityType === table);
+    let entries = Array.from(latestByKey.values()).filter((e) => e.item.entityType === table);
+    if (table === 'categories' && entries.length > 1) {
+      const roots: typeof entries = [];
+      const children: typeof entries = [];
+      for (const entry of entries) {
+        try {
+          const parsed = JSON.parse(entry.item.payloadJson) as { parentId?: string | null };
+          if (parsed.parentId) children.push(entry);
+          else roots.push(entry);
+        } catch {
+          roots.push(entry);
+        }
+      }
+      entries = [...roots, ...children];
+    }
     for (const entry of entries) {
       const { item, coveredIds } = entry;
       try {
@@ -641,7 +684,7 @@ export async function runSyncCycle(params: {
       const tsColumn = table === 'recurring_occurrences' ? 'created_at' : 'updated_at';
       let query = client.from(table).select('*').eq('user_id', user.id).order('id');
       if (params.lastSyncedAt && !params.fullPull) {
-        query = query.gte(tsColumn, params.lastSyncedAt);
+        query = query.gte(tsColumn, computePullSince(params.lastSyncedAt));
       }
       const pageSize = 500;
       for (let start = 0; ; start += pageSize) {
