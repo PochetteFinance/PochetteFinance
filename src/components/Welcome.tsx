@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { StyleSheet, TextInput, View } from 'react-native';
 import { Text } from '@/components/Typography';
 import Animated, {
   FadeInDown,
@@ -99,8 +99,18 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [confirm, setConfirm] = useState(false);
+  const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const enabled = isSupabaseConfigured() && !userEmail;
   const creating = mode === 'signup';
+
+  const activeNotice = userEmail ? '' : notice;
+  const activeConfirm = userEmail ? false : confirm;
+
+  useEffect(() => {
+    if (userEmail && confirm) {
+      onSignedIn(userEmail);
+    }
+  }, [userEmail, confirm, onSignedIn]);
 
   const submit = async () => {
     if (busy) return;
@@ -161,11 +171,12 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
             onChange={value => { if (!busy) { setMode(value); setNotice(''); setPassword(''); } }}
           />
           <InputField label="Email" placeholder="you@example.com" value={email} onChangeText={setEmail}
-            editable={!busy} autoComplete="email" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} />
-          <InputField label="Password" placeholder={creating ? 'At least 6 characters' : 'Password'}
+            editable={!busy} autoComplete="email" keyboardType="email-address" autoCapitalize="none" autoCorrect={false}
+            returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordRef.current?.focus()} />
+          <InputField ref={passwordRef} label="Password" placeholder={creating ? 'At least 6 characters' : 'Password'}
             editable={!busy} secureTextEntry value={password} onChangeText={setPassword}
             autoComplete={creating ? 'new-password' : 'current-password'} onSubmitEditing={submit} returnKeyType="go" />
-          {!!notice && <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.callout, { color: confirm ? colors.accent : colors.expense }]}>{notice}</Text>}
+          {!!activeNotice && <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.callout, { color: activeConfirm ? colors.accent : colors.expense }]}>{activeNotice}</Text>}
           <Button title={creating ? 'Create account' : 'Sign in'} loading={busy} onPress={submit} fullWidth size="lg" />
         </>}
       </Animated.View>

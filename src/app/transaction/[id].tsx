@@ -1,11 +1,12 @@
 import { CategorySelectField } from '@/components/CategoryPicker';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
+  TextInput,
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
@@ -54,6 +55,10 @@ const EDIT_TYPES: readonly { value: TransactionType; label: string }[] = [
 export default function TransactionDetailScreen() {
   const { colors } = useTheme();
   const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
+  const merchantRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const dateKeyRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const notesRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const tagsRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const transactions = useFinanceStore((s) => s.transactions);
   const accounts = useFinanceStore((s) => s.accounts);
@@ -485,29 +490,43 @@ export default function TransactionDetailScreen() {
               keyboardType="decimal-pad"
               value={amountInput}
               onChangeText={setAmountInput}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => merchantRef.current?.focus()}
               style={[TYPOGRAPHY.amountLg, { fontSize: 20 }]}
             />
             <InputField
+              ref={merchantRef}
               label="Merchant / Description"
               value={merchant}
               onChangeText={setMerchant}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => dateKeyRef.current?.focus()}
             />
             <InputField
+              ref={dateKeyRef}
               label="Date (YYYY-MM-DD)"
               value={dateKey}
               onChangeText={setDateKey}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => notesRef.current?.focus()}
             />
             <InputField
+              ref={notesRef}
               label="Notes"
               multiline
               value={notes}
               onChangeText={setNotes}
             />
             <InputField
+              ref={tagsRef}
               label="Tags (comma-separated)"
               value={tagsInput}
               onChangeText={setTagsInput}
               placeholder="work, coffee"
+              returnKeyType="done"
             />
           </Card>
 

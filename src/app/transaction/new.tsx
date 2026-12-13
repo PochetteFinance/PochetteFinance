@@ -11,6 +11,7 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
@@ -273,6 +274,9 @@ export default function NewTransactionScreen() {
   const [accountPickerTarget, setAccountPickerTarget] = useState<'from' | 'to' | null>(null);
   const [recurringPickerOpen, setRecurringPickerOpen] = useState(false);
   const noteRef = useRef<MorphingNoteHandle>(null);
+  const detailNotesRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const fuelLitersRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const fuelPriceRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [noteTabTop, setNoteTabTop] = useState<number | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -1456,12 +1460,16 @@ export default function NewTransactionScreen() {
                 value={timeStr}
                 onChangeText={setTimeStr}
                 placeholder="14:30"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => detailNotesRef.current?.focus()}
               />
             </View>
 
             <Divider />
 
             <InputField
+              ref={detailNotesRef}
               label="Notes"
               placeholder="Optional details..."
               multiline
@@ -1607,15 +1615,24 @@ export default function NewTransactionScreen() {
                       keyboardType="number-pad"
                       value={odometerInput}
                       onChangeText={setOdometerInput}
+                      returnKeyType={vehicleExpenseKind === 'fuel' ? 'next' : 'done'}
+                      submitBehavior={vehicleExpenseKind === 'fuel' ? 'submit' : 'blurAndSubmit'}
+                      onSubmitEditing={() => {
+                        if (vehicleExpenseKind === 'fuel') fuelLitersRef.current?.focus();
+                      }}
                       containerStyle={{ flex: 1 }}
                     />
                     {vehicleExpenseKind === 'fuel' ? (
                       <InputField
+                        ref={fuelLitersRef}
                         label="Fuel Liters"
                         placeholder="e.g. 38.5"
                         keyboardType="decimal-pad"
                         value={fuelLitersInput}
                         onChangeText={setFuelLitersInput}
+                        returnKeyType="next"
+                        submitBehavior="submit"
+                        onSubmitEditing={() => fuelPriceRef.current?.focus()}
                         containerStyle={{ flex: 1 }}
                       />
                     ) : null}
@@ -1624,11 +1641,13 @@ export default function NewTransactionScreen() {
                   {vehicleExpenseKind === 'fuel' ? (
                     <>
                       <InputField
+                        ref={fuelPriceRef}
                         label={`Price per Liter (${currencyCode})`}
                         placeholder="Optional"
                         keyboardType="decimal-pad"
                         value={fuelPriceInput}
                         onChangeText={setFuelPriceInput}
+                        returnKeyType="done"
                       />
                       <View style={styles.switchRow}>
                         <View style={{ flex: 1 }}>

@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
   Switch,
+  TextInput,
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
@@ -89,6 +90,8 @@ export default function AccountDetailScreen() {
   );
 
   const [historySpan, setHistorySpan] = useState<HistorySpan>('month');
+  const reconcileNoteRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const editCreditLimitRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [reconcileOpen, setReconcileOpen] = useState(false);
   const [targetBalanceInput, setTargetBalanceInput] = useState('');
   const [reconcileNote, setReconcileNote] = useState('');
@@ -461,6 +464,9 @@ export default function AccountDetailScreen() {
             keyboardType="numbers-and-punctuation"
             value={targetBalanceInput}
             onChangeText={setTargetBalanceInput}
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => reconcileNoteRef.current?.focus()}
             helperText={
               isLiabilityAccount(account.type)
                 ? 'Enter debt as a negative value (e.g. -420.50).'
@@ -469,10 +475,12 @@ export default function AccountDetailScreen() {
           />
 
           <InputField
+            ref={reconcileNoteRef}
             label="Reason / Note (Optional)"
             placeholder="e.g. Bank statement sync"
             value={reconcileNote}
             onChangeText={setReconcileNote}
+            returnKeyType="done"
           />
 
           {reconcileError ? (
@@ -523,7 +531,16 @@ export default function AccountDetailScreen() {
             fullWidth
           />
 
-          <InputField label="Account Name" value={editName} onChangeText={setEditName} />
+          <InputField
+            label="Account Name"
+            value={editName}
+            onChangeText={setEditName}
+            returnKeyType={editType === 'credit_card' ? 'next' : 'done'}
+            submitBehavior={editType === 'credit_card' ? 'submit' : 'blurAndSubmit'}
+            onSubmitEditing={() => {
+              if (editType === 'credit_card') editCreditLimitRef.current?.focus();
+            }}
+          />
 
           <View style={{ gap: 8 }}>
             <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Type</Text>
@@ -563,10 +580,12 @@ export default function AccountDetailScreen() {
 
           {editType === 'credit_card' ? (
             <InputField
+              ref={editCreditLimitRef}
               label={`Credit Limit (${account.currencyCode})`}
               keyboardType="decimal-pad"
               value={editCreditLimit}
               onChangeText={setEditCreditLimit}
+              returnKeyType="done"
             />
           ) : null}
 

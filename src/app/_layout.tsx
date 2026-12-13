@@ -7,10 +7,11 @@ import { DarkTheme, DefaultTheme, ThemeProvider, Stack, router, useSegments } fr
 import { Stack as AndroidStack, CardStyleInterpolators, TransitionSpecs } from 'expo-router/js-stack';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
+import * as Linking from 'expo-linking';
 import * as SplashScreen from 'expo-splash-screen';
 import { AppThemeProvider, useTheme, SPACING } from '@/theme';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import { getSupabaseClient } from '@/services/sync/supabaseClient';
+import { getSupabaseClient, handleSupabaseAuthUrl } from '@/services/sync/supabaseClient';
 import { AppLockGate } from '@/components/AppLockGate';
 import { BrandLogo } from '@/components/BrandLogo';
 import { EndOfMonthReportPopup } from '@/components/reports/EndOfMonthReportPopup';
@@ -233,7 +234,18 @@ export default function RootLayout() {
         syncStatus: { ...state.syncStatus, userEmail: session?.user.email ?? null },
       }));
     });
-    return () => data.subscription.unsubscribe();
+    Linking.getInitialURL()
+      .then((url) => {
+        if (url) void handleSupabaseAuthUrl(url);
+      })
+      .catch(() => {});
+    const urlSub = Linking.addEventListener('url', ({ url }) => {
+      void handleSupabaseAuthUrl(url);
+    });
+    return () => {
+      data.subscription.unsubscribe();
+      urlSub.remove();
+    };
   }, []);
 
   return (

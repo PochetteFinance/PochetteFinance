@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import * as Linking from 'expo-linking';
 
 declare const require: ((id: string) => unknown) | undefined;
 
@@ -145,9 +146,11 @@ export async function signUpWithSupabase(
   }
 
   try {
+    const emailRedirectTo = Linking.createURL('/');
     const { data, error } = await client.auth.signUp({
       email: email.trim(),
       password,
+      options: { emailRedirectTo },
     });
     if (error) {
       return { ok: false, error: error.message };
@@ -162,6 +165,42 @@ export async function signUpWithSupabase(
       ok: false,
       error: err instanceof Error ? err.message : 'Unable to create account.',
     };
+  }
+}
+
+export async function handleSupabaseAuthUrl(url: string): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client || !url) return false;
+
+  try {
+    const hashIndex = url.indexOf('#');
+    const queryIndex = url.indexOf('?');
+    const queryString =
+      queryIndex >= 0 ? url.slice(queryIndex + 1, hashIndex >= 0 ? hashIndex : undefined) : '';
+    const hashString = hashIndex >= 0 ? url.slice(hashIndex + 1) : '';
+
+    const queryParams = new URLSearchParams(queryString);
+    const hashParams = new URLSearchParams(hashString);
+
+    const code = queryParams.get('code') ?? hashParams.get('code');
+    if (code) {
+      const { error } = await client.auth.exchangeCodeForSession(code);
+      return !error;
+    }
+
+    const accessToken = hashParams.get('access_token') ?? queryParams.get('access_token');
+    const refreshToken = hashParams.get('refresh_token') ?? queryParams.get('refresh_token');
+    if (accessToken && refreshToken) {
+      const { error } = await client.auth.setSession({
+        access_token: accessToken,
+        refresh_token: refreshToken,
+      });
+      return !error;
+    }
+
+    return false;
+  } catch {
+    return false;
   }
 }
 

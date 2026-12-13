@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
+  TextInput,
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
@@ -73,6 +74,12 @@ export default function RecurringScreen() {
   const [busyRuleId, setBusyRuleId] = useState<string | null>(null);
 
   // Add / Edit Rule sheet
+  const amountRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const customDaysRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const startDateRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const endDateRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const reminderDaysRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const notesRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<RecurringRule | null>(null);
   const [title, setTitle] = useState('');
@@ -525,9 +532,13 @@ export default function RecurringScreen() {
               setFormError(null);
             }}
             placeholder="e.g. Internet, Rent, Salary"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => amountRef.current?.focus()}
           />
 
           <InputField
+            ref={amountRef}
             label={`Amount (${accountMap.get(accountId)?.currencyCode ?? settings.baseCurrency})`}
             value={amountInput}
             onChangeText={(t) => {
@@ -536,6 +547,11 @@ export default function RecurringScreen() {
             }}
             keyboardType="decimal-pad"
             placeholder="45.00"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() =>
+              (frequency === 'custom_days' ? customDaysRef.current : startDateRef.current)?.focus()
+            }
           />
 
           <View>
@@ -629,37 +645,53 @@ export default function RecurringScreen() {
 
           {frequency === 'custom_days' ? (
             <InputField
+              ref={customDaysRef}
               label="Repeat Every (Days)"
               value={customDays}
               onChangeText={(t) => setCustomDays(t.replace(/\D/g, '').slice(0, 3))}
               keyboardType="number-pad"
               placeholder="30"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => startDateRef.current?.focus()}
             />
           ) : null}
 
           <View style={styles.twoCol}>
             <InputField
+              ref={startDateRef}
               label="Start Date"
               value={startDate}
               onChangeText={setStartDate}
               placeholder="YYYY-MM-DD"
               containerStyle={styles.flexField}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => endDateRef.current?.focus()}
             />
             <InputField
+              ref={endDateRef}
               label="End Date (Optional)"
               value={endDate}
               onChangeText={setEndDate}
               placeholder="YYYY-MM-DD"
               containerStyle={styles.flexField}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => reminderDaysRef.current?.focus()}
             />
           </View>
 
           <InputField
+            ref={reminderDaysRef}
             label="Remind Days Before"
             value={reminderDays}
             onChangeText={(t) => setReminderDays(t.replace(/\D/g, '').slice(0, 2))}
             keyboardType="number-pad"
             placeholder="2"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => notesRef.current?.focus()}
             error={formError}
           />
 
@@ -681,10 +713,12 @@ export default function RecurringScreen() {
           ) : null}
 
           <InputField
+            ref={notesRef}
             label="Notes (Optional)"
             value={notes}
             onChangeText={setNotes}
             placeholder="Billing details or account note"
+            returnKeyType="done"
           />
         </View>
       </BottomSheet>

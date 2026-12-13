@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
+  TextInput,
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
@@ -52,6 +53,11 @@ export default function BudgetsScreen() {
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<Budget | null>(null);
+  const amountRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const startDateRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const endDateRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const thresholdRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
   const [name, setName] = useState('');
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [amountInput, setAmountInput] = useState('');
@@ -369,6 +375,9 @@ export default function BudgetsScreen() {
             value={name}
             onChangeText={setName}
             placeholder="e.g. Monthly groceries"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => amountRef.current?.focus()}
           />
 
           <CategorySelectField
@@ -381,6 +390,7 @@ export default function BudgetsScreen() {
           />
 
           <InputField
+            ref={amountRef}
             label={`Spending limit (${currencyCode})`}
             value={amountInput}
             onChangeText={(t) => {
@@ -389,6 +399,11 @@ export default function BudgetsScreen() {
             }}
             keyboardType="decimal-pad"
             placeholder="1000"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() =>
+              (period === 'custom' ? startDateRef.current : thresholdRef.current)?.focus()
+            }
           />
 
           <View>
@@ -427,28 +442,38 @@ export default function BudgetsScreen() {
           {period === 'custom' ? (
             <View style={styles.customDatesRow}>
               <InputField
+                ref={startDateRef}
                 label="Start (YYYY-MM-DD)"
                 value={startDate}
                 onChangeText={setStartDate}
                 placeholder="2026-12-01"
                 containerStyle={styles.flexField}
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => endDateRef.current?.focus()}
               />
               <InputField
+                ref={endDateRef}
                 label="End (YYYY-MM-DD)"
                 value={endDate}
                 onChangeText={setEndDate}
                 placeholder="2026-12-31"
                 containerStyle={styles.flexField}
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => thresholdRef.current?.focus()}
               />
             </View>
           ) : null}
 
           <InputField
+            ref={thresholdRef}
             label="Alert threshold (%)"
             value={thresholdInput}
             onChangeText={(t) => setThresholdInput(t.replace(/\D/g, '').slice(0, 3))}
             keyboardType="number-pad"
             placeholder="80"
+            returnKeyType="done"
             error={formError}
           />
 

@@ -838,6 +838,7 @@ export function SegmentedControl<T extends string>({
 /* -------------------------------------------------------------------------- */
 
 export interface InputFieldProps extends TextInputProps {
+  ref?: React.Ref<React.ComponentRef<typeof TextInput>>;
   label?: string;
   error?: string | null;
   helperText?: string;
@@ -847,6 +848,7 @@ export interface InputFieldProps extends TextInputProps {
 }
 
 export function InputField({
+  ref,
   label,
   error,
   helperText,
@@ -890,6 +892,7 @@ export function InputField({
       >
         {leftElement ? <View style={styles.inputAdornment}>{leftElement}</View> : null}
         <TextInput
+          ref={ref}
           placeholderTextColor={colors.textTertiary}
           selectionColor={colors.accent}
           {...rest}

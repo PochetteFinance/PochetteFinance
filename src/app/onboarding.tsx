@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text } from '@/components/Typography';
 import Animated, { FadeInRight } from 'react-native-reanimated';
@@ -57,6 +57,7 @@ export default function OnboardingScreen() {
   const [baseCurrency, setBaseCurrency] = useState<string>('USD');
   const [lbpRateInput, setLbpRateInput] = useState<string>('');
   const [accountName, setAccountName] = useState<string>('Main Wallet');
+  const openingBalanceRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [accountType, setAccountType] = useState<AccountType>('cash');
   const [openingBalance, setOpeningBalance] = useState<string>('');
   const [appearanceMode, setAppearanceMode] = useState<AppearanceMode>('system');
@@ -280,6 +281,9 @@ export default function OnboardingScreen() {
                   placeholder="e.g. Cash Wallet, Checking"
                   value={accountName}
                   onChangeText={setAccountName}
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => openingBalanceRef.current?.focus()}
                 />
 
                 <View>
@@ -329,11 +333,13 @@ export default function OnboardingScreen() {
                 </View>
 
                 <InputField
+                  ref={openingBalanceRef}
                   label={`Opening balance (${baseCurrency})`}
                   placeholder="0.00"
                   keyboardType="decimal-pad"
                   value={openingBalance}
                   onChangeText={setOpeningBalance}
+                  returnKeyType="done"
                   helperText="Opening balances set your starting point and are never counted as income."
                   rightElement={
                     <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
