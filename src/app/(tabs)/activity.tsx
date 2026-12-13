@@ -82,7 +82,7 @@ export default function ActivityScreen() {
   const bottomInset = useSafeAreaInsets().bottom;
   const { isDesktop } = useResponsive();
   const searchInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const transactions = useFinanceStore((s) => s.transactions);
   const accounts = useFinanceStore((s) => s.accounts);
   const categories = useFinanceStore((s) => s.categories);
@@ -362,10 +362,32 @@ export default function ActivityScreen() {
   const renderItem = useCallback(
     ({ item, index, section }: SectionListRenderItemInfo<Transaction, TransactionSection>) => {
       const isSelected = selectedIds.has(item.id);
+      const isFirst = index === 0;
       const isLast = index === section.data.length - 1;
+      const cardBorderWidth = isDark ? 1 : StyleSheet.hairlineWidth;
 
       return (
-        <View style={styles.rowFrame}>
+        <View
+          style={[
+            styles.rowFrame,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderLeftWidth: cardBorderWidth,
+              borderRightWidth: cardBorderWidth,
+            },
+            isFirst && {
+              borderTopLeftRadius: RADII.lg,
+              borderTopRightRadius: RADII.lg,
+              borderTopWidth: cardBorderWidth,
+            },
+            isLast && {
+              borderBottomLeftRadius: RADII.lg,
+              borderBottomRightRadius: RADII.lg,
+              borderBottomWidth: cardBorderWidth,
+            },
+          ]}
+        >
           <TransactionRow
             transaction={item}
             category={item.categoryId ? categoryMap.get(item.categoryId) : null}
@@ -403,6 +425,9 @@ export default function ActivityScreen() {
       );
     },
     [
+      colors.surface,
+      colors.border,
+      isDark,
       selectedIds,
       categoryMap,
       accountMap,
@@ -1459,7 +1484,6 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   rowFrame: {
-    marginHorizontal: -SPACING.md,
     overflow: 'hidden',
   },
   sheetFooter: {
