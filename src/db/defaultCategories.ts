@@ -24,7 +24,7 @@ export const DEFAULT_CATEGORIES: readonly DefaultCategorySeed[] = [
   { id: 'cat_housing', name: 'Housing', kind: 'expense', icon: 'home', color: '#7A6F64', parentId: null, sortOrder: 15, isSystem: true, isArchived: false },
   { id: 'cat_travel', name: 'Travel', kind: 'expense', icon: 'plane', color: '#4B8EA3', parentId: null, sortOrder: 16, isSystem: true, isArchived: false },
   { id: 'cat_gifts', name: 'Gifts', kind: 'expense', icon: 'gift', color: '#B36B7C', parentId: null, sortOrder: 17, isSystem: true, isArchived: false },
-  { id: 'cat_personal', name: 'Personal Care', kind: 'expense', icon: 'sparkles', color: '#8C7A9E', parentId: null, sortOrder: 18, isSystem: true, isArchived: false },
+  { id: 'cat_personal', name: 'Personal Care', kind: 'expense', icon: 'bath', color: '#8C7A9E', parentId: null, sortOrder: 18, isSystem: true, isArchived: false },
   { id: 'cat_other_expense', name: 'Other Expenses', kind: 'expense', icon: 'layers', color: '#71717A', parentId: null, sortOrder: 19, isSystem: true, isArchived: false },
 
   // Income

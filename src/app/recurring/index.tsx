@@ -7,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
+import { CategorySelectField } from '@/components/CategoryPicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -290,14 +291,6 @@ export default function RecurringScreen() {
       setBusyRuleId(null);
     }
   };
-
-  const selectableCategories = useMemo(
-    () =>
-      categories.filter(
-        (c) => !c.deletedAt && !c.isArchived && (type === 'income' ? c.kind === 'income' : c.kind === 'expense'),
-      ),
-    [categories, type],
-  );
 
   const todayKey = toDateKey(new Date());
 
@@ -600,31 +593,12 @@ export default function RecurringScreen() {
               </ScrollView>
             </View>
           ) : (
-            <View>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>Category</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {selectableCategories.map((cat) => {
-                  const selected = categoryId === cat.id;
-                  return (
-                    <Pressable
-                      key={cat.id}
-                      onPress={() => setCategoryId(cat.id)}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: selected ? colors.accentSoft : colors.surfaceSubtle,
-                          borderColor: selected ? colors.accent : colors.border,
-                        },
-                      ]}
-                    >
-                      <Text style={[TYPOGRAPHY.caption, { color: selected ? colors.accent : colors.textPrimary }]}>
-                        {cat.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+            <CategorySelectField
+              label="Category"
+              kind={type === 'income' ? 'income' : 'expense'}
+              selectedId={categoryId}
+              onSelect={setCategoryId}
+            />
           )}
 
           <View>

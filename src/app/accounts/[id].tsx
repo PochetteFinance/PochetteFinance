@@ -508,6 +508,21 @@ export default function AccountDetailScreen() {
         }
       >
         <View style={{ gap: SPACING.md }}>
+          <WalletCard
+            account={{
+              ...account,
+              name: editName.trim() || account.name,
+              type: editType,
+              cardStyle: editCardStyle,
+              icon: ALL_ACCOUNT_TYPES.find((item) => item.type === editType)?.icon ?? account.icon,
+              creditLimitMinor:
+                editType === 'credit_card'
+                  ? (parseAmountToMinor(editCreditLimit, account.currencyCode) ?? account.creditLimitMinor)
+                  : null,
+            }}
+            fullWidth
+          />
+
           <InputField label="Account Name" value={editName} onChangeText={setEditName} />
 
           <View style={{ gap: 8 }}>

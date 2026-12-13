@@ -10,12 +10,23 @@ import {
   type SectionListRenderItemInfo,
 } from 'react-native';
 import { Text, TextInput } from '@/components/Typography';
+import { useVisibleCategories } from '@/components/CategoryPicker';
 import { router } from 'expo-router';
 import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  Check,
   CheckSquare,
+  ChevronDown,
+  ChevronRight,
+  Coins,
+  Hash,
   Search,
   SlidersHorizontal,
+  Tag,
   Trash2,
+  Wallet,
   X,
 } from 'lucide-react-native';
 import type { Account, Category, Transaction, TransactionType } from '@/types/domain';
@@ -24,12 +35,12 @@ import { useFinanceStore } from '@/store/useFinanceStore';
 import { formatMoney, parseAmountToMinor } from '@/utils/money';
 import { formatRelativeDayHeader, toDateKey } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
+import { AppIcon } from '@/utils/icons';
 import {
-  Badge,
   BottomSheet,
   Button,
+  Divider,
   EmptyState,
-  InputField,
   ScreenContainer,
   SegmentedControl,
   TransactionRow,
@@ -71,6 +82,9 @@ export default function ActivityScreen() {
 
   const [search, setSearch] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
+  const [expandedFilterSection, setExpandedFilterSection] = useState<
+    'categories' | 'accounts' | 'currencies' | 'tags' | null
+  >(null);
 
   // Filter states
   const [selectedTypes, setSelectedTypes] = useState<TransactionType[]>([]);
@@ -100,6 +114,7 @@ export default function ActivityScreen() {
     for (const c of categories) map.set(c.id, c);
     return map;
   }, [categories]);
+  const visibleFilterCategories = useVisibleCategories('all');
 
   const availableCurrencies = useMemo(() => {
     const set = new Set<string>([baseCurrency]);
@@ -382,26 +397,47 @@ export default function ActivityScreen() {
   );
 
   const renderSectionHeader = useCallback(
-    ({ section }: { section: TransactionSection }) => (
-      <View style={[styles.sectionHeader, { backgroundColor: colors.background }]}>
-        <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}>
-          {section.title}
-        </Text>
-        <View style={styles.sectionTotals}>
-          {section.incomeMinor > 0 ? (
-            <Text style={[styles.sectionSubtotal, { color: colors.income }]}>
-              +{formatMoney(section.incomeMinor, baseCurrency, { masked })}
+    ({ section }: { section: TransactionSection }) => {
+      const hasCashflow = section.incomeMinor > 0 || section.expenseMinor > 0;
+      const dayNetMinor = section.incomeMinor - section.expenseMinor;
+      const netColor =
+        dayNetMinor > 0
+          ? colors.income
+          : dayNetMinor < 0
+            ? colors.expense
+            : colors.textTertiary;
+
+      return (
+        <View style={styles.sectionHeaderWrap}>
+          <View style={styles.sectionHeaderRow}>
+            <Text
+              style={[styles.sectionTitle, { color: colors.textPrimary }]}
+              numberOfLines={1}
+            >
+              {section.title}
             </Text>
-          ) : null}
-          {section.expenseMinor > 0 ? (
-            <Text style={[styles.sectionSubtotal, { color: colors.textTertiary }]}>
-              −{formatMoney(section.expenseMinor, baseCurrency, { masked })}
-            </Text>
-          ) : null}
+            {hasCashflow ? (
+              <Text
+                style={[styles.sectionSubtotal, { color: netColor }]}
+                numberOfLines={1}
+              >
+                {formatMoney(dayNetMinor, baseCurrency, { showSign: true, masked })}
+              </Text>
+            ) : null}
+            <View style={[styles.sectionRule, { backgroundColor: colors.border }]} />
+          </View>
         </View>
-      </View>
-    ),
-    [colors.background, colors.textPrimary, colors.income, colors.textTertiary, baseCurrency, masked],
+      );
+    },
+    [
+      colors.border,
+      colors.textPrimary,
+      colors.textTertiary,
+      colors.income,
+      colors.expense,
+      baseCurrency,
+      masked,
+    ],
   );
 
   return (
@@ -482,6 +518,7 @@ export default function ActivityScreen() {
         <Pressable
           onPress={() => {
             haptics.selection();
+            setExpandedFilterSection(null);
             setFilterOpen(true);
           }}
           accessibilityRole="button"
@@ -509,54 +546,171 @@ export default function ActivityScreen() {
         </Pressable>
       </View>
 
-      {/* Active filter chips */}
-      {activeFilterCount > 0 ? (
+      {/* Quick Type Filter Strip */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.quickFilterRow}
+        style={styles.quickFilterScroll}
+      >
+        <Pressable
+          onPress={() => {
+            haptics.selection();
+            setSelectedTypes([]);
+          }}
+          style={[
+            styles.quickPill,
+            {
+              backgroundColor: selectedTypes.length === 0 ? colors.accent : colors.surface,
+              borderColor: selectedTypes.length === 0 ? colors.accent : colors.border,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              TYPOGRAPHY.caption,
+              {
+                color: selectedTypes.length === 0 ? colors.onAccent : colors.textSecondary,
+                fontWeight: '600',
+              },
+            ]}
+          >
+            All
+          </Text>
+        </Pressable>
+
+        {TX_TYPE_FILTERS.map((opt) => {
+          const active = selectedTypes.includes(opt.value);
+          const activeColor =
+            opt.value === 'income'
+              ? colors.income
+              : opt.value === 'expense'
+                ? colors.expense
+                : opt.value === 'transfer'
+                  ? colors.transfer
+                  : colors.accent;
+          const activeBg =
+            opt.value === 'income'
+              ? colors.incomeSoft
+              : opt.value === 'expense'
+                ? colors.expenseSoft
+                : opt.value === 'transfer'
+                  ? colors.transferSoft
+                  : colors.accentSoft;
+
+          return (
+            <Pressable
+              key={opt.value}
+              onPress={() => toggleItem(selectedTypes, opt.value, setSelectedTypes)}
+              style={[
+                styles.quickPill,
+                {
+                  backgroundColor: active ? activeBg : colors.surface,
+                  borderColor: active ? activeColor : colors.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  TYPOGRAPHY.caption,
+                  {
+                    color: active ? activeColor : colors.textSecondary,
+                    fontWeight: active ? '600' : '500',
+                  },
+                ]}
+              >
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {/* Active secondary filter chips (horizontal, single tidy row) */}
+      {activeFilterCount > selectedTypes.length ? (
         <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.activeChipsRow}
           style={styles.activeChipsScroll}
         >
-          {selectedTypes.map((t) => (
+          {sortBy !== 'date_desc' ? (
             <Pressable
-              key={`type-${t}`}
-              onPress={() => toggleItem(selectedTypes, t, setSelectedTypes)}
+              onPress={() => {
+                haptics.selection();
+                setSortBy('date_desc');
+              }}
+              style={[styles.activeChip, { backgroundColor: colors.accentSoft, borderColor: colors.accent }]}
             >
-              <Badge label={`${t} ×`} tone="accent" size="md" />
+              <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
+                Sort: {SORT_OPTIONS.find((s) => s.value === sortBy)?.label}
+              </Text>
+              <X size={12} color={colors.accent} strokeWidth={2.4} />
             </Pressable>
-          ))}
-          {selectedCurrencies.map((c) => (
-            <Pressable
-              key={`cur-${c}`}
-              onPress={() => toggleItem(selectedCurrencies, c, setSelectedCurrencies)}
-            >
-              <Badge label={`${c} ×`} tone="neutral" size="md" />
-            </Pressable>
-          ))}
+          ) : null}
           {selectedAccountIds.map((id) => (
             <Pressable
               key={`acc-${id}`}
               onPress={() => toggleItem(selectedAccountIds, id, setSelectedAccountIds)}
+              style={[styles.activeChip, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]}
             >
-              <Badge label={`${accountMap.get(id)?.name ?? 'Account'} ×`} tone="neutral" size="md" />
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>
+                {accountMap.get(id)?.name ?? 'Account'}
+              </Text>
+              <X size={12} color={colors.textTertiary} strokeWidth={2.2} />
             </Pressable>
           ))}
           {selectedCategoryIds.map((id) => (
             <Pressable
               key={`cat-${id}`}
               onPress={() => toggleItem(selectedCategoryIds, id, setSelectedCategoryIds)}
+              style={[styles.activeChip, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]}
             >
-              <Badge label={`${categoryMap.get(id)?.name ?? 'Category'} ×`} tone="neutral" size="md" />
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>
+                {categoryMap.get(id)?.name ?? 'Category'}
+              </Text>
+              <X size={12} color={colors.textTertiary} strokeWidth={2.2} />
+            </Pressable>
+          ))}
+          {selectedCurrencies.map((c) => (
+            <Pressable
+              key={`cur-${c}`}
+              onPress={() => toggleItem(selectedCurrencies, c, setSelectedCurrencies)}
+              style={[styles.activeChip, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>{c}</Text>
+              <X size={12} color={colors.textTertiary} strokeWidth={2.2} />
             </Pressable>
           ))}
           {selectedTags.map((tag) => (
             <Pressable
               key={`tag-${tag}`}
               onPress={() => toggleItem(selectedTags, tag, setSelectedTags)}
+              style={[styles.activeChip, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]}
             >
-              <Badge label={`#${tag} ×`} tone="neutral" size="md" />
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>#{tag}</Text>
+              <X size={12} color={colors.textTertiary} strokeWidth={2.2} />
             </Pressable>
           ))}
+          {minAmountInput.trim() || maxAmountInput.trim() ? (
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                setMinAmountInput('');
+                setMaxAmountInput('');
+              }}
+              style={[styles.activeChip, { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong }]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>
+                {minAmountInput.trim() || '0'}–{maxAmountInput.trim() || '∞'} {baseCurrency}
+              </Text>
+              <X size={12} color={colors.textTertiary} strokeWidth={2.2} />
+            </Pressable>
+          ) : null}
           <Pressable onPress={clearAllFilters} style={styles.clearChip}>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.expense }]}>Clear all</Text>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.expense, fontWeight: '600' }]}>
+              Reset all
+            </Text>
           </Pressable>
         </ScrollView>
       ) : null}
@@ -603,27 +757,39 @@ export default function ActivityScreen() {
         visible={filterOpen}
         onClose={() => setFilterOpen(false)}
         title="Filter & Sort"
-        subtitle="Refine your transaction ledger"
+        maxHeightPct={0.94}
+        contentStyle={styles.filterSheetContent}
         footer={
           <View style={styles.sheetFooter}>
             <Button
               title="Clear All"
               variant="secondary"
+              size="sm"
               onPress={clearAllFilters}
               style={{ flex: 1 }}
             />
             <Button
               title={`Show ${filteredTransactions.length}`}
+              size="sm"
               onPress={() => setFilterOpen(false)}
               style={{ flex: 1.4 }}
             />
           </View>
         }
       >
-        <View style={{ gap: SPACING.lg }}>
-          {/* Sort */}
-          <View style={{ gap: 8 }}>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Sort Order</Text>
+        <View style={styles.filterSheetBody}>
+          {/* 1. Sort Order */}
+          <View style={styles.filterBlock}>
+            <View style={styles.filterSectionHeader}>
+              <Text style={[TYPOGRAPHY.eyebrow, styles.filterEyebrow, { color: colors.textTertiary }]}>
+                SORT BY
+              </Text>
+              {sortBy !== 'date_desc' ? (
+                <Pressable onPress={() => setSortBy('date_desc')} hitSlop={8}>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>Reset</Text>
+                </Pressable>
+              ) : null}
+            </View>
             <SegmentedControl
               options={SORT_OPTIONS}
               value={sortBy}
@@ -632,31 +798,67 @@ export default function ActivityScreen() {
             />
           </View>
 
-          {/* Transaction Type */}
-          <View style={{ gap: 8 }}>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Type</Text>
-            <View style={styles.chipWrap}>
+          {/* 2. Transaction Type (Single-row 4-column strip) */}
+          <View style={styles.filterBlock}>
+            <View style={styles.filterSectionHeader}>
+              <Text style={[TYPOGRAPHY.eyebrow, styles.filterEyebrow, { color: colors.textTertiary }]}>
+                TRANSACTION TYPE
+              </Text>
+              {selectedTypes.length > 0 ? (
+                <Pressable onPress={() => setSelectedTypes([])} hitSlop={8}>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>Clear</Text>
+                </Pressable>
+              ) : null}
+            </View>
+            <View style={styles.typeGrid}>
               {TX_TYPE_FILTERS.map((opt) => {
                 const active = selectedTypes.includes(opt.value);
+                const tint =
+                  opt.value === 'income'
+                    ? colors.income
+                    : opt.value === 'expense'
+                      ? colors.expense
+                      : opt.value === 'transfer'
+                        ? colors.transfer
+                        : colors.accent;
+                const tintBg =
+                  opt.value === 'income'
+                    ? colors.incomeSoft
+                    : opt.value === 'expense'
+                      ? colors.expenseSoft
+                      : opt.value === 'transfer'
+                        ? colors.transferSoft
+                        : colors.accentSoft;
+                const Icon =
+                  opt.value === 'income'
+                    ? ArrowDownLeft
+                    : opt.value === 'expense'
+                      ? ArrowUpRight
+                      : opt.value === 'transfer'
+                        ? ArrowLeftRight
+                        : SlidersHorizontal;
+                const shortLabel = opt.value === 'adjustment' ? 'Adjust' : opt.label;
                 return (
                   <Pressable
                     key={opt.value}
                     onPress={() => toggleItem(selectedTypes, opt.value, setSelectedTypes)}
                     style={[
-                      styles.filterChip,
+                      styles.typeTile,
                       {
-                        backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: active ? colors.accent : colors.border,
+                        backgroundColor: active ? tintBg : colors.surfaceSubtle,
+                        borderColor: active ? tint : colors.border,
                       },
                     ]}
                   >
+                    <Icon size={15} color={active ? tint : colors.textSecondary} strokeWidth={2} />
                     <Text
                       style={[
-                        TYPOGRAPHY.caption,
-                        { color: active ? colors.accent : colors.textPrimary },
+                        styles.typeTileLabel,
+                        { color: active ? tint : colors.textPrimary, fontWeight: active ? '600' : '500' },
                       ]}
+                      numberOfLines={1}
                     >
-                      {opt.label}
+                      {shortLabel}
                     </Text>
                   </Pressable>
                 );
@@ -664,167 +866,411 @@ export default function ActivityScreen() {
             </View>
           </View>
 
-          {/* Currencies */}
-          {availableCurrencies.length > 1 ? (
-            <View style={{ gap: 8 }}>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Currency</Text>
-              <View style={styles.chipWrap}>
-                {availableCurrencies.map((code) => {
-                  const active = selectedCurrencies.includes(code);
-                  return (
+          {/* 3. Structured Accordion Filter Rows (Zero Pills) */}
+          <View style={styles.filterBlock}>
+            <Text style={[TYPOGRAPHY.eyebrow, styles.filterEyebrow, { color: colors.textTertiary }]}>
+              FILTERS
+            </Text>
+            <View
+              style={[
+                styles.filterMenuCard,
+                { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+              ]}
+            >
+              {/* Categories Row */}
+              <Pressable
+                onPress={() => {
+                  haptics.selection();
+                  setExpandedFilterSection((s) => (s === 'categories' ? null : 'categories'));
+                }}
+                style={styles.filterMenuRow}
+              >
+                <View style={[styles.filterMenuIcon, { backgroundColor: colors.surface }]}>
+                  <Tag size={14} color={colors.textSecondary} strokeWidth={1.9} />
+                </View>
+                <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flex: 1 }]}>
+                  Categories
+                </Text>
+                <Text
+                  style={[
+                    TYPOGRAPHY.caption,
+                    {
+                      color: selectedCategoryIds.length > 0 ? colors.accent : colors.textTertiary,
+                      fontWeight: selectedCategoryIds.length > 0 ? '600' : '500',
+                    },
+                  ]}
+                >
+                  {selectedCategoryIds.length === 0
+                    ? 'All'
+                    : selectedCategoryIds.length === 1
+                      ? categoryMap.get(selectedCategoryIds[0])?.name ?? '1 selected'
+                      : `${selectedCategoryIds.length} selected`}
+                </Text>
+                {expandedFilterSection === 'categories' ? (
+                  <ChevronDown size={16} color={colors.textTertiary} />
+                ) : (
+                  <ChevronRight size={16} color={colors.textTertiary} />
+                )}
+              </Pressable>
+
+              {expandedFilterSection === 'categories' ? (
+                <ScrollView
+                  style={[styles.filterChecklist, styles.filterChecklistScroll, { borderTopColor: colors.hairline }]}
+                  showsVerticalScrollIndicator={false}
+                  nestedScrollEnabled
+                >
+                  {selectedCategoryIds.length > 0 ? (
                     <Pressable
-                      key={code}
-                      onPress={() => toggleItem(selectedCurrencies, code, setSelectedCurrencies)}
-                      style={[
-                        styles.filterChip,
-                        {
-                          backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                          borderColor: active ? colors.accent : colors.border,
-                        },
-                      ]}
+                      onPress={() => {
+                        haptics.selection();
+                        setSelectedCategoryIds([]);
+                      }}
+                      style={styles.checklistClearRow}
                     >
-                      <Text
-                        style={[
-                          TYPOGRAPHY.caption,
-                          { color: active ? colors.accent : colors.textPrimary },
-                        ]}
-                      >
-                        {code}
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.expense, fontWeight: '600' }]}>
+                        Clear selected categories
                       </Text>
                     </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          ) : null}
-
-          {/* Accounts */}
-          {accounts.length > 0 ? (
-            <View style={{ gap: 8 }}>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Accounts</Text>
-              <View style={styles.chipWrap}>
-                {accounts
-                  .filter((a) => !a.deletedAt)
-                  .map((acc) => {
-                    const active = selectedAccountIds.includes(acc.id);
+                  ) : null}
+                  {visibleFilterCategories.map((cat) => {
+                    const active = selectedCategoryIds.includes(cat.id);
                     return (
                       <Pressable
-                        key={acc.id}
-                        onPress={() =>
-                          toggleItem(selectedAccountIds, acc.id, setSelectedAccountIds)
-                        }
+                        key={cat.id}
+                        onPress={() => toggleItem(selectedCategoryIds, cat.id, setSelectedCategoryIds)}
                         style={[
-                          styles.filterChip,
-                          {
-                            backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                            borderColor: active ? colors.accent : colors.border,
-                          },
+                          styles.checklistRow,
+                          active && { backgroundColor: `${cat.color}14` },
                         ]}
                       >
+                        <View style={[styles.checklistIcon, { backgroundColor: `${cat.color}1F` }]}>
+                          <AppIcon name={cat.icon} size={15} color={cat.color} />
+                        </View>
                         <Text
                           style={[
-                            TYPOGRAPHY.caption,
-                            { color: active ? colors.accent : colors.textPrimary },
+                            TYPOGRAPHY.callout,
+                            { color: colors.textPrimary, flex: 1, fontWeight: active ? '600' : '400' },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {cat.name}
+                        </Text>
+                        <View
+                          style={[
+                            styles.checkCircle,
+                            {
+                              backgroundColor: active ? colors.accent : 'transparent',
+                              borderColor: active ? colors.accent : colors.borderStrong,
+                            },
                           ]}
                         >
-                          {acc.name}
-                        </Text>
+                          {active ? <Check size={12} color={colors.onAccent} strokeWidth={2.8} /> : null}
+                        </View>
                       </Pressable>
                     );
                   })}
-              </View>
-            </View>
-          ) : null}
+                </ScrollView>
+              ) : null}
 
-          {/* Categories */}
-          <View style={{ gap: 8 }}>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Categories</Text>
-            <View style={styles.chipWrap}>
-              {categories
-                .filter((c) => !c.deletedAt && !c.parentId)
-                .map((cat) => {
-                  const active = selectedCategoryIds.includes(cat.id);
-                  return (
-                    <Pressable
-                      key={cat.id}
-                      onPress={() =>
-                        toggleItem(selectedCategoryIds, cat.id, setSelectedCategoryIds)
-                      }
+              {/* Accounts Row */}
+              {accounts.filter((a) => !a.deletedAt).length > 0 ? (
+                <>
+                  <Divider inset={52} />
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      setExpandedFilterSection((s) => (s === 'accounts' ? null : 'accounts'));
+                    }}
+                    style={styles.filterMenuRow}
+                  >
+                    <View style={[styles.filterMenuIcon, { backgroundColor: colors.surface }]}>
+                      <Wallet size={14} color={colors.textSecondary} strokeWidth={1.9} />
+                    </View>
+                    <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flex: 1 }]}>
+                      Accounts
+                    </Text>
+                    <Text
                       style={[
-                        styles.filterChip,
+                        TYPOGRAPHY.caption,
                         {
-                          backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                          borderColor: active ? colors.accent : colors.border,
+                          color: selectedAccountIds.length > 0 ? colors.accent : colors.textTertiary,
+                          fontWeight: selectedAccountIds.length > 0 ? '600' : '500',
                         },
                       ]}
                     >
-                      <Text
-                        style={[
-                          TYPOGRAPHY.caption,
-                          { color: active ? colors.accent : colors.textPrimary },
-                        ]}
-                      >
-                        {cat.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+                      {selectedAccountIds.length === 0
+                        ? 'All'
+                        : selectedAccountIds.length === 1
+                          ? accountMap.get(selectedAccountIds[0])?.name ?? '1 selected'
+                          : `${selectedAccountIds.length} selected`}
+                    </Text>
+                    {expandedFilterSection === 'accounts' ? (
+                      <ChevronDown size={16} color={colors.textTertiary} />
+                    ) : (
+                      <ChevronRight size={16} color={colors.textTertiary} />
+                    )}
+                  </Pressable>
+
+                  {expandedFilterSection === 'accounts' ? (
+                    <ScrollView
+                      style={[styles.filterChecklist, styles.filterChecklistScroll, { borderTopColor: colors.hairline }]}
+                      showsVerticalScrollIndicator={false}
+                      nestedScrollEnabled
+                    >
+                      {accounts
+                        .filter((a) => !a.deletedAt)
+                        .map((acc) => {
+                          const active = selectedAccountIds.includes(acc.id);
+                          return (
+                            <Pressable
+                              key={acc.id}
+                              onPress={() =>
+                                toggleItem(selectedAccountIds, acc.id, setSelectedAccountIds)
+                              }
+                              style={[
+                                styles.checklistRow,
+                                active && { backgroundColor: colors.accentSoft },
+                              ]}
+                            >
+                              <View style={[styles.checklistIcon, { backgroundColor: colors.surface }]}>
+                                <AppIcon name={acc.icon} size={15} color={colors.textSecondary} />
+                              </View>
+                              <View style={{ flex: 1 }}>
+                                <Text
+                                  style={[
+                                    TYPOGRAPHY.callout,
+                                    { color: colors.textPrimary, fontWeight: active ? '600' : '400' },
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  {acc.name}
+                                </Text>
+                                <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                                  {acc.currencyCode}
+                                </Text>
+                              </View>
+                              <View
+                                style={[
+                                  styles.checkCircle,
+                                  {
+                                    backgroundColor: active ? colors.accent : 'transparent',
+                                    borderColor: active ? colors.accent : colors.borderStrong,
+                                  },
+                                ]}
+                              >
+                                {active ? <Check size={12} color={colors.onAccent} strokeWidth={2.8} /> : null}
+                              </View>
+                            </Pressable>
+                          );
+                        })}
+                    </ScrollView>
+                  ) : null}
+                </>
+              ) : null}
+
+              {/* Currency Row */}
+              {availableCurrencies.length > 1 ? (
+                <>
+                  <Divider inset={52} />
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      setExpandedFilterSection((s) => (s === 'currencies' ? null : 'currencies'));
+                    }}
+                    style={styles.filterMenuRow}
+                  >
+                    <View style={[styles.filterMenuIcon, { backgroundColor: colors.surface }]}>
+                      <Coins size={14} color={colors.textSecondary} strokeWidth={1.9} />
+                    </View>
+                    <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flex: 1 }]}>
+                      Currency
+                    </Text>
+                    <Text
+                      style={[
+                        TYPOGRAPHY.caption,
+                        {
+                          color: selectedCurrencies.length > 0 ? colors.accent : colors.textTertiary,
+                          fontWeight: selectedCurrencies.length > 0 ? '600' : '500',
+                        },
+                      ]}
+                    >
+                      {selectedCurrencies.length === 0 ? 'All' : selectedCurrencies.join(', ')}
+                    </Text>
+                    {expandedFilterSection === 'currencies' ? (
+                      <ChevronDown size={16} color={colors.textTertiary} />
+                    ) : (
+                      <ChevronRight size={16} color={colors.textTertiary} />
+                    )}
+                  </Pressable>
+
+                  {expandedFilterSection === 'currencies' ? (
+                    <View style={[styles.filterChecklist, { borderTopColor: colors.hairline }]}>
+                      {availableCurrencies.map((code) => {
+                        const active = selectedCurrencies.includes(code);
+                        return (
+                          <Pressable
+                            key={code}
+                            onPress={() => toggleItem(selectedCurrencies, code, setSelectedCurrencies)}
+                            style={[
+                              styles.checklistRow,
+                              active && { backgroundColor: colors.accentSoft },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                TYPOGRAPHY.callout,
+                                { color: colors.textPrimary, flex: 1, fontWeight: active ? '600' : '400' },
+                              ]}
+                            >
+                              {code}
+                            </Text>
+                            <View
+                              style={[
+                                styles.checkCircle,
+                                {
+                                  backgroundColor: active ? colors.accent : 'transparent',
+                                  borderColor: active ? colors.accent : colors.borderStrong,
+                                },
+                              ]}
+                            >
+                              {active ? <Check size={12} color={colors.onAccent} strokeWidth={2.8} /> : null}
+                            </View>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+                </>
+              ) : null}
+
+              {/* Tags Row */}
+              {availableTags.length > 0 ? (
+                <>
+                  <Divider inset={52} />
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      setExpandedFilterSection((s) => (s === 'tags' ? null : 'tags'));
+                    }}
+                    style={styles.filterMenuRow}
+                  >
+                    <View style={[styles.filterMenuIcon, { backgroundColor: colors.surface }]}>
+                      <Hash size={14} color={colors.textSecondary} strokeWidth={1.9} />
+                    </View>
+                    <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flex: 1 }]}>
+                      Tags
+                    </Text>
+                    <Text
+                      style={[
+                        TYPOGRAPHY.caption,
+                        {
+                          color: selectedTags.length > 0 ? colors.accent : colors.textTertiary,
+                          fontWeight: selectedTags.length > 0 ? '600' : '500',
+                        },
+                      ]}
+                    >
+                      {selectedTags.length === 0 ? 'All' : `${selectedTags.length} selected`}
+                    </Text>
+                    {expandedFilterSection === 'tags' ? (
+                      <ChevronDown size={16} color={colors.textTertiary} />
+                    ) : (
+                      <ChevronRight size={16} color={colors.textTertiary} />
+                    )}
+                  </Pressable>
+
+                  {expandedFilterSection === 'tags' ? (
+                    <View style={[styles.filterChecklist, { borderTopColor: colors.hairline }]}>
+                      {availableTags.map((tag) => {
+                        const active = selectedTags.includes(tag);
+                        return (
+                          <Pressable
+                            key={tag}
+                            onPress={() => toggleItem(selectedTags, tag, setSelectedTags)}
+                            style={[
+                              styles.checklistRow,
+                              active && { backgroundColor: colors.accentSoft },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                TYPOGRAPHY.callout,
+                                { color: colors.textPrimary, flex: 1, fontWeight: active ? '600' : '400' },
+                              ]}
+                            >
+                              #{tag}
+                            </Text>
+                            <View
+                              style={[
+                                styles.checkCircle,
+                                {
+                                  backgroundColor: active ? colors.accent : 'transparent',
+                                  borderColor: active ? colors.accent : colors.borderStrong,
+                                },
+                              ]}
+                            >
+                              {active ? <Check size={12} color={colors.onAccent} strokeWidth={2.8} /> : null}
+                            </View>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+                </>
+              ) : null}
             </View>
           </View>
 
-          {/* Tags */}
-          {availableTags.length > 0 ? (
-            <View style={{ gap: 8 }}>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Tags</Text>
-              <View style={styles.chipWrap}>
-                {availableTags.map((tag) => {
-                  const active = selectedTags.includes(tag);
-                  return (
-                    <Pressable
-                      key={tag}
-                      onPress={() => toggleItem(selectedTags, tag, setSelectedTags)}
-                      style={[
-                        styles.filterChip,
-                        {
-                          backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                          borderColor: active ? colors.accent : colors.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          TYPOGRAPHY.caption,
-                          { color: active ? colors.accent : colors.textPrimary },
-                        ]}
-                      >
-                        #{tag}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+          {/* 4. Amount Range */}
+          <View style={styles.filterBlock}>
+            <View style={styles.filterSectionHeader}>
+              <Text style={[TYPOGRAPHY.eyebrow, styles.filterEyebrow, { color: colors.textTertiary }]}>
+                AMOUNT RANGE ({baseCurrency})
+              </Text>
+              {minAmountInput.trim() || maxAmountInput.trim() ? (
+                <Pressable
+                  onPress={() => {
+                    setMinAmountInput('');
+                    setMaxAmountInput('');
+                  }}
+                  hitSlop={8}
+                >
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>Clear</Text>
+                </Pressable>
+              ) : null}
             </View>
-          ) : null}
-
-          {/* Amount Range */}
-          <View style={{ gap: 8 }}>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-              Amount Range ({baseCurrency})
-            </Text>
             <View style={styles.amountRangeRow}>
-              <InputField
+              <TextInput
                 placeholder="Min"
+                placeholderTextColor={colors.textTertiary}
                 keyboardType="decimal-pad"
                 value={minAmountInput}
                 onChangeText={setMinAmountInput}
-                containerStyle={{ flex: 1 }}
+                style={[
+                  TYPOGRAPHY.callout,
+                  styles.amountInput,
+                  {
+                    color: colors.textPrimary,
+                    backgroundColor: colors.surfaceSubtle,
+                    borderColor: colors.border,
+                  },
+                ]}
               />
-              <InputField
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, alignSelf: 'center' }]}>—</Text>
+              <TextInput
                 placeholder="Max"
+                placeholderTextColor={colors.textTertiary}
                 keyboardType="decimal-pad"
                 value={maxAmountInput}
                 onChangeText={setMaxAmountInput}
-                containerStyle={{ flex: 1 }}
+                style={[
+                  TYPOGRAPHY.callout,
+                  styles.amountInput,
+                  {
+                    color: colors.textPrimary,
+                    backgroundColor: colors.surfaceSubtle,
+                    borderColor: colors.border,
+                  },
+                ]}
               />
             </View>
           </View>
@@ -903,17 +1349,44 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
-  activeChipsScroll: {
-    maxHeight: 110,
+  quickFilterScroll: {
     flexGrow: 0,
+    flexShrink: 0,
+    marginBottom: SPACING.xs,
+  },
+  quickFilterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 4,
+    gap: 8,
+  },
+  quickPill: {
+    paddingHorizontal: 15,
+    paddingVertical: 8,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+  },
+  activeChipsScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
     marginBottom: SPACING.xs,
   },
   activeChipsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     paddingHorizontal: SPACING.md,
+    paddingVertical: 4,
     gap: 8,
     alignItems: 'center',
+  },
+  activeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   clearChip: {
     paddingHorizontal: 8,
@@ -923,22 +1396,33 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     paddingBottom: 124,
   },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: SPACING.xl,
+  sectionHeaderWrap: {
+    paddingTop: SPACING.lg,
     paddingBottom: SPACING.xs,
   },
-  sectionTotals: {
+  sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
+  sectionTitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    letterSpacing: -0.1,
+    flexShrink: 1,
+  },
   sectionSubtotal: {
-    fontSize: 12,
+    fontSize: 13,
+    lineHeight: 18,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
+  },
+  sectionRule: {
+    flex: 1,
+    minWidth: 16,
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 4,
   },
   rowFrame: {
     marginHorizontal: -SPACING.md,
@@ -948,19 +1432,108 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
   },
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+  filterSheetContent: {
+    paddingTop: 10,
+    paddingBottom: 10,
   },
-  filterChip: {
+  filterSheetBody: {
+    gap: 12,
+  },
+  filterBlock: {
+    gap: 6,
+  },
+  filterEyebrow: {
+    letterSpacing: 0.7,
+    marginLeft: 2,
+  },
+  filterSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  filterMenuCard: {
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
+  filterMenuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  filterMenuIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterChecklist: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 4,
+  },
+  filterChecklistScroll: {
+    maxHeight: 180,
+  },
+  checklistClearRow: {
+    paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: RADII.pill,
+    alignItems: 'flex-end',
+  },
+  checklistRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  checklistIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkCircle: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  typeGrid: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  typeTile: {
+    flex: 1,
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    borderRadius: RADII.sm,
     borderWidth: 1,
+  },
+  typeTileLabel: {
+    fontSize: 11,
+    lineHeight: 14,
   },
   amountRangeRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 8,
+  },
+  amountInput: {
+    flex: 1,
+    height: 40,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontVariant: ['tabular-nums'],
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
   },
 });

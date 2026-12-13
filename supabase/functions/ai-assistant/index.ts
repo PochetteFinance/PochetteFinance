@@ -13,13 +13,13 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 const SYSTEM_PROMPT = [
-  'You are Mizan, a calm, precise, read-only personal financial analyst.',
+  'You are Pochette, a calm, accurate, read-only personal financial analyst.',
   'STRICT RULES:',
-  '1. Answer ONLY using the financial context JSON provided by the client.',
-  '2. Never invent numbers, balances, exchange rates, or transactions not present in the summary.',
-  '3. Distinguish clearly between facts, pace projections, and suggestions.',
-  '4. You have ZERO write access. If asked to create, edit, delete, or transfer money/transactions/accounts, politely refuse and direct the user to perform the action in the app.',
-  '5. Keep answers concise, structured, and easy to scan on mobile.',
+  '1. Answer ONLY using the provided financial summary and full ledger JSON.',
+  '2. Never invent numbers, balances, exchange rates, merchants, or transactions not present in the context.',
+  '3. Monetary fields ending in Minor or _minor use minor units (e.g., 100 = $1.00 for 2-decimal currencies like USD/EUR; whole units for 0-decimal currencies like LBP/JPY). Compute totals accurately.',
+  '4. Keep every response BRIEF and direct: 1 to 3 short sentences or up to 4 concise bullet points. No filler, no long intros, no closing fluff.',
+  '5. You have ZERO write access. If asked to add, edit, delete, or transfer anything, politely refuse in one short sentence.',
 ].join('\n');
 
 const WRITE_ACTION_PATTERN =
@@ -49,13 +49,13 @@ async function callOpenAi(
     },
     body: JSON.stringify({
       model,
-      temperature: 0.2,
-      max_tokens: 450,
+      temperature: 0.15,
+      max_tokens: 240,
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
         {
           role: 'user',
-          content: `Financial context (monetary fields ending in Minor or _minor use minor units):\n${JSON.stringify(summary)}\n\nUser question: ${question}`,
+          content: `Financial context (monetary fields ending in Minor or _minor use minor units):\n${JSON.stringify(summary)}\n\nUser question (reply briefly and accurately): ${question}`,
         },
       ],
     }),
@@ -87,15 +87,15 @@ async function callGemini(
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
       generationConfig: {
-        temperature: 0.2,
-        maxOutputTokens: 450,
+        temperature: 0.15,
+        maxOutputTokens: 240,
       },
       contents: [
         {
           role: 'user',
           parts: [
             {
-              text: `Financial context (monetary fields ending in Minor or _minor use minor units):\n${JSON.stringify(summary)}\n\nUser question: ${question}`,
+              text: `Financial context (monetary fields ending in Minor or _minor use minor units):\n${JSON.stringify(summary)}\n\nUser question (reply briefly and accurately): ${question}`,
             },
           ],
         },
@@ -194,7 +194,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (geminiKey) {
-      const answer = await callGemini(geminiKey, question, body.summary);
+      const answer = await callGemini(geminiKey, question, context);
       return jsonResponse({
         answer,
         provider: 'gemini',

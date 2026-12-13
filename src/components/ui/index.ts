@@ -7,3 +7,5 @@ export * from './WalletCard';
 export * from './TransactionRow';
 export * from './PeriodSelector';
 export * from './UndoBanner';
+export * from './PremiumBar';
+export * from './CalendarDateField';

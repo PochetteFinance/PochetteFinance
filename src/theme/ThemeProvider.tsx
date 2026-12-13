@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useMemo } from 'react';
-import { useColorScheme } from 'react-native';
+import React, { createContext, useContext, useEffect, useMemo } from 'react';
+import { Appearance, Platform, useColorScheme } from 'react-native';
 import type { AccentPreset, AppearanceMode } from '@/types/domain';
 import { buildThemeColors, type ThemeColors } from './tokens';
 
@@ -48,6 +48,24 @@ export function AppThemeProvider({
     }),
     [isDark, appearanceMode, accentPreset, reducedMotion],
   );
+
+  useEffect(() => {
+    if (Platform.OS === 'web') {
+      if (typeof document !== 'undefined') {
+        const bg = value.colors.background;
+        document.documentElement.style.backgroundColor = bg;
+        document.body.style.backgroundColor = bg;
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', bg);
+      }
+      return;
+    }
+    try {
+      Appearance.setColorScheme(appearanceMode === 'system' ? 'unspecified' : appearanceMode);
+    } catch {
+      // Ignore on environments where overriding color scheme is unsupported.
+    }
+  }, [appearanceMode, value.colors.background]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

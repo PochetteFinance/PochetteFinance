@@ -950,18 +950,48 @@ export function answerFinancialQuestionOffline(
 }
 
 function buildLedgerContext(ctx: AssistantContext) {
+  const accountNames = new Map(ctx.accounts.map((a) => [a.id, a.name]));
+  const categoryNames = new Map(ctx.categories.map((c) => [c.id, c.name]));
+
+  const transactions = ctx.transactions
+    .filter((item) => !item.deletedAt)
+    .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
+    .map(({ notes: _notes, ...item }) => ({
+      ...item,
+      accountName: accountNames.get(item.accountId) ?? null,
+      toAccountName: item.toAccountId ? (accountNames.get(item.toAccountId) ?? null) : null,
+      categoryName: item.categoryId ? (categoryNames.get(item.categoryId) ?? null) : null,
+      subcategoryName: item.subcategoryId ? (categoryNames.get(item.subcategoryId) ?? null) : null,
+    }));
+
   return {
     baseCurrency: ctx.baseCurrency,
     asOf: (ctx.now ?? new Date()).toISOString(),
-    accounts: ctx.accounts.filter(item => !item.deletedAt).map(({ notes: _notes, ...item }) => item),
-    categories: ctx.categories.filter(item => !item.deletedAt),
-    transactions: ctx.transactions.filter(item => !item.deletedAt).map(({ notes: _notes, ...item }) => item),
-    budgets: ctx.budgets.filter(item => !item.deletedAt),
-    savingsGoals: ctx.savingsGoals.filter(item => !item.deletedAt),
-    goalContributions: ctx.goalContributions?.filter(item => !item.deletedAt).map(({ note: _note, ...item }) => item),
-    vehicles: ctx.vehicles.filter(item => !item.deletedAt),
-    recurringRules: ctx.recurringRules.filter(item => !item.deletedAt).map(({ notes: _notes, ...item }) => item),
-    recurringOccurrences: ctx.recurringOccurrences,
+    accounts: ctx.accounts
+      .filter((item) => !item.deletedAt)
+      .map(({ notes: _notes, ...item }) => item),
+    categories: ctx.categories.filter((item) => !item.deletedAt),
+    transactions,
+    budgets: ctx.budgets
+      .filter((item) => !item.deletedAt)
+      .map((item) => ({
+        ...item,
+        categoryName: item.categoryId ? (categoryNames.get(item.categoryId) ?? null) : null,
+      })),
+    savingsGoals: ctx.savingsGoals.filter((item) => !item.deletedAt),
+    goalContributions:
+      ctx.goalContributions
+        ?.filter((item) => !item.deletedAt)
+        .map(({ note: _note, ...item }) => item) ?? [],
+    vehicles: ctx.vehicles.filter((item) => !item.deletedAt),
+    recurringRules: ctx.recurringRules
+      .filter((item) => !item.deletedAt)
+      .map(({ notes: _notes, ...item }) => ({
+        ...item,
+        accountName: accountNames.get(item.accountId) ?? null,
+        categoryName: item.categoryId ? (categoryNames.get(item.categoryId) ?? null) : null,
+      })),
+    recurringOccurrences: ctx.recurringOccurrences ?? [],
     exchangeRates: ctx.exchangeRates,
   };
 }
@@ -1012,11 +1042,12 @@ export async function askFinancialAssistant(
     if (!token) return { ...offlineReply, disclaimer: 'Sign in to use cloud AI. This answer was calculated on your device.' };
   }
 
+  const includeLedger = ledgerConsentGranted !== false;
   const payload = {
     question: question.trim(),
+    responseStyle: 'brief' as const,
     summary: buildSafeFinancialSummaryPayload(ctx),
-    ...(hostedProxy && ledgerConsentGranted ? { ledger: buildLedgerContext(ctx) } : {}),
-
+    ...(includeLedger ? { ledger: buildLedgerContext(ctx) } : {}),
   };
 
   const controller = new AbortController();

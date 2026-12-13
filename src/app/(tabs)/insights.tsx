@@ -1,11 +1,24 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Pressable,
   ScrollView,
   StyleSheet,
   View,
+  useWindowDimensions,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { SpendingPatterns } from '@/components/charts/SpendingPatterns';
+import { BreakdownView } from '@/components/insights/BreakdownView';
+import { FindingsView } from '@/components/insights/FindingsView';
 import { AssistantMark } from '@/components/AssistantMark';
 import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,14 +27,16 @@ import {
   AlertTriangle,
   Car,
   ChevronRight,
-  Lightbulb,
+  Store,
+  TrendingDown,
   TrendingUp,
 } from 'lucide-react-native';
-import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { haptics } from '@/utils/haptics';
+import { AppIcon } from '@/utils/icons';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import type { CategoryBreakdownItem, FinancialInsight, MerchantBreakdownItem } from '@/types/analytics';
+import type { CategoryBreakdownItem, MerchantBreakdownItem } from '@/types/analytics';
 import {
-  Badge,
   BottomSheet,
   Card,
   Divider,
@@ -33,12 +48,11 @@ import {
 } from '@/components/ui';
 import {
   ChartCard,
-  HorizontalBarBreakdown,
   IncomeExpenseBarChart,
+  NetSavingsBarChart,
   ScrubLineChart,
   SpendingDonutChart,
   SpendingHeatmap,
-  type HorizontalBarItem,
 } from '@/components/charts';
 import {
   computeAnalyticsBundle,
@@ -48,16 +62,126 @@ import { formatMoney, formatPercentage } from '@/utils/money';
 import { getPeriodRange } from '@/utils/date';
 
 type InsightsTab = 'overview' | 'trends' | 'breakdown' | 'insights';
+const INSIGHTS_TABS: readonly InsightsTab[] = ['overview', 'trends', 'breakdown', 'insights'];
+const TAB_LABELS: Record<InsightsTab, string> = {
+  overview: 'Overview',
+  trends: 'Trends',
+  breakdown: 'Breakdown',
+  insights: 'Findings',
+};
+const TAB_TRACK_INSET = 4;
+const PAGER_SPRING = { damping: 24, stiffness: 245, mass: 0.85 };
+
+function InsightsTabItem({
+  index,
+  label,
+  active,
+  progress,
+  reducedMotion,
+  activeColor,
+  inactiveColor,
+  onPress,
+}: {
+  index: number;
+  label: string;
+  active: boolean;
+  progress: SharedValue<number>;
+  reducedMotion: boolean;
+  activeColor: string;
+  inactiveColor: string;
+  onPress: () => void;
+}) {
+  const labelStyle = useAnimatedStyle(() => {
+    if (reducedMotion) {
+      return { opacity: active ? 1 : 0.65, transform: [{ scale: 1 }] };
+    }
+    const distance = Math.abs(progress.value - index);
+    const opacity = interpolate(distance, [0, 0.85, 1], [1, 0.68, 0.58], Extrapolation.CLAMP);
+    const scale = interpolate(distance, [0, 1], [1.02, 0.96], Extrapolation.CLAMP);
+    return {
+      opacity,
+      transform: [{ scale }],
+    };
+  });
+
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      style={styles.sectionTab}
+    >
+      <Animated.View style={labelStyle}>
+        <Text
+          style={[
+            TYPOGRAPHY.callout,
+            {
+              color: active ? activeColor : inactiveColor,
+              fontWeight: active ? '700' : '500',
+            },
+          ]}
+          numberOfLines={1}
+        >
+          {label}
+        </Text>
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+function AnimatedPagerPage({
+  index,
+  pageWidth,
+  progress,
+  reducedMotion,
+  children,
+}: {
+  index: number;
+  pageWidth: number;
+  progress: SharedValue<number>;
+  reducedMotion: boolean;
+  children: React.ReactNode;
+}) {
+  const animatedStyle = useAnimatedStyle(() => {
+    if (reducedMotion) {
+      return { opacity: 1, transform: [{ scale: 1 }, { translateY: 0 }] };
+    }
+    const distance = Math.abs(progress.value - index);
+    const opacity = interpolate(distance, [0, 0.65, 1], [1, 0.68, 0.42], Extrapolation.CLAMP);
+    const scale = interpolate(distance, [0, 1], [1, 0.96], Extrapolation.CLAMP);
+    const translateY = interpolate(distance, [0, 1], [0, 8], Extrapolation.CLAMP);
+    return {
+      opacity,
+      transform: [{ scale }, { translateY }],
+    };
+  });
+
+  return (
+    <Animated.View style={[{ width: pageWidth, flex: 1 }, animatedStyle]}>
+      {children}
+    </Animated.View>
+  );
+}
 
 interface DrilldownState {
+  kind: 'category' | 'merchant' | 'insight';
+  headerTitle: string;
   title: string;
-  subtitle: string;
+  subtitle?: string;
+  icon?: string;
+  accentColor?: string;
+  amountMinor?: number;
+  previousAmountMinor?: number;
+  deltaPct?: number | null;
+  sharePct?: number;
+  transactionCount: number;
   transactionIds: string[];
 }
 
 export default function InsightsScreen() {
-  const { colors } = useTheme();
+  const { colors, isDark, reducedMotion } = useTheme();
   const router = useRouter();
+  const { width: windowWidth } = useWindowDimensions();
 
   const accounts = useFinanceStore((s) => s.accounts);
   const categories = useFinanceStore((s) => s.categories);
@@ -72,8 +196,143 @@ export default function InsightsScreen() {
   const [preset, setPreset] = useState<SelectablePeriodPreset>('month');
   const [offset, setOffset] = useState(0);
   const [activeTab, setActiveTab] = useState<InsightsTab>('overview');
+  const [visitedIndices, setVisitedIndices] = useState<Set<number>>(() => new Set([0, 1]));
+  const [pageWidth, setPageWidth] = useState(windowWidth);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [drilldown, setDrilldown] = useState<DrilldownState | null>(null);
+
+  const tabBarWidth = useSharedValue(0);
+  const pageWidthSV = useSharedValue(windowWidth);
+  const activeTabIdx = INSIGHTS_TABS.indexOf(activeTab);
+  const progress = useSharedValue(activeTabIdx);
+  const dragStartProgress = useSharedValue(activeTabIdx);
+
+  const commitTabIndex = useCallback((nextIdx: number) => {
+    const clamped = Math.max(0, Math.min(INSIGHTS_TABS.length - 1, nextIdx));
+    const nextTab = INSIGHTS_TABS[clamped];
+    setActiveTab((prev) => {
+      if (prev !== nextTab) {
+        haptics.selection();
+      }
+      return nextTab;
+    });
+    setVisitedIndices((prev) => {
+      if (prev.has(clamped)) return prev;
+      const updated = new Set(prev);
+      updated.add(clamped);
+      return updated;
+    });
+  }, []);
+
+  const switchTab = useCallback(
+    (next: InsightsTab) => {
+      const nextIdx = INSIGHTS_TABS.indexOf(next);
+      if (nextIdx < 0) return;
+      if (next !== activeTab) {
+        haptics.selection();
+        setActiveTab(next);
+        setVisitedIndices((prev) => {
+          if (prev.has(nextIdx)) return prev;
+          const updated = new Set(prev);
+          updated.add(nextIdx);
+          return updated;
+        });
+      }
+      if (reducedMotion) {
+        progress.set(nextIdx);
+      } else {
+        progress.set(withSpring(nextIdx, PAGER_SPRING));
+      }
+    },
+    [activeTab, progress, reducedMotion],
+  );
+
+  const tabIndicatorStyle = useAnimatedStyle(() => {
+    const innerW = tabBarWidth.value - TAB_TRACK_INSET * 2;
+    const slotW = innerW / INSIGHTS_TABS.length;
+    if (slotW <= 0) return { opacity: 0, width: 0 };
+
+    const clamped = Math.max(0, Math.min(INSIGHTS_TABS.length - 1, progress.value));
+    const frac = clamped - Math.floor(clamped);
+    const midTransition = 1 - Math.abs(frac * 2 - 1);
+    const stretch = reducedMotion ? 1 : 1 + midTransition * 0.07;
+
+    return {
+      opacity: 1,
+      width: slotW,
+      transform: [
+        { translateX: clamped * slotW },
+        { scaleX: stretch },
+      ],
+    };
+  });
+
+  const pagerTrackStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -progress.value * pageWidthSV.value }],
+  }));
+
+  const swipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-12, 12])
+        .failOffsetY([-12, 12])
+        .onBegin(() => {
+          'worklet';
+          dragStartProgress.set(progress.value);
+        })
+        .onUpdate((e) => {
+          'worklet';
+          const w = pageWidthSV.value;
+          if (w <= 0) return;
+          const raw = dragStartProgress.value - e.translationX / w;
+          const maxIdx = INSIGHTS_TABS.length - 1;
+          if (raw < 0) {
+            progress.set(raw * 0.22);
+          } else if (raw > maxIdx) {
+            progress.set(maxIdx + (raw - maxIdx) * 0.22);
+          } else {
+            progress.set(raw);
+          }
+        })
+        .onEnd((e) => {
+          'worklet';
+          const w = pageWidthSV.value;
+          const maxIdx = INSIGHTS_TABS.length - 1;
+          const baseIdx = Math.max(0, Math.min(maxIdx, Math.round(dragStartProgress.value)));
+          let targetIdx = baseIdx;
+
+          if (w > 0) {
+            if (e.translationX < -w * 0.18 || (e.translationX < -24 && e.velocityX < -360)) {
+              targetIdx = Math.min(maxIdx, baseIdx + 1);
+            } else if (e.translationX > w * 0.18 || (e.translationX > 24 && e.velocityX > 360)) {
+              targetIdx = Math.max(0, baseIdx - 1);
+            }
+          }
+
+          if (reducedMotion) {
+            progress.set(targetIdx);
+          } else {
+            progress.set(
+              withSpring(targetIdx, {
+                ...PAGER_SPRING,
+                velocity: w > 0 ? -e.velocityX / w : 0,
+              }),
+            );
+          }
+          scheduleOnRN(commitTabIndex, targetIdx);
+        })
+        .onFinalize((_, success) => {
+          'worklet';
+          if (success) return;
+          const maxIdx = INSIGHTS_TABS.length - 1;
+          const snapIdx = Math.max(0, Math.min(maxIdx, Math.round(progress.value)));
+          progress.set(reducedMotion ? snapIdx : withSpring(snapIdx, PAGER_SPRING));
+        }),
+    [commitTabIndex, dragStartProgress, pageWidthSV, progress, reducedMotion],
+  );
+
+  const shouldRenderTab = (idx: number) =>
+    visitedIndices.has(idx) || Math.abs(idx - activeTabIdx) <= 1;
 
   const range = useMemo(() => getPeriodRange(preset, offset), [preset, offset]);
 
@@ -129,116 +388,34 @@ export default function InsightsScreen() {
   }, [drilldown, transactions]);
 
   const openCategoryDrilldown = (item: CategoryBreakdownItem) => {
+    haptics.selection();
     setDrilldown({
+      kind: 'category',
+      headerTitle: 'Category Breakdown',
       title: item.categoryName,
-      subtitle: `${item.transactionCount} transactions · ${formatMoney(item.amountMinor, settings.baseCurrency, { masked: settings.hideBalances })}`,
+      icon: item.icon,
+      accentColor: item.color,
+      amountMinor: item.amountMinor,
+      previousAmountMinor: item.previousAmountMinor,
+      deltaPct: item.deltaPct,
+      sharePct: item.sharePct,
+      transactionCount: item.transactionCount,
       transactionIds: item.transactionIds,
     });
   };
 
   const openMerchantDrilldown = (merchant: MerchantBreakdownItem) => {
+    haptics.selection();
     setDrilldown({
+      kind: 'merchant',
+      headerTitle: 'Merchant Breakdown',
       title: merchant.merchant,
-      subtitle: `${merchant.transactionCount} transactions · ${formatMoney(merchant.amountMinor, settings.baseCurrency, { masked: settings.hideBalances })}`,
+      accentColor: colors.accent,
+      amountMinor: merchant.amountMinor,
+      sharePct: merchant.sharePct,
+      transactionCount: merchant.transactionCount,
       transactionIds: merchant.transactionIds,
     });
-  };
-
-  // Breakdown bar datasets
-  const budgetBarItems = useMemo<HorizontalBarItem[]>(
-    () =>
-      bundle.budgetStatuses.map((b) => ({
-        id: b.budgetId,
-        label: b.name,
-        sublabel: `${Math.round(b.utilizationPct)}% used · ${b.daysRemaining}d left`,
-        amountMinor: b.spentMinor,
-        secondaryAmountMinor: b.effectiveLimitMinor,
-        color:
-          b.health === 'exceeded'
-            ? colors.expense
-            : b.health === 'approaching'
-              ? colors.warning
-              : colors.income,
-        badgeText: b.health === 'exceeded' ? 'Over' : b.health === 'approaching' ? 'Near' : undefined,
-      })),
-    [bundle.budgetStatuses, colors.expense, colors.income, colors.warning],
-  );
-
-  const categoryComparisonItems = useMemo<HorizontalBarItem[]>(
-    () =>
-      bundle.categoryBreakdown.map((c) => ({
-        id: c.categoryId,
-        label: c.categoryName,
-        sublabel:
-          c.previousAmountMinor > 0
-            ? `Prior: ${formatMoney(c.previousAmountMinor, settings.baseCurrency, { masked: settings.hideBalances })}`
-            : `${c.transactionCount} tx`,
-        amountMinor: c.amountMinor,
-        sharePct: c.sharePct,
-        icon: c.icon,
-        badgeText: c.deltaPct !== null ? formatPercentage(c.deltaPct, 0, true) : undefined,
-      })),
-    [bundle.categoryBreakdown, settings.baseCurrency, settings.hideBalances],
-  );
-
-  const recurringSplitItems = useMemo<HorizontalBarItem[]>(() => {
-    const { recurringMinor, oneTimeMinor, recurringPct } = bundle.recurringVsOneTime;
-    if (recurringMinor + oneTimeMinor <= 0) return [];
-    return [
-      {
-        id: 'recurring',
-        label: 'Recurring Commitments',
-        sublabel: 'Confirmed bills & subscriptions',
-        amountMinor: recurringMinor,
-        sharePct: recurringPct,
-        icon: 'repeat',
-        color: colors.accent,
-      },
-      {
-        id: 'one_time',
-        label: 'Discretionary & One-Time',
-        sublabel: 'Variable everyday spending',
-        amountMinor: oneTimeMinor,
-        sharePct: Math.max(0, 100 - recurringPct),
-        icon: 'shopping-bag',
-        color: colors.chartSecondary,
-      },
-    ];
-  }, [bundle.recurringVsOneTime, colors.accent, colors.chartSecondary]);
-
-  const merchantItems = useMemo<HorizontalBarItem[]>(
-    () =>
-      bundle.merchants.map((m) => ({
-        id: m.merchant,
-        label: m.merchant,
-        sublabel: `${m.transactionCount} ${m.transactionCount === 1 ? 'visit' : 'visits'}`,
-        amountMinor: m.amountMinor,
-        sharePct: m.sharePct,
-      })),
-    [bundle.merchants],
-  );
-
-  const renderInsightBadge = (insight: FinancialInsight) => {
-    const kindLabel =
-      insight.kind === 'fact'
-        ? 'Fact'
-        : insight.kind === 'projection'
-          ? 'Projection'
-          : 'Suggestion';
-    const tone =
-      insight.severity === 'positive'
-        ? 'income'
-        : insight.severity === 'warning'
-          ? 'warning'
-          : 'neutral';
-    return (
-      <View style={styles.insightBadges}>
-        <Badge label={kindLabel} tone={tone} />
-        {insight.metricLabel ? (
-          <Badge label={insight.metricLabel} tone="accent" />
-        ) : null}
-      </View>
-    );
   };
 
   const base = settings.baseCurrency;
@@ -246,15 +423,19 @@ export default function InsightsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
+      {/* Fixed Header Chrome: Title, Period Selector, and Sliding Capsule Tab Bar */}
+      <View style={styles.headerChrome}>
         {/* Top Header */}
         <View style={styles.headerRow}>
           <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Insights</Text>
-          <Pressable onPress={() => router.push('/assistant')} accessibilityRole="button" accessibilityLabel="Ask Pochette"
-            style={[styles.askButton, { borderColor: colors.border }]}><AssistantMark size={20} /></Pressable>
+          <Pressable
+            onPress={() => router.push('/assistant')}
+            accessibilityRole="button"
+            accessibilityLabel="Ask Pochette"
+            style={[styles.askButton, { borderColor: colors.border }]}
+          >
+            <AssistantMark size={20} />
+          </Pressable>
         </View>
 
         {/* Period Selector */}
@@ -280,374 +461,513 @@ export default function InsightsScreen() {
           </Card>
         ) : null}
 
-        {/* Progressive Disclosure Tabs */}
-        <View style={[styles.sections, { borderBottomColor: colors.border }]}>
-          {(['overview', 'trends', 'breakdown', 'insights'] as const).map(tab => (
-            <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: activeTab === tab }}
-              onPress={() => setActiveTab(tab)}
-              style={[styles.sectionTab, { borderBottomColor: activeTab === tab ? colors.accent : 'transparent' }]}>
-              <Text style={[TYPOGRAPHY.callout, { color: activeTab === tab ? colors.textPrimary : colors.textSecondary }]}>
-                {tab === 'insights' ? 'Findings' : tab[0].toUpperCase() + tab.slice(1)}
-              </Text>
-            </Pressable>
+        {/* Elevated Sliding Capsule Tab Bar (1:1 synced with swipe gesture) */}
+        <View
+          accessibilityRole="tablist"
+          style={[
+            styles.tabTrack,
+            {
+              backgroundColor: isDark ? colors.surfaceSubtle : 'rgba(9, 9, 11, 0.045)',
+              borderColor: colors.border,
+            },
+          ]}
+          onLayout={(e) => tabBarWidth.set(e.nativeEvent.layout.width)}
+        >
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.tabPill,
+              {
+                backgroundColor: isDark ? colors.surfaceElevated : colors.surface,
+                borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(9, 9, 11, 0.08)',
+              },
+              getElevation(1, isDark),
+              tabIndicatorStyle,
+            ]}
+          >
+            <View style={[styles.tabPillAccent, { backgroundColor: colors.accent }]} />
+          </Animated.View>
+          {INSIGHTS_TABS.map((tab, idx) => (
+            <InsightsTabItem
+              key={tab}
+              index={idx}
+              label={TAB_LABELS[tab]}
+              active={activeTab === tab}
+              progress={progress}
+              reducedMotion={reducedMotion}
+              activeColor={colors.textPrimary}
+              inactiveColor={colors.textSecondary}
+              onPress={() => switchTab(tab)}
+            />
           ))}
         </View>
+      </View>
 
-        {/* TAB 1: OVERVIEW */}
-        {activeTab === 'overview' && (
-          <View style={styles.sectionStack}>
-            <View style={styles.metricsRow}>
-              <MetricPill
-                label="Income"
-                value={formatMoney(bundle.summary.incomeMinor, base, { compact: true, masked })}
-                tone="income"
-                delta={
-                  bundle.summary.incomeDeltaPct !== null
-                    ? `${formatPercentage(bundle.summary.incomeDeltaPct, 0, true)} vs prior`
-                    : null
-                }
-              />
-              <MetricPill
-                label="Expenses"
-                value={formatMoney(bundle.summary.expenseMinor, base, { compact: true, masked })}
-                tone="default"
-                delta={
-                  bundle.summary.expenseDeltaPct !== null
-                    ? `${formatPercentage(bundle.summary.expenseDeltaPct, 0, true)} vs prior`
-                    : null
-                }
-              />
-            </View>
-            <View style={styles.metricsRow}>
-              <MetricPill
-                label="Net Savings"
-                value={formatMoney(bundle.summary.netSavingsMinor, base, { compact: true, showSign: true, masked })}
-                tone={bundle.summary.netSavingsMinor >= 0 ? 'accent' : 'expense'}
-              />
-              <MetricPill
-                label="Savings Rate"
-                value={
-                  bundle.summary.savingsRatePct !== null
-                    ? formatPercentage(bundle.summary.savingsRatePct, 1)
-                    : '—'
-                }
-                delta={`Avg ${formatMoney(bundle.summary.averageDailyExpenseMinor, base, { compact: true, masked })}/day`}
-              />
-            </View>
-
-            <ChartCard
-              title="Spending by Category"
-              subtitle="Tap a segment or legend row to inspect underlying transactions"
-              isEmpty={bundle.categoryBreakdown.length === 0}
-              emptyTitle="No spending recorded"
-              emptyMessage={`No expense transactions logged during ${range.label}.`}
-              emptyIcon="layers"
+      {/* Interactive Horizontal Swipe Pager */}
+      <View
+        style={styles.pagerViewport}
+        onLayout={(e) => {
+          const w = e.nativeEvent.layout.width;
+          if (w > 0 && Math.abs(w - pageWidth) > 0.5) {
+            setPageWidth(w);
+            pageWidthSV.set(w);
+          }
+        }}
+      >
+        <GestureDetector gesture={swipeGesture}>
+          <Animated.View
+            style={[
+              styles.pagerTrack,
+              { width: pageWidth * INSIGHTS_TABS.length },
+              pagerTrackStyle,
+            ]}
+          >
+            {/* TAB 1: OVERVIEW */}
+            <AnimatedPagerPage
+              index={0}
+              pageWidth={pageWidth}
+              progress={progress}
+              reducedMotion={reducedMotion}
             >
-              <SpendingDonutChart
-                items={bundle.categoryBreakdown}
-                currencyCode={base}
-                hideBalances={masked}
-                selectedCategoryId={selectedCategoryId}
-                onSelectCategory={(item) => setSelectedCategoryId(item?.categoryId ?? null)}
-                onPressCategoryDetail={openCategoryDrilldown}
-              />
-            </ChartCard>
-
-            <ChartCard
-              title="Income vs Expenses"
-              subtitle="Tap any bar pair for exact cash-flow figures"
-              isEmpty={bundle.incomeVsExpense.every((p) => p.incomeMinor === 0 && p.expenseMinor === 0)}
-              emptyTitle="No cash flow yet"
-              emptyMessage="Log income or expenses to compare cash flow across periods."
-            >
-              <IncomeExpenseBarChart
-                data={bundle.incomeVsExpense}
-                currencyCode={base}
-                hideBalances={masked}
-              />
-            </ChartCard>
-
-            {vehicleFleetSummary ? (
-              <Card
-                onPress={() => router.push('/vehicles' as never)}
-                accessibilityLabel="Open Vehicle Finance Dashboard"
-              >
-                <View style={styles.vehicleCardRow}>
-                  <View style={[styles.vehicleIconBox, { backgroundColor: colors.surfaceSubtle }]}>
-                    <Car size={20} color={colors.accent} strokeWidth={1.9} />
-                  </View>
-                  <View style={styles.vehicleCopy}>
-                    <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                      Vehicle Ownership ({vehicleFleetSummary.count})
-                    </Text>
-                    <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
-                      {formatMoney(vehicleFleetSummary.totalYearly, base, { masked })} this year · Avg{' '}
-                      {formatMoney(vehicleFleetSummary.totalMonthlyAvg, base, { masked })}/mo
-                    </Text>
-                  </View>
-                  <ChevronRight size={18} color={colors.textTertiary} />
-                </View>
-              </Card>
-            ) : null}
-          </View>
-        )}
-
-        {/* TAB 2: TRENDS */}
-        {activeTab === 'trends' && (
-          <View style={styles.sectionStack}>
-            <SpendingPatterns key={range.startIso} transactions={transactions} range={range} base={base} masked={masked} />
-            <ChartCard
-              title="Spending over time"
-              subtitle="Drag across the line to inspect exact dates"
-              isEmpty={bundle.dailySpending.every((p) => p.valueMinor === 0)}
-            >
-              <ScrubLineChart
-                data={bundle.dailySpending}
-                currencyCode={base}
-                hideBalances={masked}
-                lineColor={colors.chartSecondary}
-              />
-            </ChartCard>
-
-            <ChartCard
-              title="Cumulative Spending"
-              subtitle={`Total spent in ${range.label}`}
-              isEmpty={bundle.cumulativeSpending.every((p) => p.valueMinor === 0)}
-            >
-              <ScrubLineChart
-                data={bundle.cumulativeSpending}
-                currencyCode={base}
-                hideBalances={masked}
-                lineColor={colors.accent}
-              />
-            </ChartCard>
-
-            <ChartCard
-              title="Net worth"
-              subtitle="Historical assets minus liabilities across accounts"
-              isEmpty={bundle.netWorthHistory.length < 2}
-            >
-              <ScrubLineChart
-                data={bundle.netWorthHistory}
-                currencyCode={base}
-                hideBalances={masked}
-                lineColor={colors.income}
-              />
-            </ChartCard>
-
-            <ChartCard
-              title="Savings over time"
-              subtitle="Running total of income minus expenses"
-              isEmpty={bundle.savingsGrowth.length === 0}
-            >
-              <ScrubLineChart
-                data={bundle.savingsGrowth}
-                currencyCode={base}
-                hideBalances={masked}
-                lineColor={colors.accent}
-              />
-            </ChartCard>
-
-            <ChartCard
-              title="Spending calendar"
-              subtitle="Tap any day to see exact spend and transaction count"
-              isEmpty={bundle.heatmap.length === 0}
-            >
-              <SpendingHeatmap
-                days={bundle.heatmap}
-                currencyCode={base}
-                hideBalances={masked}
-              />
-            </ChartCard>
-          </View>
-        )}
-
-        {/* TAB 3: BREAKDOWN */}
-        {activeTab === 'breakdown' && (
-          <View style={styles.sectionStack}>
-            <ChartCard
-              title="Budget vs Actual"
-              subtitle="Progress against active period caps"
-              headerRight={
-                <Pressable onPress={() => router.push('/budgets' as never)} hitSlop={8}>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>Manage</Text>
-                </Pressable>
-              }
-              isEmpty={budgetBarItems.length === 0}
-              emptyTitle="No active budgets"
-              emptyMessage="Create a weekly or monthly budget to compare planned vs actual spending."
-            >
-              <HorizontalBarBreakdown
-                items={budgetBarItems}
-                currencyCode={base}
-                hideBalances={masked}
-                onPressItem={() => router.push('/budgets' as never)}
-              />
-            </ChartCard>
-
-            <ChartCard
-              title="Category Comparison"
-              subtitle="Tap any category to view its transactions"
-              isEmpty={categoryComparisonItems.length === 0}
-            >
-              <HorizontalBarBreakdown
-                items={categoryComparisonItems}
-                currencyCode={base}
-                hideBalances={masked}
-                onPressItem={(item) => {
-                  const found = bundle.categoryBreakdown.find((c) => c.categoryId === item.id);
-                  if (found) openCategoryDrilldown(found);
-                }}
-              />
-            </ChartCard>
-
-            <ChartCard
-              title="Recurring vs One-Time"
-              subtitle="Fixed commitments compared to variable spending"
-              isEmpty={recurringSplitItems.length === 0}
-            >
-              <HorizontalBarBreakdown
-                items={recurringSplitItems}
-                currencyCode={base}
-                hideBalances={masked}
-              />
-            </ChartCard>
-
-            <ChartCard
-              title="Top Merchants"
-              subtitle="Tap a merchant to view matching transactions"
-              isEmpty={merchantItems.length === 0}
-              emptyTitle="No merchants logged"
-              emptyMessage="Merchant totals appear here as you record expenses."
-            >
-              <HorizontalBarBreakdown
-                items={merchantItems}
-                currencyCode={base}
-                hideBalances={masked}
-                onPressItem={(item) => {
-                  const found = bundle.merchants.find((m) => m.merchant === item.id);
-                  if (found) openMerchantDrilldown(found);
-                }}
-              />
-            </ChartCard>
-          </View>
-        )}
-
-        {/* TAB 4: OFFLINE INSIGHTS FEED */}
-        {activeTab === 'insights' && (
-          <View style={styles.sectionStack}>
-            <Card
-              onPress={() => router.push('/assistant' as never)}
-              style={{ borderColor: colors.accent }}
-            >
-              <View style={styles.aiPromptBanner}>
-                <View style={[styles.aiIconBox, { backgroundColor: colors.accentSoft }]}>
-                  <AssistantMark size={20} />
-                </View>
-                <View style={styles.vehicleCopy}>
-                  <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                    Ask Pochette
-                  </Text>
-                  <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                    Speak or type a question about spending, subscriptions or goals.
-                  </Text>
-                </View>
-                <ChevronRight size={18} color={colors.accent} />
-              </View>
-            </Card>
-
-            {bundle.insights.length === 0 ? (
-              <Card>
-                <EmptyState
-                  icon="sparkles"
-                  title="Building Your Financial Picture"
-                  description="Pochette only surfaces insights backed by sufficient real data. Record a few transactions to see facts, projections, and suggestions."
-                />
-              </Card>
-            ) : (
-              bundle.insights.map((insight) => {
-                const hasTx = (insight.relatedTransactionIds?.length ?? 0) > 0;
-                return (
-                  <Card
-                    key={insight.id}
-                    style={styles.insightCard}
-                    onPress={
-                      hasTx
-                        ? () =>
-                            setDrilldown({
-                              title: insight.title,
-                              subtitle: `${insight.relatedTransactionIds?.length ?? 0} related transactions`,
-                              transactionIds: insight.relatedTransactionIds ?? [],
-                            })
-                        : undefined
-                    }
-                  >
-                    <View style={styles.insightTop}>
-                      {renderInsightBadge(insight)}
-                      {insight.kind === 'projection' ? (
-                        <TrendingUp size={15} color={colors.textTertiary} />
-                      ) : (
-                        <Lightbulb size={15} color={colors.textTertiary} />
-                      )}
+              {shouldRenderTab(0) ? (
+                <ScrollView
+                  contentContainerStyle={styles.pageScrollContent}
+                  showsVerticalScrollIndicator={false}
+                  nestedScrollEnabled
+                >
+                  <View style={styles.sectionStack}>
+                    <View style={styles.metricsRow}>
+                      <MetricPill
+                        label="Income"
+                        value={formatMoney(bundle.summary.incomeMinor, base, { compact: true, masked })}
+                        tone="income"
+                        delta={
+                          bundle.summary.incomeDeltaPct !== null
+                            ? `${formatPercentage(bundle.summary.incomeDeltaPct, 0, true)} vs prior`
+                            : null
+                        }
+                      />
+                      <MetricPill
+                        label="Expenses"
+                        value={formatMoney(bundle.summary.expenseMinor, base, { compact: true, masked })}
+                        tone="default"
+                        delta={
+                          bundle.summary.expenseDeltaPct !== null
+                            ? `${formatPercentage(bundle.summary.expenseDeltaPct, 0, true)} vs prior`
+                            : null
+                        }
+                      />
                     </View>
-                    <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, marginTop: 8 }]}>
-                      {insight.title}
-                    </Text>
-                    <Text
-                      style={[
-                        TYPOGRAPHY.body,
-                        { color: colors.textSecondary, marginTop: 4, fontVariant: ['tabular-nums'] },
-                      ]}
-                    >
-                      {insight.body}
-                    </Text>
-                    {hasTx ? (
-                      <Text style={[TYPOGRAPHY.caption, { color: colors.accent, marginTop: 8 }]}>
-                        Tap to inspect {insight.relatedTransactionIds?.length} related transactions →
-                      </Text>
-                    ) : null}
-                  </Card>
-                );
-              })
-            )}
-          </View>
-        )}
-      </ScrollView>
+                    <View style={styles.metricsRow}>
+                      <MetricPill
+                        label="Net Savings"
+                        value={formatMoney(bundle.summary.netSavingsMinor, base, { compact: true, showSign: true, masked })}
+                        tone={bundle.summary.netSavingsMinor >= 0 ? 'accent' : 'expense'}
+                      />
+                      <MetricPill
+                        label="Savings Rate"
+                        value={
+                          bundle.summary.savingsRatePct !== null
+                            ? formatPercentage(bundle.summary.savingsRatePct, 1)
+                            : '—'
+                        }
+                        delta={`Avg ${formatMoney(bundle.summary.averageDailyExpenseMinor, base, { compact: true, masked })}/day`}
+                      />
+                    </View>
 
-      {/* Drill-down Transactions BottomSheet */}
+                    <ChartCard
+                      title="Spending by Category"
+                      subtitle="Tap a segment or legend row to inspect underlying transactions"
+                      isEmpty={bundle.categoryBreakdown.length === 0}
+                      emptyTitle="No spending recorded"
+                      emptyMessage={`No expense transactions logged during ${range.label}.`}
+                      emptyIcon="layers"
+                    >
+                      <SpendingDonutChart
+                        items={bundle.categoryBreakdown}
+                        currencyCode={base}
+                        hideBalances={masked}
+                        selectedCategoryId={selectedCategoryId}
+                        onSelectCategory={(item) => setSelectedCategoryId(item?.categoryId ?? null)}
+                        onPressCategoryDetail={openCategoryDrilldown}
+                      />
+                    </ChartCard>
+
+                    <ChartCard
+                      title="Income vs Expenses"
+                      subtitle="Tap any bar pair for exact cash-flow figures"
+                      isEmpty={bundle.incomeVsExpense.every((p) => p.incomeMinor === 0 && p.expenseMinor === 0)}
+                      emptyTitle="No cash flow yet"
+                      emptyMessage="Log income or expenses to compare cash flow across periods."
+                    >
+                      <IncomeExpenseBarChart
+                        data={bundle.incomeVsExpense}
+                        currencyCode={base}
+                        hideBalances={masked}
+                      />
+                    </ChartCard>
+
+                    {vehicleFleetSummary ? (
+                      <Card
+                        onPress={() => router.push('/vehicles' as never)}
+                        accessibilityLabel="Open Vehicle Finance Dashboard"
+                      >
+                        <View style={styles.vehicleCardRow}>
+                          <View style={[styles.vehicleIconBox, { backgroundColor: colors.surfaceSubtle }]}>
+                            <Car size={20} color={colors.accent} strokeWidth={1.9} />
+                          </View>
+                          <View style={styles.vehicleCopy}>
+                            <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                              Vehicle Ownership ({vehicleFleetSummary.count})
+                            </Text>
+                            <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
+                              {formatMoney(vehicleFleetSummary.totalYearly, base, { masked })} this year · Avg{' '}
+                              {formatMoney(vehicleFleetSummary.totalMonthlyAvg, base, { masked })}/mo
+                            </Text>
+                          </View>
+                          <ChevronRight size={18} color={colors.textTertiary} />
+                        </View>
+                      </Card>
+                    ) : null}
+                  </View>
+                </ScrollView>
+              ) : null}
+            </AnimatedPagerPage>
+
+            {/* TAB 2: TRENDS */}
+            <AnimatedPagerPage
+              index={1}
+              pageWidth={pageWidth}
+              progress={progress}
+              reducedMotion={reducedMotion}
+            >
+              {shouldRenderTab(1) ? (
+                <ScrollView
+                  contentContainerStyle={styles.pageScrollContent}
+                  showsVerticalScrollIndicator={false}
+                  nestedScrollEnabled
+                >
+                  <View style={styles.sectionStack}>
+                    <SpendingPatterns key={range.startIso} transactions={transactions} range={range} base={base} masked={masked} />
+                    <ChartCard
+                      title="Spending over time"
+                      subtitle="Drag across the line to inspect exact dates"
+                      isEmpty={bundle.dailySpending.every((p) => p.valueMinor === 0)}
+                    >
+                      <ScrubLineChart
+                        data={bundle.dailySpending}
+                        currencyCode={base}
+                        hideBalances={masked}
+                        lineColor={colors.chartSecondary}
+                      />
+                    </ChartCard>
+
+                    <ChartCard
+                      title="Savings over time"
+                      subtitle="Surplus vs deficit per period — tap any bar to inspect"
+                      isEmpty={bundle.incomeVsExpense.every((p) => p.incomeMinor === 0 && p.expenseMinor === 0)}
+                      emptyTitle="No savings history yet"
+                      emptyMessage="Log income and expenses to see how much you save each period."
+                    >
+                      <NetSavingsBarChart
+                        data={bundle.incomeVsExpense}
+                        currencyCode={base}
+                        hideBalances={masked}
+                      />
+                    </ChartCard>
+
+                    <ChartCard
+                      title="Spending calendar"
+                      subtitle="Tap any day to see exact spend and transaction count"
+                      isEmpty={bundle.heatmap.length === 0}
+                    >
+                      <SpendingHeatmap
+                        days={bundle.heatmap}
+                        currencyCode={base}
+                        hideBalances={masked}
+                      />
+                    </ChartCard>
+                  </View>
+                </ScrollView>
+              ) : null}
+            </AnimatedPagerPage>
+
+            {/* TAB 3: BREAKDOWN */}
+            <AnimatedPagerPage
+              index={2}
+              pageWidth={pageWidth}
+              progress={progress}
+              reducedMotion={reducedMotion}
+            >
+              {shouldRenderTab(2) ? (
+                <ScrollView
+                  contentContainerStyle={styles.pageScrollContent}
+                  showsVerticalScrollIndicator={false}
+                  nestedScrollEnabled
+                >
+                  <BreakdownView
+                    bundle={bundle}
+                    baseCurrency={base}
+                    masked={masked}
+                    onPressCategory={openCategoryDrilldown}
+                    onPressMerchant={openMerchantDrilldown}
+                  />
+                </ScrollView>
+              ) : null}
+            </AnimatedPagerPage>
+
+            {/* TAB 4: FINDINGS */}
+            <AnimatedPagerPage
+              index={3}
+              pageWidth={pageWidth}
+              progress={progress}
+              reducedMotion={reducedMotion}
+            >
+              {shouldRenderTab(3) ? (
+                <ScrollView
+                  contentContainerStyle={styles.pageScrollContent}
+                  showsVerticalScrollIndicator={false}
+                  nestedScrollEnabled
+                >
+                  <FindingsView
+                    bundle={bundle}
+                    baseCurrency={base}
+                    masked={masked}
+                    onJumpToTab={switchTab}
+                    onInspectInsight={(insight) => {
+                      haptics.selection();
+                      const count = insight.relatedTransactionIds?.length ?? 0;
+                      setDrilldown({
+                        kind: 'insight',
+                        headerTitle: 'Insight Details',
+                        title: insight.title,
+                        subtitle: `${count} related ${count === 1 ? 'transaction' : 'transactions'}`,
+                        accentColor: colors.accent,
+                        transactionCount: count,
+                        transactionIds: insight.relatedTransactionIds ?? [],
+                      });
+                    }}
+                  />
+                </ScrollView>
+              ) : null}
+            </AnimatedPagerPage>
+          </Animated.View>
+        </GestureDetector>
+      </View>
+
+      {/* Upgraded Drill-down BottomSheet */}
       <BottomSheet
         visible={drilldown !== null}
         onClose={() => setDrilldown(null)}
-        title={drilldown?.title}
-        subtitle={drilldown?.subtitle}
+        title={drilldown?.headerTitle}
+        subtitle={drilldown?.kind === 'insight' ? drilldown.subtitle : range.label}
       >
-        {drilldownTransactions.length === 0 ? (
-          <EmptyState
-            icon="layers"
-            title="No matching transactions"
-            description="No active transactions found for this selection."
-          />
-        ) : (
-          <Card padding="none">
-            {drilldownTransactions.map((tx, idx) => (
-              <React.Fragment key={tx.id}>
-                <TransactionRow
-                  transaction={tx}
-                  category={tx.categoryId ? categoryMap.get(tx.categoryId) : null}
-                  account={accountMap.get(tx.accountId)}
-                  toAccount={tx.toAccountId ? accountMap.get(tx.toAccountId) : null}
-                  baseCurrency={base}
-                  masked={masked}
-                  onPress={() => {
-                    setDrilldown(null);
-                    router.push(`/transaction/${tx.id}` as never);
-                  }}
-                />
-                {idx < drilldownTransactions.length - 1 && <Divider inset={64} />}
-              </React.Fragment>
-            ))}
-          </Card>
-        )}
+        {drilldown ? (
+          <View style={styles.drilldownBody}>
+            {/* Rich Hero Summary Card */}
+            {drilldown.amountMinor !== undefined ? (
+              (() => {
+                const tint = drilldown.accentColor ?? colors.accent;
+                const avgMinor =
+                  drilldown.transactionCount > 0
+                    ? Math.round(drilldown.amountMinor / drilldown.transactionCount)
+                    : 0;
+                const hasDelta =
+                  drilldown.deltaPct !== undefined && drilldown.deltaPct !== null;
+                const deltaUp = (drilldown.deltaPct ?? 0) > 0;
+                const deltaColor =
+                  (drilldown.deltaPct ?? 0) === 0
+                    ? colors.textTertiary
+                    : deltaUp
+                      ? colors.expense
+                      : colors.income;
+                const deltaBg =
+                  (drilldown.deltaPct ?? 0) === 0
+                    ? colors.surfaceSubtle
+                    : deltaUp
+                      ? colors.expenseSoft
+                      : colors.incomeSoft;
+                const softBg = isDark ? colors.surfaceSubtle : 'rgba(9, 9, 11, 0.032)';
+
+                return (
+                  <View
+                    style={[
+                      styles.drilldownHero,
+                      { backgroundColor: softBg, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={styles.drilldownHeroTop}>
+                      <View
+                        style={[
+                          styles.drilldownIconBadge,
+                          { backgroundColor: `${tint}1A`, borderColor: `${tint}33` },
+                        ]}
+                      >
+                        {drilldown.icon ? (
+                          <AppIcon name={drilldown.icon} size={20} color={tint} />
+                        ) : (
+                          <Store size={19} color={tint} strokeWidth={2} />
+                        )}
+                      </View>
+                      <View style={styles.drilldownTitleCol}>
+                        <Text
+                          style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}
+                          numberOfLines={1}
+                        >
+                          {drilldown.title}
+                        </Text>
+                        {drilldown.sharePct !== undefined ? (
+                          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                            {formatPercentage(drilldown.sharePct, 1)} of period spending
+                          </Text>
+                        ) : null}
+                      </View>
+                      {hasDelta ? (
+                        <View style={[styles.deltaBadge, { backgroundColor: deltaBg }]}>
+                          {deltaUp ? (
+                            <TrendingUp size={12} color={deltaColor} strokeWidth={2.3} />
+                          ) : (
+                            <TrendingDown size={12} color={deltaColor} strokeWidth={2.3} />
+                          )}
+                          <Text
+                            style={[
+                              styles.deltaBadgeText,
+                              { color: deltaColor },
+                            ]}
+                          >
+                            {formatPercentage(drilldown.deltaPct!, 0, true)}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+
+                    {/* Hero Amount */}
+                    <Text
+                      style={[
+                        styles.drilldownAmount,
+                        { color: colors.textPrimary },
+                      ]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                    >
+                      {formatMoney(drilldown.amountMinor, base, { masked })}
+                    </Text>
+
+                    {/* Share Progress Bar */}
+                    {drilldown.sharePct !== undefined ? (
+                      <View
+                        style={[
+                          styles.shareTrack,
+                          { backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(9,9,11,0.07)' },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.shareFill,
+                            {
+                              width: `${Math.min(100, Math.max(3, drilldown.sharePct))}%`,
+                              backgroundColor: tint,
+                            },
+                          ]}
+                        />
+                      </View>
+                    ) : null}
+
+                    {/* Compact Stats Strip */}
+                    <View
+                      style={[
+                        styles.drilldownStatsRow,
+                        { borderTopColor: colors.hairline },
+                      ]}
+                    >
+                      <View style={styles.drilldownStatCell}>
+                        <Text style={[styles.drilldownStatLabel, { color: colors.textTertiary }]}>
+                          Transactions
+                        </Text>
+                        <Text style={[styles.drilldownStatValue, { color: colors.textPrimary }]}>
+                          {drilldown.transactionCount}
+                        </Text>
+                      </View>
+
+                      <View style={[styles.drilldownStatSep, { backgroundColor: colors.hairline }]} />
+
+                      <View style={styles.drilldownStatCell}>
+                        <Text style={[styles.drilldownStatLabel, { color: colors.textTertiary }]}>
+                          Average
+                        </Text>
+                        <Text
+                          style={[styles.drilldownStatValue, { color: colors.textPrimary }]}
+                          numberOfLines={1}
+                        >
+                          {formatMoney(avgMinor, base, { compact: true, masked })}
+                        </Text>
+                      </View>
+
+                      {drilldown.previousAmountMinor !== undefined ? (
+                        <>
+                          <View style={[styles.drilldownStatSep, { backgroundColor: colors.hairline }]} />
+                          <View style={styles.drilldownStatCell}>
+                            <Text style={[styles.drilldownStatLabel, { color: colors.textTertiary }]}>
+                              Prior Period
+                            </Text>
+                            <Text
+                              style={[styles.drilldownStatValue, { color: colors.textSecondary }]}
+                              numberOfLines={1}
+                            >
+                              {formatMoney(drilldown.previousAmountMinor, base, { compact: true, masked })}
+                            </Text>
+                          </View>
+                        </>
+                      ) : null}
+                    </View>
+                  </View>
+                );
+              })()
+            ) : (
+              <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                {drilldown.title}
+              </Text>
+            )}
+
+            {/* Transactions List */}
+            {drilldownTransactions.length === 0 ? (
+              <EmptyState
+                icon="layers"
+                title="No matching transactions"
+                description="No active transactions found for this selection."
+              />
+            ) : (
+              <View style={styles.drilldownListSection}>
+                <View style={styles.drilldownListHeader}>
+                  <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary, letterSpacing: 0.6 }]}>
+                    TRANSACTIONS ({drilldownTransactions.length})
+                  </Text>
+                  <View style={[styles.drilldownListRule, { backgroundColor: colors.border }]} />
+                </View>
+
+                <Card padding="none" style={styles.drilldownListCard}>
+                  {drilldownTransactions.map((tx, idx) => (
+                    <React.Fragment key={tx.id}>
+                      <TransactionRow
+                        transaction={tx}
+                        category={tx.categoryId ? categoryMap.get(tx.categoryId) : null}
+                        account={accountMap.get(tx.accountId)}
+                        toAccount={tx.toAccountId ? accountMap.get(tx.toAccountId) : null}
+                        baseCurrency={base}
+                        masked={masked}
+                        onPress={() => {
+                          setDrilldown(null);
+                          router.push(`/transaction/${tx.id}` as never);
+                        }}
+                      />
+                      {idx < drilldownTransactions.length - 1 && <Divider inset={64} />}
+                    </React.Fragment>
+                  ))}
+                </Card>
+              </View>
+            )}
+          </View>
+        ) : null}
       </BottomSheet>
     </SafeAreaView>
   );
@@ -655,12 +975,55 @@ export default function InsightsScreen() {
 
 const styles = StyleSheet.create({
   askButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  sections: { flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth },
-  sectionTab: { paddingHorizontal: 5, minHeight: 44, justifyContent: 'center', borderBottomWidth: 2 },
   container: { flex: 1 },
-  scrollContent: {
+  headerChrome: {
     paddingHorizontal: SPACING.md,
     paddingTop: SPACING.sm,
+    paddingBottom: SPACING.sm,
+    gap: SPACING.sm,
+  },
+  tabTrack: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: TAB_TRACK_INSET,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    position: 'relative',
+  },
+  tabPill: {
+    position: 'absolute',
+    top: TAB_TRACK_INSET,
+    bottom: TAB_TRACK_INSET,
+    left: TAB_TRACK_INSET,
+    borderRadius: RADII.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingBottom: 3,
+  },
+  tabPillAccent: {
+    width: 22,
+    height: 2.5,
+    borderRadius: 2,
+  },
+  sectionTab: {
+    flex: 1,
+    minHeight: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1,
+  },
+  pagerViewport: {
+    flex: 1,
+    overflow: 'hidden',
+  },
+  pagerTrack: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  pageScrollContent: {
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.xs,
     paddingBottom: 128,
     gap: SPACING.md,
   },
@@ -682,24 +1045,100 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   vehicleCopy: { flex: 1, gap: 2 },
-  aiPromptBanner: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
-  aiIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: RADII.md,
+  drilldownBody: {
+    gap: SPACING.md,
+  },
+  drilldownHero: {
+    borderRadius: RADII.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: SPACING.md,
+    gap: SPACING.sm,
+  },
+  drilldownHeroTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  drilldownIconBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  insightCard: {},
-  insightTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  drilldownTitleCol: {
+    flex: 1,
+    gap: 2,
   },
-  insightBadges: {
+  deltaBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    flexWrap: 'wrap',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+  },
+  deltaBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  drilldownAmount: {
+    fontFamily: 'DMSansBold',
+    fontSize: 30,
+    lineHeight: 36,
+    letterSpacing: -0.7,
+    fontVariant: ['tabular-nums'],
+    marginTop: 2,
+  },
+  shareTrack: {
+    height: 5,
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  shareFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  drilldownStatsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingTop: SPACING.sm,
+    marginTop: 2,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  drilldownStatCell: {
+    flex: 1,
+    gap: 2,
+  },
+  drilldownStatSep: {
+    width: StyleSheet.hairlineWidth,
+    height: 26,
+    marginHorizontal: 10,
+  },
+  drilldownStatLabel: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  drilldownStatValue: {
+    fontSize: 14,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  drilldownListSection: {
+    gap: SPACING.xs,
+  },
+  drilldownListHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  drilldownListRule: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+  },
+  drilldownListCard: {
+    overflow: 'hidden',
   },
 });

@@ -5,6 +5,10 @@ export {
   IncomeExpenseBarChart,
   type IncomeExpenseBarChartProps,
 } from './IncomeExpenseBarChart';
+export {
+  NetSavingsBarChart,
+  type NetSavingsBarChartProps,
+} from './NetSavingsBarChart';
 export { SpendingHeatmap, type SpendingHeatmapProps } from './SpendingHeatmap';
 export {
   HorizontalBarBreakdown,

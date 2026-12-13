@@ -33,9 +33,11 @@ import {
   IconBadge,
   MetricPill,
   PeriodSelector,
+  PremiumBar,
   ScreenContainer,
   SectionHeader,
   SegmentedControl,
+  StackedAllocationBar,
   TransactionRow,
   UndoBanner,
   WalletCard,
@@ -453,22 +455,24 @@ export default function HomeDashboardScreen() {
               />
             </View>
 
-            <View style={[styles.progressTrack, { backgroundColor: colors.accentSoft }]}>
-              <View
-                style={[
-                  styles.progressFill,
-                  {
-                    width: `${Math.min(100, Math.max(0, primaryBudget.utilizationPct))}%`,
-                    backgroundColor:
-                      primaryBudget.health === 'exceeded'
-                        ? colors.expense
-                        : primaryBudget.health === 'approaching'
-                          ? colors.warning
-                          : colors.accent,
-                  },
-                ]}
-              />
-            </View>
+            <PremiumBar
+              progress={primaryBudget.utilizationPct}
+              height={9}
+              showTicks
+              markerPct={(() => {
+                const now = new Date();
+                const totalDays = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+                return Math.round((now.getDate() / totalDays) * 100);
+              })()}
+              tone={
+                primaryBudget.health === 'exceeded'
+                  ? 'expense'
+                  : primaryBudget.health === 'approaching'
+                    ? 'warning'
+                    : 'accent'
+              }
+              style={styles.budgetBar}
+            />
 
             <View style={styles.budgetMetaRow}>
               <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
@@ -499,52 +503,59 @@ export default function HomeDashboardScreen() {
             actionLabel="Insights"
             onAction={() => router.push('/(tabs)/insights')}
           />
-          <Card onPress={() => router.push('/(tabs)/insights')} style={{ gap: 12 }}>
-            {topCategories.map((item) => (
-              <View key={item.categoryId} style={{ gap: 6 }}>
-                <View style={styles.catRowTop}>
-                  <View style={styles.catTitleGroup}>
-                    <IconBadge
-                      name={item.icon}
-                      size={28}
-                      iconSize={14}
-                      color={colors.textSecondary}
-                      backgroundColor={colors.hairline}
-                    />
-                    <Text
-                      style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flexShrink: 1 }]}
-                      numberOfLines={1}
-                    >
-                      {item.categoryName}
-                    </Text>
+          <Card onPress={() => router.push('/(tabs)/insights')} style={{ gap: 14 }}>
+            <StackedAllocationBar
+              height={8}
+              segments={topCategories.map((item, idx) => ({
+                key: item.categoryId,
+                sharePct: item.sharePct,
+                color: colors.chartSeries[idx % colors.chartSeries.length],
+              }))}
+            />
+            {topCategories.map((item, idx) => {
+              const seriesColor = colors.chartSeries[idx % colors.chartSeries.length];
+              return (
+                <View key={item.categoryId} style={{ gap: 7 }}>
+                  <View style={styles.catRowTop}>
+                    <View style={styles.catTitleGroup}>
+                      <IconBadge
+                        name={item.icon}
+                        size={28}
+                        iconSize={14}
+                        color={seriesColor}
+                        backgroundColor={colors.hairline}
+                      />
+                      <Text
+                        style={[TYPOGRAPHY.callout, { color: colors.textPrimary, flexShrink: 1 }]}
+                        numberOfLines={1}
+                      >
+                        {item.categoryName}
+                      </Text>
+                    </View>
+                    <View style={styles.catAmountGroup}>
+                      <Text style={[TYPOGRAPHY.amountSm, { color: colors.textPrimary }]}>
+                        {formatMoney(item.amountMinor, baseCurrency, { masked })}
+                      </Text>
+                      <Text
+                        style={[
+                          TYPOGRAPHY.caption,
+                          { color: colors.textTertiary, fontVariant: ['tabular-nums'], minWidth: 30, textAlign: 'right' },
+                        ]}
+                      >
+                        {Math.round(item.sharePct)}%
+                      </Text>
+                    </View>
                   </View>
-                  <View style={styles.catAmountGroup}>
-                    <Text style={[TYPOGRAPHY.amountSm, { color: colors.textPrimary }]}>
-                      {formatMoney(item.amountMinor, baseCurrency, { masked })}
-                    </Text>
-                    <Text
-                      style={[
-                        TYPOGRAPHY.caption,
-                        { color: colors.textTertiary, fontVariant: ['tabular-nums'] },
-                      ]}
-                    >
-                      {Math.round(item.sharePct)}%
-                    </Text>
-                  </View>
-                </View>
-                <View style={[styles.miniBarTrack, { backgroundColor: colors.accentSoft }]}>
-                  <View
-                    style={[
-                      styles.miniBarFill,
-                      {
-                        width: `${Math.min(100, Math.max(4, item.sharePct))}%`,
-                        backgroundColor: colors.accent,
-                      },
-                    ]}
+                  <PremiumBar
+                    progress={item.sharePct}
+                    height={6}
+                    tone="custom"
+                    color={seriesColor}
+                    minFillPct={4}
                   />
                 </View>
-              </View>
-            ))}
+              );
+            })}
           </Card>
         </View>
       ) : null}
@@ -678,14 +689,13 @@ export default function HomeDashboardScreen() {
                       {masked ? '••%' : `${pct}%`}
                     </Text>
                   </View>
-                  <View style={[styles.miniBarTrack, { backgroundColor: colors.accentSoft }]}>
-                    <View
-                      style={[
-                        styles.miniBarFill,
-                        { width: `${pct}%`, backgroundColor: colors.accent },
-                      ]}
-                    />
-                  </View>
+                  <PremiumBar
+                    progress={pct}
+                    height={7}
+                    tone="accent"
+                    showTicks
+                    minFillPct={pct > 0 ? 3 : 0}
+                  />
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
                     {formatMoney(goal.currentAmountMinor, goal.currencyCode, { masked })} of{' '}
                     {formatMoney(goal.targetAmountMinor, goal.currencyCode, { masked })}
@@ -824,16 +834,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
-  progressTrack: {
-    height: 7,
-    borderRadius: 4,
-    overflow: 'hidden',
-    marginTop: SPACING.sm,
-    marginBottom: SPACING.xs,
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 4,
+  budgetBar: {
+    marginTop: SPACING.md,
+    marginBottom: SPACING.sm,
   },
   budgetMetaRow: {
     flexDirection: 'row',
@@ -857,15 +860,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-  },
-  miniBarTrack: {
-    height: 5,
-    borderRadius: 3,
-    overflow: 'hidden',
-  },
-  miniBarFill: {
-    height: '100%',
-    borderRadius: 3,
   },
   insightHeader: {
     flexDirection: 'row',

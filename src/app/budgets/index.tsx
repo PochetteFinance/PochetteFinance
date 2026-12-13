@@ -7,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
+import { CategorySelectField } from '@/components/CategoryPicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -67,11 +68,6 @@ export default function BudgetsScreen() {
   const [thresholdInput, setThresholdInput] = useState('80');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  const expenseCategories = useMemo(
-    () => categories.filter((c) => !c.deletedAt && !c.isArchived && c.kind === 'expense'),
-    [categories],
-  );
 
   const categoryMap = useMemo(
     () => new Map(categories.map((c) => [c.id, c])),
@@ -405,45 +401,14 @@ export default function BudgetsScreen() {
             placeholder="e.g. Monthly Living Expenses"
           />
 
-          <View>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>Scope</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              <Pressable
-                onPress={() => setCategoryId(null)}
-                style={[
-                  styles.chip,
-                  {
-                    backgroundColor: categoryId === null ? colors.accentSoft : colors.surfaceSubtle,
-                    borderColor: categoryId === null ? colors.accent : colors.border,
-                  },
-                ]}
-              >
-                <Text style={[TYPOGRAPHY.caption, { color: categoryId === null ? colors.accent : colors.textPrimary }]}>
-                  Overall Budget
-                </Text>
-              </Pressable>
-              {expenseCategories.map((cat) => {
-                const selected = categoryId === cat.id;
-                return (
-                  <Pressable
-                    key={cat.id}
-                    onPress={() => setCategoryId(cat.id)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: selected ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: selected ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <Text style={[TYPOGRAPHY.caption, { color: selected ? colors.accent : colors.textPrimary }]}>
-                      {cat.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
+          <CategorySelectField
+            label="Scope"
+            kind="expense"
+            selectedId={categoryId}
+            onSelect={setCategoryId}
+            allowNone
+            noneLabel="Overall Budget"
+          />
 
           <InputField
             label={`Spending Limit (${currencyCode})`}

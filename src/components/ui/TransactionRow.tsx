@@ -69,10 +69,14 @@ export const TransactionRow = React.memo(function TransactionRow({
   const amountColor = isIncome
     ? colors.income
     : isTransfer
-      ? colors.textSecondary
+      ? colors.transfer
       : isAdjustment
-        ? colors.textSecondary
-        : colors.textPrimary;
+        ? signedMinor > 0
+          ? colors.income
+          : signedMinor < 0
+            ? colors.expense
+            : colors.textSecondary
+        : colors.expense;
 
   const formattedAmount = formatMoney(signedMinor, transaction.currencyCode, {
     showSign: isIncome || isAdjustment,

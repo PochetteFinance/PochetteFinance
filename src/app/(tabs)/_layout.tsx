@@ -1,11 +1,95 @@
-import React, { createRef, useMemo } from 'react';
+import React, { createRef, useCallback, useMemo } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { router, Tabs } from 'expo-router';
 import { BlurTargetView } from 'expo-blur';
 import { NativeTabs } from 'expo-router/native-tabs';
 import { haptics } from '@/utils/haptics';
 import { FloatingDock } from '@/components/ui';
-import { useTheme } from '@/theme';
+import { MOTION, useTheme } from '@/theme';
+
+const TAB_ORDER = ['index', 'activity', 'insights', 'more'] as const;
+type TabRouteName = (typeof TAB_ORDER)[number];
+
+function SwipeableTabScene({
+  routeName,
+  onNavigate,
+  reducedMotion,
+  backgroundColor,
+  children,
+}: {
+  routeName: string;
+  onNavigate: (target: TabRouteName) => void;
+  reducedMotion: boolean;
+  backgroundColor: string;
+  children: React.ReactNode;
+}) {
+  const dragX = useSharedValue(0);
+  const currentIdx = TAB_ORDER.indexOf(routeName as TabRouteName);
+
+  const navigateByDelta = useCallback(
+    (delta: -1 | 1) => {
+      if (currentIdx < 0) return;
+      const next = TAB_ORDER[currentIdx + delta];
+      if (!next) return;
+      haptics.selection();
+      onNavigate(next);
+    },
+    [currentIdx, onNavigate],
+  );
+
+  const swipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(currentIdx >= 0)
+        .activeOffsetX([-32, 32])
+        .failOffsetY([-16, 16])
+        .onUpdate((e) => {
+          'worklet';
+          if (reducedMotion) return;
+          const canGoRight = currentIdx > 0;
+          const canGoLeft = currentIdx < TAB_ORDER.length - 1;
+          const damped = e.translationX * 0.16;
+          if (damped > 0 && !canGoRight) {
+            dragX.set(Math.min(damped * 0.3, 10));
+          } else if (damped < 0 && !canGoLeft) {
+            dragX.set(Math.max(damped * 0.3, -10));
+          } else {
+            dragX.set(Math.max(-28, Math.min(28, damped)));
+          }
+        })
+        .onEnd((e) => {
+          'worklet';
+          dragX.set(reducedMotion ? 0 : withSpring(0, MOTION.springSnappy));
+          if (e.translationX < -64 || (e.translationX < -28 && e.velocityX < -520)) {
+            scheduleOnRN(navigateByDelta, 1);
+          } else if (e.translationX > 64 || (e.translationX > 28 && e.velocityX > 520)) {
+            scheduleOnRN(navigateByDelta, -1);
+          }
+        })
+        .onFinalize(() => {
+          'worklet';
+          dragX.set(reducedMotion ? 0 : withSpring(0, MOTION.springSnappy));
+        }),
+    [currentIdx, dragX, navigateByDelta, reducedMotion],
+  );
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: dragX.value }],
+  }));
+
+  return (
+    <View style={[styles.scene, { backgroundColor }]}>
+      <GestureDetector gesture={swipeGesture}>
+        <Animated.View style={[styles.scene, { backgroundColor }, animatedStyle]}>
+          {children}
+        </Animated.View>
+      </GestureDetector>
+    </View>
+  );
+}
 
 export default function TabsLayout() {
   const { colors, reducedMotion } = useTheme();
@@ -51,11 +135,21 @@ export default function TabsLayout() {
         animation: reducedMotion ? 'none' : 'shift',
         sceneStyle: { backgroundColor: colors.background },
       }}
-      screenLayout={({ route, children }) => {
+      screenLayout={({ route, navigation, children }) => {
         const target = blurTargets[route.name as keyof typeof blurTargets];
+        const wrapped = (
+          <SwipeableTabScene
+            routeName={route.name}
+            reducedMotion={reducedMotion}
+            backgroundColor={colors.background}
+            onNavigate={(nextTab) => navigation.navigate(nextTab)}
+          >
+            {children}
+          </SwipeableTabScene>
+        );
         return Platform.OS === 'android' && target
-          ? <BlurTargetView ref={target} style={styles.scene}>{children}</BlurTargetView>
-          : <>{children}</>;
+          ? <BlurTargetView ref={target} style={[styles.scene, { backgroundColor: colors.background }]}>{wrapped}</BlurTargetView>
+          : wrapped;
       }}
       tabBar={(props) => {
         const name = props.state.routes[props.state.index]?.name as keyof typeof blurTargets;
