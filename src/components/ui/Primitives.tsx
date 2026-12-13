@@ -725,7 +725,7 @@ export interface SegmentOption<T extends string> {
 
 export interface SegmentedControlProps<T extends string> {
   options: readonly SegmentOption<T>[];
-  value: T;
+  value: T | null;
   onChange: (value: T) => void;
   size?: 'sm' | 'md';
   style?: StyleProp<ViewStyle>;
@@ -740,10 +740,7 @@ export function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>) {
   const { colors, isDark, reducedMotion } = useTheme();
   const [containerWidth, setContainerWidth] = useState(0);
-  const selectedIndex = Math.max(
-    0,
-    options.findIndex((o) => o.value === value),
-  );
+  const selectedIndex = options.findIndex((option) => option.value === value);
   const translateX = useSharedValue(0);
 
   const inset = 3;
@@ -753,7 +750,7 @@ export function SegmentedControl<T extends string>({
       : 0;
 
   useEffect(() => {
-    if (segmentWidth <= 0) return;
+    if (segmentWidth <= 0 || selectedIndex < 0) return;
     const target = selectedIndex * segmentWidth;
     if (reducedMotion) {
       translateX.value = target;
@@ -787,7 +784,7 @@ export function SegmentedControl<T extends string>({
       ]}
       accessibilityRole="tablist"
     >
-      {segmentWidth > 0 ? (
+      {segmentWidth > 0 && selectedIndex >= 0 ? (
         <Animated.View
           pointerEvents="none"
           style={[

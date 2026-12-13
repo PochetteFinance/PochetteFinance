@@ -49,6 +49,7 @@ export interface CalendarDateFieldProps {
   onChange: (dateKey: string) => void;
   /** Disallow selecting dates after today. Default: true */
   maxToday?: boolean;
+  showShortcuts?: boolean;
 }
 
 /**
@@ -59,6 +60,7 @@ export function CalendarDateField({
   value,
   onChange,
   maxToday = true,
+  showShortcuts = true,
 }: CalendarDateFieldProps) {
   const { colors, reducedMotion } = useTheme();
   const [open, setOpen] = useState(false);
@@ -245,7 +247,7 @@ export function CalendarDateField({
           </View>
 
           {/* Quick Footer Shortcuts */}
-          <View style={[styles.calFooter, { borderTopColor: colors.hairline }]}>
+          {showShortcuts ? <View style={[styles.calFooter, { borderTopColor: colors.hairline }]}>
             <Pressable
               onPress={() => jumpQuick(1)}
               style={[styles.quickShortcut, { backgroundColor: colors.surface, borderColor: colors.border }]}
@@ -262,7 +264,7 @@ export function CalendarDateField({
                 Today
               </Text>
             </Pressable>
-          </View>
+          </View> : null}
         </Animated.View>
       ) : null}
     </View>

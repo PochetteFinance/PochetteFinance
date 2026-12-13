@@ -29,7 +29,6 @@ import { router, useLocalSearchParams } from 'expo-router';
 import {
   AlertTriangle,
   ArrowRight,
-  Calendar,
   Car,
   Check,
   ChevronDown,
@@ -61,6 +60,7 @@ import {
   Badge,
   BottomSheet,
   Button,
+  CalendarDateField,
   Card,
   Divider,
   IconBadge,
@@ -69,6 +69,11 @@ import {
   ScreenContainer,
   SegmentedControl,
 } from '@/components/ui';
+
+const DATE_SHORTCUTS = [
+  { value: 'today', label: 'Today' },
+  { value: 'yesterday', label: 'Yesterday' },
+] as const;
 
 type EntryMode = 'quick' | 'detailed';
 
@@ -231,7 +236,12 @@ export default function NewTransactionScreen() {
   const [subcategoryId, setSubcategoryId] = useState<string | null>(null);
   const [merchant, setMerchant] = useState('');
   const [notes, setNotes] = useState('');
-  const [dateKey, setDateKey] = useState(toDateKey(new Date()));
+  const [dateKey, setDateKey] = useState(() => toDateKey(new Date()));
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  const todayKey = toDateKey(today);
+  const yesterdayKey = toDateKey(yesterday);
+  const dateShortcut = dateKey === todayKey ? 'today' : dateKey === yesterdayKey ? 'yesterday' : null;
   const [timeStr, setTimeStr] = useState(() => {
     const now = new Date();
     return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -1099,6 +1109,9 @@ export default function NewTransactionScreen() {
                   TYPOGRAPHY.amountLg,
                   {
                     fontSize: 26,
+                    lineHeight: 34,
+                    minHeight: 54,
+                    paddingVertical: 8,
                     color:
                       txType === 'income'
                         ? colors.income
@@ -1108,7 +1121,7 @@ export default function NewTransactionScreen() {
                   },
                 ]}
               />
-              <View style={{ paddingTop: 22 }}>
+              <View>
                 <Pressable
                   onPress={() => {
                     haptics.selection();
@@ -1426,66 +1439,24 @@ export default function NewTransactionScreen() {
           </Text>
           <Card style={{ gap: SPACING.md }}>
             <View style={{ gap: SPACING.xs }}>
-              <View style={styles.detailRowBetween}>
-                <View style={styles.cardHeaderInline}>
-                  <Calendar size={15} color={colors.textSecondary} />
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
-                    Date & Time
-                  </Text>
-                </View>
-                <View style={styles.quickDateBtns}>
-                  {[
-                    { label: 'Today', daysAgo: 0 },
-                    { label: 'Yesterday', daysAgo: 1 },
-                  ].map((preset) => {
-                    const target = new Date();
-                    target.setDate(target.getDate() - preset.daysAgo);
-                    const key = toDateKey(target);
-                    const active = dateKey === key;
-                    return (
-                      <Pressable
-                        key={preset.label}
-                        onPress={() => {
-                          haptics.selection();
-                          setDateKey(key);
-                        }}
-                        style={[
-                          styles.suggestionChip,
-                          {
-                            backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                            borderColor: active ? colors.accent : colors.border,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            TYPOGRAPHY.caption,
-                            { color: active ? colors.accent : colors.textPrimary },
-                          ]}
-                        >
-                          {preset.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </View>
-              <View style={styles.dateInputsRow}>
-                <InputField
-                  label="Date (YYYY-MM-DD)"
-                  value={dateKey}
-                  onChangeText={setDateKey}
-                  placeholder="YYYY-MM-DD"
-                  containerStyle={{ flex: 1.4 }}
-                />
-                <InputField
-                  label="Time (HH:MM)"
-                  value={timeStr}
-                  onChangeText={setTimeStr}
-                  placeholder="14:30"
-                  containerStyle={{ flex: 1 }}
-                />
-              </View>
+              <SegmentedControl
+                options={DATE_SHORTCUTS}
+                value={dateShortcut}
+                onChange={(next) => setDateKey(next === 'today' ? todayKey : yesterdayKey)}
+                size="sm"
+              />
+              <CalendarDateField
+                value={dateKey}
+                onChange={setDateKey}
+                maxToday={false}
+                showShortcuts={false}
+              />
+              <InputField
+                label="Time (HH:MM)"
+                value={timeStr}
+                onChangeText={setTimeStr}
+                placeholder="14:30"
+              />
             </View>
 
             <Divider />
@@ -2163,12 +2134,6 @@ const styles = StyleSheet.create({
     borderRadius: RADII.md,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  detailRowBetween: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
   detailedStickyFooter: {
     flexDirection: 'row',
     gap: 10,
@@ -2178,11 +2143,11 @@ const styles = StyleSheet.create({
   },
   detailAmountRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'flex-end',
     gap: 10,
   },
   detailCurrencyBtn: {
-    height: 48,
+    height: 56,
     paddingHorizontal: 14,
     borderRadius: RADII.md,
     borderWidth: 1,
@@ -2236,14 +2201,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-  },
-  quickDateBtns: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  dateInputsRow: {
-    flexDirection: 'row',
-    gap: 10,
   },
   tagInputRow: {
     flexDirection: 'row',
