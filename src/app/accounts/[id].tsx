@@ -2,25 +2,19 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
-  Switch,
   TextInput,
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
-  Archive,
   ArrowLeft,
   ArrowLeftRight,
   Pencil,
   Plus,
   Scale,
 } from 'lucide-react-native';
-import {
-  isLiabilityAccount,
-  type AccountCardStyle,
-  type AccountType,
-} from '@/types/domain';
+import { isLiabilityAccount } from '@/types/domain';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
@@ -28,13 +22,12 @@ import { computeAccountBalanceHistory } from '@/services/analytics/engine';
 import { formatMoney, minorToMajorNumber, parseAmountToMinor } from '@/utils/money';
 import { getPeriodRange } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
-import { AppIcon } from '@/utils/icons';
 import { ChartCard, ScrubLineChart } from '@/components/charts';
 import {
+  AccountFormSheet,
   BottomSheet,
   Button,
   Card,
-  CardStylePicker,
   EmptyState,
   InputField,
   ScreenContainer,
@@ -44,17 +37,6 @@ import {
   UndoBanner,
   WalletCard,
 } from '@/components/ui';
-const ALL_ACCOUNT_TYPES: readonly { type: AccountType; label: string; icon: string }[] = [
-  { type: 'cash', label: 'Cash', icon: 'wallet' },
-  { type: 'bank', label: 'Bank', icon: 'landmark' },
-  { type: 'debit', label: 'Debit', icon: 'credit-card' },
-  { type: 'credit_card', label: 'Credit Card', icon: 'credit-card' },
-  { type: 'savings', label: 'Savings', icon: 'piggy-bank' },
-  { type: 'investment', label: 'Investment', icon: 'trending-up' },
-  { type: 'asset', label: 'Asset', icon: 'building' },
-  { type: 'loan', label: 'Loan', icon: 'hand-coins' },
-  { type: 'other', label: 'Other', icon: 'layers' },
-];
 
 type HistorySpan = 'month' | 'quarter' | 'year';
 
@@ -85,7 +67,6 @@ export default function AccountDetailScreen() {
 
   const [historySpan, setHistorySpan] = useState<HistorySpan>('month');
   const reconcileNoteRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const editCreditLimitRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [reconcileOpen, setReconcileOpen] = useState(false);
   const [targetBalanceInput, setTargetBalanceInput] = useState('');
   const [reconcileNote, setReconcileNote] = useState('');
@@ -94,13 +75,6 @@ export default function AccountDetailScreen() {
 
   // Edit account modal state
   const [editOpen, setEditOpen] = useState(false);
-  const [editName, setEditName] = useState('');
-  const [editType, setEditType] = useState<AccountType>('bank');
-  const [editCardStyle, setEditCardStyle] = useState<AccountCardStyle>('obsidian');
-  const [editCreditLimit, setEditCreditLimit] = useState('');
-  const [editIncludeNetWorth, setEditIncludeNetWorth] = useState(true);
-  const [editNotes, setEditNotes] = useState('');
-  const [savingEdit, setSavingEdit] = useState(false);
 
   const masked = settings.hideBalances;
   const baseCurrency = settings.baseCurrency;
@@ -187,43 +161,7 @@ export default function AccountDetailScreen() {
 
   const openEdit = () => {
     haptics.selection();
-    setEditName(account.name);
-    setEditType(account.type);
-    setEditCardStyle(account.cardStyle);
-    setEditCreditLimit(
-      account.creditLimitMinor
-        ? String(minorToMajorNumber(account.creditLimitMinor, account.currencyCode))
-        : '',
-    );
-    setEditIncludeNetWorth(account.includeInNetWorth);
-    setEditNotes(account.notes ?? '');
     setEditOpen(true);
-  };
-
-  const handleSaveEdit = async () => {
-    if (!editName.trim()) return;
-    setSavingEdit(true);
-    try {
-      const meta = ALL_ACCOUNT_TYPES.find((t) => t.type === editType) ?? ALL_ACCOUNT_TYPES[0];
-      const parsedLimit =
-        editType === 'credit_card' && editCreditLimit.trim()
-          ? parseAmountToMinor(editCreditLimit, account.currencyCode)
-          : null;
-
-      await updateAccount(account.id, {
-        name: editName.trim(),
-        type: editType,
-        icon: meta.icon,
-        cardStyle: editCardStyle,
-        creditLimitMinor: parsedLimit,
-        includeInNetWorth: editIncludeNetWorth,
-        notes: editNotes.trim() || null,
-      });
-      haptics.success();
-      setEditOpen(false);
-    } finally {
-      setSavingEdit(false);
-    }
   };
 
   const parsedPreviewTarget = parseAmountToMinor(targetBalanceInput, account.currencyCode, true);
@@ -484,121 +422,27 @@ export default function AccountDetailScreen() {
       </BottomSheet>
 
       {/* Edit Account Sheet */}
-      <BottomSheet
+      <AccountFormSheet
         visible={editOpen}
         onClose={() => setEditOpen(false)}
-        title="Edit Account"
-        footer={
-          <View style={styles.sheetFooter}>
-            <Button
-              title={account.isArchived ? 'Restore' : 'Archive'}
-              variant="danger"
-              onPress={async () => {
-                await archiveAccount(account.id, !account.isArchived);
-                setEditOpen(false);
-                if (!account.isArchived) router.back();
-              }}
-              leftElement={<Archive size={15} color={colors.expense} />}
-            />
-            <Button
-              title="Save Changes"
-              loading={savingEdit}
-              onPress={handleSaveEdit}
-              style={{ flex: 1 }}
-            />
-          </View>
-        }
-      >
-        <View style={{ gap: SPACING.md }}>
-          <WalletCard
-            account={{
-              ...account,
-              name: editName.trim() || account.name,
-              type: editType,
-              cardStyle: editCardStyle,
-              icon: ALL_ACCOUNT_TYPES.find((item) => item.type === editType)?.icon ?? account.icon,
-              creditLimitMinor:
-                editType === 'credit_card'
-                  ? (parseAmountToMinor(editCreditLimit, account.currencyCode) ?? account.creditLimitMinor)
-                  : null,
-            }}
-            fullWidth
-          />
-
-          <InputField
-            label="Account Name"
-            value={editName}
-            onChangeText={setEditName}
-            returnKeyType={editType === 'credit_card' ? 'next' : 'done'}
-            submitBehavior={editType === 'credit_card' ? 'submit' : 'blurAndSubmit'}
-            onSubmitEditing={() => {
-              if (editType === 'credit_card') editCreditLimitRef.current?.focus();
-            }}
-          />
-
-          <View style={{ gap: 8 }}>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Type</Text>
-            <View style={styles.chipWrap}>
-              {ALL_ACCOUNT_TYPES.map((item) => {
-                const active = editType === item.type;
-                return (
-                  <Pressable
-                    key={item.type}
-                    onPress={() => setEditType(item.type)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: active ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <AppIcon
-                      name={item.icon}
-                      size={14}
-                      color={active ? colors.accent : colors.textSecondary}
-                    />
-                    <Text
-                      style={[
-                        TYPOGRAPHY.caption,
-                        { color: active ? colors.accent : colors.textPrimary },
-                      ]}
-                    >
-                      {item.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          {editType === 'credit_card' ? (
-            <InputField
-              ref={editCreditLimitRef}
-              label={`Credit Limit (${account.currencyCode})`}
-              keyboardType="decimal-pad"
-              value={editCreditLimit}
-              onChangeText={setEditCreditLimit}
-              returnKeyType="done"
-            />
-          ) : null}
-
-          <CardStylePicker value={editCardStyle} onChange={setEditCardStyle} />
-
-          <View style={styles.switchRow}>
-            <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>
-              Include in Net Worth
-            </Text>
-            <Switch
-              value={editIncludeNetWorth}
-              onValueChange={setEditIncludeNetWorth}
-              trackColor={{ false: colors.borderStrong, true: colors.accent }}
-            />
-          </View>
-
-          <InputField label="Notes" value={editNotes} onChangeText={setEditNotes} />
-        </View>
-      </BottomSheet>
+        account={account}
+        baseCurrency={baseCurrency}
+        onArchiveToggle={async (acc) => {
+          await archiveAccount(acc.id, !acc.isArchived);
+          if (!acc.isArchived) router.back();
+        }}
+        onSubmit={async (payload) => {
+          await updateAccount(account.id, {
+            name: payload.name,
+            type: payload.type,
+            icon: payload.icon,
+            cardStyle: payload.cardStyle,
+            creditLimitMinor: payload.creditLimitMinor,
+            includeInNetWorth: payload.includeInNetWorth,
+            notes: payload.notes,
+          });
+        }}
+      />
     </ScreenContainer>
   );
 }
@@ -634,29 +478,6 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   creditInfoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  sheetFooter: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: RADII.pill,
-    borderWidth: 1,
-  },
-  switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

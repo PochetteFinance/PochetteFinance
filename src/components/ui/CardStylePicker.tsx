@@ -1,13 +1,13 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Check } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
-import type { AccountCardStyle } from '@/types/domain';
+import type { AccountCardColor, AccountCardStyle } from '@/types/domain';
 import {
   RADII,
+  SPACING,
   TYPOGRAPHY,
-  WALLET_CARD_COLORS,
   WALLET_CARD_PALETTES,
   WALLET_CARD_PATTERNS,
   formatWalletCardStyle,
@@ -16,6 +16,24 @@ import {
 } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { WalletCardPatternLayer } from './WalletCard';
+
+const FINISH_GROUPS: readonly {
+  title: string;
+  colors: readonly AccountCardColor[];
+}[] = [
+  {
+    title: 'Metals & Neutrals',
+    colors: ['obsidian', 'graphite', 'silver', 'porcelain', 'champagne', 'bronze'],
+  },
+  {
+    title: 'Banking Classics',
+    colors: ['slate', 'royal', 'jade', 'ocean'],
+  },
+  {
+    title: 'Executive',
+    colors: ['crimson', 'rose', 'amethyst', 'sunset'],
+  },
+];
 
 export interface CardStylePickerProps {
   value: AccountCardStyle;
@@ -26,102 +44,129 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
   const { colors } = useTheme();
   const { color: selectedColor, pattern: selectedPattern, palette: activePalette } =
     parseWalletCardStyle(value);
+  const activePatternLabel =
+    WALLET_CARD_PATTERNS.find((p) => p.pattern === selectedPattern)?.label ?? 'Guilloché';
 
   return (
     <View style={styles.root}>
-      {/* Color Finish Swatches */}
-      <View style={styles.section}>
-        <View style={styles.labelRow}>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Card Finish</Text>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-            {activePalette.label}
-          </Text>
+      {/* Card Finish Groups */}
+      <View
+        style={[
+          styles.sectionCard,
+          { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+        ]}
+      >
+        <View style={styles.sectionHeader}>
+          <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>CARD FINISH</Text>
+          <View style={[styles.activePill, { backgroundColor: colors.accentSoft }]}>
+            <Text style={[styles.activePillText, { color: colors.accent }]}>
+              {activePalette.label}
+            </Text>
+          </View>
         </View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.swatchRow}
-        >
-          {WALLET_CARD_COLORS.map((item) => {
-            const p = WALLET_CARD_PALETTES[item.color];
-            const active = selectedColor === item.color;
-            return (
-              <Pressable
-                key={item.color}
-                accessibilityRole="button"
-                accessibilityLabel={`${item.label} card finish`}
-                accessibilityState={{ selected: active }}
-                onPress={() => {
-                  haptics.selection();
-                  onChange(formatWalletCardStyle(item.color, selectedPattern));
-                }}
-                style={styles.swatchItem}
-              >
-                <View
-                  style={[
-                    styles.swatchRing,
-                    {
-                      borderColor: active ? colors.accent : 'transparent',
-                    },
-                  ]}
-                >
-                  <LinearGradient
-                    colors={[p.bg[0], p.bg[1], p.bg[2]]}
-                    locations={[0, 0.55, 1]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={[
-                      styles.swatchTile,
-                      { borderColor: p.isLight ? colors.borderStrong : p.border },
-                    ]}
-                  >
-                    {active ? (
+
+        <View style={styles.groupsWrap}>
+          {FINISH_GROUPS.map((group, groupIdx) => (
+            <View
+              key={group.title}
+              style={[
+                styles.groupBlock,
+                groupIdx > 0 && {
+                  borderTopWidth: StyleSheet.hairlineWidth,
+                  borderTopColor: colors.hairline,
+                  paddingTop: SPACING.sm,
+                },
+              ]}
+            >
+              <Text style={[styles.groupTitle, { color: colors.textSecondary }]}>
+                {group.title}
+              </Text>
+              <View style={styles.swatchGrid}>
+                {group.colors.map((colorKey) => {
+                  const p = WALLET_CARD_PALETTES[colorKey];
+                  const active = selectedColor === colorKey;
+                  return (
+                    <Pressable
+                      key={colorKey}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${p.label} card finish`}
+                      accessibilityState={{ selected: active }}
+                      onPress={() => {
+                        haptics.selection();
+                        onChange(formatWalletCardStyle(colorKey, selectedPattern));
+                      }}
+                      style={styles.swatchCell}
+                    >
                       <View
                         style={[
-                          styles.checkBadge,
+                          styles.swatchRing,
+                          { borderColor: active ? colors.accent : 'transparent' },
+                        ]}
+                      >
+                        <LinearGradient
+                          colors={[p.bg[0], p.bg[1], p.bg[2]]}
+                          locations={[0, 0.55, 1]}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 1 }}
+                          style={[
+                            styles.swatchTile,
+                            { borderColor: p.isLight ? colors.borderStrong : p.border },
+                          ]}
+                        >
+                          {active ? (
+                            <View
+                              style={[
+                                styles.checkBadge,
+                                {
+                                  backgroundColor: p.isLight
+                                    ? 'rgba(9,9,11,0.12)'
+                                    : 'rgba(255,255,255,0.22)',
+                                },
+                              ]}
+                            >
+                              <Check size={12} color={p.text} strokeWidth={2.8} />
+                            </View>
+                          ) : null}
+                        </LinearGradient>
+                      </View>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.swatchLabel,
                           {
-                            backgroundColor: p.isLight
-                              ? 'rgba(9,9,11,0.12)'
-                              : 'rgba(255,255,255,0.22)',
+                            color: active ? colors.accent : colors.textSecondary,
+                            fontWeight: active ? '600' : '500',
                           },
                         ]}
                       >
-                        <Check size={13} color={p.text} strokeWidth={2.8} />
-                      </View>
-                    ) : null}
-                  </LinearGradient>
-                </View>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.swatchLabel,
-                    {
-                      color: active ? colors.accent : colors.textSecondary,
-                      fontWeight: active ? '600' : '500',
-                    },
-                  ]}
-                >
-                  {item.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+                        {p.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ))}
+        </View>
       </View>
 
-      {/* Card Design Patterns */}
-      <View style={styles.section}>
-        <View style={styles.labelRow}>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Card Design</Text>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-            {WALLET_CARD_PATTERNS.find((p) => p.pattern === selectedPattern)?.label ?? 'Guilloché'}
-          </Text>
+      {/* Card Design Patterns Grid (4 columns × 2 rows) */}
+      <View
+        style={[
+          styles.sectionCard,
+          { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+        ]}
+      >
+        <View style={styles.sectionHeader}>
+          <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>CARD DESIGN</Text>
+          <View style={[styles.activePill, { backgroundColor: colors.accentSoft }]}>
+            <Text style={[styles.activePillText, { color: colors.accent }]}>
+              {activePatternLabel}
+            </Text>
+          </View>
         </View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.patternRow}
-        >
+
+        <View style={styles.patternGrid}>
           {WALLET_CARD_PATTERNS.map((item) => {
             const active = selectedPattern === item.pattern;
             return (
@@ -134,14 +179,12 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
                   haptics.selection();
                   onChange(formatWalletCardStyle(selectedColor, item.pattern));
                 }}
-                style={styles.patternItem}
+                style={styles.patternCell}
               >
                 <View
                   style={[
                     styles.patternRing,
-                    {
-                      borderColor: active ? colors.accent : 'transparent',
-                    },
+                    { borderColor: active ? colors.accent : 'transparent' },
                   ]}
                 >
                   <LinearGradient
@@ -176,7 +219,7 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
       </View>
     </View>
   );
@@ -184,45 +227,70 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
 
 const styles = StyleSheet.create({
   root: {
-    gap: 14,
+    gap: SPACING.sm,
   },
-  section: {
-    gap: 8,
+  sectionCard: {
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: SPACING.sm + 2,
+    gap: SPACING.sm,
   },
-  labelRow: {
+  sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  swatchRow: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingVertical: 2,
-    paddingRight: 8,
+  activePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: RADII.pill,
   },
-  swatchItem: {
+  activePillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    lineHeight: 14,
+  },
+  groupsWrap: {
+    gap: SPACING.sm,
+  },
+  groupBlock: {
+    gap: 8,
+  },
+  groupTitle: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    lineHeight: 15,
+  },
+  swatchGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  swatchCell: {
+    width: '22.8%',
+    minWidth: 64,
     alignItems: 'center',
-    gap: 5,
-    width: 58,
+    gap: 4,
   },
   swatchRing: {
+    width: '100%',
     padding: 2,
-    borderRadius: RADII.sm + 2,
+    borderRadius: RADII.sm,
     borderWidth: 2,
   },
   swatchTile: {
-    width: 48,
-    height: 34,
-    borderRadius: RADII.xs + 2,
+    width: '100%',
+    height: 32,
+    borderRadius: RADII.xs,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   checkBadge: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    width: 19,
+    height: 19,
+    borderRadius: 9.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -231,26 +299,27 @@ const styles = StyleSheet.create({
     lineHeight: 14,
     textAlign: 'center',
   },
-  patternRow: {
+  patternGrid: {
     flexDirection: 'row',
-    gap: 10,
-    paddingVertical: 2,
-    paddingRight: 8,
+    flexWrap: 'wrap',
+    gap: 8,
   },
-  patternItem: {
+  patternCell: {
+    width: '22.8%',
+    minWidth: 64,
     alignItems: 'center',
-    gap: 5,
-    width: 78,
+    gap: 4,
   },
   patternRing: {
+    width: '100%',
     padding: 2,
-    borderRadius: RADII.sm + 2,
+    borderRadius: RADII.sm,
     borderWidth: 2,
   },
   patternPreview: {
-    width: 70,
+    width: '100%',
     height: 44,
-    borderRadius: RADII.xs + 2,
+    borderRadius: RADII.xs,
     borderWidth: 1,
     overflow: 'hidden',
     position: 'relative',
