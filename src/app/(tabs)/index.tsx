@@ -569,17 +569,15 @@ export default function HomeDashboardScreen() {
             onAction={() => router.push('/(tabs)/insights')}
           />
           <Card onPress={() => router.push('/(tabs)/insights')} style={{ gap: 8 }}>
+            {topInsight.kind !== 'fact' ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                {topInsight.kind === 'projection' ? 'Projection' : 'Suggestion'}
+              </Text>
+            ) : null}
             <View style={styles.insightHeader}>
-              <Badge
-                label={topInsight.kind.toUpperCase()}
-                tone={
-                  topInsight.severity === 'positive'
-                    ? 'income'
-                    : topInsight.severity === 'warning'
-                      ? 'warning'
-                      : 'accent'
-                }
-              />
+              <Text style={[TYPOGRAPHY.headline, styles.insightTitle, { color: colors.textPrimary }]}>
+                {topInsight.title}
+              </Text>
               {topInsight.metricLabel ? (
                 <Text
                   style={[
@@ -591,9 +589,6 @@ export default function HomeDashboardScreen() {
                 </Text>
               ) : null}
             </View>
-            <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-              {topInsight.title}
-            </Text>
             <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
               {topInsight.body}
             </Text>
@@ -863,9 +858,12 @@ const styles = StyleSheet.create({
   },
   insightHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
     justifyContent: 'space-between',
+    gap: SPACING.xs,
   },
+  insightTitle: { flexShrink: 1 },
   recurringRow: {
     flexDirection: 'row',
     alignItems: 'center',
