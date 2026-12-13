@@ -487,9 +487,7 @@ export default function InsightsScreen() {
               getElevation(1, isDark),
               tabIndicatorStyle,
             ]}
-          >
-            <View style={[styles.tabPillAccent, { backgroundColor: colors.accent }]} />
-          </Animated.View>
+          />
           {INSIGHTS_TABS.map((tab, idx) => (
             <InsightsTabItem
               key={tab}
@@ -1000,14 +998,6 @@ const styles = StyleSheet.create({
     left: TAB_TRACK_INSET,
     borderRadius: RADII.sm,
     borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    paddingBottom: 3,
-  },
-  tabPillAccent: {
-    width: 22,
-    height: 2.5,
-    borderRadius: 2,
   },
   sectionTab: {
     flex: 1,

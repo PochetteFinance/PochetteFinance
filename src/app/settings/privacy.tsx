@@ -8,32 +8,32 @@ import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 
 const POLICY_SECTIONS = [
   {
-    title: '1. Offline-First Local Ownership',
-    body: 'Pochette is architected so your financial ledger lives directly on your device in a local SQLite database (or local browser storage on Web preview). You never need to create an account, sign in, or connect a bank to track your finances.',
+    title: 'Data on your device',
+    body: 'Pochette saves your ledger on your device, or in your browser on the web. You can track your finances offline without creating an account or connecting a bank.',
   },
   {
-    title: '2. Zero Ads, Zero Trackers, Zero Data Resale',
-    body: 'Pochette contains no advertising SDKs, no behavioral analytics trackers, no third-party telemetry, and no data brokers. Your spending patterns, balances, merchants, and notes are never sold, monetized, or shared for marketing.',
+    title: 'Advertising and tracking',
+    body: 'Pochette does not use advertising or behavioral tracking. We do not sell your financial data or share it for marketing.',
   },
   {
-    title: '3. Device Security & Privacy Controls',
-    body: 'When you enable App Lock, your 6-digit PIN is salted and hashed using iterated SHA-256 and stored in iOS Keychain or Android Keystore via Expo SecureStore. Biometric authentication (Face ID, Touch ID, or Android Biometrics) is handled directly by your operating system — Pochette never accesses raw biometric templates. You can also mask balances across screens and strip financial amounts from lock-screen notifications.',
+    title: 'App Lock and display privacy',
+    body: 'You can lock Pochette with a PIN and use biometrics on supported devices. Your device verifies your face or fingerprint and shares only the verification result with Pochette. You can also hide balances and omit amounts from notifications.',
   },
   {
-    title: '4. Optional Cloud Sync',
-    body: 'Cloud Sync is disabled by default. If you choose to configure and sign in to Supabase Cloud Sync, your financial records are transmitted over HTTPS/TLS to your configured Supabase project and isolated to your authenticated user ID via PostgreSQL Row-Level Security (RLS). You can sign out or export and wipe your local data at any time.',
+    title: 'Cloud Sync',
+    body: 'Cloud Sync is optional. When you sign in and sync, Pochette uploads your ledger to your cloud account so you can access it on other devices. You can turn off Automatic Sync in Settings. Clearing this device’s data only removes the local copy.',
   },
   {
-    title: '5. Optional AI Financial Assistant',
-    body: 'Pochette’s built-in Financial Assistant runs 100% offline on your device by default using deterministic calculations. External Cloud AI is strictly opt-in and requires your explicit consent. Dictation may send audio to your device or browser speech provider. You can edit the transcript before sending. With Cloud AI enabled, your question and a financial summary are sent through your configured proxy. If you enable ledger access, the built-in proxy also receives your financial history, including merchant names and amounts . The assistant omits private notes and credentials and has no permission to modify your ledger.',
+    title: 'AI assistant and dictation',
+    body: 'Pochette answers on your device by default. If you turn on Cloud AI, the configured AI service receives your question and a financial summary. Cloud AI with ledger access also shares financial history, including merchant names and amounts. Dictation may send audio to your speech provider. You can review and edit the transcript before sending.',
   },
   {
-    title: '6. Optional Online Exchange Rates',
-    body: 'Exchange rates are managed manually by default and stored locally. Only when you explicitly tap "Fetch Online Rates" does the app issue a single HTTPS request for public currency exchange rates. No personal or financial transaction data is included in that request.',
+    title: 'Online exchange rates',
+    body: 'When you ask Pochette to fetch exchange rates, the request uses currency codes. It does not include your balances or transactions.',
   },
   {
-    title: '7. Backups & Data Portability',
-    body: 'You retain full portability of your records at all times via standard CSV exports and complete JSON backups. We strongly recommend setting a backup encryption password whenever storing or sharing backup files outside your device.',
+    title: 'Backups and exports',
+    body: 'You can export your records as a CSV or create a full backup. Use a password to protect backups you store or share outside your device.',
   },
 ] as const;
 
@@ -62,7 +62,7 @@ export default function PrivacyPolicyScreen() {
             <ShieldCheck size={22} color={colors.accent} strokeWidth={1.9} />
           </View>
           <Text style={[TYPOGRAPHY.title2, { color: colors.textPrimary, marginTop: SPACING.sm }]}>
-            Private by Architecture
+            Your data in Pochette
           </Text>
           <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 4 }]}>
             Effective Date: December 2026 · Pochette Personal Finance

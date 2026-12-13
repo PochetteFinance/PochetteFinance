@@ -19,7 +19,6 @@ import {
   KeyRound,
   Lock,
   ScanFace,
-  ShieldCheck,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useFinanceStore } from '@/store/useFinanceStore';
@@ -281,7 +280,7 @@ export default function SecuritySettingsScreen() {
                 <Badge label={pinConfigured ? 'Configured' : 'Not Set'} tone={pinConfigured ? 'income' : 'neutral'} />
               </View>
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                Fallback passcode stored as salted SHA-256 hash
+                Use your PIN to unlock Pochette
               </Text>
             </View>
           </View>
@@ -361,23 +360,6 @@ export default function SecuritySettingsScreen() {
           </View>
         </Card>
 
-        {/* Honest Security Architecture Summary */}
-        <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
-          Security Architecture
-        </Text>
-        <Card>
-          <View style={styles.archHeader}>
-            <ShieldCheck size={18} color={colors.accent} strokeWidth={1.9} />
-            <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-              Honest Local Protection
-            </Text>
-          </View>
-          <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: SPACING.xs, lineHeight: 20 }]}>
-            • PIN verification uses a unique random salt and 4,096-round SHA-256 key stretching stored in {Platform.OS === 'web' ? 'browser localStorage (web fallback — use iOS/Android for hardware Keychain/Keystore)' : 'iOS Keychain / Android Keystore via Expo SecureStore'}.
-            {'\n'}• Biometric authentication runs exclusively through OS hardware APIs; Pochette never reads biometric data.
-            {'\n'}• Your local ledger is stored in the app-sandboxed SQLite database protected by OS device encryption. Export password-encrypted JSON backups when storing files off-device.
-          </Text>
-        </Card>
       </ScrollView>
 
       <BottomSheet
@@ -390,7 +372,7 @@ export default function SecuritySettingsScreen() {
               ? 'Change 6-Digit PIN'
               : 'Set 6-Digit PIN'
         }
-        subtitle="Your PIN is salted and hashed on-device before saving."
+        subtitle="Your App Lock PIN stays on this device."
         footer={
           <Button
             title={
@@ -500,6 +482,5 @@ const styles = StyleSheet.create({
     minHeight: 50,
   },
   timeoutLeft: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
-  archHeader: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs },
   sheetFields: { gap: SPACING.md, paddingBottom: SPACING.sm },
 });
