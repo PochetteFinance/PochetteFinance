@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AppState, BackHandler, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import {
+  AppState,
+  BackHandler,
+  Dimensions,
+  Platform,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -88,7 +98,28 @@ export function EndOfMonthReportPopup() {
   const { colors, isDark, reducedMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const segments = useSegments();
-  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const { width: winWidth, height: winHeight } = useWindowDimensions();
+  const [overlaySize, setOverlaySize] = useState<{ width: number; height: number } | null>(null);
+
+  // On Android edge-to-edge, useWindowDimensions().height can exclude system bars;
+  // prefer the measured full-screen overlay layout (or Dimensions.get('screen') fallback).
+  const fullWidth = overlaySize?.width ?? winWidth;
+  const fullHeight =
+    overlaySize?.height ??
+    (Platform.OS === 'android'
+      ? Math.max(winHeight, Dimensions.get('screen').height)
+      : winHeight);
+
+  const handleOverlayLayout = useCallback((e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    if (width > 0 && height > 0) {
+      setOverlaySize((prev) =>
+        prev && Math.abs(prev.width - width) < 1 && Math.abs(prev.height - height) < 1
+          ? prev
+          : { width, height },
+      );
+    }
+  }, []);
   const markMonthlyReportSeen = useFinanceStore((s) => s.markMonthlyReportSeen);
   const triggerPreviewMonthlyReportPopup = useFinanceStore(
     (s) => s.triggerPreviewMonthlyReportPopup,
@@ -372,8 +403,8 @@ export function EndOfMonthReportPopup() {
     const idleY = isDragging.value || m > 0.01 ? 0 : jumpY.value;
     const idleTilt = isDragging.value || m > 0.01 ? 0 : jumpTilt.value;
 
-    const width = interpolate(m, [0, 1], [BUTTON_SIZE, screenWidth]);
-    const height = interpolate(m, [0, 1], [BUTTON_SIZE, screenHeight]);
+    const width = interpolate(m, [0, 1], [BUTTON_SIZE, fullWidth]);
+    const height = interpolate(m, [0, 1], [BUTTON_SIZE, fullHeight]);
     const top = interpolate(m, [0, 1], [topOffset, 0]);
     const right = interpolate(m, [0, 1], [PEEK_RIGHT, 0]);
     const borderRadius = interpolate(m, [0, 0.7, 1], [24, 18, 0]);
@@ -400,7 +431,7 @@ export function EndOfMonthReportPopup() {
         { rotate: `${rotateDeg}deg` },
       ],
     };
-  }, [screenWidth, screenHeight, topOffset, colors.accent, colors.surfaceElevated, colors.background]);
+  }, [fullWidth, fullHeight, topOffset, colors.accent, colors.surfaceElevated, colors.background]);
 
   const iconAnimStyle = useAnimatedStyle(() => {
     const m = morph.value;
@@ -421,15 +452,16 @@ export function EndOfMonthReportPopup() {
   if (!activeReport || !isHomeTab) return null;
 
   return (
-    <View style={styles.overlay} pointerEvents="box-none">
+    <View style={styles.overlay} pointerEvents="box-none" onLayout={handleOverlayLayout}>
       <GestureDetector gesture={panGesture}>
         <Animated.View
           pointerEvents="auto"
           style={[
             styles.morphButton,
-            getElevation(3, isDark),
+            !isExpanded && getElevation(3, isDark),
             { borderColor: colors.onAccent },
             morphButtonStyle,
+            isExpanded && styles.expandedFullScreen,
           ]}
         >
           {/* The Monthly Report page lives directly inside the morphing button itself */}
@@ -437,7 +469,9 @@ export function EndOfMonthReportPopup() {
             pointerEvents={isExpanded ? 'auto' : 'none'}
             style={[
               styles.reportLayer,
-              { width: screenWidth, height: screenHeight },
+              isExpanded
+                ? styles.reportLayerExpanded
+                : { width: fullWidth, height: fullHeight },
               reportContentAnimStyle,
             ]}
           >
@@ -474,8 +508,8 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    zIndex: 90,
-    elevation: 90,
+    zIndex: 999,
+    elevation: 999,
   },
   morphButton: {
     position: 'absolute',
@@ -483,10 +517,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  expandedFullScreen: {
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: 0,
+    borderWidth: 0,
+  },
   reportLayer: {
     position: 'absolute',
     top: 0,
     left: 0,
+  },
+  reportLayerExpanded: {
+    right: 0,
+    bottom: 0,
   },
   iconCenter: {
     width: '100%',
