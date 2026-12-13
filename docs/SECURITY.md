@@ -59,7 +59,7 @@ Implemented in [`src/services/security/auth.ts`](../src/services/security/auth.t
 - **Balance Privacy Masking:** Users can mask hero balances (`••••`) on demand from the Home screen or enable masked balances by default in Security settings.
 - **Notification Amount Redaction (`hideNotificationAmounts`):** Local notifications (`expo-notifications`) are requested **contextually** (never forced during onboarding). When `hideNotificationAmounts` is enabled, lock-screen alerts omit exact monetary values (e.g. *"An upcoming payment is due tomorrow"* instead of exposing balances or bill amounts).
 - **Zero Analytics / Zero Ad SDKs:** Mizan contains no advertising networks, no third-party behavioral tracking SDKs, and no background telemetry.
-- **Isolated Demo Mode & Double-Confirmed Wipe:** Exploring Demo Mode is clearly labeled and cleanly wipes demo data when exited; wiping all local data requires double confirmation.
+- **Double-Confirmed Wipe:** Wiping all local data requires double confirmation.
 
 ---
 

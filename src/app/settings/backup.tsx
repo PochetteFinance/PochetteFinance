@@ -8,7 +8,6 @@ import {
 } from 'react-native';
 import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import { File as ExpoFile } from 'expo-file-system';
 import {
@@ -21,6 +20,8 @@ import {
   Upload,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import {
   Badge,
@@ -55,7 +56,8 @@ async function readPickedAssetText(asset: DocumentPicker.DocumentPickerAsset): P
 
 export default function BackupSettingsScreen() {
   const { colors } = useTheme();
-  const router = useRouter();
+  const { isDesktop } = useResponsive();
+  const desktopContentStyle = useDesktopContentStyle(860);
   const transactions = useFinanceStore((s) => s.transactions);
   const accounts = useFinanceStore((s) => s.accounts);
   const categories = useFinanceStore((s) => s.categories);
@@ -171,7 +173,7 @@ export default function BackupSettingsScreen() {
       if (res.ok) {
         await hydrate();
         const state = useFinanceStore.getState();
-        if (preview.wallet && state.settings.cloudSyncEnabled && !state.settings.isDemoMode) {
+        if (preview.wallet && state.settings.cloudSyncEnabled) {
           void state.triggerSync();
         }
         haptics.success();
@@ -198,15 +200,22 @@ export default function BackupSettingsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" style={styles.backBtn}>
-          <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-        </Pressable>
-        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Backup & Export</Text>
-        <View style={styles.navSpacer} />
-      </View>
+      {isDesktop ? (
+        <ResponsiveHeader title="Backup & Export" hideBackOnDesktop maxWidth={860} />
+      ) : (
+        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
+          <Pressable onPress={() => safeGoBack('/settings')} accessibilityRole="button" style={styles.backBtn}>
+            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
+          </Pressable>
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Backup & Export</Text>
+          <View style={styles.navSpacer} />
+        </View>
+      )}
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[styles.content, desktopContentStyle]}
+        showsVerticalScrollIndicator={isDesktop}
+      >
         {statusBanner ? (
           <Card
             padding="sm"

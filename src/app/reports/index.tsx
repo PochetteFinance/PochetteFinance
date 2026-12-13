@@ -11,7 +11,10 @@ import {
   Sparkles,
 } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
+import { CloudPullToRefresh } from '@/components/ui';
 import { getElevation, RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { formatMonthYearLabel } from '@/services/reports/monthlyReportEngine';
 import { formatMoney, formatPercentage } from '@/utils/money';
@@ -19,6 +22,8 @@ import { haptics } from '@/utils/haptics';
 
 export default function MonthlyReportsArchiveScreen() {
   const { colors, isDark } = useTheme();
+  const { isDesktop } = useResponsive();
+  const desktopContentStyle = useDesktopContentStyle();
   const router = useRouter();
   const monthlyReports = useFinanceStore((s) => s.monthlyReports);
   const hideBalances = useFinanceStore((s) => s.settings.hideBalances);
@@ -51,18 +56,11 @@ export default function MonthlyReportsArchiveScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          style={styles.backBtn}
-        >
-          <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-        </Pressable>
-        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Monthly Reports</Text>
-        <View style={styles.navRight}>
-          {latestNonEmpty ? (
+      {isDesktop ? (
+        <ResponsiveHeader
+          title="Monthly Reports"
+          hideBackOnDesktop
+          right={latestNonEmpty ? (
             <Pressable
               onPress={handlePreviewPopup}
               accessibilityRole="button"
@@ -79,16 +77,51 @@ export default function MonthlyReportsArchiveScreen() {
                 Preview
               </Text>
             </Pressable>
-          ) : (
-            <View style={styles.navSpacer} />
-          )}
+          ) : undefined}
+        />
+      ) : (
+        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
+          <Pressable
+            onPress={() => safeGoBack('/(tabs)')}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            style={styles.backBtn}
+          >
+            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
+          </Pressable>
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Monthly Reports</Text>
+          <View style={styles.navRight}>
+            {latestNonEmpty ? (
+              <Pressable
+                onPress={handlePreviewPopup}
+                accessibilityRole="button"
+                accessibilityLabel="Preview end-of-month pop-up"
+                style={({ pressed }) => [
+                  styles.previewBtn,
+                  {
+                    backgroundColor: pressed ? colors.surfacePressed : colors.accentSoft,
+                  },
+                ]}
+              >
+                <Sparkles size={14} color={colors.accent} strokeWidth={2} />
+                <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
+                  Preview
+                </Text>
+              </Pressable>
+            ) : (
+              <View style={styles.navSpacer} />
+            )}
+          </View>
         </View>
-      </View>
+      )}
 
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
+      <CloudPullToRefresh>
+        {({ scrollProps }) => (
+          <ScrollView
+            contentContainerStyle={[styles.content, desktopContentStyle]}
+            showsVerticalScrollIndicator={isDesktop}
+            {...scrollProps}
+          >
         <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginBottom: SPACING.md }]}>
           Archived month-end summaries are automatically generated and stay updated if you edit or backdate any transaction.
         </Text>
@@ -290,7 +323,9 @@ export default function MonthlyReportsArchiveScreen() {
             })}
           </View>
         )}
-      </ScrollView>
+          </ScrollView>
+        )}
+      </CloudPullToRefresh>
     </SafeAreaView>
   );
 }

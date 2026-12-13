@@ -8,7 +8,6 @@ import {
 } from 'react-native';
 import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
 import {
   Archive,
   ArrowDownLeft,
@@ -22,6 +21,8 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { SavingsGoal } from '@/types/domain';
 import {
@@ -29,6 +30,7 @@ import {
   BottomSheet,
   Button,
   Card,
+  CloudPullToRefresh,
   EmptyState,
   IconBadge,
   InputField,
@@ -43,7 +45,8 @@ const GOAL_ICONS = ['target', 'piggy-bank', 'plane', 'car', 'home', 'graduation-
 
 export default function SavingsGoalsScreen() {
   const { colors } = useTheme();
-  const router = useRouter();
+  const { isDesktop } = useResponsive();
+  const desktopContentStyle = useDesktopContentStyle();
   const savingsGoals = useFinanceStore((s) => s.savingsGoals);
   const goalContributions = useFinanceStore((s) => s.goalContributions);
   const accounts = useFinanceStore((s) => s.accounts);
@@ -258,29 +261,50 @@ export default function SavingsGoalsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-        <Pressable
-          onPress={() => router.back()}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-        >
-          <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
-        </Pressable>
-        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Savings Goals</Text>
-        <Pressable
-          onPress={openCreateGoal}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Add goal"
-          style={[styles.headerActionBtn, { backgroundColor: colors.accent }]}
-        >
-          <Plus size={19} color={colors.onAccent} strokeWidth={2.4} />
-        </Pressable>
-      </View>
+      {isDesktop ? (
+        <ResponsiveHeader
+          title="Savings Goals"
+          hideBackOnDesktop
+          right={(
+            <Button
+              title="New Goal"
+              size="sm"
+              onPress={openCreateGoal}
+              leftElement={<Plus size={16} color={colors.onAccent} strokeWidth={2.4} />}
+            />
+          )}
+        />
+      ) : (
+        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
+          <Pressable
+            onPress={() => safeGoBack('/(tabs)')}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
+          </Pressable>
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Savings Goals</Text>
+          <Pressable
+            onPress={openCreateGoal}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Add goal"
+            style={[styles.headerActionBtn, { backgroundColor: colors.accent }]}
+          >
+            <Plus size={19} color={colors.onAccent} strokeWidth={2.4} />
+          </Pressable>
+        </View>
+      )}
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <CloudPullToRefresh>
+        {({ scrollProps }) => (
+          <ScrollView
+            contentContainerStyle={[styles.content, desktopContentStyle]}
+            showsVerticalScrollIndicator={isDesktop}
+            {...scrollProps}
+          >
         <Card elevated style={styles.summaryCard}>
           <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>Total Allocated Savings</Text>
           <Text style={[TYPOGRAPHY.display, { color: colors.textPrimary, marginTop: 4 }]}>
@@ -436,7 +460,9 @@ export default function SavingsGoalsScreen() {
             );
           })
         )}
-      </ScrollView>
+          </ScrollView>
+        )}
+      </CloudPullToRefresh>
 
       {/* Add / Edit Goal Sheet */}
       <BottomSheet

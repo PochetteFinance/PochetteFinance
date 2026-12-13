@@ -19,11 +19,14 @@ import {
   RefreshCw,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import {
   Badge,
   Button,
   Card,
+  CloudPullToRefresh,
   Divider,
 } from '@/components/ui';
 import {
@@ -36,6 +39,8 @@ import { haptics } from '@/utils/haptics';
 
 export default function CloudSyncSettingsScreen() {
   const { colors } = useTheme();
+  const { isDesktop } = useResponsive();
+  const desktopContentStyle = useDesktopContentStyle(860);
   const router = useRouter();
 
   const settings = useFinanceStore((s) => s.settings);
@@ -75,15 +80,27 @@ export default function CloudSyncSettingsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" style={styles.backBtn}>
-          <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-        </Pressable>
-        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Cloud Sync</Text>
-        <View style={styles.navSpacer} />
-      </View>
+      {isDesktop ? (
+        <ResponsiveHeader title="Cloud Sync" hideBackOnDesktop maxWidth={860} />
+      ) : (
+        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
+          <Pressable onPress={() => safeGoBack('/settings')} accessibilityRole="button" style={styles.backBtn}>
+            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
+          </Pressable>
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Cloud Sync</Text>
+          <View style={styles.navSpacer} />
+        </View>
+      )}
 
-      <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <CloudPullToRefresh>
+        {({ scrollProps }) => (
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
+            contentContainerStyle={[styles.content, desktopContentStyle]}
+            showsVerticalScrollIndicator={isDesktop}
+            {...scrollProps}
+          >
         {/* Status Banner */}
         {feedback ? (
           <Card
@@ -142,7 +159,7 @@ export default function CloudSyncSettingsScreen() {
                     />
                   </View>
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    {settings.isDemoMode ? 'Sync paused in demo mode' : 'Pochette account'}
+                    Pochette account
                   </Text>
                 </View>
               </View>
@@ -160,7 +177,7 @@ export default function CloudSyncSettingsScreen() {
                 </View>
                 <Switch
                   value={settings.cloudSyncEnabled}
-                  disabled={settings.isDemoMode || syncStatus.isSyncing}
+                  disabled={syncStatus.isSyncing}
                   onValueChange={async (val) => {
                     haptics.selection();
                     await updateSettings({ cloudSyncEnabled: val });
@@ -198,7 +215,6 @@ export default function CloudSyncSettingsScreen() {
               <View style={styles.btnRow}>
                 <Button
                   title="Sync Now"
-                  disabled={settings.isDemoMode}
                   onPress={handleSyncNow}
                   loading={syncStatus.isSyncing}
                   leftElement={<RefreshCw size={15} color={colors.onAccent} />}
@@ -229,7 +245,9 @@ export default function CloudSyncSettingsScreen() {
         <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
           This device keeps one local ledger, even after sign-out. Only sync with your own account. Use App Lock to protect your local data.
         </Text>
-      </ScrollView>
+          </ScrollView>
+        )}
+      </CloudPullToRefresh>
     </SafeAreaView>
   );
 }

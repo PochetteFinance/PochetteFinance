@@ -36,7 +36,6 @@ export const DEFAULT_CATEGORIES: readonly DefaultCategorySeed[] = [
 
 export const DEFAULT_APP_SETTINGS = {
   hasCompletedOnboarding: false,
-  isDemoMode: false,
   baseCurrency: 'USD',
   appearanceMode: 'system' as const,
   accentPreset: 'jade' as const,

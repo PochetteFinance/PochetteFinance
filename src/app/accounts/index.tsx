@@ -16,6 +16,8 @@ import {
   type AccountType,
 } from '@/types/domain';
 import { useTheme, RADII, SPACING, TYPOGRAPHY, WALLET_CARD_PALETTES } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { FEATURED_CURRENCIES } from '@/utils/currencies';
 import {
@@ -64,6 +66,7 @@ const CARD_STYLES: readonly { style: AccountCardStyle; label: string }[] = [
 
 export default function AccountsIndexScreen() {
   const { colors } = useTheme();
+  const { isDesktop } = useResponsive();
   const accounts = useFinanceStore((s) => s.accounts);
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
   const settings = useFinanceStore((s) => s.settings);
@@ -244,10 +247,23 @@ export default function AccountsIndexScreen() {
   };
 
   return (
-    <ScreenContainer scroll header={(
+    <ScreenContainer scroll header={isDesktop ? (
+      <ResponsiveHeader
+        title="Accounts & Net Worth"
+        hideBackOnDesktop
+        right={(
+          <Button
+            title="Add Account"
+            size="sm"
+            onPress={openAddModal}
+            leftElement={<Plus size={16} color={colors.onAccent} strokeWidth={2.4} />}
+          />
+        )}
+      />
+    ) : (
       <View style={styles.topBar}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack('/(tabs)')}
           hitSlop={10}
           accessibilityRole="button"
           accessibilityLabel="Back"
@@ -267,9 +283,11 @@ export default function AccountsIndexScreen() {
         </Pressable>
       </View>
     )}>
-      <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
-        Accounts & Net Worth
-      </Text>
+      {!isDesktop ? (
+        <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
+          Accounts & Net Worth
+        </Text>
+      ) : null}
 
       {/* Net Worth Hero Summary */}
       <Card padding="lg" style={{ marginTop: SPACING.sm, gap: SPACING.md }}>
@@ -325,18 +343,19 @@ export default function AccountsIndexScreen() {
             onAction={openAddModal}
           />
         ) : (
-          <View style={{ gap: SPACING.sm }}>
+          <View style={isDesktop ? styles.desktopCardsGrid : { gap: SPACING.sm }}>
             {assetAccounts.map((acc) => (
-              <WalletCard
-                key={acc.id}
-                account={acc}
-                masked={masked}
-                fullWidth
-                onPress={() =>
-                  router.push({ pathname: '/accounts/[id]', params: { id: acc.id } })
-                }
-                onLongPress={() => openEditModal(acc)}
-              />
+              <View key={acc.id} style={isDesktop ? styles.desktopCardCell : undefined}>
+                <WalletCard
+                  account={acc}
+                  masked={masked}
+                  fullWidth
+                  onPress={() =>
+                    router.push({ pathname: '/accounts/[id]', params: { id: acc.id } })
+                  }
+                  onLongPress={() => openEditModal(acc)}
+                />
+              </View>
             ))}
           </View>
         )}
@@ -686,6 +705,16 @@ const styles = StyleSheet.create({
   kpiRow: {
     flexDirection: 'row',
     gap: 10,
+  },
+  desktopCardsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.md,
+  },
+  desktopCardCell: {
+    width: '48.8%',
+    minWidth: 280,
+    flexGrow: 1,
   },
   archivedRow: {
     flexDirection: 'row',

@@ -17,6 +17,7 @@ import {
   Settings2,
 } from 'lucide-react-native';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
+import { useResponsive } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { computeAnalyticsBundle, computeNetWorthHistory } from '@/services/analytics/engine';
 import { formatMoney, formatPercentage } from '@/utils/money';
@@ -175,6 +176,7 @@ export default function HomeDashboardScreen() {
     summary.unconvertedAccountIds.length + summary.unconvertedTransactionCount;
 
   const { width } = useWindowDimensions();
+  const { isDesktop } = useResponsive();
   const cardWidth = Math.min(width - (activeAccounts.length > 1 ? 56 : 32), 390);
 
   const handleConfirmRecurring = async (ruleId: string, dueDate: string) => {
@@ -189,64 +191,7 @@ export default function HomeDashboardScreen() {
     }
   };
 
-  return (
-    <NativeTabSwipeWrapper currentTab="index">
-    <ScreenContainer scroll hasTabBar>
-      <View style={styles.header}>
-        <View style={styles.brandGroup}>
-          <View
-            style={styles.brandWordmark}
-            accessible
-            accessibilityRole="header"
-            accessibilityLabel="Pochette"
-          >
-            <View style={{ marginRight: 0, marginTop: 1 }}>
-              <AssistantMark size={width < 365 ? 19 : 22} />
-            </View>
-            <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary, fontSize: width < 365 ? 24 : 30, letterSpacing: -1.3 }]}>
-              ochette
-            </Text>
-          </View>
-          {settings.isDemoMode ? (
-            <Pressable
-              onPress={() => router.push('/(tabs)/more')}
-              accessibilityRole="button"
-              accessibilityLabel="Demo mode active"
-            >
-              <Badge label="DEMO" tone="warning" />
-            </Pressable>
-          ) : null}
-        </View>
-
-        <View style={styles.headerActions}>
-          <Pressable
-            onPress={() => { haptics.selection(); router.push('/settings'); }}
-            accessibilityRole="button"
-            accessibilityLabel="Settings"
-            style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-          >
-            <Settings2 size={20} color={colors.textPrimary} strokeWidth={1.8} />
-          </Pressable>
-
-          <Pressable
-            onPress={() => {
-              haptics.selection();
-              router.push('/(tabs)/activity');
-            }}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Search activity"
-            style={[
-              styles.headerBtn,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <Search size={20} color={colors.textPrimary} strokeWidth={2} />
-          </Pressable>
-        </View>
-      </View>
-
-      {/* Balance and matching account history */}
+  const heroCard = (
       <Card padding="lg" elevated>
         <View style={styles.heroTopRow}>
           <View style={{ width: 176, maxWidth: '100%' }}>
@@ -297,7 +242,7 @@ export default function HomeDashboardScreen() {
           <ScrubLineChart
             data={history}
             currencyCode={baseCurrency}
-            height={90}
+            height={isDesktop ? 116 : 90}
             compact
             showGrid={false}
             showHeaderReadout
@@ -307,20 +252,27 @@ export default function HomeDashboardScreen() {
           />
         </View>
       </Card>
+  );
 
+  const askCard = (
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Ask Pochette"
         onPress={() => { haptics.selection(); router.push('/assistant'); }}
-        style={({ pressed }) => [styles.ask, { backgroundColor: pressed ? colors.accentSoft : colors.surface, borderColor: colors.borderStrong }]}
+        style={({ pressed }) => [
+          styles.ask,
+          isDesktop && { marginTop: 0 },
+          { backgroundColor: pressed ? colors.accentSoft : colors.surface, borderColor: colors.borderStrong },
+        ]}
       >
         <AssistantMark size={24} />
         <Text style={[TYPOGRAPHY.bodyMedium, { flex: 1, color: colors.textPrimary }]}>Ask Pochette</Text>
         <Mic size={19} strokeWidth={1.8} color={colors.textSecondary} />
       </Pressable>
+  );
 
-      {/* Apple-Wallet Horizontal Carousel */}
-      <View style={styles.section}>
+  const accountsSection = (
+      <View style={isDesktop ? styles.desktopSection : styles.section}>
         <SectionHeader
           title="Accounts"
           actionLabel="Manage"
@@ -337,6 +289,21 @@ export default function HomeDashboardScreen() {
               style={{ paddingVertical: SPACING.lg }}
             />
           </Card>
+        ) : isDesktop ? (
+          <View style={styles.desktopAccountsGrid}>
+            {activeAccounts.map((acc) => (
+              <View key={acc.id} style={styles.desktopAccountCell}>
+                <WalletCard
+                  account={acc}
+                  masked={masked}
+                  fullWidth
+                  onPress={() =>
+                    router.push({ pathname: '/accounts/[id]', params: { id: acc.id } })
+                  }
+                />
+              </View>
+            ))}
+          </View>
         ) : (
           <ScrollView
             horizontal
@@ -361,76 +328,69 @@ export default function HomeDashboardScreen() {
           </ScrollView>
         )}
       </View>
+  );
 
-      {/* Period Selector */}
-      <PeriodSelector
-        preset={periodPreset}
-        onPresetChange={setPeriodPreset}
-        label={range.label}
-        offset={periodOffset}
-        onOffsetChange={setPeriodOffset}
-        style={{ marginTop: SPACING.md }}
+  const kpiCards = {
+    income: (
+      <MetricPill
+        label="Income"
+        value={formatMoney(summary.incomeMinor, baseCurrency, { masked, compact: true })}
+        tone="income"
+        delta={
+          summary.incomeDeltaPct !== null
+            ? `${formatPercentage(summary.incomeDeltaPct, 0, true)} vs prior`
+            : null
+        }
+        onPress={() => router.push('/(tabs)/insights')}
       />
+    ),
+    expenses: (
+      <MetricPill
+        label="Expenses"
+        value={formatMoney(summary.expenseMinor, baseCurrency, { masked, compact: true })}
+        tone="default"
+        delta={
+          summary.expenseDeltaPct !== null
+            ? `${formatPercentage(summary.expenseDeltaPct, 0, true)} vs prior`
+            : null
+        }
+        onPress={() => router.push('/(tabs)/insights')}
+      />
+    ),
+    netSavings: (
+      <MetricPill
+        label="Net Savings"
+        value={formatMoney(summary.netSavingsMinor, baseCurrency, {
+          masked,
+          showSign: true,
+          compact: true,
+        })}
+        tone={summary.netSavingsMinor >= 0 ? 'accent' : 'expense'}
+        onPress={() => router.push('/(tabs)/insights')}
+      />
+    ),
+    savingsRate: (
+      <MetricPill
+        label="Savings Rate"
+        value={
+          masked
+            ? '••%'
+            : summary.savingsRatePct !== null
+              ? formatPercentage(summary.savingsRatePct, 1)
+              : '—'
+        }
+        tone={
+          summary.savingsRatePct !== null && summary.savingsRatePct >= 20
+            ? 'income'
+            : 'default'
+        }
+        onPress={() => router.push('/(tabs)/insights')}
+      />
+    ),
+  };
 
-      {/* 4-Metric Financial Strip */}
-      <View style={styles.kpiGrid}>
-        <View style={styles.kpiRow}>
-          <MetricPill
-            label="Income"
-            value={formatMoney(summary.incomeMinor, baseCurrency, { masked, compact: true })}
-            tone="income"
-            delta={
-              summary.incomeDeltaPct !== null
-                ? `${formatPercentage(summary.incomeDeltaPct, 0, true)} vs prior`
-                : null
-            }
-            onPress={() => router.push('/(tabs)/insights')}
-          />
-          <MetricPill
-            label="Expenses"
-            value={formatMoney(summary.expenseMinor, baseCurrency, { masked, compact: true })}
-            tone="default"
-            delta={
-              summary.expenseDeltaPct !== null
-                ? `${formatPercentage(summary.expenseDeltaPct, 0, true)} vs prior`
-                : null
-            }
-            onPress={() => router.push('/(tabs)/insights')}
-          />
-        </View>
-        <View style={styles.kpiRow}>
-          <MetricPill
-            label="Net Savings"
-            value={formatMoney(summary.netSavingsMinor, baseCurrency, {
-              masked,
-              showSign: true,
-              compact: true,
-            })}
-            tone={summary.netSavingsMinor >= 0 ? 'accent' : 'expense'}
-            onPress={() => router.push('/(tabs)/insights')}
-          />
-          <MetricPill
-            label="Savings Rate"
-            value={
-              masked
-                ? '••%'
-                : summary.savingsRatePct !== null
-                  ? formatPercentage(summary.savingsRatePct, 1)
-                  : '—'
-            }
-            tone={
-              summary.savingsRatePct !== null && summary.savingsRatePct >= 20
-                ? 'income'
-                : 'default'
-            }
-            onPress={() => router.push('/(tabs)/insights')}
-          />
-        </View>
-      </View>
-
-      {/* Monthly Budget Status Preview */}
-      {primaryBudget ? (
-        <View style={styles.section}>
+  const budgetSection = primaryBudget ? (
+        <View style={isDesktop ? styles.desktopSection : styles.section}>
           <SectionHeader
             title="Monthly Budget"
             actionLabel="All Budgets"
@@ -504,11 +464,10 @@ export default function HomeDashboardScreen() {
             </View>
           </Card>
         </View>
-      ) : null}
+      ) : null;
 
-      {/* Top Spending Categories Compact Preview */}
-      {topCategories.length > 0 ? (
-        <View style={styles.section}>
+  const topCategoriesSection = topCategories.length > 0 ? (
+        <View style={isDesktop ? styles.desktopSection : styles.section}>
           <SectionHeader
             title="Top Spending"
             subtitle={range.label}
@@ -570,11 +529,10 @@ export default function HomeDashboardScreen() {
             })}
           </Card>
         </View>
-      ) : null}
+      ) : null;
 
-      {/* Top Offline Financial Insight */}
-      {topInsight ? (
-        <View style={styles.section}>
+  const insightSection = topInsight ? (
+        <View style={isDesktop ? styles.desktopSection : styles.section}>
           <SectionHeader
             title="Worth a look"
             actionLabel="All Insights"
@@ -606,11 +564,10 @@ export default function HomeDashboardScreen() {
             </Text>
           </Card>
         </View>
-      ) : null}
+      ) : null;
 
-      {/* Upcoming Recurring Payments */}
-      {upcomingRecurring.length > 0 ? (
-        <View style={styles.section}>
+  const recurringSection = upcomingRecurring.length > 0 ? (
+        <View style={isDesktop ? styles.desktopSection : styles.section}>
           <SectionHeader
             title="Upcoming Payments"
             actionLabel="Manage"
@@ -658,11 +615,10 @@ export default function HomeDashboardScreen() {
             ))}
           </Card>
         </View>
-      ) : null}
+      ) : null;
 
-      {/* Savings Goals Preview */}
-      {activeGoals.length > 0 ? (
-        <View style={styles.section}>
+  const goalsSection = activeGoals.length > 0 ? (
+        <View style={isDesktop ? styles.desktopSection : styles.section}>
           <SectionHeader
             title="Savings Goals"
             actionLabel="View Goals"
@@ -712,10 +668,10 @@ export default function HomeDashboardScreen() {
             })}
           </Card>
         </View>
-      ) : null}
+      ) : null;
 
-      {/* Recent Activity */}
-      <View style={styles.section}>
+  const recentActivitySection = (
+      <View style={isDesktop ? styles.desktopSection : styles.section}>
         <SectionHeader
           title="Recent Activity"
           actionLabel="See All"
@@ -726,7 +682,7 @@ export default function HomeDashboardScreen() {
             <EmptyState
               icon="layers"
               title="No activity recorded yet"
-              description="Tap + below to record your first transaction in seconds."
+              description={isDesktop ? 'Click New Transaction or press N to record your first entry.' : 'Tap + below to record your first transaction in seconds.'}
               actionLabel="Record Transaction"
               onAction={() => router.push('/transaction/new')}
               style={{ paddingVertical: SPACING.lg }}
@@ -759,6 +715,135 @@ export default function HomeDashboardScreen() {
           </Card>
         )}
       </View>
+  );
+
+  return (
+    <NativeTabSwipeWrapper currentTab="index">
+    <ScreenContainer scroll hasTabBar>
+      {isDesktop ? (
+        <>
+          <View style={styles.desktopHeader}>
+            <View>
+              <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
+                Overview
+              </Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 2 }]}>
+                {range.label} · {activeAccounts.length} {activeAccounts.length === 1 ? 'account' : 'accounts'}
+              </Text>
+            </View>
+            <View style={styles.desktopHeaderRight}>
+              <PeriodSelector
+                preset={periodPreset}
+                onPresetChange={setPeriodPreset}
+                label={range.label}
+                offset={periodOffset}
+                onOffsetChange={setPeriodOffset}
+              />
+            </View>
+          </View>
+
+          <View style={styles.desktopKpiRow}>
+            {kpiCards.income}
+            {kpiCards.expenses}
+            {kpiCards.netSavings}
+            {kpiCards.savingsRate}
+          </View>
+
+          <View style={styles.desktopColumns}>
+            <View style={styles.desktopPrimaryCol}>
+              {heroCard}
+              {accountsSection}
+              {recentActivitySection}
+            </View>
+            <View style={styles.desktopSecondaryCol}>
+              {askCard}
+              {budgetSection}
+              {topCategoriesSection}
+              {insightSection}
+              {recurringSection}
+              {goalsSection}
+            </View>
+          </View>
+        </>
+      ) : (
+        <>
+          <View style={styles.header}>
+            <View style={styles.brandGroup}>
+              <View
+                style={styles.brandWordmark}
+                accessible
+                accessibilityRole="header"
+                accessibilityLabel="Pochette"
+              >
+                <View style={{ marginRight: 0, marginTop: 1 }}>
+                  <AssistantMark size={width < 365 ? 19 : 22} />
+                </View>
+                <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary, fontSize: width < 365 ? 24 : 30, letterSpacing: -1.3 }]}>
+                  ochette
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.headerActions}>
+              <Pressable
+                onPress={() => { haptics.selection(); router.push('/settings'); }}
+                accessibilityRole="button"
+                accessibilityLabel="Settings"
+                style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              >
+                <Settings2 size={20} color={colors.textPrimary} strokeWidth={1.8} />
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  haptics.selection();
+                  router.push('/(tabs)/activity');
+                }}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Search activity"
+                style={[
+                  styles.headerBtn,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <Search size={20} color={colors.textPrimary} strokeWidth={2} />
+              </Pressable>
+            </View>
+          </View>
+
+          {heroCard}
+          {askCard}
+          {accountsSection}
+
+          <PeriodSelector
+            preset={periodPreset}
+            onPresetChange={setPeriodPreset}
+            label={range.label}
+            offset={periodOffset}
+            onOffsetChange={setPeriodOffset}
+            style={{ marginTop: SPACING.md }}
+          />
+
+          <View style={styles.kpiGrid}>
+            <View style={styles.kpiRow}>
+              {kpiCards.income}
+              {kpiCards.expenses}
+            </View>
+            <View style={styles.kpiRow}>
+              {kpiCards.netSavings}
+              {kpiCards.savingsRate}
+            </View>
+          </View>
+
+          {budgetSection}
+          {topCategoriesSection}
+          {insightSection}
+          {recurringSection}
+          {goalsSection}
+          {recentActivitySection}
+        </>
+      )}
 
       <UndoBanner aboveDock />
     </ScreenContainer>
@@ -897,5 +982,51 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: RADII.pill,
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  desktopHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: SPACING.md,
+    paddingTop: SPACING.lg,
+    paddingBottom: SPACING.md,
+  },
+  desktopHeaderRight: {
+    minWidth: 320,
+    maxWidth: 460,
+  },
+  desktopKpiRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+    marginBottom: SPACING.lg,
+  },
+  desktopColumns: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.lg,
+  },
+  desktopPrimaryCol: {
+    flex: 1.35,
+    minWidth: 0,
+    gap: SPACING.lg,
+  },
+  desktopSecondaryCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: SPACING.lg,
+  },
+  desktopSection: {
+    marginTop: 0,
+  },
+  desktopAccountsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  desktopAccountCell: {
+    width: '48.8%',
+    minWidth: 240,
+    flexGrow: 1,
   },
 });

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppState,
+  Platform,
   Pressable,
   StyleSheet,
   View,
@@ -213,6 +214,24 @@ export function AppLockGate({ children }: AppLockGateProps) {
     setPin((prev) => prev.slice(0, -1));
     setErrorText(null);
   }, [isVerifying, pin.length]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !isLocked || !pinConfigured || typeof window === 'undefined') {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (/^[0-9]$/.test(event.key)) {
+        event.preventDefault();
+        handleDigitPress(event.key).catch(() => {});
+      } else if (event.key === 'Backspace') {
+        event.preventDefault();
+        handleBackspace();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isLocked, pinConfigured, handleDigitPress, handleBackspace]);
 
   const showBiometricButton = biometricsEnabled && biometricCap.enrolled;
   const isFaceId = biometricCap.label.toLowerCase().includes('face');

@@ -10,6 +10,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RotateCcw, X } from 'lucide-react-native';
 import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY, getElevation } from '@/theme';
+import { useResponsive } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { haptics } from '@/utils/haptics';
 
@@ -20,6 +21,7 @@ export interface UndoBannerProps {
 
 export function UndoBanner({ aboveDock = true }: UndoBannerProps) {
   const { colors, isDark, reducedMotion } = useTheme();
+  const { isDesktop } = useResponsive();
   const insets = useSafeAreaInsets();
   const undoToast = useFinanceStore((s) => s.undoToast);
   const restoreTransaction = useFinanceStore((s) => s.restoreTransaction);
@@ -58,7 +60,9 @@ export function UndoBanner({ aboveDock = true }: UndoBannerProps) {
 
   if (!undoToast) return null;
 
-  const bottomOffset = Math.max(insets.bottom, 12) + (aboveDock ? 84 : 16);
+  const bottomOffset = isDesktop
+    ? 24
+    : Math.max(insets.bottom, 12) + (aboveDock ? 84 : 16);
 
   return (
     <Animated.View

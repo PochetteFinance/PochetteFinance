@@ -501,6 +501,7 @@ export async function runSyncCycle(params: {
   lastSyncedAt: string | null;
   ownerId?: string;
   bindOwner?: (userId: string) => Promise<void>;
+  fullPull?: boolean;
 }): Promise<SyncCycleResult> {
   // Keep edits made during a multi-table pull eligible for the next cycle.
   const startedAt = new Date().toISOString();
@@ -550,7 +551,6 @@ export async function runSyncCycle(params: {
   if (!params.lastSyncedAt || !params.ownerId) {
     try {
       const local = await db.loadFullSnapshot();
-      if (local.settings.isDemoMode) return stopped('Demo data stays on this device.');
       if (!params.ownerId) await params.bindOwner?.(user.id);
       const tables: Record<SyncEntityType, readonly { id: string }[]> = {
         accounts: local.accounts, categories: local.categories, vehicles: local.vehicles,
@@ -640,7 +640,7 @@ export async function runSyncCycle(params: {
     for (const table of SYNC_TABLE_ORDER) {
       const tsColumn = table === 'recurring_occurrences' ? 'created_at' : 'updated_at';
       let query = client.from(table).select('*').eq('user_id', user.id).order('id');
-      if (params.lastSyncedAt) {
+      if (params.lastSyncedAt && !params.fullPull) {
         query = query.gte(tsColumn, params.lastSyncedAt);
       }
       const pageSize = 500;

@@ -9,7 +9,6 @@ import {
 import { Text } from '@/components/Typography';
 import { CategorySelectField } from '@/components/CategoryPicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
 import {
   Archive,
   ArchiveRestore,
@@ -19,6 +18,8 @@ import {
   Plus,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { Category, CategoryKind } from '@/types/domain';
 import {
@@ -52,7 +53,8 @@ const CATEGORY_COLORS = [
 
 export default function CategoriesSettingsScreen() {
   const { colors } = useTheme();
-  const router = useRouter();
+  const { isDesktop } = useResponsive();
+  const desktopContentStyle = useDesktopContentStyle(860);
   const categories = useFinanceStore((s) => s.categories);
   const addCategory = useFinanceStore((s) => s.addCategory);
   const updateCategory = useFinanceStore((s) => s.updateCategory);
@@ -216,17 +218,36 @@ export default function CategoriesSettingsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" style={styles.backBtn}>
-          <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-        </Pressable>
-        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Categories</Text>
-        <Pressable onPress={openCreate} accessibilityRole="button" accessibilityLabel="Add category" style={styles.backBtn}>
-          <Plus size={22} color={colors.accent} strokeWidth={2.2} />
-        </Pressable>
-      </View>
+      {isDesktop ? (
+        <ResponsiveHeader
+          title="Categories"
+          hideBackOnDesktop
+          maxWidth={860}
+          right={(
+            <Button
+              title="Add Category"
+              size="sm"
+              onPress={openCreate}
+              leftElement={<Plus size={16} color={colors.onAccent} strokeWidth={2.4} />}
+            />
+          )}
+        />
+      ) : (
+        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
+          <Pressable onPress={() => safeGoBack('/settings')} accessibilityRole="button" style={styles.backBtn}>
+            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
+          </Pressable>
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Categories</Text>
+          <Pressable onPress={openCreate} accessibilityRole="button" accessibilityLabel="Add category" style={styles.backBtn}>
+            <Plus size={22} color={colors.accent} strokeWidth={2.2} />
+          </Pressable>
+        </View>
+      )}
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[styles.content, desktopContentStyle]}
+        showsVerticalScrollIndicator={isDesktop}
+      >
         <SegmentedControl
           options={[
             { value: 'expense', label: 'Expense' },

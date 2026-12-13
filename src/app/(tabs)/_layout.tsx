@@ -6,10 +6,80 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { Redirect, router } from 'expo-router';
 import { useTabsWithTriggers } from 'expo-router/ui';
 import { BlurTargetView } from 'expo-blur';
-import { NativeTabs } from 'expo-router/native-tabs';
+import { Tabs as NativeScreensTabs } from 'react-native-screens';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { haptics } from '@/utils/haptics';
 import { FloatingDock } from '@/components/ui';
 import { useTheme } from '@/theme';
+import { useResponsive } from '@/hooks/useResponsive';
+
+const USES_NATIVE_IOS_TAB_BAR =
+  Platform.OS === 'ios' && parseInt(String(Platform.Version), 10) >= 26;
+
+const IOS_NATIVE_TABS = [
+  {
+    key: 'index',
+    title: 'Home',
+    icon: 'house',
+    selectedIcon: 'house.fill',
+    preventNativeSelection: false,
+  },
+  {
+    key: 'activity',
+    title: 'Activity',
+    icon: 'list.bullet.rectangle',
+    selectedIcon: 'list.bullet.rectangle.fill',
+    preventNativeSelection: false,
+  },
+  {
+    key: 'add',
+    title: 'Add',
+    icon: 'plus.circle.fill',
+    selectedIcon: 'plus.circle.fill',
+    accessibilityLabel: 'Add transaction',
+    preventNativeSelection: true,
+  },
+  {
+    key: 'insights',
+    title: 'Insights',
+    icon: 'chart.bar',
+    selectedIcon: 'chart.bar.fill',
+    preventNativeSelection: false,
+  },
+  {
+    key: 'more',
+    title: 'More',
+    icon: 'ellipsis.circle',
+    selectedIcon: 'ellipsis.circle.fill',
+    preventNativeSelection: false,
+  },
+] as const;
+
+const IOS_TAB_LABEL_STATE = {
+  tabBarItemTitleFontFamily: 'DMSansSemibold',
+  tabBarItemTitleFontSize: 10,
+} as const;
+
+const IOS_TAB_ITEM_APPEARANCE = {
+  normal: IOS_TAB_LABEL_STATE,
+  selected: IOS_TAB_LABEL_STATE,
+  focused: IOS_TAB_LABEL_STATE,
+  disabled: {},
+};
+
+const IOS_TAB_STANDARD_APPEARANCE = {
+  stacked: IOS_TAB_ITEM_APPEARANCE,
+  inline: IOS_TAB_ITEM_APPEARANCE,
+  compactInline: IOS_TAB_ITEM_APPEARANCE,
+};
+
+const IOS_TAB_SCROLL_EDGE_APPEARANCE = {
+  stacked: IOS_TAB_ITEM_APPEARANCE,
+  inline: IOS_TAB_ITEM_APPEARANCE,
+  compactInline: IOS_TAB_ITEM_APPEARANCE,
+  tabBarBlurEffect: 'none' as const,
+  tabBarShadowColor: 'transparent',
+};
 
 const TAB_ORDER = ['index', 'activity', 'insights', 'more'] as const;
 const TAB_TRIGGERS = [
@@ -21,8 +91,79 @@ const TAB_TRIGGERS = [
 ] satisfies Parameters<typeof useTabsWithTriggers>[0]['triggers'];
 const PAGE_SPRING = { damping: 25, stiffness: 245, mass: 0.85, overshootClamping: true };
 
+function IOSNativeTabBarOverlay({
+  activeTabName,
+  tintColor,
+}: {
+  activeTabName: (typeof TAB_ORDER)[number];
+  tintColor: string;
+}) {
+  const insets = useSafeAreaInsets();
+  const [provenance, setProvenance] = useState(0);
+  // Keep the native UITabBarController strip sized tightly to the floating iOS 26
+  // Liquid Glass tab bar so all content above it receives touches and swipes directly.
+  const barHeight = Math.max(insets.bottom, 12) + 66;
+
+  return (
+    <View style={[styles.iosNativeTabBar, { height: barHeight }]} pointerEvents="box-none">
+      <NativeScreensTabs.Host
+        navStateRequest={{
+          selectedScreenKey: activeTabName,
+          baseProvenance: provenance,
+        }}
+        nativeContainerStyle={styles.transparent}
+        ios={{
+          tabBarTintColor: tintColor,
+          tabBarMinimizeBehavior: 'never',
+          tabBarControllerMode: 'tabBar',
+        }}
+        onTabSelected={({ nativeEvent }) => {
+          setProvenance(nativeEvent.provenance);
+          const origin = nativeEvent.actionOrigin as string;
+          const isNativeAction = origin !== 'programmatic-js' && origin !== 'programmaticJs';
+          if (!isNativeAction) return;
+          const trigger = TAB_TRIGGERS.find((item) => item.name === nativeEvent.selectedScreenKey);
+          if (trigger && trigger.name !== 'add') {
+            haptics.selection();
+            router.navigate(trigger.href);
+          }
+        }}
+        onTabSelectionPrevented={({ nativeEvent }) => {
+          setProvenance(nativeEvent.provenance);
+          if (nativeEvent.preventedScreenKey === 'add') {
+            haptics.medium();
+            router.push('/transaction/new');
+          }
+        }}
+      >
+        {IOS_NATIVE_TABS.map((tab) => (
+          <NativeScreensTabs.Screen
+            key={tab.key}
+            screenKey={tab.key}
+            title={tab.title}
+            tabBarItemAccessibilityLabel={
+              'accessibilityLabel' in tab ? tab.accessibilityLabel : tab.title
+            }
+            preventNativeSelection={tab.preventNativeSelection}
+            animation="none"
+            style={styles.transparent}
+            ios={{
+              icon: { type: 'sfSymbol', name: tab.icon },
+              selectedIcon: { type: 'sfSymbol', name: tab.selectedIcon },
+              standardAppearance: IOS_TAB_STANDARD_APPEARANCE,
+              scrollEdgeAppearance: IOS_TAB_SCROLL_EDGE_APPEARANCE,
+              overrideScrollViewContentInsetAdjustmentBehavior: false,
+            }}
+          />
+        ))}
+      </NativeScreensTabs.Host>
+    </View>
+  );
+}
+
 function SwipeableTabs() {
   const { colors, reducedMotion } = useTheme();
+  const { isDesktop } = useResponsive();
   const { state, descriptors, navigation, NavigationContent } = useTabsWithTriggers({
     triggers: TAB_TRIGGERS,
     backBehavior: 'firstRoute',
@@ -141,6 +282,18 @@ function SwipeableTabs() {
     </GestureDetector>
   );
 
+  if (isDesktop) {
+    const activeDesktopRoute = routes.find((item) => item.name === TAB_ORDER[index]) ?? activeRoute;
+    return (
+      <NavigationContent>
+        {activeRoute?.name === 'add' ? <Redirect href="/transaction/new" /> : null}
+        <View style={[styles.scene, { backgroundColor: colors.background }]}>
+          {activeDesktopRoute ? descriptors[activeDesktopRoute.key]?.render() : null}
+        </View>
+      </NavigationContent>
+    );
+  }
+
   return (
     <NavigationContent>
       {activeRoute?.name === 'add' ? <Redirect href="/transaction/new" /> : null}
@@ -148,52 +301,26 @@ function SwipeableTabs() {
         {Platform.OS === 'android'
           ? <BlurTargetView ref={blurTarget} style={styles.scene}>{pager}</BlurTargetView>
           : pager}
-        <FloatingDock
-          state={state}
-          blurTarget={Platform.OS === 'android' ? blurTarget : undefined}
-          navigation={navigation}
-          navigateToTab={(key) => {
-            const route = state.routes.find(item => item.key === key);
-            const trigger = TAB_TRIGGERS.find(item => item.name === route?.name);
-            if (trigger) router.navigate(trigger.href);
-          }}
-        />
+        {USES_NATIVE_IOS_TAB_BAR ? (
+          <IOSNativeTabBarOverlay activeTabName={TAB_ORDER[index]} tintColor={colors.accent} />
+        ) : (
+          <FloatingDock
+            state={state}
+            blurTarget={Platform.OS === 'android' ? blurTarget : undefined}
+            navigation={navigation}
+            navigateToTab={(key) => {
+              const route = state.routes.find(item => item.key === key);
+              const trigger = TAB_TRIGGERS.find(item => item.name === route?.name);
+              if (trigger) router.navigate(trigger.href);
+            }}
+          />
+        )}
       </View>
     </NavigationContent>
   );
 }
 
 export default function TabsLayout() {
-  const { colors } = useTheme();
-  if (Platform.OS === 'ios' && parseInt(Platform.Version, 10) >= 26) {
-    return (
-      <NativeTabs tintColor={colors.accent} minimizeBehavior="never" labelStyle={{ fontFamily: 'DMSansSemibold', fontSize: 10 }}>
-        <NativeTabs.Trigger name="index" disableAutomaticContentInsets>
-          <NativeTabs.Trigger.Icon sf={{ default: 'house', selected: 'house.fill' }} />
-          <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="activity" disableAutomaticContentInsets>
-          <NativeTabs.Trigger.Icon sf={{ default: 'list.bullet.rectangle', selected: 'list.bullet.rectangle.fill' }} />
-          <NativeTabs.Trigger.Label>Activity</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        {/* SDK 58 emits tabPress for a disabled trigger without selecting it. */}
-        <NativeTabs.Trigger name="add" disabled accessibilityLabel="Add transaction"
-          listeners={{ tabPress: () => { haptics.medium(); router.push('/transaction/new'); } }}>
-          <NativeTabs.Trigger.Icon sf="plus.circle.fill" />
-          <NativeTabs.Trigger.Label>Add</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="insights" disableAutomaticContentInsets>
-          <NativeTabs.Trigger.Icon sf={{ default: 'chart.bar', selected: 'chart.bar.fill' }} />
-          <NativeTabs.Trigger.Label>Insights</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="more" disableAutomaticContentInsets>
-          <NativeTabs.Trigger.Icon sf={{ default: 'ellipsis.circle', selected: 'ellipsis.circle.fill' }} />
-          <NativeTabs.Trigger.Label>More</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-      </NativeTabs>
-    );
-  }
-
   return <SwipeableTabs />;
 }
 
@@ -201,4 +328,14 @@ const styles = StyleSheet.create({
   scene: { flex: 1 },
   viewport: { flex: 1, overflow: 'hidden' },
   track: { flex: 1, flexDirection: 'row' },
+  iosNativeTabBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    overflow: 'visible',
+  },
+  transparent: {
+    backgroundColor: 'transparent',
+  },
 });

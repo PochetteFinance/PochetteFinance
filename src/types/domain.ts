@@ -275,7 +275,6 @@ export interface NotificationSettings {
 
 export interface AppSettings {
   hasCompletedOnboarding: boolean;
-  isDemoMode: boolean;
   baseCurrency: string;
   appearanceMode: AppearanceMode;
   accentPreset: AccentPreset;

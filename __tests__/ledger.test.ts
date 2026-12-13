@@ -2,7 +2,6 @@
 jest.mock('expo-sqlite', () => ({}));
 
 import { resetDatabaseForTests } from '@/db/database';
-import { buildDemoDataset } from '@/db/demoSeed';
 import {
   DuplicateRecurringOccurrenceError,
   isExpenseClassification,
@@ -322,33 +321,21 @@ describe('Financial Ledger & Store Invariants', () => {
     ).rejects.toThrow(LedgerValidationError);
   });
 
-  test('demo dataset reconciles every account mathematically and exiting demo mode resets cleanly', async () => {
-    const demo = buildDemoDataset(new Date('2026-12-12T12:00:00.000Z'));
-    expect(demo.settings.isDemoMode).toBe(true);
-    expect(demo.accounts).toHaveLength(5);
-    expect(demo.vehicles).toHaveLength(1);
-    expect(demo.budgets).toHaveLength(4);
-    expect(demo.savingsGoals).toHaveLength(3);
-    expect(demo.recurringRules).toHaveLength(5);
-    expect(demo.transactions.length).toBeGreaterThanOrEqual(50);
+  test('wipeAllData resets ledger cleanly while keeping default categories', async () => {
+    await useFinanceStore.getState().addAccount({
+      name: 'Main Wallet',
+      type: 'cash',
+      currencyCode: 'USD',
+      openingBalanceMinor: 50_000,
+    });
+    expect(useFinanceStore.getState().accounts).toHaveLength(1);
 
-    for (const acc of demo.accounts) {
-      expect(acc.currentBalanceMinor).toBe(recalculateAccountBalance(acc, demo.transactions));
-    }
-    const demoUsdCash = demo.accounts.find((a) => a.id === 'acc_demo_usd_cash')!;
-    expect(demoUsdCash.currentBalanceMinor).toBeGreaterThanOrEqual(45_000);
-    expect(demoUsdCash.currentBalanceMinor).toBeLessThanOrEqual(65_000);
-
-    await useFinanceStore.getState().enableDemoMode();
-    expect(useFinanceStore.getState().settings.isDemoMode).toBe(true);
-    expect(useFinanceStore.getState().accounts).toHaveLength(5);
-
-    await useFinanceStore.getState().exitDemoModeAndReset();
-    const afterExit = useFinanceStore.getState();
-    expect(afterExit.settings.isDemoMode).toBe(false);
-    expect(afterExit.accounts).toHaveLength(0);
-    expect(afterExit.transactions).toHaveLength(0);
-    expect(afterExit.categories.length).toBeGreaterThan(15);
+    await useFinanceStore.getState().wipeAllData();
+    const afterWipe = useFinanceStore.getState();
+    expect(afterWipe.settings.hasCompletedOnboarding).toBe(false);
+    expect(afterWipe.accounts).toHaveLength(0);
+    expect(afterWipe.transactions).toHaveLength(0);
+    expect(afterWipe.categories.length).toBeGreaterThan(15);
   });
 
   test('sync engine reports unconfigured honestly and resolves conflicts deterministically', () => {

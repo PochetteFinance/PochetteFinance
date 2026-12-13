@@ -23,6 +23,8 @@ import {
   ShieldCheck,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme, getElevation } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { AssistantMessage } from '@/types/analytics';
 import {
@@ -43,6 +45,7 @@ import { haptics } from '@/utils/haptics';
 
 export default function AssistantScreen() {
   const { colors, reducedMotion, isDark } = useTheme();
+  const { isDesktop } = useResponsive();
   const router = useRouter();
 
   const accounts = useFinanceStore((s) => s.accounts);
@@ -131,38 +134,68 @@ export default function AssistantScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'bottom']}>
       {/* Header */}
-      <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-        <Pressable
-          onPress={() => router.back()}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-        >
-          <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
-        </Pressable>
-        <View style={styles.headerCenter}>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Pochette</Text>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-            {cloudActive && signedIn ? 'Cloud AI' : 'On device'}
-          </Text>
+      {isDesktop ? (
+        <ResponsiveHeader
+          title="Ask Pochette"
+          subtitle={cloudActive && signedIn ? 'Cloud AI' : 'On-device private assistant'}
+          hideBackOnDesktop
+          maxWidth={860}
+          right={(
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                setConsentSheetOpen(true);
+              }}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="AI Privacy Settings"
+              style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            >
+              <ShieldCheck size={18} color={cloudActive ? colors.accent : colors.textSecondary} />
+            </Pressable>
+          )}
+        />
+      ) : (
+        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
+          <Pressable
+            onPress={() => safeGoBack('/(tabs)')}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
+          </Pressable>
+          <View style={styles.headerCenter}>
+            <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Pochette</Text>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+              {cloudActive && signedIn ? 'Cloud AI' : 'On device'}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => {
+              haptics.selection();
+              setConsentSheetOpen(true);
+            }}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="AI Privacy Settings"
+            style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          >
+            <ShieldCheck size={18} color={cloudActive ? colors.accent : colors.textSecondary} />
+          </Pressable>
         </View>
-        <Pressable
-          onPress={() => {
-            haptics.selection();
-            setConsentSheetOpen(true);
-          }}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="AI Privacy Settings"
-          style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-        >
-          <ShieldCheck size={18} color={cloudActive ? colors.accent : colors.textSecondary} />
-        </Pressable>
-      </View>
+      )}
 
       <KeyboardAvoidingView
-        style={styles.flex}
+        style={[
+          styles.flex,
+          isDesktop && {
+            width: '100%',
+            maxWidth: 860,
+            alignSelf: 'center',
+          },
+        ]}
         behavior={Platform.OS === 'web' ? undefined : 'padding'}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 4 : 0}
       >
@@ -310,6 +343,12 @@ export default function AssistantScreen() {
               placeholderTextColor={colors.textTertiary}
               style={[styles.textInput, TYPOGRAPHY.body, { color: colors.textPrimary }]}
               onSubmitEditing={() => sendQuestion(input)}
+              onKeyPress={(e) => {
+                if (Platform.OS === 'web' && e.nativeEvent.key === 'Enter' && !(e as unknown as { shiftKey?: boolean }).shiftKey) {
+                  e.preventDefault();
+                  void sendQuestion(input);
+                }
+              }}
               returnKeyType="send"
             />
             <Pressable

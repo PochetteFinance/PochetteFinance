@@ -26,8 +26,10 @@ import Animated, {
 } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
 import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY, getElevation } from '@/theme';
+import { useResponsive } from '@/hooks/useResponsive';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
+import { CloudPullToRefresh } from './CloudPullToRefresh';
 
 /* -------------------------------------------------------------------------- */
 /*                               ScreenContainer                              */
@@ -45,8 +47,12 @@ export interface ScreenContainerProps {
   style?: StyleProp<ViewStyle>;
   refreshing?: boolean;
   onRefresh?: () => void;
+  /** Enables modern pull-to-refresh cloud sync when scroll is true and user has cloud sync enabled. Defaults to true. */
+  cloudRefresh?: boolean;
   keyboardAvoiding?: boolean;
   padded?: boolean;
+  /** Optional max width on desktop web viewports (defaults to responsive pageMaxWidth) */
+  maxWidth?: number;
 }
 
 export function ScreenContainer({
@@ -60,38 +66,60 @@ export function ScreenContainer({
   style,
   refreshing = false,
   onRefresh,
+  cloudRefresh = true,
   keyboardAvoiding = false,
   padded = true,
+  maxWidth,
 }: ScreenContainerProps) {
   const { colors } = useTheme();
+  const { isDesktop, pageMaxWidth } = useResponsive();
   const insets = useSafeAreaInsets();
-  const bottomPad = hasTabBar ? dockClearance(insets.bottom) : 32;
+  const bottomPad = isDesktop ? 48 : hasTabBar ? dockClearance(insets.bottom) : 32;
+  const desktopFrameStyle: ViewStyle | undefined = isDesktop
+    ? {
+        width: '100%',
+        maxWidth: maxWidth ?? pageMaxWidth,
+        alignSelf: 'center',
+        paddingHorizontal: padded ? SPACING.xl : 0,
+      }
+    : undefined;
 
   const inner = scroll ? (
-    <KeyboardAwareScrollView
-      style={styles.flex}
-      contentContainerStyle={[
-        padded && styles.screenPad,
-        { paddingBottom: bottomPad },
-        contentContainerStyle,
-      ]}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-      refreshControl={
-        onRefresh ? (
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={colors.accent}
-            colors={[colors.accent]}
-          />
-        ) : undefined
-      }
-    >
-      {children}
-    </KeyboardAwareScrollView>
+    <CloudPullToRefresh enabled={cloudRefresh && !onRefresh}>
+      {({ scrollProps }) => (
+        <KeyboardAwareScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            padded && styles.screenPad,
+            desktopFrameStyle,
+            { paddingBottom: bottomPad },
+            contentContainerStyle,
+          ]}
+          showsVerticalScrollIndicator={isDesktop}
+          keyboardShouldPersistTaps="handled"
+          {...scrollProps}
+          refreshControl={
+            onRefresh ? (
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor={colors.accent}
+                colors={[colors.accent]}
+                progressBackgroundColor={colors.surfaceElevated}
+              />
+            ) : (
+              scrollProps.refreshControl
+            )
+          }
+        >
+          {children}
+        </KeyboardAwareScrollView>
+      )}
+    </CloudPullToRefresh>
   ) : (
-    <View style={[styles.flex, padded && styles.screenPad, contentContainerStyle]}>{children}</View>
+    <View style={[styles.flex, padded && styles.screenPad, desktopFrameStyle, contentContainerStyle]}>
+      {children}
+    </View>
   );
 
   const content = (

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react-native';
 import type { AccountCardStyle, AccountType, AppearanceMode } from '@/types/domain';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
+import { useResponsive } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import { parseAmountToMinor } from '@/utils/money';
@@ -47,8 +48,8 @@ const APPEARANCE_OPTIONS: readonly { value: AppearanceMode; label: string }[] = 
 
 export default function OnboardingScreen() {
   const { colors, reducedMotion } = useTheme();
+  const { isDesktop } = useResponsive();
   const completeOnboarding = useFinanceStore((s) => s.completeOnboarding);
-  const enableDemoMode = useFinanceStore((s) => s.enableDemoMode);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
 
   const email = useFinanceStore(s => s.syncStatus.userEmail);
@@ -67,17 +68,6 @@ export default function OnboardingScreen() {
     setAppearanceMode(mode);
     // Live preview theme while onboarding
     updateSettings({ appearanceMode: mode }).catch(() => {});
-  };
-
-  const handleExploreDemo = async () => {
-    setSubmitting(true);
-    try {
-      haptics.success();
-      await enableDemoMode();
-      router.replace('/(tabs)');
-    } finally {
-      setSubmitting(false);
-    }
   };
 
   const handleFinish = async (skipAccount: boolean) => {
@@ -129,8 +119,15 @@ export default function OnboardingScreen() {
   };
 
   return (
-    <ScreenContainer keyboardAvoiding padded={false}>
-      <View style={styles.root}>
+    <ScreenContainer keyboardAvoiding padded={false} maxWidth={isDesktop ? 560 : undefined}>
+      <View
+        style={[
+          styles.root,
+          isDesktop && {
+            paddingVertical: SPACING.xl,
+          },
+        ]}
+      >
         {/* Top progress bar */}
         {step > 1 && <View style={styles.topBar}>
           <Pressable
@@ -378,24 +375,15 @@ export default function OnboardingScreen() {
         {/* Bottom action dock */}
         <View style={[styles.footer, { borderTopColor: colors.hairline }]}>
           {step === 1 ? (
-            <View style={{ gap: 10 }}>
-              <Button
-                title={showLogin ? 'Continue without signing in' : 'Get started'}
-                variant={showLogin ? 'secondary' : 'primary'}
-                disabled={submitting}
-                size="lg"
-                fullWidth
-                onPress={() => setStep(2)}
-                rightElement={<ArrowRight size={18} color={showLogin ? colors.textPrimary : colors.onAccent} strokeWidth={2.2} />}
-              />
-              <Button
-                title="Explore with sample data"
-                variant="ghost"
-                disabled={submitting}
-                fullWidth
-                onPress={handleExploreDemo}
-              />
-            </View>
+            <Button
+              title={showLogin ? 'Continue without signing in' : 'Get started'}
+              variant={showLogin ? 'secondary' : 'primary'}
+              disabled={submitting}
+              size="lg"
+              fullWidth
+              onPress={() => setStep(2)}
+              rightElement={<ArrowRight size={18} color={showLogin ? colors.textPrimary : colors.onAccent} strokeWidth={2.2} />}
+            />
           ) : null}
 
           {step === 2 ? (

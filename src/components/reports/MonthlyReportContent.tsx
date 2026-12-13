@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -30,6 +29,9 @@ import { Text, TextInput } from '@/components/Typography';
 import { ChartCard, ScrubLineChart, SpendingDonutChart } from '@/components/charts';
 import { IconBadge } from '@/components/ui/Primitives';
 import { getElevation, RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
+import { showAlert } from '@/utils/alert';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import {
   formatMonthYearLabel,
@@ -64,8 +66,10 @@ export function MonthlyReportContent({
   onBack,
 }: MonthlyReportContentProps) {
   const { colors, isDark, accentPreset } = useTheme();
+  const { isDesktop } = useResponsive();
+  const desktopContentStyle = useDesktopContentStyle();
   const router = useRouter();
-  const handleBack = onBack ?? (() => router.back());
+  const handleBack = onBack ?? (() => safeGoBack('/reports'));
 
   const monthlyReports = useFinanceStore((s) => s.monthlyReports);
   const activeTransactions = useFinanceStore((s) => s.transactions);
@@ -170,7 +174,7 @@ export function MonthlyReportContent({
     try {
       const res = await exportMonthlyReportCsv(report);
       if (!res.ok) {
-        Alert.alert('Export Failed', res.error ?? 'Could not export CSV.');
+        showAlert('Export Failed', res.error ?? 'Could not export CSV.');
       } else {
         haptics.success();
       }
@@ -186,7 +190,7 @@ export function MonthlyReportContent({
     try {
       const res = await exportMonthlyReportPrintable(report, { isDark, accentPreset });
       if (!res.ok) {
-        Alert.alert('Export Failed', res.error ?? 'Could not export printable report.');
+        showAlert('Export Failed', res.error ?? 'Could not export printable report.');
       } else {
         haptics.success();
       }
@@ -265,76 +269,139 @@ export function MonthlyReportContent({
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
       {/* Header */}
-      <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-        <Pressable
-          onPress={handleBack}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-          style={styles.backBtn}
-        >
-          <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-        </Pressable>
-        <View style={styles.navCenter}>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]} numberOfLines={1}>
-            {monthLabel}
-          </Text>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-            Full Financial Report
-          </Text>
-        </View>
-        <View style={styles.exportRow}>
+      {isDesktop ? (
+        <ResponsiveHeader
+          title={monthLabel}
+          subtitle="Full Financial Report"
+          onBack={handleBack}
+          right={(
+            <View style={styles.exportRow}>
+              <Pressable
+                onPress={handleExportCsv}
+                disabled={exporting !== null}
+                accessibilityRole="button"
+                accessibilityLabel="Export CSV"
+                style={({ pressed }) => [
+                  styles.exportChip,
+                  {
+                    backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                {exporting === 'csv' ? (
+                  <ActivityIndicator size="small" color={colors.accent} />
+                ) : (
+                  <>
+                    <Download size={13} color={colors.textPrimary} strokeWidth={2} />
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+                      CSV
+                    </Text>
+                  </>
+                )}
+              </Pressable>
+              <Pressable
+                onPress={handleExportPdf}
+                disabled={exporting !== null}
+                accessibilityRole="button"
+                accessibilityLabel="Export PDF or Printable Report"
+                style={({ pressed }) => [
+                  styles.exportChip,
+                  {
+                    backgroundColor: pressed ? colors.surfacePressed : colors.accentSoft,
+                    borderColor: colors.accent,
+                  },
+                ]}
+              >
+                {exporting === 'pdf' ? (
+                  <ActivityIndicator size="small" color={colors.accent} />
+                ) : (
+                  <>
+                    <FileText size={13} color={colors.accent} strokeWidth={2} />
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '700' }]}>
+                      PDF
+                    </Text>
+                  </>
+                )}
+              </Pressable>
+            </View>
+          )}
+        />
+      ) : (
+        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
           <Pressable
-            onPress={handleExportCsv}
-            disabled={exporting !== null}
+            onPress={handleBack}
             accessibilityRole="button"
-            accessibilityLabel="Export CSV"
-            style={({ pressed }) => [
-              styles.exportChip,
-              {
-                backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
-                borderColor: colors.border,
-              },
-            ]}
+            accessibilityLabel="Go back"
+            style={styles.backBtn}
           >
-            {exporting === 'csv' ? (
-              <ActivityIndicator size="small" color={colors.accent} />
-            ) : (
-              <>
-                <Download size={13} color={colors.textPrimary} strokeWidth={2} />
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
-                  CSV
-                </Text>
-              </>
-            )}
+            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
           </Pressable>
-          <Pressable
-            onPress={handleExportPdf}
-            disabled={exporting !== null}
-            accessibilityRole="button"
-            accessibilityLabel="Export PDF or Printable Report"
-            style={({ pressed }) => [
-              styles.exportChip,
-              {
-                backgroundColor: pressed ? colors.surfacePressed : colors.accentSoft,
-                borderColor: colors.accent,
-              },
-            ]}
-          >
-            {exporting === 'pdf' ? (
-              <ActivityIndicator size="small" color={colors.accent} />
-            ) : (
-              <>
-                <FileText size={13} color={colors.accent} strokeWidth={2} />
-                <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '700' }]}>
-                  PDF
-                </Text>
-              </>
-            )}
-          </Pressable>
+          <View style={styles.navCenter}>
+            <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]} numberOfLines={1}>
+              {monthLabel}
+            </Text>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+              Full Financial Report
+            </Text>
+          </View>
+          <View style={styles.exportRow}>
+            <Pressable
+              onPress={handleExportCsv}
+              disabled={exporting !== null}
+              accessibilityRole="button"
+              accessibilityLabel="Export CSV"
+              style={({ pressed }) => [
+                styles.exportChip,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              {exporting === 'csv' ? (
+                <ActivityIndicator size="small" color={colors.accent} />
+              ) : (
+                <>
+                  <Download size={13} color={colors.textPrimary} strokeWidth={2} />
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+                    CSV
+                  </Text>
+                </>
+              )}
+            </Pressable>
+            <Pressable
+              onPress={handleExportPdf}
+              disabled={exporting !== null}
+              accessibilityRole="button"
+              accessibilityLabel="Export PDF or Printable Report"
+              style={({ pressed }) => [
+                styles.exportChip,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.accentSoft,
+                  borderColor: colors.accent,
+                },
+              ]}
+            >
+              {exporting === 'pdf' ? (
+                <ActivityIndicator size="small" color={colors.accent} />
+              ) : (
+                <>
+                  <FileText size={13} color={colors.accent} strokeWidth={2} />
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '700' }]}>
+                    PDF
+                  </Text>
+                </>
+              )}
+            </Pressable>
+          </View>
         </View>
-      </View>
+      )}
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[styles.content, desktopContentStyle]}
+        showsVerticalScrollIndicator={isDesktop}
+      >
         {report.isEmpty ? (
           <View
             style={[

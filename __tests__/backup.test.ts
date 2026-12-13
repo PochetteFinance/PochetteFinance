@@ -12,9 +12,131 @@ import {
   serializeBackup,
   sha256Hex,
 } from '@/db/backup';
-import { createInMemoryRepository } from '@/db/database';
-import { buildDemoDataset } from '@/db/demoSeed';
+import {
+  buildDefaultCategories,
+  buildDefaultSettings,
+  createInMemoryRepository,
+  type DatabaseSnapshot,
+} from '@/db/database';
 import type { Account, Category, Transaction } from '@/types/domain';
+
+function buildTestSnapshot(): DatabaseSnapshot {
+  const nowIso = '2026-12-12T12:00:00.000Z';
+  const categories = buildDefaultCategories(nowIso);
+  const accounts: Account[] = [
+    {
+      id: 'acc_usd_cash',
+      name: 'USD Cash Wallet',
+      type: 'cash',
+      currencyCode: 'USD',
+      openingBalanceMinor: 50_000,
+      currentBalanceMinor: 42_500,
+      creditLimitMinor: null,
+      icon: 'banknote',
+      cardStyle: 'slate',
+      includeInNetWorth: true,
+      isArchived: false,
+      sortOrder: 0,
+      notes: '',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    },
+    {
+      id: 'acc_bank',
+      name: 'Bank Checking',
+      type: 'bank',
+      currencyCode: 'USD',
+      openingBalanceMinor: 250_000,
+      currentBalanceMinor: 250_000,
+      creditLimitMinor: null,
+      icon: 'landmark',
+      cardStyle: 'slate',
+      includeInNetWorth: true,
+      isArchived: false,
+      sortOrder: 1,
+      notes: '',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    },
+  ];
+
+  const transactions: Transaction[] = [
+    {
+      id: 'tx_groceries_1',
+      type: 'expense',
+      amountMinor: 7_500,
+      adjustmentSign: null,
+      currencyCode: 'USD',
+      baseCurrencyCode: 'USD',
+      exchangeRate: 1,
+      convertedBaseAmountMinor: 7_500,
+      accountId: 'acc_usd_cash',
+      toAccountId: null,
+      toAmountMinor: null,
+      toCurrencyCode: null,
+      categoryId: 'cat_groceries',
+      subcategoryId: null,
+      merchant: 'Spinneys Beirut',
+      notes: 'Weekly groceries',
+      tags: ['groceries'],
+      occurredAt: '2026-12-10T14:30:00.000Z',
+      recurringId: null,
+      recurringOccurrenceDate: null,
+      savingsGoalId: null,
+      vehicleId: null,
+      vehicleExpenseKind: null,
+      fuelLiters: null,
+      fuelPricePerLiterMinor: null,
+      odometerKm: null,
+      isFullTank: false,
+      isExcludedFromReports: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    },
+  ];
+
+  return {
+    settings: buildDefaultSettings({ hasCompletedOnboarding: true }),
+    accounts,
+    categories,
+    transactions,
+    budgets: [],
+    savingsGoals: [],
+    goalContributions: [],
+    vehicles: [
+      {
+        id: 'veh_1',
+        name: '2022 Honda Civic',
+        make: 'Honda',
+        model: 'Civic',
+        year: 2022,
+        currentOdometerKm: 42_000,
+        purchasePriceMinor: null,
+        currencyCode: 'USD',
+        mileageUnit: 'km',
+        nextServiceOdometerKm: 50_000,
+        nextServiceDate: null,
+        nextInsuranceDate: null,
+        isArchived: false,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        version: 1,
+        deletedAt: null,
+      },
+    ],
+    recurringRules: [],
+    recurringOccurrences: [],
+    exchangeRates: [],
+    syncOutbox: [],
+    monthlyReports: [],
+  };
+}
 
 describe('Backup, Encryption, Integrity Verification & CSV Export', () => {
   test('Wallet merges once, pairs transfers and preserves a one-sided debit outside spending', async () => {
@@ -59,17 +181,16 @@ describe('Backup, Encryption, Integrity Verification & CSV Export', () => {
   });
 
   test('unencrypted backup passes integrity check and detects single-character tampering', () => {
-    const demo = buildDemoDataset(new Date('2026-12-12T12:00:00.000Z'));
-    const raw = serializeBackup(demo);
+    const sample = buildTestSnapshot();
+    const raw = serializeBackup(sample);
 
     const preview = previewBackup(raw);
     expect(preview.valid).toBe(true);
     expect(preview.encrypted).toBe(false);
-    expect(preview.counts?.accounts).toBe(5);
-    expect(preview.counts?.transactions).toBe(demo.transactions.length);
+    expect(preview.counts?.accounts).toBe(2);
+    expect(preview.counts?.transactions).toBe(sample.transactions.length);
     expect(preview.dateRange?.earliest).toBeTruthy();
     expect(preview.dateRange?.latest).toBeTruthy();
-    expect(preview.warnings.length).toBeGreaterThan(0);
 
     // Tamper with one merchant name without updating checksum
     const tampered = raw.replace('Spinneys Beirut', 'Spinneys Hacked');
@@ -79,8 +200,8 @@ describe('Backup, Encryption, Integrity Verification & CSV Export', () => {
   });
 
   test('password-protected encrypted backup hides plaintext, rejects wrong password, detects tampering, and restores cleanly', async () => {
-    const demo = buildDemoDataset(new Date('2026-12-12T12:00:00.000Z'));
-    const envelope = createBackupPayload(demo, {
+    const sample = buildTestSnapshot();
+    const envelope = createBackupPayload(sample, {
       password: 'Mizan-Secret-Pass-2026!',
       iterations: 2_000,
     });
@@ -112,7 +233,7 @@ describe('Backup, Encryption, Integrity Verification & CSV Export', () => {
     // Correct password -> full valid preview & restore into fresh DB
     const validPreview = previewBackup(raw, 'Mizan-Secret-Pass-2026!');
     expect(validPreview.valid).toBe(true);
-    expect(validPreview.counts?.transactions).toBe(demo.transactions.length);
+    expect(validPreview.counts?.transactions).toBe(sample.transactions.length);
 
     const db = createInMemoryRepository();
     await db.init();
@@ -123,8 +244,8 @@ describe('Backup, Encryption, Integrity Verification & CSV Export', () => {
     });
     expect(restoreRes.ok).toBe(true);
     const loaded = await db.loadActiveSnapshot();
-    expect(loaded.accounts).toHaveLength(5);
-    expect(loaded.transactions).toHaveLength(demo.transactions.length);
+    expect(loaded.accounts).toHaveLength(2);
+    expect(loaded.transactions).toHaveLength(sample.transactions.length);
   });
 
   test('rejects corrupted JSON, foreign JSON, and unsupported future format versions', () => {
@@ -136,15 +257,15 @@ describe('Backup, Encryption, Integrity Verification & CSV Export', () => {
   });
 
   test('merge restore detects duplicates and preserves newest versions', async () => {
-    const demo = buildDemoDataset(new Date('2026-12-12T12:00:00.000Z'));
+    const sample = buildTestSnapshot();
     const db = createInMemoryRepository();
-    await db.replaceAllData(demo);
+    await db.replaceAllData(sample);
 
-    const raw = serializeBackup(demo);
+    const raw = serializeBackup(sample);
     const existing = await db.loadFullSnapshot();
     const preview = previewBackup(raw, undefined, existing);
     expect(preview.valid).toBe(true);
-    expect(preview.duplicateTransactionCount).toBe(demo.transactions.length);
+    expect(preview.duplicateTransactionCount).toBe(sample.transactions.length);
 
     const mergeRes = await restoreBackup(raw, { mode: 'merge', db });
     expect(mergeRes.ok).toBe(true);

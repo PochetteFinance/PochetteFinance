@@ -530,10 +530,6 @@ function validateBackupDataStructure(raw: unknown): {
       : [],
   };
 
-  if (data.settings.isDemoMode) {
-    warnings.push('This backup was created while Demo Mode was active.');
-  }
-
   return { data, errors, warnings };
 }
 
@@ -610,9 +606,6 @@ export function previewBackup(
   let dataSectionRaw: unknown = null;
 
   if (wallet) {
-    if (existingSnapshot?.settings.isDemoMode) {
-      return baseFail(['Exit Demo Mode before importing Wallet records into your personal ledger.']);
-    }
     try {
       const result = readWallet(parsed, existingSnapshot);
       dataSectionRaw = result.snapshot;

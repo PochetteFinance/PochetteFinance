@@ -7,7 +7,6 @@ import {
 } from 'react-native';
 import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
 import {
   ArrowLeft,
   ArrowRight,
@@ -18,6 +17,8 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import {
   Badge,
@@ -34,7 +35,8 @@ import { haptics } from '@/utils/haptics';
 
 export default function CurrenciesSettingsScreen() {
   const { colors } = useTheme();
-  const router = useRouter();
+  const { isDesktop } = useResponsive();
+  const desktopContentStyle = useDesktopContentStyle(860);
   const settings = useFinanceStore((s) => s.settings);
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
@@ -122,17 +124,36 @@ export default function CurrenciesSettingsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" style={styles.backBtn}>
-          <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-        </Pressable>
-        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Currencies & FX Rates</Text>
-        <Pressable onPress={() => openRateModal('USD', 'LBP')} accessibilityRole="button" style={styles.backBtn}>
-          <Plus size={22} color={colors.accent} strokeWidth={2.2} />
-        </Pressable>
-      </View>
+      {isDesktop ? (
+        <ResponsiveHeader
+          title="Currencies & FX Rates"
+          hideBackOnDesktop
+          maxWidth={860}
+          right={(
+            <Button
+              title="Add Rate"
+              size="sm"
+              onPress={() => openRateModal('USD', 'LBP')}
+              leftElement={<Plus size={16} color={colors.onAccent} strokeWidth={2.4} />}
+            />
+          )}
+        />
+      ) : (
+        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
+          <Pressable onPress={() => safeGoBack('/settings')} accessibilityRole="button" style={styles.backBtn}>
+            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
+          </Pressable>
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Currencies & FX Rates</Text>
+          <Pressable onPress={() => openRateModal('USD', 'LBP')} accessibilityRole="button" style={styles.backBtn}>
+            <Plus size={22} color={colors.accent} strokeWidth={2.2} />
+          </Pressable>
+        </View>
+      )}
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[styles.content, desktopContentStyle]}
+        showsVerticalScrollIndicator={isDesktop}
+      >
         {/* Base Reporting Currency */}
         <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
           Base Reporting Currency

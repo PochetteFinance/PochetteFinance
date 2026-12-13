@@ -1,8 +1,7 @@
 import { dockClearance } from '@/components/ui/dockGeometry';
 import { NativeTabSwipeWrapper } from '@/components/ui/NativeTabSwipeWrapper';
-import React, { useState } from 'react';
+import React from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,7 +18,6 @@ import {
   Coins,
   Download,
   FileBarChart2,
-  FlaskConical,
   PieChart,
   Repeat,
   Settings,
@@ -31,8 +29,10 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { useTheme, getElevation, SPACING, RADII, TYPOGRAPHY } from '@/theme';
+import { useResponsive } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { haptics } from '@/utils/haptics';
+import { CloudPullToRefresh } from '@/components/ui';
 
 interface HubRowItem {
   id: string;
@@ -45,16 +45,13 @@ interface HubRowItem {
 export default function MoreHubScreen() {
   const bottomInset = useSafeAreaInsets().bottom;
   const { colors, isDark } = useTheme();
+  const { isDesktop, pageMaxWidth } = useResponsive();
   const router = useRouter();
   const settings = useFinanceStore((s) => s.settings);
   const syncStatus = useFinanceStore((s) => s.syncStatus);
   const monthlyReports = useFinanceStore((s) => s.monthlyReports);
-  const exitDemoModeAndReset = useFinanceStore((s) => s.exitDemoModeAndReset);
 
   const unseenReportCount = monthlyReports.filter((r) => !r.isSeen && !r.isEmpty).length;
-
-  const [confirmExitDemo, setConfirmExitDemo] = useState(false);
-  const [exitingDemo, setExitingDemo] = useState(false);
 
   const financeItems: HubRowItem[] = [
     { id: 'accounts', label: 'Accounts', route: '/accounts', icon: Wallet },
@@ -92,17 +89,6 @@ export default function MoreHubScreen() {
   const navigate = (route: string) => {
     haptics.selection();
     router.push(route as never);
-  };
-
-  const handleExitDemo = async () => {
-    setExitingDemo(true);
-    try {
-      await exitDemoModeAndReset();
-      haptics.success();
-      setConfirmExitDemo(false);
-    } finally {
-      setExitingDemo(false);
-    }
   };
 
   const renderGroup = (title: string, items: HubRowItem[]) => (
@@ -154,105 +140,45 @@ export default function MoreHubScreen() {
   return (
     <NativeTabSwipeWrapper currentTab="more">
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: dockClearance(bottomInset) }]}
-        showsVerticalScrollIndicator={false}
-      >
+      <CloudPullToRefresh>
+        {({ scrollProps }) => (
+          <ScrollView
+            contentContainerStyle={[
+              styles.scrollContent,
+              isDesktop && {
+                width: '100%',
+                maxWidth: pageMaxWidth,
+                alignSelf: 'center',
+                paddingHorizontal: SPACING.xl,
+                paddingTop: SPACING.lg,
+              },
+              { paddingBottom: isDesktop ? 56 : dockClearance(bottomInset) },
+            ]}
+            showsVerticalScrollIndicator={isDesktop}
+            {...scrollProps}
+          >
         <View style={styles.header}>
           <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>More</Text>
         </View>
 
-        {settings.isDemoMode && (
-          <View
-            style={[
-              styles.demoBanner,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.warning,
-              },
-            ]}
-          >
-            <View style={styles.demoHeader}>
-              <View style={[styles.demoIconBox, { backgroundColor: colors.warningSoft }]}>
-                <FlaskConical size={18} color={colors.warning} strokeWidth={1.9} />
-              </View>
-              <View style={styles.demoCopy}>
-                <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                  Demo Mode Active
-                </Text>
-                <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 2 }]}>
-                  You are exploring sample accounts and transactions. Exit anytime to start with a clean ledger.
-                </Text>
-              </View>
+        {isDesktop ? (
+          <View style={styles.desktopGrid}>
+            <View style={styles.desktopCol}>{renderGroup('Money', financeItems)}</View>
+            <View style={styles.desktopCol}>
+              {renderGroup('Preferences', preferences)}
+              {renderGroup('Pochette', profile)}
             </View>
-            <Pressable
-              onPress={() => {
-                haptics.medium();
-                setConfirmExitDemo(true);
-              }}
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.demoExitBtn,
-                {
-                  backgroundColor: pressed ? colors.surfacePressed : colors.textPrimary,
-                },
-              ]}
-            >
-              <Text style={[TYPOGRAPHY.callout, { color: colors.textInverse, fontWeight: '600' }]}>
-                Exit Demo Mode & Start Fresh
-              </Text>
-            </Pressable>
           </View>
+        ) : (
+          <>
+            {renderGroup('Pochette', profile)}
+            {renderGroup('Money', financeItems)}
+            {renderGroup('Preferences', preferences)}
+          </>
         )}
-
-        {renderGroup('Pochette', profile)}
-        {renderGroup('Money', financeItems)}
-        {renderGroup('Preferences', preferences)}
       </ScrollView>
-
-      <Modal
-        visible={confirmExitDemo}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setConfirmExitDemo(false)}
-      >
-        <View style={[styles.modalScrim, { backgroundColor: colors.scrim }]}>
-          <View
-            style={[
-              styles.modalCard,
-              { backgroundColor: colors.surfaceElevated, borderColor: colors.border },
-            ]}
-          >
-            <Text style={[TYPOGRAPHY.title2, { color: colors.textPrimary }]}>
-              Exit Demo Mode?
-            </Text>
-            <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, marginTop: SPACING.xs }]}>
-              All sample accounts, demo transactions, budgets, goals, and vehicles will be cleared so you can begin with your real finances.
-            </Text>
-            <View style={styles.modalActions}>
-              <Pressable
-                onPress={() => setConfirmExitDemo(false)}
-                disabled={exitingDemo}
-                style={[
-                  styles.modalBtn,
-                  { backgroundColor: colors.surfaceSubtle, borderColor: colors.border, borderWidth: 1 },
-                ]}
-              >
-                <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                onPress={handleExitDemo}
-                disabled={exitingDemo}
-                style={[styles.modalBtn, { backgroundColor: colors.accent }]}
-              >
-                <Text style={[TYPOGRAPHY.callout, { color: colors.onAccent, fontWeight: '600' }]}>
-                  {exitingDemo ? 'Resetting...' : 'Start Fresh'}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+        )}
+      </CloudPullToRefresh>
     </SafeAreaView>
     </NativeTabSwipeWrapper>
   );
@@ -269,35 +195,6 @@ const styles = StyleSheet.create({
   header: {
     marginBottom: SPACING.lg,
     paddingHorizontal: SPACING.xxs,
-  },
-  demoBanner: {
-    borderRadius: RADII.lg,
-    borderWidth: 1,
-    padding: SPACING.md,
-    marginBottom: SPACING.lg,
-    gap: SPACING.md,
-  },
-  demoHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: SPACING.sm,
-  },
-  demoIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: RADII.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  demoCopy: {
-    flex: 1,
-  },
-  demoExitBtn: {
-    minHeight: 44,
-    borderRadius: RADII.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: SPACING.md,
   },
   section: {
     marginBottom: SPACING.lg,
@@ -318,26 +215,13 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     marginLeft: 49,
   },
-  modalScrim: {
-    flex: 1,
-    justifyContent: 'center',
-    padding: SPACING.lg,
-  },
-  modalCard: {
-    borderRadius: RADII.lg,
-    borderWidth: 1,
-    padding: SPACING.lg,
-  },
-  modalActions: {
+  desktopGrid: {
     flexDirection: 'row',
-    gap: SPACING.sm,
-    marginTop: SPACING.lg,
+    alignItems: 'flex-start',
+    gap: SPACING.lg,
   },
-  modalBtn: {
+  desktopCol: {
     flex: 1,
-    minHeight: 46,
-    borderRadius: RADII.md,
-    alignItems: 'center',
-    justifyContent: 'center',
+    minWidth: 0,
   },
 });
