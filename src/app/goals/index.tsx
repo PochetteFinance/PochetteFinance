@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
 import {
   Archive,
   ArrowDownLeft,
@@ -38,6 +39,7 @@ import {
   SegmentedControl,
 } from '@/components/ui';
 import { formatMoney, parseAmountToMinor, convertMinorAmount, resolveExchangeRate } from '@/utils/money';
+import { getGoalCurrentMinor, isGoalCompleted } from '@/utils/goals';
 import { formatFullDate } from '@/utils/date';
 import { FEATURED_CURRENCIES } from '@/utils/currencies';
 import { haptics } from '@/utils/haptics';
@@ -51,6 +53,7 @@ export default function SavingsGoalsScreen() {
   const savingsGoals = useFinanceStore((s) => s.savingsGoals);
   const goalContributions = useFinanceStore((s) => s.goalContributions);
   const accounts = useFinanceStore((s) => s.accounts);
+  const transactions = useFinanceStore((s) => s.transactions);
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
   const settings = useFinanceStore((s) => s.settings);
   const addSavingsGoal = useFinanceStore((s) => s.addSavingsGoal);
@@ -105,22 +108,25 @@ export default function SavingsGoalsScreen() {
     let sum = 0;
     for (const g of savingsGoals) {
       if (g.deletedAt || g.isArchived) continue;
+      const currentMinor = getGoalCurrentMinor(g, accounts, exchangeRates);
       if (g.currencyCode === settings.baseCurrency) {
-        sum += g.currentAmountMinor;
+        sum += currentMinor;
       } else {
         const rate = resolveExchangeRate(g.currencyCode, settings.baseCurrency, exchangeRates);
-        const conv = convertMinorAmount(g.currentAmountMinor, g.currencyCode, settings.baseCurrency, rate?.rate);
+        const conv = convertMinorAmount(currentMinor, g.currencyCode, settings.baseCurrency, rate?.rate);
         if (conv !== null) sum += conv;
       }
     }
     return sum;
-  }, [exchangeRates, savingsGoals, settings.baseCurrency]);
+  }, [accounts, exchangeRates, savingsGoals, settings.baseCurrency]);
 
   const computeGoalMetrics = (goal: SavingsGoal) => {
-    const remainingMinor = Math.max(0, goal.targetAmountMinor - goal.currentAmountMinor);
+    const currentMinor = getGoalCurrentMinor(goal, accounts, exchangeRates);
+    const completed = isGoalCompleted(goal, currentMinor);
+    const remainingMinor = Math.max(0, goal.targetAmountMinor - currentMinor);
     const pct =
       goal.targetAmountMinor > 0
-        ? Math.min(100, (goal.currentAmountMinor / goal.targetAmountMinor) * 100)
+        ? Math.min(100, (currentMinor / goal.targetAmountMinor) * 100)
         : 0;
 
     let requiredMonthlyMinor: number | null = null;
@@ -132,14 +138,27 @@ export default function SavingsGoalsScreen() {
       }
     }
 
-    // Estimated completion date based on last 90 days of positive contributions
+    // Estimated completion date based on last 90 days of inflows (or manual contributions)
     let estimatedDateLabel: string | null = null;
     if (remainingMinor > 0) {
       const ninetyDaysAgo = referenceNowMs - 90 * 24 * 60 * 60 * 1000;
-      const recentPositive = goalContributions.filter(
-        (c) => !c.deletedAt && c.goalId === goal.id && c.amountMinor > 0 && new Date(c.occurredAt).getTime() >= ninetyDaysAgo,
-      );
-      const totalRecent = recentPositive.reduce((acc, c) => acc + c.amountMinor, 0);
+      let totalRecent = 0;
+      if (goal.linkedAccountId) {
+        for (const tx of transactions) {
+          if (tx.deletedAt || new Date(tx.occurredAt).getTime() < ninetyDaysAgo) continue;
+          if (tx.type === 'income' && tx.accountId === goal.linkedAccountId) {
+            totalRecent += tx.amountMinor;
+          } else if (tx.type === 'transfer' && tx.toAccountId === goal.linkedAccountId) {
+            totalRecent += tx.toAmountMinor ?? tx.amountMinor;
+          }
+        }
+      }
+      if (totalRecent <= 0) {
+        const recentPositive = goalContributions.filter(
+          (c) => !c.deletedAt && c.goalId === goal.id && c.amountMinor > 0 && new Date(c.occurredAt).getTime() >= ninetyDaysAgo,
+        );
+        totalRecent = recentPositive.reduce((acc, c) => acc + c.amountMinor, 0);
+      }
       if (totalRecent > 0) {
         const monthlyPace = totalRecent / 3;
         const monthsNeeded = remainingMinor / monthlyPace;
@@ -150,7 +169,7 @@ export default function SavingsGoalsScreen() {
       }
     }
 
-    return { remainingMinor, pct, requiredMonthlyMinor, estimatedDateLabel };
+    return { currentMinor, completed, remainingMinor, pct, requiredMonthlyMinor, estimatedDateLabel };
   };
 
   const openCreateGoal = () => {
@@ -340,7 +359,7 @@ export default function SavingsGoalsScreen() {
           </Card>
         ) : (
           visibleGoals.map((goal) => {
-            const { remainingMinor, pct, requiredMonthlyMinor, estimatedDateLabel } =
+            const { currentMinor, completed, remainingMinor, pct, requiredMonthlyMinor, estimatedDateLabel } =
               computeGoalMetrics(goal);
             const linkedAccount = goal.linkedAccountId ? accountMap.get(goal.linkedAccountId) : null;
             return (
@@ -357,14 +376,14 @@ export default function SavingsGoalsScreen() {
                       <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]} numberOfLines={1}>
                         {goal.name}
                       </Text>
-                      {goal.isCompleted ? <Badge label="Completed" tone="income" /> : null}
+                      {completed ? <Badge label="Completed" tone="income" /> : null}
                     </View>
                     <View style={styles.metaLine}>
                       {linkedAccount ? (
                         <View style={styles.inlineMeta}>
                           <Landmark size={12} color={colors.textTertiary} />
                           <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                            {linkedAccount.name}
+                            {linkedAccount.name} · Live balance
                           </Text>
                         </View>
                       ) : null}
@@ -390,7 +409,7 @@ export default function SavingsGoalsScreen() {
 
                 <View style={styles.amountRow}>
                   <Text style={[TYPOGRAPHY.amountLg, { color: colors.textPrimary }]}>
-                    {formatMoney(goal.currentAmountMinor, goal.currencyCode, { masked: settings.hideBalances })}
+                    {formatMoney(currentMinor, goal.currencyCode, { masked: settings.hideBalances })}
                   </Text>
                   <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
                     of {formatMoney(goal.targetAmountMinor, goal.currencyCode, { masked: settings.hideBalances })} · {Math.round(pct)}%
@@ -403,7 +422,7 @@ export default function SavingsGoalsScreen() {
                       styles.progressFill,
                       {
                         width: `${Math.min(100, Math.max(0, pct))}%`,
-                        backgroundColor: goal.isCompleted ? colors.income : colors.accent,
+                        backgroundColor: completed ? colors.income : colors.accent,
                       },
                     ]}
                   />
@@ -423,30 +442,60 @@ export default function SavingsGoalsScreen() {
                     <Text style={[TYPOGRAPHY.amountSm, { color: colors.textPrimary, marginTop: 2 }]} numberOfLines={1}>
                       {requiredMonthlyMinor !== null
                         ? formatMoney(requiredMonthlyMinor, goal.currencyCode, { masked: settings.hideBalances })
-                        : estimatedDateLabel ?? (goal.isCompleted ? 'Reached' : 'Log contributions')}
+                        : estimatedDateLabel ?? (completed ? 'Reached' : linkedAccount ? 'Tracks account' : 'Log contributions')}
                     </Text>
                   </View>
                 </View>
 
                 {!goal.isArchived ? (
-                  <View style={styles.actionRow}>
-                    <Button
-                      title="Contribute"
-                      size="sm"
-                      leftElement={<ArrowUpRight size={15} color={colors.onAccent} />}
-                      onPress={() => openContributionSheet(goal, 'contribute')}
-                      style={styles.flexBtn}
-                    />
-                    <Button
-                      title="Withdraw"
-                      variant="secondary"
-                      size="sm"
-                      leftElement={<ArrowDownLeft size={15} color={colors.textPrimary} />}
-                      onPress={() => openContributionSheet(goal, 'withdraw')}
-                      disabled={goal.currentAmountMinor <= 0}
-                      style={styles.flexBtn}
-                    />
-                  </View>
+                  linkedAccount ? (
+                    <View style={styles.actionRow}>
+                      <Button
+                        title="Add Funds"
+                        size="sm"
+                        leftElement={<ArrowUpRight size={15} color={colors.onAccent} />}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/transaction/new',
+                            params: { accountId: linkedAccount.id, type: 'income' },
+                          })
+                        }
+                        style={styles.flexBtn}
+                      />
+                      <Button
+                        title="View Account"
+                        variant="secondary"
+                        size="sm"
+                        leftElement={<Landmark size={15} color={colors.textPrimary} />}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/accounts/[id]',
+                            params: { id: linkedAccount.id },
+                          })
+                        }
+                        style={styles.flexBtn}
+                      />
+                    </View>
+                  ) : (
+                    <View style={styles.actionRow}>
+                      <Button
+                        title="Contribute"
+                        size="sm"
+                        leftElement={<ArrowUpRight size={15} color={colors.onAccent} />}
+                        onPress={() => openContributionSheet(goal, 'contribute')}
+                        style={styles.flexBtn}
+                      />
+                      <Button
+                        title="Withdraw"
+                        variant="secondary"
+                        size="sm"
+                        leftElement={<ArrowDownLeft size={15} color={colors.textPrimary} />}
+                        onPress={() => openContributionSheet(goal, 'withdraw')}
+                        disabled={currentMinor <= 0}
+                        style={styles.flexBtn}
+                      />
+                    </View>
+                  )
                 ) : (
                   <Button
                     title="Restore Goal"
@@ -599,7 +648,10 @@ export default function SavingsGoalsScreen() {
                 return (
                   <Pressable
                     key={acc.id}
-                    onPress={() => setLinkedAccountId(acc.id)}
+                    onPress={() => {
+                      setLinkedAccountId(acc.id);
+                      if (!editingGoal) setCurrencyCode(acc.currencyCode);
+                    }}
                     style={[
                       styles.chip,
                       {
@@ -615,6 +667,17 @@ export default function SavingsGoalsScreen() {
                 );
               })}
             </ScrollView>
+            {linkedAccountId && accountMap.get(linkedAccountId) ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 6 }]}>
+                Progress tracks {accountMap.get(linkedAccountId)!.name}&apos;s live balance (currently{' '}
+                {formatMoney(
+                  accountMap.get(linkedAccountId)!.currentBalanceMinor,
+                  accountMap.get(linkedAccountId)!.currencyCode,
+                  { masked: settings.hideBalances },
+                )}
+                ).
+              </Text>
+            ) : null}
           </View>
 
           <View>

@@ -236,6 +236,23 @@ export interface ComputeCategoryBreakdownParams {
   kind?: 'expense' | 'income';
 }
 
+function resolveRootCategoryId(
+  categoryId: string | null | undefined,
+  catMap: ReadonlyMap<string, Category>,
+  fallback: string,
+): string {
+  if (!categoryId) return fallback;
+  let current = catMap.get(categoryId);
+  const visited = new Set<string>();
+  while (current?.parentId && !visited.has(current.id)) {
+    visited.add(current.id);
+    const parent = catMap.get(current.parentId);
+    if (!parent) break;
+    current = parent;
+  }
+  return current?.id ?? categoryId;
+}
+
 export function computeCategoryBreakdown(
   params: ComputeCategoryBreakdownParams,
 ): CategoryBreakdownItem[] {
@@ -265,7 +282,8 @@ export function computeCategoryBreakdown(
     const baseAmt = getTransactionBaseAmountMinor(tx, baseCurrency);
     if (baseAmt === null) continue;
 
-    const catKey = tx.categoryId ?? 'uncategorized';
+    // Roll up child subcategories into their top-level parent category for charts/breakdowns
+    const catKey = resolveRootCategoryId(tx.categoryId, catMap, 'uncategorized');
     const ts = new Date(tx.occurredAt).getTime();
 
     if (ts >= startMs && ts <= endMs) {

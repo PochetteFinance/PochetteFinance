@@ -32,6 +32,7 @@ import { useFinanceStore } from '@/store/useFinanceStore';
 import type { RecurringRule } from '@/types/domain';
 import { computeAnalyticsBundle, computeNetWorthHistory } from '@/services/analytics/engine';
 import { formatMoney, formatPercentage } from '@/utils/money';
+import { getGoalCurrentMinor } from '@/utils/goals';
 import { formatShortDate, getPeriodRange } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { AssistantMark } from '@/components/AssistantMark';
@@ -812,9 +813,10 @@ export default function HomeDashboardScreen() {
           />
           <Card onPress={() => router.push('/goals')} style={{ gap: 14 }}>
             {activeGoals.map((goal) => {
+              const currentMinor = getGoalCurrentMinor(goal, accounts, exchangeRates);
               const pct =
                 goal.targetAmountMinor > 0
-                  ? Math.min(100, Math.round((goal.currentAmountMinor / goal.targetAmountMinor) * 100))
+                  ? Math.min(100, Math.round((currentMinor / goal.targetAmountMinor) * 100))
                   : 0;
               return (
                 <View key={goal.id} style={{ gap: 6 }}>
@@ -846,7 +848,7 @@ export default function HomeDashboardScreen() {
                     minFillPct={pct > 0 ? 3 : 0}
                   />
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                    {formatMoney(goal.currentAmountMinor, goal.currencyCode, { masked })} of{' '}
+                    {formatMoney(currentMinor, goal.currencyCode, { masked })} of{' '}
                     {formatMoney(goal.targetAmountMinor, goal.currencyCode, { masked })}
                   </Text>
                 </View>

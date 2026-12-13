@@ -11,6 +11,7 @@ import {
 } from '@/db/ledger';
 import { isSupabaseConfigured } from '@/services/sync/supabaseClient';
 import { resolveSyncConflict } from '@/services/sync/syncEngine';
+import { getGoalCurrentMinor, isGoalCompleted } from '@/utils/goals';
 import { useFinanceStore } from '@/store/useFinanceStore';
 
 // Mock expo-crypto so generateId works cleanly in pure Node Jest without native bindings
@@ -474,5 +475,49 @@ describe('Financial Ledger & Store Invariants', () => {
     expect(state.transactions.find((t) => t.id === tx.id)?.categoryId).toBeNull();
     expect(state.budgets.some((b) => b.id === budget.id)).toBe(false);
     expect(state.recurringRules.find((r) => r.id === rule.id)?.categoryId).toBeNull();
+  });
+
+  test('account-linked savings goals start from and track the linked account balance', async () => {
+    const savingsAcc = await useFinanceStore.getState().addAccount({
+      name: 'Savings Vault',
+      type: 'savings',
+      currencyCode: 'USD',
+      openingBalanceMinor: 200_000, // $2,000 already inside
+    });
+
+    const goal = await useFinanceStore.getState().addSavingsGoal({
+      name: 'Reach $5k',
+      targetAmountMinor: 500_000, // $5,000 target
+      currencyCode: 'USD',
+      linkedAccountId: savingsAcc.id,
+    });
+
+    // Starts from the account's existing $2,000 balance, not $0
+    expect(goal.currentAmountMinor).toBe(200_000);
+    expect(
+      getGoalCurrentMinor(
+        goal,
+        useFinanceStore.getState().accounts,
+        useFinanceStore.getState().exchangeRates,
+      ),
+    ).toBe(200_000);
+    expect(isGoalCompleted(goal, 200_000)).toBe(false);
+
+    // Adding $3,000 income to the linked account updates live goal progress to $5,000 (completed)
+    await useFinanceStore.getState().addTransaction({
+      type: 'income',
+      amountMinor: 300_000,
+      currencyCode: 'USD',
+      accountId: savingsAcc.id,
+      merchant: 'Bonus',
+    });
+
+    const liveMinor = getGoalCurrentMinor(
+      goal,
+      useFinanceStore.getState().accounts,
+      useFinanceStore.getState().exchangeRates,
+    );
+    expect(liveMinor).toBe(500_000);
+    expect(isGoalCompleted(goal, liveMinor)).toBe(true);
   });
 });

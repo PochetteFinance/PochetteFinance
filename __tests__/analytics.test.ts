@@ -562,3 +562,47 @@ test('weekday means include zero days and rolling averages cross month boundarie
   expect(result.weekdays.slice(1).every(day => !day.total)).toBe(true);
   expect(result.rolling.map(p => p.valueMinor)).toEqual([200, 200, 200, 200, 200, 200, 100, 0]);
 });
+
+test('computeCategoryBreakdown rolls up child subcategory spend into the parent category only', () => {
+  const parentCat: Category = {
+    id: 'cat_dining',
+    name: 'Dining',
+    kind: 'expense',
+    icon: 'utensils',
+    color: '#D97757',
+    parentId: null,
+    sortOrder: 1,
+    isSystem: false,
+    isArchived: false,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    version: 1,
+    deletedAt: null,
+  };
+  const childCat: Category = {
+    ...parentCat,
+    id: 'cat_coffee',
+    name: 'Coffee',
+    parentId: 'cat_dining',
+    sortOrder: 2,
+  };
+
+  const txs: Transaction[] = [
+    makeTx({ id: 'tx_parent', categoryId: 'cat_dining', amountMinor: 4_000, convertedBaseAmountMinor: 4_000 }),
+    makeTx({ id: 'tx_child', categoryId: 'cat_coffee', amountMinor: 1_500, convertedBaseAmountMinor: 1_500 }),
+  ];
+
+  const breakdown = computeCategoryBreakdown({
+    transactions: txs,
+    categories: [parentCat, childCat],
+    baseCurrency: 'USD',
+    range: JUNE_RANGE,
+  });
+
+  expect(breakdown).toHaveLength(1);
+  expect(breakdown[0].categoryId).toBe('cat_dining');
+  expect(breakdown[0].categoryName).toBe('Dining');
+  expect(breakdown[0].amountMinor).toBe(5_500);
+  expect(breakdown[0].transactionCount).toBe(2);
+  expect(breakdown[0].transactionIds).toEqual(['tx_parent', 'tx_child']);
+});

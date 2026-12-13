@@ -58,6 +58,7 @@ import {
   toMonthYear,
 } from '@/services/reports/monthlyReportEngine';
 import { advanceRecurrenceDate, toDateKey } from '@/utils/date';
+import { resolveLinkedAccountBalanceMinor } from '@/utils/goals';
 import { generateId } from '@/utils/id';
 
 const UNDO_TOAST_DURATION_MS = 6_000;
@@ -1326,9 +1327,20 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
   // ==========================================================================
 
   addSavingsGoal: async (input: CreateSavingsGoalInput) => {
+    const state = get();
     const targetAmountMinor = assertSafeMinorInteger(input.targetAmountMinor, 'targetAmountMinor');
+    const currencyCode = input.currencyCode.toUpperCase();
+    const linkedInitialMinor =
+      input.currentAmountMinor === undefined
+        ? resolveLinkedAccountBalanceMinor(
+            input.linkedAccountId,
+            currencyCode,
+            state.accounts,
+            state.exchangeRates,
+          )
+        : null;
     const currentAmountMinor = assertSafeMinorInteger(
-      input.currentAmountMinor ?? 0,
+      input.currentAmountMinor ?? linkedInitialMinor ?? 0,
       'currentAmountMinor',
     );
     if (targetAmountMinor < 0 || currentAmountMinor < 0) {
@@ -1336,14 +1348,13 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     }
 
     const nowIso = new Date().toISOString();
-    const state = get();
 
     const goal: SavingsGoal = {
       id: generateId(),
       name: input.name.trim(),
       targetAmountMinor,
       currentAmountMinor,
-      currencyCode: input.currencyCode.toUpperCase(),
+      currencyCode,
       targetDate: input.targetDate ?? null,
       linkedAccountId: input.linkedAccountId ?? null,
       icon: input.icon ?? 'target',
@@ -1379,12 +1390,29 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     if (!existing) throw new LedgerValidationError(`Savings goal not found: ${id}`);
 
     const nextTarget = patch.targetAmountMinor ?? existing.targetAmountMinor;
-    const nextCurrent = patch.currentAmountMinor ?? existing.currentAmountMinor;
+    const nextCurrency = (patch.currencyCode ?? existing.currencyCode).toUpperCase();
+    const nextLinkedAccountId =
+      patch.linkedAccountId !== undefined ? patch.linkedAccountId : existing.linkedAccountId;
+    const linkedBalanceMinor =
+      patch.currentAmountMinor === undefined &&
+      patch.linkedAccountId !== undefined &&
+      patch.linkedAccountId !== existing.linkedAccountId
+        ? resolveLinkedAccountBalanceMinor(
+            nextLinkedAccountId,
+            nextCurrency,
+            state.accounts,
+            state.exchangeRates,
+          )
+        : null;
+    const nextCurrent =
+      patch.currentAmountMinor ?? linkedBalanceMinor ?? existing.currentAmountMinor;
 
     const updated: SavingsGoal = {
       ...existing,
       ...patch,
       id: existing.id,
+      currencyCode: nextCurrency,
+      currentAmountMinor: nextCurrent,
       isCompleted: patch.isCompleted ?? (nextCurrent >= nextTarget && nextTarget > 0),
       updatedAt: new Date().toISOString(),
       version: existing.version + 1,

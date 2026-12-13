@@ -184,12 +184,29 @@ export function buildMonthlyReport(params: BuildMonthlyReportParams): MonthlyRep
   const categoryMap = new Map<string, Category>();
   for (const c of categories) categoryMap.set(c.id, c);
 
-  // Active monthly budgets by categoryId (matching baseCurrency or falling back to budget amount)
+  const resolveRootCategoryId = (
+    categoryId: string | null | undefined,
+    fallback: string,
+  ): string => {
+    if (!categoryId) return fallback;
+    let current = categoryMap.get(categoryId);
+    const visited = new Set<string>();
+    while (current?.parentId && !visited.has(current.id)) {
+      visited.add(current.id);
+      const parent = categoryMap.get(current.parentId);
+      if (!parent) break;
+      current = parent;
+    }
+    return current?.id ?? categoryId;
+  };
+
+  // Active monthly budgets by top-level categoryId (matching baseCurrency or falling back to budget amount)
   const monthlyBudgetByCategory = new Map<string, number>();
   for (const b of budgets) {
     if (b.deletedAt != null || !b.isActive || b.period !== 'monthly' || !b.categoryId) continue;
-    const prev = monthlyBudgetByCategory.get(b.categoryId) ?? 0;
-    monthlyBudgetByCategory.set(b.categoryId, prev + b.amountMinor);
+    const rootBudgetCatId = resolveRootCategoryId(b.categoryId, b.categoryId);
+    const prev = monthlyBudgetByCategory.get(rootBudgetCatId) ?? 0;
+    monthlyBudgetByCategory.set(rootBudgetCatId, prev + b.amountMinor);
   }
 
   // Filter all active non-deleted transactions in this month
@@ -211,7 +228,10 @@ export function buildMonthlyReport(params: BuildMonthlyReportParams): MonthlyRep
     if (txMonth === monthYear) {
       monthTxs.push(tx);
     } else if (!tx.isExcludedFromReports) {
-      const catId = tx.categoryId ?? (tx.type === 'income' ? 'uncategorized_income' : 'uncategorized');
+      const catId = resolveRootCategoryId(
+        tx.categoryId,
+        tx.type === 'income' ? 'uncategorized_income' : 'uncategorized',
+      );
       const amt = getEffectiveAmountMinor(tx, baseCurrency);
       if (txMonth === prevMonthYear) {
         if (tx.type === 'expense') {
@@ -307,7 +327,7 @@ export function buildMonthlyReport(params: BuildMonthlyReportParams): MonthlyRep
     if (tx.type === 'income') {
       totalIncomeMinor += amt;
       dayBucket.incomeMinor += amt;
-      const catId = tx.categoryId ?? 'uncategorized_income';
+      const catId = resolveRootCategoryId(tx.categoryId, 'uncategorized_income');
       const entry = incomeCatAcc.get(catId) ?? { amountMinor: 0, count: 0 };
       entry.amountMinor += amt;
       entry.count += 1;
@@ -322,7 +342,7 @@ export function buildMonthlyReport(params: BuildMonthlyReportParams): MonthlyRep
         discretionaryMinor += amt;
       }
 
-      const catId = tx.categoryId ?? 'uncategorized';
+      const catId = resolveRootCategoryId(tx.categoryId, 'uncategorized');
       const entry = expenseCatAcc.get(catId) ?? { amountMinor: 0, count: 0 };
       entry.amountMinor += amt;
       entry.count += 1;
