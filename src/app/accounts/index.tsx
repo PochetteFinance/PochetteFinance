@@ -456,6 +456,51 @@ export default function AccountsIndexScreen() {
             fullWidth
           />
 
+          {/* Card Style Picker */}
+          <View style={{ gap: 8 }}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Card color</Text>
+            <View style={styles.chipWrap}>
+              {CARD_STYLES.map((c) => {
+                const active = cardStyle === c.style;
+                const swatch = WALLET_CARD_PALETTES[c.style].bg[0];
+                return (
+                  <Pressable
+                    key={c.style}
+                    accessibilityRole="button"
+                    accessibilityLabel={c.label}
+                    accessibilityState={{ selected: active }}
+                    onPress={() => {
+                      haptics.selection();
+                      setCardStyle(c.style);
+                    }}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
+                        borderColor: active ? colors.accent : colors.border,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.colorDot,
+                        { backgroundColor: swatch, borderColor: colors.borderStrong },
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        TYPOGRAPHY.caption,
+                        { color: active ? colors.accent : colors.textPrimary },
+                      ]}
+                    >
+                      {c.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
           <InputField
             label="Account Name"
             placeholder="e.g. Cash Wallet, Visa Signature"
@@ -562,48 +607,6 @@ export default function AccountsIndexScreen() {
               onChangeText={setCreditLimit}
             />
           ) : null}
-
-          {/* Card Style Picker */}
-          <View style={{ gap: 8 }}>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Card Finish</Text>
-            <View style={styles.chipWrap}>
-              {CARD_STYLES.map((c) => {
-                const active = cardStyle === c.style;
-                const swatch = WALLET_CARD_PALETTES[c.style].bg[0];
-                return (
-                  <Pressable
-                    key={c.style}
-                    onPress={() => {
-                      haptics.selection();
-                      setCardStyle(c.style);
-                    }}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: active ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.colorDot,
-                        { backgroundColor: swatch, borderColor: colors.borderStrong },
-                      ]}
-                    />
-                    <Text
-                      style={[
-                        TYPOGRAPHY.caption,
-                        { color: active ? colors.accent : colors.textPrimary },
-                      ]}
-                    >
-                      {c.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
 
           <View style={styles.switchRow}>
             <View style={{ flex: 1 }}>
