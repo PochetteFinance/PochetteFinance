@@ -1,9 +1,67 @@
-import React from 'react';
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import React, { useEffect } from 'react';
+import { Pressable, StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { usePathname } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+
+export const DESKTOP_PAGE_PADDING_X = SPACING.xl;
+export const DESKTOP_PAGE_PADDING_TOP = SPACING.lg;
+
+/**
+ * Consistent page title with a subtle fade-and-glide entrance whenever the route changes.
+ * Respects reducedMotion and keeps exact line-height metrics across desktop and mobile.
+ */
+export function AnimatedPageTitle({
+  children,
+  style,
+  numberOfLines = 1,
+}: {
+  children: React.ReactNode;
+  style?: StyleProp<TextStyle>;
+  numberOfLines?: number;
+}) {
+  const { colors, reducedMotion } = useTheme();
+  const pathname = usePathname();
+  const opacity = useSharedValue(reducedMotion ? 1 : 0);
+  const translateY = useSharedValue(reducedMotion ? 0 : 6);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      opacity.set(1);
+      translateY.set(0);
+      return;
+    }
+    opacity.set(0);
+    translateY.set(6);
+    opacity.set(withTiming(1, { duration: 190, easing: Easing.out(Easing.cubic) }));
+    translateY.set(withTiming(0, { duration: 220, easing: Easing.out(Easing.cubic) }));
+  }, [pathname, children, reducedMotion, opacity, translateY]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: translateY.value }],
+  }));
+
+  return (
+    <Animated.View style={animStyle}>
+      <Text
+        accessibilityRole="header"
+        style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }, style]}
+        numberOfLines={numberOfLines}
+      >
+        {children}
+      </Text>
+    </Animated.View>
+  );
+}
 
 export interface ResponsiveHeaderProps {
   title: string;
@@ -53,8 +111,9 @@ export function ResponsiveHeader({
           styles.inner,
           isDesktop && {
             maxWidth: maxWidth ?? pageMaxWidth,
-            paddingHorizontal: SPACING.xl,
-            paddingVertical: SPACING.md,
+            paddingHorizontal: DESKTOP_PAGE_PADDING_X,
+            paddingTop: DESKTOP_PAGE_PADDING_TOP,
+            paddingBottom: SPACING.md,
           },
         ]}
       >
@@ -81,15 +140,21 @@ export function ResponsiveHeader({
             </Pressable>
           ) : null}
           <View style={styles.titleWrap}>
-            <Text
-              style={[
-                isDesktop ? TYPOGRAPHY.title1 : TYPOGRAPHY.headline,
-                { color: colors.textPrimary },
-              ]}
-              numberOfLines={1}
-            >
-              {title}
-            </Text>
+            {isDesktop ? (
+              <AnimatedPageTitle
+                style={hideBackOnDesktop ? TYPOGRAPHY.pageTitle : TYPOGRAPHY.title1}
+                numberOfLines={1}
+              >
+                {title}
+              </AnimatedPageTitle>
+            ) : (
+              <Text
+                style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}
+                numberOfLines={1}
+              >
+                {title}
+              </Text>
+            )}
             {subtitle ? (
               <Text
                 style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -6,6 +6,15 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  interpolateColor,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
 import { router } from 'expo-router';
 import {
@@ -18,7 +27,9 @@ import {
 } from 'lucide-react-native';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
+import { AnimatedPageTitle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import type { RecurringRule } from '@/types/domain';
 import { computeAnalyticsBundle, computeNetWorthHistory } from '@/services/analytics/engine';
 import { formatMoney, formatPercentage } from '@/utils/money';
 import { formatShortDate, getPeriodRange } from '@/utils/date';
@@ -53,6 +64,210 @@ const BALANCE_MODE_OPTIONS: readonly { value: BalanceMode; label: string }[] = [
   { value: 'net_worth', label: 'Net Worth' },
 ];
 
+const RECURRING_ROW_HEIGHT = 64;
+const RECURRING_CARD_HEIGHT = RECURRING_ROW_HEIGHT * 3 + StyleSheet.hairlineWidth * 2;
+
+interface UpcomingRecurringRowProps {
+  rule: RecurringRule;
+  masked: boolean;
+  showDivider: boolean;
+  animateEnter: boolean;
+  onCommitConfirm: (rule: RecurringRule) => void;
+}
+
+const UpcomingRecurringRow = React.memo(function UpcomingRecurringRow({
+  rule,
+  masked,
+  showDivider,
+  animateEnter,
+  onCommitConfirm,
+}: UpcomingRecurringRowProps) {
+  const { colors, isDark, reducedMotion } = useTheme();
+  const [confirmed, setConfirmed] = useState(false);
+  const [exiting, setExiting] = useState(false);
+  const committedRef = useRef(false);
+  const pendingCommitRef = useRef(false);
+  const ruleRef = useRef(rule);
+  const onCommitRef = useRef(onCommitConfirm);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const fullRowHeight = RECURRING_ROW_HEIGHT + (showDivider ? StyleSheet.hairlineWidth : 0);
+  const confirmedFill = isDark ? '#1F7A5C' : '#127A58';
+
+  useEffect(() => {
+    ruleRef.current = rule;
+  }, [rule]);
+
+  useEffect(() => {
+    onCommitRef.current = onCommitConfirm;
+  }, [onCommitConfirm]);
+
+  const confirmProgress = useSharedValue(0);
+  const pillScale = useSharedValue(1);
+  const checkScale = useSharedValue(1);
+  const rowOpacity = useSharedValue(animateEnter && !reducedMotion ? 0 : 1);
+  const rowTranslateX = useSharedValue(0);
+  const rowMaxHeight = useSharedValue(fullRowHeight);
+
+  useEffect(() => {
+    if (animateEnter && !reducedMotion) {
+      rowOpacity.set(withTiming(1, { duration: 180, easing: Easing.out(Easing.cubic) }));
+    }
+  }, [animateEnter, reducedMotion, rowOpacity]);
+
+  useEffect(() => {
+    return () => {
+      for (const timer of timersRef.current) {
+        clearTimeout(timer);
+      }
+      timersRef.current = [];
+      if (pendingCommitRef.current && !committedRef.current) {
+        committedRef.current = true;
+        pendingCommitRef.current = false;
+        onCommitRef.current(ruleRef.current);
+      }
+    };
+  }, []);
+
+  const handlePress = () => {
+    if (confirmed || pendingCommitRef.current) return;
+    pendingCommitRef.current = true;
+    haptics.success();
+    setConfirmed(true);
+
+    if (reducedMotion) {
+      confirmProgress.set(1);
+    } else {
+      confirmProgress.set(withTiming(1, { duration: 150, easing: Easing.out(Easing.cubic) }));
+      pillScale.set(
+        withSequence(
+          withTiming(0.96, { duration: 45, easing: Easing.out(Easing.quad) }),
+          withTiming(1.015, { duration: 100, easing: Easing.out(Easing.cubic) }),
+          withTiming(1, { duration: 90, easing: Easing.out(Easing.cubic) }),
+        ),
+      );
+      checkScale.set(
+        withSequence(
+          withTiming(0.68, { duration: 40 }),
+          withTiming(1, { duration: 140, easing: Easing.out(Easing.back(1.5)) }),
+        ),
+      );
+    }
+
+    const exitDelay = reducedMotion ? 200 : 280;
+    const exitDuration = reducedMotion ? 100 : 200;
+
+    const startExitTimer = setTimeout(() => {
+      rowMaxHeight.set(fullRowHeight);
+      setExiting(true);
+      rowOpacity.set(
+        withTiming(0, { duration: exitDuration - 20, easing: Easing.out(Easing.cubic) }),
+      );
+      if (!reducedMotion) {
+        rowTranslateX.set(
+          withTiming(10, { duration: exitDuration - 20, easing: Easing.out(Easing.cubic) }),
+        );
+      }
+      rowMaxHeight.set(
+        withTiming(0, { duration: exitDuration, easing: Easing.inOut(Easing.cubic) }),
+      );
+    }, exitDelay);
+
+    const finishTimer = setTimeout(() => {
+      if (!committedRef.current) {
+        committedRef.current = true;
+        pendingCommitRef.current = false;
+        onCommitRef.current(ruleRef.current);
+      }
+    }, exitDelay + exitDuration + 10);
+
+    timersRef.current = [startExitTimer, finishTimer];
+  };
+
+  const pillAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pillScale.value }],
+    backgroundColor: interpolateColor(
+      confirmProgress.value,
+      [0, 1],
+      [colors.accentSoft, confirmedFill],
+    ),
+    borderColor: interpolateColor(
+      confirmProgress.value,
+      [0, 1],
+      [colors.accent, confirmedFill],
+    ),
+  }));
+
+  const checkAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: checkScale.value }],
+  }));
+
+  const rowAnimStyle = useAnimatedStyle(() => ({
+    opacity: rowOpacity.value,
+    transform: [{ translateX: rowTranslateX.value }],
+    ...(exiting ? { maxHeight: rowMaxHeight.value, overflow: 'hidden' as const } : {}),
+  }));
+
+  return (
+    <Animated.View style={rowAnimStyle}>
+      <View style={styles.recurringRow}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text
+            style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}
+            numberOfLines={1}
+          >
+            {rule.title}
+          </Text>
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}>
+            Due {formatShortDate(rule.nextDueDate)} ·{' '}
+            {formatMoney(rule.amountMinor, rule.currencyCode, { masked })}
+          </Text>
+        </View>
+
+        <Animated.View style={[styles.confirmPill, pillAnimStyle]}>
+          <Pressable
+            onPress={handlePress}
+            onPressIn={() => {
+              if (!reducedMotion && !confirmed) {
+                pillScale.set(withTiming(0.96, { duration: 60 }));
+              }
+            }}
+            onPressOut={() => {
+              if (!reducedMotion && !confirmed) {
+                pillScale.set(withSpring(1, { damping: 20, stiffness: 300 }));
+              }
+            }}
+            disabled={confirmed}
+            accessibilityRole="button"
+            accessibilityLabel={confirmed ? `${rule.title} confirmed` : `Confirm ${rule.title}`}
+            style={styles.confirmPillInner}
+          >
+            <Animated.View style={checkAnimStyle}>
+              <Check
+                size={13}
+                color={confirmed ? '#FFFFFF' : colors.accent}
+                strokeWidth={2.5}
+              />
+            </Animated.View>
+            <Text
+              style={[
+                TYPOGRAPHY.caption,
+                {
+                  color: confirmed ? '#FFFFFF' : colors.accent,
+                  fontWeight: '600',
+                },
+              ]}
+            >
+              {confirmed ? 'Confirmed' : 'Confirm'}
+            </Text>
+          </Pressable>
+        </Animated.View>
+      </View>
+      {showDivider ? <Divider inset={SPACING.md} /> : null}
+    </Animated.View>
+  );
+});
+
 export default function HomeDashboardScreen() {
   const { colors } = useTheme();
   const accounts = useFinanceStore((s) => s.accounts);
@@ -70,7 +285,7 @@ export default function HomeDashboardScreen() {
   const [balanceMode, setBalanceMode] = useState<BalanceMode>('available');
   const [periodPreset, setPeriodPreset] = useState<SelectablePeriodPreset>('month');
   const [periodOffset, setPeriodOffset] = useState(0);
-  const [confirmingRuleId, setConfirmingRuleId] = useState<string | null>(null);
+  const [hasConfirmedOnce, setHasConfirmedOnce] = useState(false);
 
   const baseCurrency = settings.baseCurrency;
   const masked = settings.hideBalances;
@@ -179,17 +394,17 @@ export default function HomeDashboardScreen() {
   const { isDesktop } = useResponsive();
   const cardWidth = Math.min(width - (activeAccounts.length > 1 ? 56 : 32), 390);
 
-  const handleConfirmRecurring = async (ruleId: string, dueDate: string) => {
-    setConfirmingRuleId(ruleId);
-    try {
-      await confirmRecurringOccurrence(ruleId, dueDate);
-      haptics.success();
-    } catch {
-      haptics.error();
-    } finally {
-      setConfirmingRuleId(null);
-    }
-  };
+  const handleCommitRecurringConfirm = React.useCallback(
+    async (rule: RecurringRule) => {
+      setHasConfirmedOnce(true);
+      try {
+        await confirmRecurringOccurrence(rule.id, rule.nextDueDate);
+      } catch {
+        haptics.error();
+      }
+    },
+    [confirmRecurringOccurrence],
+  );
 
   const heroCard = (
       <Card padding="lg" elevated>
@@ -573,45 +788,16 @@ export default function HomeDashboardScreen() {
             actionLabel="Manage"
             onAction={() => router.push('/recurring')}
           />
-          <Card padding="none">
+          <Card padding="none" style={styles.recurringCard}>
             {upcomingRecurring.map((rule, idx) => (
-              <View key={rule.id}>
-                <View style={styles.recurringRow}>
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text
-                      style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}
-                      numberOfLines={1}
-                    >
-                      {rule.title}
-                    </Text>
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}>
-                      Due {formatShortDate(rule.nextDueDate)} ·{' '}
-                      {formatMoney(rule.amountMinor, rule.currencyCode, { masked })}
-                    </Text>
-                  </View>
-
-                  <Pressable
-                    onPress={() => handleConfirmRecurring(rule.id, rule.nextDueDate)}
-                    disabled={confirmingRuleId === rule.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Confirm ${rule.title}`}
-                    style={[
-                      styles.confirmPill,
-                      {
-                        backgroundColor: colors.accentSoft,
-                        borderColor: colors.accent,
-                        opacity: confirmingRuleId === rule.id ? 0.5 : 1,
-                      },
-                    ]}
-                  >
-                    <Check size={13} color={colors.accent} strokeWidth={2.5} />
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
-                      Confirm
-                    </Text>
-                  </Pressable>
-                </View>
-                {idx < upcomingRecurring.length - 1 ? <Divider inset={SPACING.md} /> : null}
-              </View>
+              <UpcomingRecurringRow
+                key={`${rule.id}:${rule.nextDueDate}`}
+                rule={rule}
+                masked={masked}
+                showDivider={idx < upcomingRecurring.length - 1}
+                animateEnter={hasConfirmedOnce}
+                onCommitConfirm={handleCommitRecurringConfirm}
+              />
             ))}
           </Card>
         </View>
@@ -724,9 +910,7 @@ export default function HomeDashboardScreen() {
         <>
           <View style={styles.desktopHeader}>
             <View>
-              <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
-                Overview
-              </Text>
+              <AnimatedPageTitle>Overview</AnimatedPageTitle>
               <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 2 }]}>
                 {range.label} · {activeAccounts.length} {activeAccounts.length === 1 ? 'account' : 'accounts'}
               </Text>
@@ -966,22 +1150,30 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   insightTitle: { flexShrink: 1 },
+  recurringCard: {
+    height: RECURRING_CARD_HEIGHT,
+    overflow: 'hidden',
+  },
   recurringRow: {
+    height: RECURRING_ROW_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.md,
-    paddingVertical: 13,
     gap: 12,
   },
   confirmPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    minWidth: 96,
     borderRadius: RADII.pill,
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  confirmPillInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
   desktopHeader: {
     flexDirection: 'row',

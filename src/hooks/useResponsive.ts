@@ -14,10 +14,13 @@ export interface LayoutMetrics {
   width: number;
   height: number;
   isWeb: boolean;
+  isLandscape: boolean;
   isCompact: boolean;
   isTablet: boolean;
   isDesktop: boolean;
   isWideDesktop: boolean;
+  /** True on desktop web or landscape tablets/laptops where horizontal split layouts fit cleanly */
+  isWideLayout: boolean;
   sidebarWidth: number;
   contentWidth: number;
   columns: 1 | 2 | 3;
@@ -31,10 +34,12 @@ export function computeLayoutMetrics(
 ): LayoutMetrics {
   const safeWidth = Number.isFinite(width) && width > 0 ? width : 390;
   const safeHeight = Number.isFinite(height) && height > 0 ? height : 844;
+  const isLandscape = safeWidth > safeHeight;
   const isCompact = safeWidth < BREAKPOINTS.tablet;
   const isTablet = safeWidth >= BREAKPOINTS.tablet && safeWidth < BREAKPOINTS.desktop;
   const isDesktop = isWeb && safeWidth >= BREAKPOINTS.desktop;
   const isWideDesktop = isWeb && safeWidth >= BREAKPOINTS.wide;
+  const isWideLayout = isDesktop || (safeWidth >= BREAKPOINTS.tablet && isLandscape);
   const sidebarWidth = isDesktop ? SIDEBAR_WIDTH : 0;
   const contentWidth = Math.max(320, safeWidth - sidebarWidth);
   const columns: 1 | 2 | 3 = isWideDesktop ? 3 : isDesktop || isTablet ? 2 : 1;
@@ -44,10 +49,12 @@ export function computeLayoutMetrics(
     width: safeWidth,
     height: safeHeight,
     isWeb,
+    isLandscape,
     isCompact,
     isTablet,
     isDesktop,
     isWideDesktop,
+    isWideLayout,
     sidebarWidth,
     contentWidth,
     columns,

@@ -330,8 +330,10 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
             accessibilityRole="button"
             accessibilityLabel="Pochette Home"
           >
-            <BrandLogo size={26} />
-            <Text style={[styles.brandWordmark, { color: colors.textPrimary }]}>Pochette</Text>
+            <View style={{ marginRight: 0, marginTop: 1 }}>
+              <BrandLogo size={20} />
+            </View>
+            <Text style={[styles.brandWordmark, { color: colors.textPrimary }]}>ochette</Text>
           </Pressable>
           <View style={styles.quickIcons}>
             <Pressable
@@ -481,13 +483,12 @@ const styles = StyleSheet.create({
   brandBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
   },
   brandWordmark: {
     fontFamily: 'MontserratExtraBold',
-    fontSize: 19,
-    lineHeight: 24,
-    letterSpacing: -0.6,
+    fontSize: 24,
+    lineHeight: 30,
+    letterSpacing: -1.0,
   },
   quickIcons: {
     flexDirection: 'row',
@@ -580,6 +581,7 @@ const styles = StyleSheet.create({
   main: {
     flex: 1,
     minWidth: 0,
+    minHeight: 0,
     height: '100%',
   },
 });

@@ -30,6 +30,7 @@ import {
 } from 'lucide-react-native';
 import { useTheme, getElevation, SPACING, RADII, TYPOGRAPHY } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
+import { AnimatedPageTitle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { haptics } from '@/utils/haptics';
 import { CloudPullToRefresh } from '@/components/ui';
@@ -157,8 +158,12 @@ export default function MoreHubScreen() {
             showsVerticalScrollIndicator={isDesktop}
             {...scrollProps}
           >
-        <View style={styles.header}>
-          <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>More</Text>
+        <View style={[styles.header, isDesktop && { paddingHorizontal: 0 }]}>
+          {isDesktop ? (
+            <AnimatedPageTitle>More</AnimatedPageTitle>
+          ) : (
+            <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>More</Text>
+          )}
         </View>
 
         {isDesktop ? (

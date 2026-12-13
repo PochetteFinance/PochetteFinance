@@ -1,8 +1,14 @@
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { Easing, FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
-import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { toDateKey } from '@/utils/date';
@@ -45,10 +51,18 @@ function formatFriendlyDate(dateKey: string): string {
 
 export interface CalendarDateFieldProps {
   label?: string;
-  value: string; // YYYY-MM-DD
+  value: string; // YYYY-MM-DD or '' when optional/empty
   onChange: (dateKey: string) => void;
   /** Disallow selecting dates after today. Default: true */
   maxToday?: boolean;
+  /** Optional earliest selectable date (YYYY-MM-DD) */
+  minDate?: string;
+  /** Placeholder shown when value is empty */
+  placeholder?: string;
+  /** Allow clearing the date back to '' */
+  clearable?: boolean;
+  /** Start with the calendar expanded */
+  defaultOpen?: boolean;
   showShortcuts?: boolean;
 }
 
@@ -60,12 +74,76 @@ export function CalendarDateField({
   value,
   onChange,
   maxToday = true,
+  minDate,
+  placeholder = 'Select date',
+  clearable = false,
+  defaultOpen = false,
   showShortcuts = true,
 }: CalendarDateFieldProps) {
   const { colors, reducedMotion } = useTheme();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
+  const [rendered, setRendered] = useState(defaultOpen);
+  const [measuredHeight, setMeasuredHeight] = useState(showShortcuts ? 306 : 264);
 
-  const selectedDate = useMemo(() => parseDateKey(value), [value]);
+  const expandProgress = useSharedValue(defaultOpen ? 1 : 0);
+  const targetHeightSV = useSharedValue(showShortcuts ? 306 : 264);
+
+  const finishClose = useCallback(() => {
+    setRendered(false);
+  }, []);
+
+  if (open && !rendered) {
+    setRendered(true);
+  } else if (!open && rendered && reducedMotion) {
+    setRendered(false);
+  }
+
+  useEffect(() => {
+    if (open) {
+      expandProgress.value = withTiming(1, {
+        duration: reducedMotion ? 100 : 250,
+        easing: Easing.out(Easing.cubic),
+      });
+    } else if (rendered) {
+      if (reducedMotion) {
+        expandProgress.value = 0;
+      } else {
+        expandProgress.value = withTiming(
+          0,
+          {
+            duration: 210,
+            easing: Easing.out(Easing.cubic),
+          },
+          (finished) => {
+            if (finished) scheduleOnRN(finishClose);
+          },
+        );
+      }
+    }
+  }, [open, rendered, reducedMotion, expandProgress, finishClose]);
+
+  useEffect(() => {
+    targetHeightSV.value = withTiming(measuredHeight, {
+      duration: reducedMotion ? 80 : 180,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [measuredHeight, reducedMotion, targetHeightSV]);
+
+  const accordionStyle = useAnimatedStyle(() => ({
+    height: expandProgress.value * targetHeightSV.value,
+    opacity: expandProgress.value,
+    marginTop: expandProgress.value * 4,
+  }));
+
+  const chevronStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${expandProgress.value * 180}deg` }],
+  }));
+
+  const hasValue = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const selectedDate = useMemo(
+    () => parseDateKey(hasValue ? value : (minDate && /^\d{4}-\d{2}-\d{2}$/.test(minDate) ? minDate : toDateKey(new Date()))),
+    [hasValue, value, minDate],
+  );
   const [viewYear, setViewYear] = useState(selectedDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(selectedDate.getMonth());
 
@@ -98,7 +176,12 @@ export function CalendarDateField({
   const handleToggle = () => {
     haptics.selection();
     if (!open) {
-      const d = parseDateKey(value);
+      const baseKey = hasValue
+        ? value
+        : minDate && /^\d{4}-\d{2}-\d{2}$/.test(minDate)
+          ? minDate
+          : toDateKey(new Date());
+      const d = parseDateKey(baseKey);
       setViewYear(d.getFullYear());
       setViewMonth(d.getMonth());
     }
@@ -133,7 +216,7 @@ export function CalendarDateField({
       <Pressable
         onPress={handleToggle}
         accessibilityRole="button"
-        accessibilityLabel={`Select date, currently ${formatFriendlyDate(value)}`}
+        accessibilityLabel={`Select date, currently ${hasValue ? formatFriendlyDate(value) : placeholder}`}
         style={[
           styles.trigger,
           {
@@ -143,31 +226,55 @@ export function CalendarDateField({
         ]}
       >
         <Calendar size={16} color={open ? colors.accent : colors.textSecondary} strokeWidth={1.9} />
-        <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flex: 1 }]} numberOfLines={1}>
-          {formatFriendlyDate(value)}
+        <Text
+          style={[
+            TYPOGRAPHY.bodyMedium,
+            { color: hasValue ? colors.textPrimary : colors.textTertiary, flex: 1 },
+          ]}
+          numberOfLines={1}
+        >
+          {hasValue ? formatFriendlyDate(value) : placeholder}
         </Text>
-        <ChevronDown
-          size={16}
-          color={colors.textTertiary}
-          strokeWidth={2}
-          style={open ? { transform: [{ rotate: '180deg' }] } : undefined}
-        />
+        {clearable && hasValue ? (
+          <Pressable
+            onPress={(e) => {
+              e.stopPropagation?.();
+              haptics.selection();
+              onChange('');
+              setOpen(false);
+            }}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Clear date"
+            style={styles.clearBtn}
+          >
+            <X size={15} color={colors.textTertiary} strokeWidth={2} />
+          </Pressable>
+        ) : null}
+        <Animated.View style={chevronStyle}>
+          <ChevronDown
+            size={16}
+            color={colors.textTertiary}
+            strokeWidth={2}
+          />
+        </Animated.View>
       </Pressable>
 
-      {open ? (
-        <Animated.View
-          entering={reducedMotion ? undefined : FadeIn.duration(180)}
-          exiting={reducedMotion ? undefined : FadeOut.duration(140)}
-          layout={
-            reducedMotion
-              ? undefined
-              : LinearTransition.duration(220).easing(Easing.out(Easing.cubic))
-          }
-          style={[
-            styles.calendarCard,
-            { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong },
-          ]}
-        >
+      {rendered ? (
+        <Animated.View style={[styles.accordionClip, accordionStyle]}>
+          <View
+            onLayout={(e) => {
+              const h = Math.ceil(e.nativeEvent.layout.height);
+              if (h > 0 && Math.abs(h - measuredHeight) > 2) {
+                setMeasuredHeight(h);
+              }
+            }}
+            style={[
+              styles.calendarCard,
+              styles.calendarMeasureBox,
+              { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong },
+            ]}
+          >
           {/* Quick Shortcuts + Month Switcher */}
           <View style={styles.calHeader}>
             <Pressable
@@ -211,9 +318,11 @@ export function CalendarDateField({
                 return <View key={`empty-${idx}`} style={styles.dayCell} />;
               }
               const dayNum = Number(cellKey.slice(8, 10));
-              const isSelected = cellKey === value;
+              const isSelected = hasValue && cellKey === value;
               const isToday = cellKey === todayKey;
-              const isDisabled = maxToday && cellKey > todayKey;
+              const isDisabled =
+                (maxToday && cellKey > todayKey) ||
+                Boolean(minDate && cellKey < minDate);
 
               return (
                 <View key={cellKey} style={styles.dayCell}>
@@ -265,6 +374,7 @@ export function CalendarDateField({
               </Text>
             </Pressable>
           </View> : null}
+          </View>
         </Animated.View>
       ) : null}
     </View>
@@ -283,6 +393,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+  },
+  clearBtn: {
+    padding: 2,
+  },
+  accordionClip: {
+    overflow: 'hidden',
+  },
+  calendarMeasureBox: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
   },
   calendarCard: {
     borderRadius: RADII.md,

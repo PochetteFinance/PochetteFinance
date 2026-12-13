@@ -35,6 +35,7 @@ import {
 import type { Account, Category, Transaction, TransactionType } from '@/types/domain';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
+import { AnimatedPageTitle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { showConfirm } from '@/utils/alert';
 import { formatMoney, parseAmountToMinor } from '@/utils/money';
@@ -460,9 +461,34 @@ export default function ActivityScreen() {
   return (
     <NativeTabSwipeWrapper currentTab="activity">
     <ScreenContainer padded={false}>
-      {selectionMode ? (
-        <View style={styles.header}>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Select entries</Text>
+      <View
+        style={[
+          styles.listTitleRow,
+          isDesktop && { paddingTop: SPACING.lg, paddingHorizontal: SPACING.xl },
+        ]}
+      >
+        <View style={styles.listTitleCopy}>
+          {isDesktop ? (
+            <AnimatedPageTitle>Activity</AnimatedPageTitle>
+          ) : (
+            <Text
+              accessibilityRole="header"
+              style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}
+              numberOfLines={1}
+            >
+              Activity
+            </Text>
+          )}
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+            {selectionMode
+              ? selectedIds.size > 0
+                ? `${selectedIds.size} selected`
+                : 'Select entries'
+              : `${filteredTransactions.length} ${filteredTransactions.length === 1 ? 'entry' : 'entries'}`}
+          </Text>
+        </View>
+
+        {selectionMode ? (
           <View style={styles.headerActions}>
             <Button
               title={`Delete (${selectedIds.size})`}
@@ -474,18 +500,11 @@ export default function ActivityScreen() {
             />
             <Button title="Done" variant="secondary" size="sm" onPress={exitSelectionMode} />
           </View>
-        </View>
-      ) : (
-        <View style={[styles.listTitle, isDesktop && { paddingTop: SPACING.lg }]}>
-          <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Activity</Text>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-            {filteredTransactions.length} {filteredTransactions.length === 1 ? 'entry' : 'entries'}
-          </Text>
-        </View>
-      )}
+        ) : null}
+      </View>
 
       {/* Search + Filter bar */}
-      <View style={styles.searchRow}>
+      <View style={[styles.searchRow, isDesktop && { paddingHorizontal: SPACING.xl }]}>
         <View
           style={[
             styles.searchBox,
@@ -574,6 +593,7 @@ export default function ActivityScreen() {
             stickySectionHeadersEnabled={false}
             contentContainerStyle={[
               styles.listContent,
+              isDesktop && { paddingHorizontal: SPACING.xl },
               { paddingBottom: isDesktop ? 56 : dockClearance(bottomInset) },
             ]}
             showsVerticalScrollIndicator={isDesktop}
@@ -1288,18 +1308,18 @@ export default function ActivityScreen() {
 }
 
 const styles = StyleSheet.create({
-  header: {
+  listTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.md,
     paddingTop: SPACING.sm,
-    paddingBottom: SPACING.sm,
-  },
-  listTitle: {
-    paddingHorizontal: SPACING.md,
-    paddingTop: SPACING.sm,
     paddingBottom: SPACING.xs,
+    gap: SPACING.sm,
+  },
+  listTitleCopy: {
+    flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   listFilters: { marginHorizontal: -SPACING.md },

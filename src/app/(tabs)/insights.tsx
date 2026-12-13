@@ -36,6 +36,7 @@ import {
 } from 'lucide-react-native';
 import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
+import { AnimatedPageTitle } from '@/components/web/DesktopPage';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
 import { useFinanceStore } from '@/store/useFinanceStore';
@@ -81,6 +82,7 @@ function InsightsTabItem({
   index,
   label,
   active,
+  compact = false,
   progress,
   followsSwipe,
   swipeOrigin,
@@ -91,6 +93,7 @@ function InsightsTabItem({
   index: number;
   label: string;
   active: boolean;
+  compact?: boolean;
   progress: SharedValue<number>;
   followsSwipe: SharedValue<boolean>;
   swipeOrigin: SharedValue<number | null>;
@@ -111,12 +114,16 @@ function InsightsTabItem({
       aria-selected={active}
       accessibilityState={{ selected: active }}
       onPress={onPress}
-      style={styles.sectionTab}
+      style={[styles.sectionTab, compact && styles.sectionTabCompact]}
     >
       <SelectionLabel
         selected={active}
         interactiveEmphasis={interactiveEmphasis}
-        style={[TYPOGRAPHY.callout, styles.tabLabelText, { color: inactiveColor, fontWeight: '500' }]}
+        style={[
+          compact ? TYPOGRAPHY.caption : TYPOGRAPHY.callout,
+          styles.tabLabelText,
+          { color: inactiveColor, fontWeight: '500' },
+        ]}
         selectedStyle={{ color: activeColor, fontWeight: '700' }}
         numberOfLines={1}
       >
@@ -154,7 +161,7 @@ function AnimatedPagerPage({
   });
 
   return (
-    <Animated.View style={[{ width: pageWidth, flex: 1 }, animatedStyle]}>
+    <Animated.View style={[{ width: pageWidth, flex: 1, minHeight: 0 }, animatedStyle]}>
       {children}
     </Animated.View>
   );
@@ -177,15 +184,15 @@ interface DrilldownState {
 
 export default function InsightsScreen() {
   const { bottom } = useSafeAreaInsets();
-  const { isDesktop, pageMaxWidth } = useResponsive();
+  const { isDesktop, isWideLayout, pageMaxWidth } = useResponsive();
   const pageContentStyle = [
     styles.pageScrollContent,
-    isDesktop && {
+    isWideLayout && {
       width: '100%' as const,
       maxWidth: pageMaxWidth,
       alignSelf: 'center' as const,
-      paddingHorizontal: SPACING.xl,
-      paddingTop: SPACING.md,
+      paddingHorizontal: isDesktop ? SPACING.xl : SPACING.lg,
+      paddingTop: SPACING.sm,
     },
     { paddingBottom: isDesktop ? 56 : dockClearance(bottom) },
   ];
@@ -292,7 +299,7 @@ export default function InsightsScreen() {
   const swipeGesture = useMemo(
     () =>
       Gesture.Pan()
-        .enabled(!isDesktop)
+        .enabled(!isWideLayout)
         .activeOffsetX([-8, 8])
         .failOffsetY([-12, 12])
         .onStart(() => {
@@ -346,7 +353,7 @@ export default function InsightsScreen() {
           followsSwipe.set(false);
           progress.set(reducedMotion ? activeTabIdx : withSpring(activeTabIdx, PAGER_SPRING));
         }),
-    [activeTabIdx, commitTabIndex, dragStartProgress, followsSwipe, isDesktop, leaveInsights, pageWidthSV, progress, reducedMotion, swipeOrigin],
+    [activeTabIdx, commitTabIndex, dragStartProgress, followsSwipe, isWideLayout, leaveInsights, pageWidthSV, progress, reducedMotion, swipeOrigin],
   );
 
   const shouldRenderTab = (idx: number) =>
@@ -440,95 +447,196 @@ export default function InsightsScreen() {
   const masked = settings.hideBalances;
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: colors.background }]}
+      edges={isDesktop ? [] : ['top']}
+    >
       {/* Fixed Header Chrome: Title, Period Selector, and Sliding Capsule Tab Bar */}
       <View
         style={[
           styles.headerChrome,
-          isDesktop && {
+          isWideLayout && {
             width: '100%',
             maxWidth: pageMaxWidth,
             alignSelf: 'center',
-            paddingHorizontal: SPACING.xl,
-            paddingTop: SPACING.lg,
+            paddingHorizontal: isDesktop ? SPACING.xl : SPACING.lg,
+            paddingTop: isDesktop ? SPACING.lg : SPACING.md,
+            paddingBottom: SPACING.xs,
+            gap: SPACING.xs,
           },
         ]}
       >
-        {/* Top Header */}
-        <View style={styles.headerRow}>
-          <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Insights</Text>
-          <Pressable
-            onPress={() => router.push('/assistant')}
-            accessibilityRole="button"
-            accessibilityLabel="Ask Pochette"
-            style={[styles.askButton, { borderColor: colors.border }]}
-          >
-            <AssistantMark size={20} />
-          </Pressable>
-        </View>
-
-        {/* Period Selector */}
-        <PeriodSelector
-          variant="plain"
-          preset={preset}
-          onPresetChange={setPreset}
-          label={range.label}
-          offset={offset}
-          onOffsetChange={setOffset}
-        />
-
-        {/* Unconverted FX Notice */}
-        {bundle.summary.unconvertedTransactionCount > 0 ? (
-          <Card padding="sm" style={{ borderColor: colors.warning }}>
-            <View style={styles.warnRow}>
-              <AlertTriangle size={15} color={colors.warning} />
-              <Text style={[TYPOGRAPHY.caption, { color: colors.warning, flex: 1 }]}>
-                {bundle.summary.unconvertedTransactionCount} foreign-currency{' '}
-                {bundle.summary.unconvertedTransactionCount === 1 ? 'transaction lacks' : 'transactions lack'} a historical rate for {base} and are excluded from base totals.
-              </Text>
+        {isWideLayout ? (
+          <>
+            {/* Compact Wide Header Row: Title on left, Ask button on right */}
+            <View style={styles.wideHeaderRow}>
+              <AnimatedPageTitle>Insights</AnimatedPageTitle>
+              <Pressable
+                onPress={() => router.push('/assistant')}
+                accessibilityRole="button"
+                accessibilityLabel="Ask Pochette"
+                style={({ pressed, hovered }) => [
+                  styles.askButtonWide,
+                  {
+                    borderColor: colors.border,
+                    backgroundColor: pressed
+                      ? colors.surfacePressed
+                      : hovered
+                        ? colors.surfaceElevated
+                        : colors.surface,
+                  },
+                ]}
+              >
+                <AssistantMark size={18} />
+              </Pressable>
             </View>
-          </Card>
-        ) : null}
 
-        {/* Elevated Sliding Capsule Tab Bar (1:1 synced with swipe gesture) */}
-        <View
-          accessibilityRole="tablist"
-          style={[
-            styles.tabTrack,
-            {
-              backgroundColor: isDark ? colors.surfaceSubtle : 'rgba(9, 9, 11, 0.045)',
-              borderColor: colors.border,
-            },
-          ]}
-          onLayout={(e) => tabBarWidth.set(e.nativeEvent.layout.width)}
-        >
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.tabPill,
-              {
-                backgroundColor: isDark ? colors.surfaceElevated : colors.surface,
-                borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(9, 9, 11, 0.08)',
-              },
-              getElevation(1, isDark),
-              tabIndicatorStyle,
-            ]}
-          />
-          {INSIGHTS_TABS.map((tab, index) => (
-            <InsightsTabItem
-              key={tab}
-              index={index}
-              label={TAB_LABELS[tab]}
-              active={activeTab === tab}
-              progress={progress}
-              followsSwipe={followsSwipe}
-              swipeOrigin={swipeOrigin}
-              activeColor={colors.textPrimary}
-              inactiveColor={colors.textSecondary}
-              onPress={() => switchTab(tab)}
+            {/* Unified Horizontal Filter Toolbar: Tabs + Period Selector aligned next to each other */}
+            <View style={styles.wideToolbarRow}>
+              <View
+                accessibilityRole="tablist"
+                style={[
+                  styles.tabTrack,
+                  styles.tabTrackWide,
+                  {
+                    backgroundColor: isDark ? colors.surfaceSubtle : 'rgba(9, 9, 11, 0.045)',
+                    borderColor: colors.border,
+                  },
+                ]}
+                onLayout={(e) => tabBarWidth.set(e.nativeEvent.layout.width)}
+              >
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.tabPill,
+                    {
+                      backgroundColor: isDark ? colors.surfaceElevated : colors.surface,
+                      borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(9, 9, 11, 0.08)',
+                    },
+                    getElevation(1, isDark),
+                    tabIndicatorStyle,
+                  ]}
+                />
+                {INSIGHTS_TABS.map((tab, index) => (
+                  <InsightsTabItem
+                    key={tab}
+                    index={index}
+                    label={TAB_LABELS[tab]}
+                    active={activeTab === tab}
+                    compact
+                    progress={progress}
+                    followsSwipe={followsSwipe}
+                    swipeOrigin={swipeOrigin}
+                    activeColor={colors.textPrimary}
+                    inactiveColor={colors.textSecondary}
+                    onPress={() => switchTab(tab)}
+                  />
+                ))}
+              </View>
+
+              <PeriodSelector
+                variant="plain"
+                layout="inline"
+                preset={preset}
+                onPresetChange={setPreset}
+                label={range.label}
+                offset={offset}
+                onOffsetChange={setOffset}
+              />
+            </View>
+
+            {/* Unconverted FX Notice */}
+            {bundle.summary.unconvertedTransactionCount > 0 ? (
+              <Card padding="sm" style={{ borderColor: colors.warning }}>
+                <View style={styles.warnRow}>
+                  <AlertTriangle size={15} color={colors.warning} />
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.warning, flex: 1 }]}>
+                    {bundle.summary.unconvertedTransactionCount} foreign-currency{' '}
+                    {bundle.summary.unconvertedTransactionCount === 1 ? 'transaction lacks' : 'transactions lack'} a historical rate for {base} and are excluded from base totals.
+                  </Text>
+                </View>
+              </Card>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {/* Top Header (Mobile Portrait) */}
+            <View style={styles.headerRow}>
+              <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Insights</Text>
+              <Pressable
+                onPress={() => router.push('/assistant')}
+                accessibilityRole="button"
+                accessibilityLabel="Ask Pochette"
+                style={[styles.askButton, { borderColor: colors.border }]}
+              >
+                <AssistantMark size={20} />
+              </Pressable>
+            </View>
+
+            {/* Period Selector */}
+            <PeriodSelector
+              variant="plain"
+              preset={preset}
+              onPresetChange={setPreset}
+              label={range.label}
+              offset={offset}
+              onOffsetChange={setOffset}
             />
-          ))}
-        </View>
+
+            {/* Unconverted FX Notice */}
+            {bundle.summary.unconvertedTransactionCount > 0 ? (
+              <Card padding="sm" style={{ borderColor: colors.warning }}>
+                <View style={styles.warnRow}>
+                  <AlertTriangle size={15} color={colors.warning} />
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.warning, flex: 1 }]}>
+                    {bundle.summary.unconvertedTransactionCount} foreign-currency{' '}
+                    {bundle.summary.unconvertedTransactionCount === 1 ? 'transaction lacks' : 'transactions lack'} a historical rate for {base} and are excluded from base totals.
+                  </Text>
+                </View>
+              </Card>
+            ) : null}
+
+            {/* Elevated Sliding Capsule Tab Bar (1:1 synced with swipe gesture) */}
+            <View
+              accessibilityRole="tablist"
+              style={[
+                styles.tabTrack,
+                {
+                  backgroundColor: isDark ? colors.surfaceSubtle : 'rgba(9, 9, 11, 0.045)',
+                  borderColor: colors.border,
+                },
+              ]}
+              onLayout={(e) => tabBarWidth.set(e.nativeEvent.layout.width)}
+            >
+              <Animated.View
+                pointerEvents="none"
+                style={[
+                  styles.tabPill,
+                  {
+                    backgroundColor: isDark ? colors.surfaceElevated : colors.surface,
+                    borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(9, 9, 11, 0.08)',
+                  },
+                  getElevation(1, isDark),
+                  tabIndicatorStyle,
+                ]}
+              />
+              {INSIGHTS_TABS.map((tab, index) => (
+                <InsightsTabItem
+                  key={tab}
+                  index={index}
+                  label={TAB_LABELS[tab]}
+                  active={activeTab === tab}
+                  progress={progress}
+                  followsSwipe={followsSwipe}
+                  swipeOrigin={swipeOrigin}
+                  activeColor={colors.textPrimary}
+                  inactiveColor={colors.textSecondary}
+                  onPress={() => switchTab(tab)}
+                />
+              ))}
+            </View>
+          </>
+        )}
       </View>
 
       {/* Interactive Horizontal Swipe Pager */}
@@ -567,7 +675,7 @@ export default function InsightsScreen() {
                       {...scrollProps}
                     >
                   <View style={styles.sectionStack}>
-                    {isDesktop ? (
+                    {isWideLayout ? (
                       <View style={styles.desktopMetricsRow}>
                         <MetricPill
                           label="Income"
@@ -647,8 +755,8 @@ export default function InsightsScreen() {
                       </>
                     )}
 
-                    <View style={isDesktop ? styles.desktopTwoCol : styles.sectionStack}>
-                      <View style={isDesktop ? styles.desktopCol : undefined}>
+                    <View style={isWideLayout ? styles.desktopTwoCol : styles.sectionStack}>
+                      <View style={isWideLayout ? styles.desktopCol : undefined}>
                         <ChartCard
                           title="Spending by Category"
                           subtitle="Tap a segment or legend row to inspect underlying transactions"
@@ -656,6 +764,7 @@ export default function InsightsScreen() {
                           emptyTitle="No spending recorded"
                           emptyMessage={`No expense transactions logged during ${range.label}.`}
                           emptyIcon="layers"
+                          style={isWideLayout ? styles.stretchCard : undefined}
                         >
                           <SpendingDonutChart
                             items={bundle.categoryBreakdown}
@@ -668,13 +777,14 @@ export default function InsightsScreen() {
                         </ChartCard>
                       </View>
 
-                      <View style={isDesktop ? styles.desktopCol : undefined}>
+                      <View style={isWideLayout ? styles.desktopCol : undefined}>
                         <ChartCard
                           title="Income vs Expenses"
                           subtitle="Tap any bar pair for exact cash-flow figures"
                           isEmpty={bundle.incomeVsExpense.every((p) => p.incomeMinor === 0 && p.expenseMinor === 0)}
                           emptyTitle="No cash flow yet"
                           emptyMessage="Log income or expenses to compare cash flow across periods."
+                          style={isWideLayout ? styles.stretchCard : undefined}
                         >
                           <IncomeExpenseBarChart
                             data={bundle.incomeVsExpense}
@@ -732,12 +842,13 @@ export default function InsightsScreen() {
                     >
                   <View style={styles.sectionStack}>
                     <SpendingPatterns key={range.startIso} transactions={transactions} range={range} base={base} masked={masked} />
-                    <View style={isDesktop ? styles.desktopTwoCol : styles.sectionStack}>
-                      <View style={isDesktop ? styles.desktopCol : undefined}>
+                    <View style={isWideLayout ? styles.desktopTwoCol : styles.sectionStack}>
+                      <View style={isWideLayout ? styles.desktopCol : undefined}>
                         <ChartCard
                           title="Spending over time"
                           subtitle="Drag across the line to inspect exact dates"
                           isEmpty={bundle.dailySpending.every((p) => p.valueMinor === 0)}
+                          style={isWideLayout ? styles.stretchCard : undefined}
                         >
                           <ScrubLineChart
                             data={bundle.dailySpending}
@@ -748,13 +859,14 @@ export default function InsightsScreen() {
                         </ChartCard>
                       </View>
 
-                      <View style={isDesktop ? styles.desktopCol : undefined}>
+                      <View style={isWideLayout ? styles.desktopCol : undefined}>
                         <ChartCard
                           title="Savings over time"
                           subtitle="Surplus vs deficit per period — tap any bar to inspect"
                           isEmpty={bundle.incomeVsExpense.every((p) => p.incomeMinor === 0 && p.expenseMinor === 0)}
                           emptyTitle="No savings history yet"
                           emptyMessage="Log income and expenses to see how much you save each period."
+                          style={isWideLayout ? styles.stretchCard : undefined}
                         >
                           <NetSavingsBarChart
                             data={bundle.incomeVsExpense}
@@ -1076,12 +1188,26 @@ export default function InsightsScreen() {
 
 const styles = StyleSheet.create({
   askButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  container: { flex: 1 },
+  askButtonWide: { width: 36, height: 36, borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  container: { flex: 1, minHeight: 0 },
   headerChrome: {
     paddingHorizontal: SPACING.md,
     paddingTop: SPACING.sm,
     paddingBottom: SPACING.sm,
     gap: SPACING.sm,
+  },
+  wideHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+  },
+  wideToolbarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+    flexWrap: 'wrap',
   },
   tabTrack: {
     flexDirection: 'row',
@@ -1090,6 +1216,10 @@ const styles = StyleSheet.create({
     borderRadius: RADII.md,
     borderWidth: StyleSheet.hairlineWidth,
     position: 'relative',
+  },
+  tabTrackWide: {
+    width: 344,
+    maxWidth: '100%',
   },
   tabPill: {
     position: 'absolute',
@@ -1106,13 +1236,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     zIndex: 1,
   },
+  sectionTabCompact: {
+    minHeight: 30,
+  },
   tabLabelText: { textAlign: 'center' },
   pagerViewport: {
     flex: 1,
+    minHeight: 0,
     overflow: 'hidden',
   },
   pagerTrack: {
     flex: 1,
+    minHeight: 0,
     flexDirection: 'row',
   },
   pageScrollContent: {
@@ -1129,9 +1264,10 @@ const styles = StyleSheet.create({
   warnRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sectionStack: { gap: SPACING.md },
   metricsRow: { flexDirection: 'row', gap: SPACING.xs },
-  desktopMetricsRow: { flexDirection: 'row', gap: SPACING.sm },
-  desktopTwoCol: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.md },
+  desktopMetricsRow: { flexDirection: 'row', alignItems: 'stretch', gap: SPACING.sm },
+  desktopTwoCol: { flexDirection: 'row', alignItems: 'stretch', gap: SPACING.md },
   desktopCol: { flex: 1, minWidth: 0 },
+  stretchCard: { flex: 1 },
   vehicleCardRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   vehicleIconBox: {
     width: 42,

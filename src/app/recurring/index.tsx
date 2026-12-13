@@ -1,12 +1,21 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   TextInput,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  FadeIn,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
 import { CategorySelectField } from '@/components/CategoryPicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -30,6 +39,7 @@ import {
   Badge,
   BottomSheet,
   Button,
+  CalendarDateField,
   Card,
   CloudPullToRefresh,
   EmptyState,
@@ -46,6 +56,7 @@ import {
 import { toDateKey } from '@/utils/date';
 import { normalizeRecurringToMonthlyMinor } from '@/services/insights/engine';
 import { haptics } from '@/utils/haptics';
+import { showAlert } from '@/utils/alert';
 
 const FREQUENCY_OPTIONS: readonly { value: RecurrenceFrequency; label: string }[] = [
   { value: 'weekly', label: 'Weekly' },
@@ -55,6 +66,130 @@ const FREQUENCY_OPTIONS: readonly { value: RecurrenceFrequency; label: string }[
   { value: 'yearly', label: 'Yearly' },
   { value: 'custom_days', label: 'Custom Days' },
 ];
+
+interface ConfirmRuleButtonProps {
+  title: string;
+  isOverdue: boolean;
+  isBusy: boolean;
+  isConfirmed: boolean;
+  onPress: () => void;
+}
+
+function ConfirmRuleButton({
+  title,
+  isOverdue,
+  isBusy,
+  isConfirmed,
+  onPress,
+}: ConfirmRuleButtonProps) {
+  const { colors, reducedMotion } = useTheme();
+  const scale = useSharedValue(1);
+  const checkScale = useSharedValue(1);
+
+  useEffect(() => {
+    if (!isConfirmed || reducedMotion) return;
+    scale.set(
+      withSequence(
+        withTiming(0.95, { duration: 75, easing: Easing.out(Easing.quad) }),
+        withSpring(1.03, { damping: 12, stiffness: 320 }),
+        withSpring(1, { damping: 16, stiffness: 260 }),
+      ),
+    );
+    checkScale.set(
+      withSequence(
+        withTiming(0.55, { duration: 60 }),
+        withSpring(1.18, { damping: 10, stiffness: 360 }),
+        withSpring(1, { damping: 14, stiffness: 260 }),
+      ),
+    );
+  }, [isConfirmed, reducedMotion, scale, checkScale]);
+
+  const btnAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  const iconAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: checkScale.value }],
+  }));
+
+  const bgColor = isConfirmed
+    ? colors.income
+    : isOverdue
+      ? colors.accent
+      : colors.accentSoft;
+  const borderColor = isConfirmed
+    ? colors.income
+    : isOverdue
+      ? colors.accent
+      : colors.border;
+  const fgColor = isConfirmed || isOverdue ? colors.onAccent : colors.accent;
+
+  return (
+    <Animated.View style={[styles.confirmWrap, btnAnimStyle]}>
+      <Pressable
+        onPress={onPress}
+        onPressIn={() => {
+          if (!reducedMotion) {
+            scale.set(withTiming(0.96, { duration: 90 }));
+          }
+        }}
+        onPressOut={() => {
+          if (!reducedMotion && !isConfirmed) {
+            scale.set(withSpring(1, { damping: 15, stiffness: 280 }));
+          }
+        }}
+        disabled={isBusy}
+        accessibilityRole="button"
+        accessibilityLabel={`Confirm ${title}`}
+        style={[
+          styles.confirmBtn,
+          {
+            backgroundColor: bgColor,
+            borderColor,
+            opacity: isBusy ? 0.65 : 1,
+          },
+        ]}
+      >
+        {isBusy ? (
+          <ActivityIndicator size="small" color={fgColor} />
+        ) : (
+          <>
+            <Animated.View
+              style={[
+                styles.confirmIconWrap,
+                {
+                  backgroundColor:
+                    isConfirmed || isOverdue
+                      ? 'rgba(255, 255, 255, 0.22)'
+                      : colors.accent,
+                },
+                iconAnimStyle,
+              ]}
+            >
+              <Check size={11} color={colors.onAccent} strokeWidth={2.8} />
+            </Animated.View>
+            <Animated.View
+              key={isConfirmed ? 'confirmed' : isOverdue ? 'due' : 'confirm'}
+              entering={reducedMotion ? undefined : FadeIn.duration(160)}
+            >
+              <Text
+                style={[
+                  TYPOGRAPHY.subheadline,
+                  {
+                    color: fgColor,
+                    fontWeight: '700',
+                  },
+                ]}
+              >
+                {isConfirmed ? 'Confirmed' : isOverdue ? 'Confirm Due' : 'Confirm'}
+              </Text>
+            </Animated.View>
+          </>
+        )}
+      </Pressable>
+    </Animated.View>
+  );
+}
 
 export default function RecurringScreen() {
   const { colors } = useTheme();
@@ -73,14 +208,19 @@ export default function RecurringScreen() {
   const rescheduleRecurringOccurrence = useFinanceStore((s) => s.rescheduleRecurringOccurrence);
 
   const [tab, setTab] = useState<'active' | 'paused'>('active');
-  const [feedback, setFeedback] = useState<string | null>(null);
   const [busyRuleId, setBusyRuleId] = useState<string | null>(null);
+  const [confirmedRuleId, setConfirmedRuleId] = useState<string | null>(null);
+  const confirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
+    };
+  }, []);
 
   // Add / Edit Rule sheet
   const amountRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const customDaysRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const startDateRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const endDateRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const reminderDaysRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const notesRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -260,14 +400,17 @@ export default function RecurringScreen() {
 
   const handleConfirm = async (rule: RecurringRule) => {
     setBusyRuleId(rule.id);
-    setFeedback(null);
     try {
       await confirmRecurringOccurrence(rule.id, rule.nextDueDate);
       haptics.success();
-      setFeedback(`Confirmed "${rule.title}" for ${rule.nextDueDate} and recorded transaction.`);
+      setConfirmedRuleId(rule.id);
+      if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
+      confirmTimerRef.current = setTimeout(() => {
+        setConfirmedRuleId((prev) => (prev === rule.id ? null : prev));
+      }, 1150);
     } catch (err) {
       haptics.error();
-      setFeedback(err instanceof Error ? err.message : 'Unable to confirm occurrence.');
+      showAlert('Unable to confirm', err instanceof Error ? err.message : 'Unable to confirm occurrence.');
     } finally {
       setBusyRuleId(null);
     }
@@ -275,11 +418,9 @@ export default function RecurringScreen() {
 
   const handleSkip = async (rule: RecurringRule) => {
     setBusyRuleId(rule.id);
-    setFeedback(null);
     try {
       await skipRecurringOccurrence(rule.id, rule.nextDueDate);
       haptics.selection();
-      setFeedback(`Skipped ${rule.nextDueDate} occurrence of "${rule.title}".`);
     } finally {
       setBusyRuleId(null);
     }
@@ -295,7 +436,6 @@ export default function RecurringScreen() {
     try {
       await rescheduleRecurringOccurrence(rescheduleRule.id, rescheduleRule.nextDueDate, newDueDate.trim());
       haptics.success();
-      setFeedback(`Rescheduled "${rescheduleRule.title}" to ${newDueDate.trim()}.`);
       setRescheduleRule(null);
     } finally {
       setBusyRuleId(null);
@@ -359,12 +499,6 @@ export default function RecurringScreen() {
             </View>
           </View>
         </Card>
-
-        {feedback ? (
-          <Card padding="sm" style={{ borderColor: colors.accent }}>
-            <Text style={[TYPOGRAPHY.subheadline, { color: colors.textPrimary }]}>{feedback}</Text>
-          </Card>
-        ) : null}
 
         <SegmentedControl
           options={[
@@ -443,20 +577,25 @@ export default function RecurringScreen() {
                 <View style={styles.actionsBar}>
                   {!rule.isPaused ? (
                     <>
-                      <Button
-                        title="Confirm"
-                        size="sm"
-                        loading={isBusy}
-                        leftElement={<Check size={14} color={colors.onAccent} />}
+                      <ConfirmRuleButton
+                        title={rule.title}
+                        isOverdue={isOverdue}
+                        isBusy={isBusy}
+                        isConfirmed={confirmedRuleId === rule.id}
                         onPress={() => handleConfirm(rule)}
-                        style={styles.confirmBtn}
                       />
                       <Pressable
                         onPress={() => handleSkip(rule)}
                         disabled={isBusy}
                         accessibilityRole="button"
                         accessibilityLabel={`Skip ${rule.title}`}
-                        style={[styles.iconPill, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}
+                        style={({ pressed }) => [
+                          styles.iconPill,
+                          {
+                            backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                            borderColor: colors.border,
+                          },
+                        ]}
                       >
                         <SkipForward size={15} color={colors.textSecondary} />
                       </Pressable>
@@ -469,7 +608,13 @@ export default function RecurringScreen() {
                         disabled={isBusy}
                         accessibilityRole="button"
                         accessibilityLabel={`Reschedule ${rule.title}`}
-                        style={[styles.iconPill, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}
+                        style={({ pressed }) => [
+                          styles.iconPill,
+                          {
+                            backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                            borderColor: colors.border,
+                          },
+                        ]}
                       >
                         <CalendarClock size={15} color={colors.textSecondary} />
                       </Pressable>
@@ -483,7 +628,13 @@ export default function RecurringScreen() {
                     }}
                     accessibilityRole="button"
                     accessibilityLabel={rule.isPaused ? `Resume ${rule.title}` : `Pause ${rule.title}`}
-                    style={[styles.iconPill, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}
+                    style={({ pressed }) => [
+                      styles.iconPill,
+                      {
+                        backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                        borderColor: colors.border,
+                      },
+                    ]}
                   >
                     {rule.isPaused ? (
                       <Play size={15} color={colors.accent} />
@@ -495,7 +646,13 @@ export default function RecurringScreen() {
                     onPress={() => openEdit(rule)}
                     accessibilityRole="button"
                     accessibilityLabel={`Edit ${rule.title}`}
-                    style={[styles.iconPill, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}
+                    style={({ pressed }) => [
+                      styles.iconPill,
+                      {
+                        backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                        borderColor: colors.border,
+                      },
+                    ]}
                   >
                     <Pencil size={15} color={colors.textSecondary} />
                   </Pressable>
@@ -576,7 +733,7 @@ export default function RecurringScreen() {
             returnKeyType="next"
             submitBehavior="submit"
             onSubmitEditing={() =>
-              (frequency === 'custom_days' ? customDaysRef.current : startDateRef.current)?.focus()
+              (frequency === 'custom_days' ? customDaysRef.current : reminderDaysRef.current)?.focus()
             }
           />
 
@@ -679,34 +836,35 @@ export default function RecurringScreen() {
               placeholder="30"
               returnKeyType="next"
               submitBehavior="submit"
-              onSubmitEditing={() => startDateRef.current?.focus()}
+              onSubmitEditing={() => reminderDaysRef.current?.focus()}
             />
           ) : null}
 
-          <View style={styles.twoCol}>
-            <InputField
-              ref={startDateRef}
-              label="Start Date"
-              value={startDate}
-              onChangeText={setStartDate}
-              placeholder="YYYY-MM-DD"
-              containerStyle={styles.flexField}
-              returnKeyType="next"
-              submitBehavior="submit"
-              onSubmitEditing={() => endDateRef.current?.focus()}
-            />
-            <InputField
-              ref={endDateRef}
-              label="End Date (Optional)"
-              value={endDate}
-              onChangeText={setEndDate}
-              placeholder="YYYY-MM-DD"
-              containerStyle={styles.flexField}
-              returnKeyType="next"
-              submitBehavior="submit"
-              onSubmitEditing={() => reminderDaysRef.current?.focus()}
-            />
-          </View>
+          <CalendarDateField
+            label="Start Date"
+            value={startDate}
+            onChange={(d) => {
+              setStartDate(d);
+              if (endDate && d > endDate) setEndDate('');
+              setFormError(null);
+            }}
+            maxToday={false}
+            showShortcuts={false}
+          />
+
+          <CalendarDateField
+            label="End Date (Optional)"
+            value={endDate}
+            onChange={(d) => {
+              setEndDate(d);
+              setFormError(null);
+            }}
+            maxToday={false}
+            minDate={startDate}
+            placeholder="No end date"
+            clearable
+            showShortcuts={false}
+          />
 
           <InputField
             ref={reminderDaysRef}
@@ -722,20 +880,39 @@ export default function RecurringScreen() {
           />
 
           {type === 'expense' ? (
-            <View style={[styles.toggleRow, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                setIsSubscription((prev) => !prev);
+              }}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: isSubscription }}
+              accessibilityLabel="Mark as Subscription"
+              style={[styles.toggleRow, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}
+            >
               <View style={styles.toggleCopy}>
                 <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>Mark as Subscription</Text>
                 <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
                   Highlight in subscription cost insights
                 </Text>
               </View>
-              <Switch
-                value={isSubscription}
-                onValueChange={setIsSubscription}
-                trackColor={{ false: colors.surfacePressed, true: colors.accent }}
-                thumbColor="#FFFFFF"
-              />
-            </View>
+              <View
+                style={[
+                  styles.switchTrack,
+                  {
+                    backgroundColor: isSubscription ? colors.accent : colors.borderStrong,
+                    alignItems: isSubscription ? 'flex-end' : 'flex-start',
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.switchThumb,
+                    { backgroundColor: isSubscription ? colors.onAccent : colors.surface },
+                  ]}
+                />
+              </View>
+            </Pressable>
           ) : null}
 
           <InputField
@@ -765,16 +942,20 @@ export default function RecurringScreen() {
         }
       >
         <View style={styles.sheetFields}>
-          <InputField
-            label="New Due Date (YYYY-MM-DD)"
+          <CalendarDateField
+            label="New Due Date"
             value={newDueDate}
-            onChangeText={(t) => {
-              setNewDueDate(t);
+            onChange={(d) => {
+              setNewDueDate(d);
               setRescheduleError(null);
             }}
-            placeholder="2026-12-20"
-            error={rescheduleError}
+            maxToday={false}
+            showShortcuts={false}
+            defaultOpen
           />
+          {rescheduleError ? (
+            <Text style={[TYPOGRAPHY.caption, { color: colors.expense }]}>{rescheduleError}</Text>
+          ) : null}
         </View>
       </BottomSheet>
     </SafeAreaView>
@@ -803,11 +984,30 @@ const styles = StyleSheet.create({
   titleLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   amountCol: { alignItems: 'flex-end' },
   actionsBar: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs },
-  confirmBtn: { flex: 1 },
+  confirmWrap: {
+    flex: 1,
+  },
+  confirmBtn: {
+    height: 38,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 14,
+  },
+  confirmIconWrap: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   iconPill: {
     width: 38,
     height: 38,
-    borderRadius: RADII.md,
+    borderRadius: 19,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -822,8 +1022,6 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
     borderWidth: 1,
   },
-  twoCol: { flexDirection: 'row', gap: SPACING.xs },
-  flexField: { flex: 1 },
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -833,4 +1031,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   toggleCopy: { flex: 1, gap: 2 },
+  switchTrack: {
+    width: 48,
+    height: 28,
+    borderRadius: 14,
+    padding: 3,
+    justifyContent: 'center',
+  },
+  switchThumb: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+  },
 });

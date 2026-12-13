@@ -1,13 +1,14 @@
-import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { ArrowLeft, Check, ChevronRight, Layers, Search, SlidersHorizontal } from 'lucide-react-native';
+import { ArrowLeft, Check, ChevronRight, Layers, Search, SlidersHorizontal, X } from 'lucide-react-native';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text, TextInput } from '@/components/Typography';
 import { IconBadge } from '@/components/ui';
+import { useResponsive } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import { RADII, TYPOGRAPHY, useTheme } from '@/theme';
+import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import type { Category, CategoryKind } from '@/types/domain';
 import { haptics } from '@/utils/haptics';
 
@@ -68,7 +69,8 @@ export function CategoryPicker({
   noneLabel = 'Overall',
   onClose,
 }: CategoryPickerProps) {
-  const { colors, reducedMotion } = useTheme();
+  const { colors, isDark, reducedMotion } = useTheme();
+  const { isWideLayout, width: windowWidth, height: windowHeight } = useResponsive();
   const transactions = useFinanceStore((state) => state.transactions);
   const storeCategories = useVisibleCategories(kind);
   const categories = useMemo(() => {
@@ -100,7 +102,73 @@ export function CategoryPicker({
     onClose();
   }
 
-  function rows(items: readonly Category[]) {
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setQuery('');
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [visible, onClose]);
+
+  function renderItems(items: readonly Category[]) {
+    if (isWideLayout) {
+      return (
+        <View style={styles.wideGrid}>
+          {items.map((category) => {
+            const selected = selectedId === category.id;
+            return (
+              <Pressable
+                key={category.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => {
+                  haptics.selection();
+                  setQuery('');
+                  onSelect(category.id);
+                }}
+                style={({ pressed, hovered }) => [
+                  styles.wideGridItem,
+                  {
+                    backgroundColor: selected
+                      ? colors.accentSoft
+                      : pressed
+                        ? colors.surfacePressed
+                        : hovered
+                          ? colors.surfaceElevated
+                          : colors.surfaceSubtle,
+                    borderColor: selected ? colors.accent : colors.border,
+                  },
+                ]}
+              >
+                <IconBadge
+                  name={category.icon}
+                  size={34}
+                  iconSize={16}
+                  color={category.color}
+                  backgroundColor={`${category.color}1F`}
+                />
+                <Text
+                  style={[
+                    TYPOGRAPHY.callout,
+                    { color: colors.textPrimary, fontWeight: selected ? '600' : '500', flex: 1 },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {category.name}
+                </Text>
+                {selected ? <Check size={16} color={colors.accent} strokeWidth={2.4} /> : null}
+              </Pressable>
+            );
+          })}
+        </View>
+      );
+    }
+
     return items.map((category) => {
       const selected = selectedId === category.id;
       return (
@@ -133,6 +201,187 @@ export function CategoryPicker({
         </Pressable>
       );
     });
+  }
+
+  if (isWideLayout) {
+    const dialogWidth = Math.min(680, Math.max(520, windowWidth - 48));
+    const dialogHeight = Math.min(620, Math.max(380, Math.round(windowHeight * 0.86)));
+
+    return (
+      <Modal
+        visible={visible}
+        transparent
+        animationType={reducedMotion ? 'none' : 'fade'}
+        onRequestClose={close}
+      >
+        <View style={[styles.wideModalOverlay, { backgroundColor: colors.scrim }]}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={close}
+            accessibilityRole="button"
+            accessibilityLabel="Close categories"
+          />
+          <View
+            style={[
+              styles.wideDialog,
+              getElevation(3, isDark),
+              {
+                width: dialogWidth,
+                height: dialogHeight,
+                backgroundColor: colors.background,
+                borderColor: colors.borderStrong,
+              },
+            ]}
+          >
+            <View style={[styles.wideHeader, { borderBottomColor: colors.hairline }]}>
+              <Text style={[TYPOGRAPHY.title2, { color: colors.textPrimary, fontWeight: '700', flex: 1 }]}>
+                Categories
+              </Text>
+              <Pressable
+                onPress={() => {
+                  haptics.selection();
+                  close();
+                  router.push('/settings/categories');
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Manage categories"
+                style={({ pressed, hovered }) => [
+                  styles.manageBtn,
+                  {
+                    backgroundColor: pressed
+                      ? colors.surfacePressed
+                      : hovered
+                        ? colors.surfaceElevated
+                        : colors.surfaceSubtle,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <SlidersHorizontal size={14} color={colors.textSecondary} strokeWidth={2} />
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                  Manage
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={close}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                style={({ pressed, hovered }) => [
+                  styles.wideCloseBtn,
+                  {
+                    backgroundColor: pressed
+                      ? colors.surfacePressed
+                      : hovered
+                        ? colors.surfaceElevated
+                        : colors.surfaceSubtle,
+                  },
+                ]}
+              >
+                <X size={18} color={colors.textPrimary} strokeWidth={2} />
+              </Pressable>
+            </View>
+
+            <View style={styles.wideSearchWrap}>
+              <View
+                style={[
+                  styles.wideSearch,
+                  { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                ]}
+              >
+                <Search size={16} color={colors.textTertiary} />
+                <TextInput
+                  accessibilityLabel="Search categories"
+                  placeholder="Search categories..."
+                  placeholderTextColor={colors.textTertiary}
+                  value={query}
+                  onChangeText={setQuery}
+                  style={[
+                    TYPOGRAPHY.callout,
+                    styles.wideSearchInput,
+                    { color: colors.textPrimary },
+                  ]}
+                />
+                {query.length > 0 ? (
+                  <Pressable
+                    onPress={() => setQuery('')}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear search"
+                  >
+                    <X size={15} color={colors.textTertiary} />
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+
+            <ScrollView
+              style={styles.wideScroll}
+              contentContainerStyle={styles.wideScrollContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator
+            >
+              {allowNone && !search ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: selectedId === null }}
+                  onPress={() => {
+                    haptics.selection();
+                    setQuery('');
+                    onSelectNone?.();
+                    onClose();
+                  }}
+                  style={({ pressed, hovered }) => [
+                    styles.wideGridItem,
+                    styles.wideNoneItem,
+                    {
+                      backgroundColor:
+                        selectedId === null
+                          ? colors.accentSoft
+                          : pressed
+                            ? colors.surfacePressed
+                            : hovered
+                              ? colors.surfaceElevated
+                              : colors.surfaceSubtle,
+                      borderColor: selectedId === null ? colors.accent : colors.border,
+                    },
+                  ]}
+                >
+                  <View style={[styles.noneBadge, { backgroundColor: colors.surface }]}>
+                    <Layers size={16} color={colors.textSecondary} strokeWidth={1.8} />
+                  </View>
+                  <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600', flex: 1 }]}>
+                    {noneLabel}
+                  </Text>
+                  {selectedId === null ? <Check size={16} color={colors.accent} strokeWidth={2.4} /> : null}
+                </Pressable>
+              ) : null}
+
+              {!search && frequent.length > 0 ? (
+                <View style={styles.wideSectionBlock}>
+                  <Text style={[TYPOGRAPHY.eyebrow, styles.wideSectionTitle, { color: colors.textTertiary }]}>
+                    MOST FREQUENT
+                  </Text>
+                  {renderItems(frequent)}
+                </View>
+              ) : null}
+
+              <View style={styles.wideSectionBlock}>
+                <Text style={[TYPOGRAPHY.eyebrow, styles.wideSectionTitle, { color: colors.textTertiary }]}>
+                  {search ? `SEARCH RESULTS (${all.length})` : `ALL CATEGORIES (${all.length})`}
+                </Text>
+                {all.length > 0 ? (
+                  renderItems(all)
+                ) : (
+                  <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>
+                    No categories found.
+                  </Text>
+                )}
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    );
   }
 
   return (
@@ -172,7 +421,11 @@ export function CategoryPicker({
           />
         </View>
 
-        <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        <KeyboardAwareScrollView
+          style={styles.mobileScroll}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content}
+        >
           {allowNone && !search ? (
             <Pressable
               accessibilityRole="button"
@@ -204,14 +457,14 @@ export function CategoryPicker({
               <Text style={[TYPOGRAPHY.headline, styles.section, { color: colors.textPrimary }]}>
                 Most frequent
               </Text>
-              {rows(frequent)}
+              {renderItems(frequent)}
             </>
           )}
 
           <Text style={[TYPOGRAPHY.headline, styles.section, { color: colors.textPrimary }]}>
             {search ? 'Search results' : 'All categories'}
           </Text>
-          {rows(all)}
+          {renderItems(all)}
           {all.length === 0 && (
             <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>No categories found.</Text>
           )}
@@ -316,7 +569,89 @@ export function CategorySelectField({
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1 },
+  page: { flex: 1, minHeight: 0 },
+  mobileScroll: { flex: 1, minHeight: 0 },
+  wideModalOverlay: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: SPACING.lg,
+  },
+  wideDialog: {
+    borderRadius: RADII.xl,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  wideHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  wideCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  wideSearchWrap: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.xs,
+  },
+  wideSearch: {
+    height: 42,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  wideSearchInput: {
+    flex: 1,
+    height: '100%',
+    ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
+  },
+  wideScroll: {
+    flex: 1,
+    minHeight: 0,
+  },
+  wideScrollContent: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.lg,
+    gap: SPACING.md,
+  },
+  wideSectionBlock: {
+    gap: SPACING.xs,
+  },
+  wideSectionTitle: {
+    letterSpacing: 0.8,
+  },
+  wideGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  wideGridItem: {
+    width: '48.5%',
+    flexGrow: 0,
+    minHeight: 52,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  wideNoneItem: {
+    width: '100%',
+  },
   header: {
     paddingHorizontal: 16,
     paddingVertical: 12,

@@ -1,5 +1,12 @@
 import { getSupabaseClient } from '@/services/sync/supabaseClient';
-import type { AssistantMessage } from '@/types/analytics';
+import type { AdvisorScenarioSnapshot, AssistantMessage } from '@/types/analytics';
+import {
+  answerWithOfflineAdvisor,
+  computeAdvisorBaseline,
+  isAdvisorQuestion,
+  SUGGESTED_ADVISOR_PROMPTS,
+  type AdvisorBaseline,
+} from '@/services/ai/advisor';
 import type {
   Account,
   Budget,
@@ -41,7 +48,16 @@ export interface AssistantContext {
   now?: Date;
 }
 
+export {
+  computeAdvisorBaseline,
+  isAdvisorQuestion,
+  SUGGESTED_ADVISOR_PROMPTS,
+  type AdvisorBaseline,
+};
+
 export const SUGGESTED_ASSISTANT_PROMPTS: readonly string[] = [
+  'Can I afford to buy an item for $200?',
+  'Will I make it to the end of the month?',
   'How much did I spend this month?',
   'Where is most of my money going?',
   'Why did my expenses increase?',
@@ -335,6 +351,11 @@ function buildOfflineMessage(
   };
 }
 
+export interface OfflineAnswerOptions {
+  advisorMode?: boolean;
+  previousScenario?: AdvisorScenarioSnapshot | null;
+}
+
 /**
  * Deterministic, 100% offline financial question answering engine grounded strictly
  * on real ledger transactions and analytics calculations.
@@ -342,10 +363,33 @@ function buildOfflineMessage(
 export function answerFinancialQuestionOffline(
   question: string,
   ctx: AssistantContext,
+  options: OfflineAnswerOptions = {},
 ): AssistantMessage {
   const now = ctx.now ?? new Date();
   const q = question.trim().toLowerCase();
   const cur = ctx.baseCurrency;
+
+  // 1. Refuse write / mutation actions honestly (always takes precedence)
+  if (
+    /\b(add|create|delete|remove|edit|update|transfer|pay)\b.*\b(transaction|expense|income|account|budget|goal)\b/i.test(
+      q,
+    )
+  ) {
+    return buildOfflineMessage(
+      'I operate in read-only financial analysis mode and cannot add, modify, or delete transactions or accounts. You can use the + button in the dock to log or edit entries directly.',
+      [],
+      now,
+    );
+  }
+
+  // 1b. Route forward-looking advisor / affordability / forecast queries to the 100% offline Advisor
+  const advisorReply = answerWithOfflineAdvisor(question, ctx, {
+    forceAdvisorMode: options.advisorMode ?? false,
+    previousScenario: options.previousScenario ?? null,
+  });
+  if (advisorReply) {
+    return advisorReply;
+  }
 
   const thisMonthRange = getPeriodRange('month', 0, undefined, undefined, now);
   const lastMonthRange = getPreviousPeriodRange(thisMonthRange);
@@ -362,19 +406,6 @@ export function answerFinancialQuestionOffline(
     savingsGoals: ctx.savingsGoals,
     now,
   });
-
-  // 1. Refuse write / mutation actions honestly
-  if (
-    /\b(add|create|delete|remove|edit|update|transfer|pay)\b.*\b(transaction|expense|income|account|budget|goal)\b/i.test(
-      q,
-    )
-  ) {
-    return buildOfflineMessage(
-      'I operate in read-only financial analysis mode and cannot add, modify, or delete transactions or accounts. You can use the + button in the dock to log or edit entries directly.',
-      [],
-      now,
-    );
-  }
 
   // 2. Vehicle / Car spending
   if (/\b(car|vehicle|fuel|gas|petrol|maintenance|odometer|auto|civic|mileage)\b/.test(q)) {
@@ -1004,11 +1035,14 @@ export interface AskFinancialAssistantParams {
   customEndpoint?: string | null;
   authToken?: string | null;
   timeoutMs?: number;
+  advisorMode?: boolean;
+  previousScenario?: AdvisorScenarioSnapshot | null;
 }
 
 /**
  * Provider-independent AI financial assistant entry point.
  * - Always works offline using deterministic financial calculations.
+ * - Advisor mode and all affordability / forecast queries ALWAYS stay 100% offline on-device.
  * - Only contacts the secure backend proxy when explicit user consent is granted AND an endpoint is configured.
  * - Sends a summary by default and ledger details only when explicitly enabled for the hosted proxy.
  * - Gracefully falls back to the offline engine with an honest notice on network/proxy errors.
@@ -1024,9 +1058,20 @@ export async function askFinancialAssistant(
     customEndpoint,
     authToken,
     timeoutMs = 22000,
+    advisorMode = false,
+    previousScenario = null,
   } = params;
 
-  const offlineReply = answerFinancialQuestionOffline(question, ctx);
+  const offlineReply = answerFinancialQuestionOffline(question, ctx, {
+    advisorMode,
+    previousScenario,
+  });
+
+  // STRICT OFFLINE GUARANTEE: Advisor mode and detected advisor queries NEVER call Cloud AI.
+  if (advisorMode || offlineReply.source === 'offline_advisor') {
+    return offlineReply;
+  }
+
   const endpoint = resolveProxyEndpoint(customEndpoint);
 
   if (!consentGranted || !endpoint) {

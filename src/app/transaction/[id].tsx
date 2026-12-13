@@ -54,7 +54,7 @@ const EDIT_TYPES: readonly { value: TransactionType; label: string }[] = [
 
 export default function TransactionDetailScreen() {
   const { colors } = useTheme();
-  const { isDesktop } = useResponsive();
+  const { isWideLayout } = useResponsive();
   const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
   const merchantRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const dateKeyRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -248,15 +248,15 @@ export default function TransactionDetailScreen() {
     <ScreenContainer
       scroll
       keyboardAvoiding
-      maxWidth={780}
+      maxWidth={960}
       edges={['top', 'left', 'right', 'bottom']}
       header={(
         <View
           style={[
             styles.topBar,
-            isDesktop && {
+            isWideLayout && {
               width: '100%',
-              maxWidth: 780,
+              maxWidth: 960,
               alignSelf: 'center',
               paddingHorizontal: SPACING.xl,
               paddingTop: SPACING.lg,
@@ -274,7 +274,17 @@ export default function TransactionDetailScreen() {
             hitSlop={10}
             accessibilityRole="button"
             accessibilityLabel={isEditing ? 'Cancel edit' : 'Back'}
-            style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            style={({ pressed, hovered }) => [
+              styles.iconBtn,
+              {
+                backgroundColor: pressed
+                  ? colors.surfacePressed
+                  : hovered
+                    ? colors.surfaceElevated
+                    : colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
           >
             {isEditing ? (
               <X size={18} color={colors.textPrimary} />
@@ -293,7 +303,17 @@ export default function TransactionDetailScreen() {
               hitSlop={10}
               accessibilityRole="button"
               accessibilityLabel="Edit transaction"
-              style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+              style={({ pressed, hovered }) => [
+                styles.iconBtn,
+                {
+                  backgroundColor: pressed
+                    ? colors.surfacePressed
+                    : hovered
+                      ? colors.surfaceElevated
+                      : colors.surface,
+                  borderColor: colors.border,
+                },
+              ]}
             >
               <Pencil size={17} color={colors.textPrimary} />
             </Pressable>
@@ -303,178 +323,233 @@ export default function TransactionDetailScreen() {
         </View>
       )}
       footer={isEditing ? (
-        <View style={styles.actionRow}>
-          <Button
-            title="Cancel"
-            variant="secondary"
-            onPress={handleCancelEdit}
-            style={{ flex: 1 }}
-          />
-          <Button
-            title="Save Changes"
-            loading={saving}
-            onPress={handleSaveEdit}
-            style={{ flex: 1.4 }}
-          />
+        <View
+          style={[
+            styles.footerOuter,
+            isWideLayout && {
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: colors.hairline,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.actionRow,
+              isWideLayout && {
+                width: '100%',
+                maxWidth: 960,
+                alignSelf: 'center',
+                paddingHorizontal: SPACING.xl,
+                paddingVertical: SPACING.md,
+              },
+            ]}
+          >
+            <Button
+              title="Cancel"
+              variant="secondary"
+              onPress={handleCancelEdit}
+              style={{ flex: 1 }}
+            />
+            <Button
+              title="Save Changes"
+              loading={saving}
+              onPress={handleSaveEdit}
+              style={{ flex: 1.4 }}
+            />
+          </View>
         </View>
       ) : null}
     >
       {!isEditing ? (
-        <View style={{ gap: SPACING.md, marginTop: SPACING.sm }}>
-          {/* Hero Summary Card */}
-          <Card padding="lg" style={styles.heroCard}>
-            <IconBadge
-              name={category?.icon ?? (tx.type === 'transfer' ? 'repeat' : 'tag')}
-              size={54}
-              color={category?.color ?? colors.accent}
-              backgroundColor={
-                category?.color ? `${category.color}1F` : colors.accentSoft
-              }
-            />
-            <Text
-              style={[
-                TYPOGRAPHY.title2,
-                { color: colors.textPrimary, marginTop: SPACING.sm, textAlign: 'center' },
-              ]}
-            >
-              {tx.merchant || category?.name || 'Transaction'}
-            </Text>
-            <Badge
-              label={tx.type.toUpperCase()}
-              tone={
-                tx.type === 'income'
-                  ? 'income'
-                  : tx.type === 'transfer'
-                    ? 'transfer'
-                    : tx.type === 'expense'
-                      ? 'expense'
-                      : 'neutral'
-              }
-              style={{ alignSelf: 'center', marginTop: 6 }}
-            />
-            <Text
-              style={[
-                TYPOGRAPHY.heroBalance,
-                { color: amountColor, marginTop: SPACING.md, textAlign: 'center' },
-              ]}
-              adjustsFontSizeToFit
-              minimumFontScale={0.7}
-              numberOfLines={1}
-            >
-              {formatMoney(signedMinor, tx.currencyCode, {
-                showSign: tx.type === 'income' || tx.type === 'adjustment',
-                masked,
-              })}
-            </Text>
-
-            {tx.currencyCode.toUpperCase() !== tx.baseCurrencyCode.toUpperCase() ? (
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 4 }]}>
-                {tx.convertedBaseAmountMinor !== null
-                  ? `Recorded at ≈ ${formatMoney(tx.convertedBaseAmountMinor, tx.baseCurrencyCode, { masked })} (historical rate ${tx.exchangeRate?.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')})`
-                  : `Recorded without ${tx.currencyCode} → ${tx.baseCurrencyCode} conversion rate`}
+        <View
+          style={[
+            isWideLayout ? styles.wideDetailColumns : styles.singleDetailCol,
+            { marginTop: SPACING.sm },
+          ]}
+        >
+          <View style={isWideLayout ? styles.wideLeftCol : styles.singleDetailCol}>
+            {/* Hero Summary Card */}
+            <Card padding="lg" style={styles.heroCard}>
+              <IconBadge
+                name={category?.icon ?? (tx.type === 'transfer' ? 'repeat' : 'tag')}
+                size={54}
+                color={category?.color ?? colors.accent}
+                backgroundColor={
+                  category?.color ? `${category.color}1F` : colors.accentSoft
+                }
+              />
+              <Text
+                style={[
+                  TYPOGRAPHY.title2,
+                  { color: colors.textPrimary, marginTop: SPACING.sm, textAlign: 'center' },
+                ]}
+              >
+                {tx.merchant || category?.name || 'Transaction'}
               </Text>
-            ) : null}
-          </Card>
+              <Badge
+                label={tx.type.toUpperCase()}
+                tone={
+                  tx.type === 'income'
+                    ? 'income'
+                    : tx.type === 'transfer'
+                      ? 'transfer'
+                      : tx.type === 'expense'
+                        ? 'expense'
+                        : 'neutral'
+                }
+                style={{ alignSelf: 'center', marginTop: 6 }}
+              />
+              <Text
+                style={[
+                  TYPOGRAPHY.heroBalance,
+                  { color: amountColor, marginTop: SPACING.md, textAlign: 'center' },
+                ]}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+                numberOfLines={1}
+              >
+                {formatMoney(signedMinor, tx.currencyCode, {
+                  showSign: tx.type === 'income' || tx.type === 'adjustment',
+                  masked,
+                })}
+              </Text>
 
-          {/* Metadata Ledger Details */}
-          <Card padding="none">
-            <DetailRow
-              label="Account"
-              value={
-                tx.type === 'transfer' && toAccount
-                  ? `${account?.name ?? 'Unknown'} → ${toAccount.name}`
-                  : account?.name ?? 'Unknown'
-              }
-            />
-            <Divider inset={SPACING.md} />
-            {category ? (
-              <>
-                <DetailRow
-                  label="Category"
-                  value={subcategory ? `${category.name} · ${subcategory.name}` : category.name}
-                />
-                <Divider inset={SPACING.md} />
-              </>
-            ) : null}
-            <DetailRow
-              label="Date & Time"
-              value={`${formatFullDate(tx.occurredAt)} at ${formatTime(tx.occurredAt)}`}
-              icon={<Calendar size={14} color={colors.textTertiary} />}
-            />
-            {tx.recurringId ? (
-              <>
-                <Divider inset={SPACING.md} />
-                <DetailRow
-                  label="Recurring"
-                  value={tx.recurringOccurrenceDate ?? 'Linked rule'}
-                  icon={<Repeat size={14} color={colors.textTertiary} />}
-                />
-              </>
-            ) : null}
-            {vehicle ? (
-              <>
-                <Divider inset={SPACING.md} />
-                <DetailRow
-                  label="Vehicle"
-                  value={`${vehicle.name}${tx.vehicleExpenseKind ? ` · ${tx.vehicleExpenseKind}` : ''}`}
-                  icon={<Car size={14} color={colors.textTertiary} />}
-                />
-                {tx.fuelLiters || tx.odometerKm ? (
-                  <>
-                    <Divider inset={SPACING.md} />
-                    <DetailRow
-                      label="Fuel / Odometer"
-                      value={[
-                        tx.fuelLiters ? `${tx.fuelLiters} L${tx.isFullTank ? ' (Full)' : ''}` : null,
-                        tx.odometerKm ? `${tx.odometerKm.toLocaleString()} km` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    />
-                  </>
-                ) : null}
-              </>
-            ) : null}
-            {tx.notes ? (
-              <>
-                <Divider inset={SPACING.md} />
-                <DetailRow label="Notes" value={tx.notes} />
-              </>
-            ) : null}
-            {tx.tags.length > 0 ? (
-              <>
-                <Divider inset={SPACING.md} />
-                <View style={styles.tagsDetail}>
-                  <View style={styles.inlineIconLabel}>
-                    <Tag size={14} color={colors.textTertiary} />
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>Tags</Text>
-                  </View>
-                  <View style={styles.tagWrap}>
-                    {tx.tags.map((t) => (
-                      <Badge key={t} label={`#${t}`} tone="neutral" />
-                    ))}
-                  </View>
-                </View>
-              </>
-            ) : null}
-          </Card>
+              {tx.currencyCode.toUpperCase() !== tx.baseCurrencyCode.toUpperCase() ? (
+                <Text
+                  style={[
+                    TYPOGRAPHY.caption,
+                    { color: colors.textTertiary, marginTop: 4, textAlign: 'center' },
+                  ]}
+                >
+                  {tx.convertedBaseAmountMinor !== null
+                    ? `Recorded at ≈ ${formatMoney(tx.convertedBaseAmountMinor, tx.baseCurrencyCode, { masked })} (historical rate ${tx.exchangeRate?.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')})`
+                    : `Recorded without ${tx.currencyCode} → ${tx.baseCurrencyCode} conversion rate`}
+                </Text>
+              ) : null}
+            </Card>
 
-          {/* Actions */}
-          <View style={styles.actionRow}>
-            <Button
-              title="Duplicate"
-              variant="secondary"
-              onPress={handleDuplicate}
-              leftElement={<Copy size={16} color={colors.textPrimary} />}
-              style={{ flex: 1 }}
-            />
-            <Button
-              title="Delete"
-              variant="danger"
-              onPress={handleDelete}
-              leftElement={<Trash2 size={16} color={colors.expense} />}
-              style={{ flex: 1 }}
-            />
+            {isWideLayout ? (
+              <View style={styles.wideActionRow}>
+                <Button
+                  title="Duplicate"
+                  variant="secondary"
+                  onPress={handleDuplicate}
+                  leftElement={<Copy size={16} color={colors.textPrimary} />}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  title="Delete"
+                  variant="danger"
+                  onPress={handleDelete}
+                  leftElement={<Trash2 size={16} color={colors.expense} />}
+                  style={{ flex: 1 }}
+                />
+              </View>
+            ) : null}
+          </View>
+
+          <View style={isWideLayout ? styles.wideRightCol : styles.singleDetailCol}>
+            {/* Metadata Ledger Details */}
+            <Card padding="none">
+              <DetailRow
+                label="Account"
+                value={
+                  tx.type === 'transfer' && toAccount
+                    ? `${account?.name ?? 'Unknown'} → ${toAccount.name}`
+                    : account?.name ?? 'Unknown'
+                }
+              />
+              <Divider inset={SPACING.md} />
+              {category ? (
+                <>
+                  <DetailRow
+                    label="Category"
+                    value={subcategory ? `${category.name} · ${subcategory.name}` : category.name}
+                  />
+                  <Divider inset={SPACING.md} />
+                </>
+              ) : null}
+              <DetailRow
+                label="Date & Time"
+                value={`${formatFullDate(tx.occurredAt)} at ${formatTime(tx.occurredAt)}`}
+                icon={<Calendar size={14} color={colors.textTertiary} />}
+              />
+              {tx.recurringId ? (
+                <>
+                  <Divider inset={SPACING.md} />
+                  <DetailRow
+                    label="Recurring"
+                    value={tx.recurringOccurrenceDate ?? 'Linked rule'}
+                    icon={<Repeat size={14} color={colors.textTertiary} />}
+                  />
+                </>
+              ) : null}
+              {vehicle ? (
+                <>
+                  <Divider inset={SPACING.md} />
+                  <DetailRow
+                    label="Vehicle"
+                    value={`${vehicle.name}${tx.vehicleExpenseKind ? ` · ${tx.vehicleExpenseKind}` : ''}`}
+                    icon={<Car size={14} color={colors.textTertiary} />}
+                  />
+                  {tx.fuelLiters || tx.odometerKm ? (
+                    <>
+                      <Divider inset={SPACING.md} />
+                      <DetailRow
+                        label="Fuel / Odometer"
+                        value={[
+                          tx.fuelLiters ? `${tx.fuelLiters} L${tx.isFullTank ? ' (Full)' : ''}` : null,
+                          tx.odometerKm ? `${tx.odometerKm.toLocaleString()} km` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      />
+                    </>
+                  ) : null}
+                </>
+              ) : null}
+              {tx.notes ? (
+                <>
+                  <Divider inset={SPACING.md} />
+                  <DetailRow label="Notes" value={tx.notes} />
+                </>
+              ) : null}
+              {tx.tags.length > 0 ? (
+                <>
+                  <Divider inset={SPACING.md} />
+                  <View style={styles.tagsDetail}>
+                    <View style={styles.inlineIconLabel}>
+                      <Tag size={14} color={colors.textTertiary} />
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>Tags</Text>
+                    </View>
+                    <View style={styles.tagWrap}>
+                      {tx.tags.map((t) => (
+                        <Badge key={t} label={`#${t}`} tone="neutral" />
+                      ))}
+                    </View>
+                  </View>
+                </>
+              ) : null}
+            </Card>
+
+            {!isWideLayout ? (
+              <View style={styles.actionRow}>
+                <Button
+                  title="Duplicate"
+                  variant="secondary"
+                  onPress={handleDuplicate}
+                  leftElement={<Copy size={16} color={colors.textPrimary} />}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  title="Delete"
+                  variant="danger"
+                  onPress={handleDelete}
+                  leftElement={<Trash2 size={16} color={colors.expense} />}
+                  style={{ flex: 1 }}
+                />
+              </View>
+            ) : null}
           </View>
         </View>
       ) : (
@@ -487,122 +562,128 @@ export default function TransactionDetailScreen() {
             size="sm"
           />
 
-          <Card style={{ gap: SPACING.md }}>
-            <InputField
-              label={`Amount (${tx.currencyCode})`}
-              keyboardType="decimal-pad"
-              value={amountInput}
-              onChangeText={setAmountInput}
-              returnKeyType="next"
-              submitBehavior="submit"
-              onSubmitEditing={() => merchantRef.current?.focus()}
-              style={[TYPOGRAPHY.amountLg, { fontSize: 20 }]}
-            />
-            <InputField
-              ref={merchantRef}
-              label="Merchant / Description"
-              value={merchant}
-              onChangeText={setMerchant}
-              returnKeyType="next"
-              submitBehavior="submit"
-              onSubmitEditing={() => dateKeyRef.current?.focus()}
-            />
-            <InputField
-              ref={dateKeyRef}
-              label="Date (YYYY-MM-DD)"
-              value={dateKey}
-              onChangeText={setDateKey}
-              returnKeyType="next"
-              submitBehavior="submit"
-              onSubmitEditing={() => notesRef.current?.focus()}
-            />
-            <InputField
-              ref={notesRef}
-              label="Notes"
-              multiline
-              value={notes}
-              onChangeText={setNotes}
-            />
-            <InputField
-              ref={tagsRef}
-              label="Tags (comma-separated)"
-              value={tagsInput}
-              onChangeText={setTagsInput}
-              placeholder="work, coffee"
-              returnKeyType="done"
-            />
-          </Card>
+          <View style={isWideLayout ? styles.wideDetailColumns : styles.singleDetailCol}>
+            <View style={isWideLayout ? styles.wideEditCol : styles.singleDetailCol}>
+              <Card style={{ gap: SPACING.md }}>
+                <InputField
+                  label={`Amount (${tx.currencyCode})`}
+                  keyboardType="decimal-pad"
+                  value={amountInput}
+                  onChangeText={setAmountInput}
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => merchantRef.current?.focus()}
+                  style={[TYPOGRAPHY.amountLg, { fontSize: 20 }]}
+                />
+                <InputField
+                  ref={merchantRef}
+                  label="Merchant / Description"
+                  value={merchant}
+                  onChangeText={setMerchant}
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => dateKeyRef.current?.focus()}
+                />
+                <InputField
+                  ref={dateKeyRef}
+                  label="Date (YYYY-MM-DD)"
+                  value={dateKey}
+                  onChangeText={setDateKey}
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => notesRef.current?.focus()}
+                />
+                <InputField
+                  ref={notesRef}
+                  label="Notes"
+                  multiline
+                  value={notes}
+                  onChangeText={setNotes}
+                />
+                <InputField
+                  ref={tagsRef}
+                  label="Tags (comma-separated)"
+                  value={tagsInput}
+                  onChangeText={setTagsInput}
+                  placeholder="work, coffee"
+                  returnKeyType="done"
+                />
+              </Card>
+            </View>
 
-          {/* Account Picker */}
-          <Card style={{ gap: SPACING.sm }}>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Account</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              {activeAccounts.map((acc) => {
-                const active = acc.id === accountId;
-                return (
-                  <Pressable
-                    key={acc.id}
-                    onPress={() => setAccountId(acc.id)}
-                    style={[
-                      styles.chipBtn,
-                      {
-                        backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: active ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <AppIcon name={acc.icon} size={14} color={active ? colors.accent : colors.textSecondary} />
-                    <Text style={[TYPOGRAPHY.caption, { color: active ? colors.accent : colors.textPrimary }]}>
-                      {acc.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-
-            {txType === 'transfer' ? (
-              <View style={{ gap: 8, marginTop: 4 }}>
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                  Destination Account
-                </Text>
+            <View style={isWideLayout ? styles.wideEditCol : styles.singleDetailCol}>
+              {/* Account Picker */}
+              <Card style={{ gap: SPACING.sm }}>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Account</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                  {activeAccounts
-                    .filter((a) => a.id !== accountId)
-                    .map((acc) => {
-                      const active = acc.id === toAccountId;
-                      return (
-                        <Pressable
-                          key={acc.id}
-                          onPress={() => setToAccountId(acc.id)}
-                          style={[
-                            styles.chipBtn,
-                            {
-                              backgroundColor: active ? colors.transferSoft : colors.surfaceSubtle,
-                              borderColor: active ? colors.transfer : colors.border,
-                            },
-                          ]}
-                        >
-                          <Text style={[TYPOGRAPHY.caption, { color: active ? colors.transfer : colors.textPrimary }]}>
-                            {acc.name}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
+                  {activeAccounts.map((acc) => {
+                    const active = acc.id === accountId;
+                    return (
+                      <Pressable
+                        key={acc.id}
+                        onPress={() => setAccountId(acc.id)}
+                        style={[
+                          styles.chipBtn,
+                          {
+                            backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
+                            borderColor: active ? colors.accent : colors.border,
+                          },
+                        ]}
+                      >
+                        <AppIcon name={acc.icon} size={14} color={active ? colors.accent : colors.textSecondary} />
+                        <Text style={[TYPOGRAPHY.caption, { color: active ? colors.accent : colors.textPrimary }]}>
+                          {acc.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
                 </ScrollView>
-              </View>
-            ) : null}
-          </Card>
 
-          {/* Category Picker */}
-          {txType === 'expense' || txType === 'income' ? (
-            <Card>
-              <CategorySelectField
-                kind={txType === 'income' ? 'income' : 'expense'}
-                selectedId={categoryId}
-                onSelect={setCategoryId}
-              />
-            </Card>
-          ) : null}
+                {txType === 'transfer' ? (
+                  <View style={{ gap: 8, marginTop: 4 }}>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      Destination Account
+                    </Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                      {activeAccounts
+                        .filter((a) => a.id !== accountId)
+                        .map((acc) => {
+                          const active = acc.id === toAccountId;
+                          return (
+                            <Pressable
+                              key={acc.id}
+                              onPress={() => setToAccountId(acc.id)}
+                              style={[
+                                styles.chipBtn,
+                                {
+                                  backgroundColor: active ? colors.transferSoft : colors.surfaceSubtle,
+                                  borderColor: active ? colors.transfer : colors.border,
+                                },
+                              ]}
+                            >
+                              <Text style={[TYPOGRAPHY.caption, { color: active ? colors.transfer : colors.textPrimary }]}>
+                                {acc.name}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                    </ScrollView>
+                  </View>
+                ) : null}
+              </Card>
+
+              {/* Category Picker */}
+              {txType === 'expense' || txType === 'income' ? (
+                <Card>
+                  <CategorySelectField
+                    kind={txType === 'income' ? 'income' : 'expense'}
+                    selectedId={categoryId}
+                    onSelect={setCategoryId}
+                  />
+                </Card>
+              ) : null}
+            </View>
+          </View>
 
           {errorMsg ? (
             <Text style={[TYPOGRAPHY.caption, { color: colors.expense, textAlign: 'center' }]}>
@@ -685,6 +766,36 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
+  },
+  footerOuter: {
+    width: '100%',
+  },
+  singleDetailCol: {
+    gap: SPACING.md,
+  },
+  wideDetailColumns: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.lg,
+  },
+  wideLeftCol: {
+    flex: 0.92,
+    minWidth: 280,
+    gap: SPACING.md,
+  },
+  wideRightCol: {
+    flex: 1.25,
+    minWidth: 320,
+    gap: SPACING.md,
+  },
+  wideEditCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: SPACING.md,
+  },
+  wideActionRow: {
+    flexDirection: 'row',
+    gap: 10,
   },
   actionRow: {
     flexDirection: 'row',

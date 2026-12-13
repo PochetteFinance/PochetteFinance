@@ -10,6 +10,7 @@ import {
   type HorizontalBarItem,
 } from '@/components/charts';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
+import { useResponsive } from '@/hooks/useResponsive';
 import type {
   CategoryBreakdownItem,
   FinanceAnalyticsBundle,
@@ -34,6 +35,7 @@ export function BreakdownView({
   onPressMerchant,
 }: BreakdownViewProps) {
   const { colors } = useTheme();
+  const { isWideLayout } = useResponsive();
 
   const { recurringMinor, oneTimeMinor, recurringPct } = bundle.recurringVsOneTime;
   const totalSplitMinor = recurringMinor + oneTimeMinor;
@@ -60,11 +62,22 @@ export function BreakdownView({
   const topMerchants = useMemo(() => bundle.merchants.slice(0, 6), [bundle.merchants]);
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, isWideLayout && styles.rootWide]}>
+      <View style={isWideLayout ? styles.wideRow : styles.singleStack}>
       {/* 1. Spending Mix: Fixed vs Variable Split Card */}
       {totalSplitMinor > 0 ? (
-        <Card style={styles.mixCard}>
-          <View style={styles.sectionTop}>
+        <View style={isWideLayout ? styles.wideCol : undefined}>
+        <Card style={[styles.mixCard, isWideLayout && styles.stretchCard]}>
+          <View
+            style={[
+              styles.sectionTop,
+              isWideLayout && {
+                borderBottomWidth: StyleSheet.hairlineWidth,
+                borderBottomColor: colors.hairline,
+                paddingBottom: SPACING.sm,
+              },
+            ]}
+          >
             <View>
               <Text style={[TYPOGRAPHY.eyebrow, styles.eyebrow, { color: colors.textTertiary }]}>
                 SPENDING MIX
@@ -124,9 +137,113 @@ export function BreakdownView({
             </View>
           </View>
         </Card>
+        </View>
       ) : null}
 
       {/* 2. Budgets 2-Column Tile Grid */}
+      {isWideLayout ? (
+        <View style={styles.wideCol}>
+          <Card style={[styles.wideSectionCard, styles.stretchCard]}>
+            <View
+              style={[
+                styles.sectionTop,
+                {
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: colors.hairline,
+                  paddingBottom: SPACING.sm,
+                },
+              ]}
+            >
+              <View>
+                <Text style={[TYPOGRAPHY.eyebrow, styles.eyebrow, { color: colors.textTertiary }]}>
+                  BUDGETS
+                </Text>
+                <Text style={[TYPOGRAPHY.title2, { color: colors.textPrimary, fontWeight: '700' }]}>
+                  Budget Health
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => {
+                  haptics.selection();
+                  router.push('/budgets');
+                }}
+                hitSlop={8}
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
+                  Manage
+                </Text>
+              </Pressable>
+            </View>
+
+            {bundle.budgetStatuses.length === 0 ? (
+              <EmptyState
+                icon="target"
+                title="No active budgets"
+                description="Create a monthly or weekly cap to track how close you are to your limits."
+                actionLabel="Create Budget"
+                onAction={() => router.push('/budgets')}
+                style={{ paddingVertical: SPACING.sm }}
+              />
+            ) : (
+              <View style={styles.budgetGrid}>
+                {bundle.budgetStatuses.map((b) => {
+                  const statusColor =
+                    b.health === 'exceeded'
+                      ? colors.expense
+                      : b.health === 'approaching'
+                        ? colors.warning
+                        : colors.income;
+                  const fillPct = Math.min(100, Math.max(2, b.utilizationPct));
+                  return (
+                    <Pressable
+                      key={b.budgetId}
+                      onPress={() => {
+                        haptics.selection();
+                        router.push('/budgets');
+                      }}
+                      style={[
+                        styles.budgetTile,
+                        { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                      ]}
+                    >
+                      <View style={styles.budgetTileTop}>
+                        <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+                        <Text
+                          style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600', flex: 1 }]}
+                          numberOfLines={1}
+                        >
+                          {b.name}
+                        </Text>
+                      </View>
+
+                      <Text style={[styles.budgetPctBig, TABULAR_NUMS, { color: statusColor }]}>
+                        {Math.round(b.utilizationPct)}%
+                      </Text>
+
+                      <View style={[styles.thinTrack, { backgroundColor: colors.hairline }]}>
+                        <View
+                          style={[
+                            styles.thinFill,
+                            { width: `${fillPct}%`, backgroundColor: statusColor },
+                          ]}
+                        />
+                      </View>
+
+                      <Text
+                        style={[styles.budgetTileFoot, TABULAR_NUMS, { color: colors.textTertiary }]}
+                        numberOfLines={1}
+                      >
+                        {formatMoney(b.spentMinor, baseCurrency, { compact: true, masked })} /{' '}
+                        {formatMoney(b.effectiveLimitMinor, baseCurrency, { compact: true, masked })}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+          </Card>
+        </View>
+      ) : (
       <View style={styles.groupBlock}>
         <View style={styles.groupHeaderRow}>
           <View>
@@ -219,13 +336,18 @@ export function BreakdownView({
           </View>
         )}
       </View>
+      )}
+      </View>
 
+      <View style={isWideLayout ? styles.wideRow : styles.singleStack}>
       {/* 3. Category Breakdown (Ribbon + Clean Rows) */}
+      <View style={isWideLayout ? styles.wideCol : undefined}>
       <ChartCard
         eyebrow="CATEGORIES"
         title="Category Comparison"
         subtitle="Tap any category to inspect transactions"
         isEmpty={categoryItems.length === 0}
+        style={isWideLayout ? styles.stretchCard : undefined}
       >
         <View style={{ gap: SPACING.sm }}>
           <StackedAllocationBar
@@ -247,8 +369,98 @@ export function BreakdownView({
           />
         </View>
       </ChartCard>
+      </View>
 
       {/* 4. Top Merchants — Clean Ranked Leaderboard (No Bars) */}
+      {isWideLayout ? (
+        <View style={styles.wideCol}>
+          <Card padding="none" style={[styles.wideMerchantsCard, styles.stretchCard]}>
+            <View
+              style={[
+                styles.wideCardHeader,
+                topMerchants.length > 0 && {
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: colors.hairline,
+                },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.eyebrow, styles.eyebrow, { color: colors.textTertiary }]}>
+                MERCHANTS
+              </Text>
+              <Text style={[TYPOGRAPHY.title2, { color: colors.textPrimary, fontWeight: '700' }]}>
+                Top Places
+              </Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 3 }]}>
+                Tap any place to inspect visits
+              </Text>
+            </View>
+
+            {topMerchants.length === 0 ? (
+              <View style={{ padding: SPACING.md }}>
+                <EmptyState
+                  icon="shopping-bag"
+                  title="No merchants yet"
+                  description="Merchant rankings appear here as you log expenses."
+                  style={{ paddingVertical: SPACING.md }}
+                />
+              </View>
+            ) : (
+              topMerchants.map((m, idx) => (
+                <React.Fragment key={m.merchant}>
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      onPressMerchant(m);
+                    }}
+                    style={({ pressed }) => [
+                      styles.merchantRow,
+                      pressed && { backgroundColor: colors.surfacePressed },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.rankBadge,
+                        {
+                          backgroundColor: idx === 0 ? colors.accentSoft : colors.surfaceSubtle,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.rankText,
+                          TABULAR_NUMS,
+                          { color: idx === 0 ? colors.accent : colors.textSecondary },
+                        ]}
+                      >
+                        {idx + 1}
+                      </Text>
+                    </View>
+
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text
+                        style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, fontWeight: '600' }]}
+                        numberOfLines={1}
+                      >
+                        {m.merchant}
+                      </Text>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                        {m.transactionCount} {m.transactionCount === 1 ? 'visit' : 'visits'} ·{' '}
+                        {formatPercentage(m.sharePct, 0)} of spend
+                      </Text>
+                    </View>
+
+                    <Text style={[TYPOGRAPHY.amountMd, TABULAR_NUMS, { color: colors.textPrimary, fontWeight: '700' }]}>
+                      {formatMoney(m.amountMinor, baseCurrency, { masked })}
+                    </Text>
+                    <ChevronRight size={15} color={colors.textTertiary} strokeWidth={2} />
+                  </Pressable>
+                  {idx < topMerchants.length - 1 ? <Divider inset={56} /> : null}
+                </React.Fragment>
+              ))
+            )}
+          </Card>
+        </View>
+      ) : (
       <View style={styles.groupBlock}>
         <View style={styles.groupHeaderRow}>
           <View>
@@ -327,15 +539,42 @@ export function BreakdownView({
           </Card>
         )}
       </View>
+      )}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { gap: SPACING.lg },
+  rootWide: { gap: SPACING.md },
+  singleStack: { gap: SPACING.lg },
+  wideRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: SPACING.md,
+  },
+  wideCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  stretchCard: {
+    flex: 1,
+  },
+  wideSectionCard: {
+    gap: SPACING.sm,
+  },
+  wideMerchantsCard: {
+    overflow: 'hidden',
+  },
+  wideCardHeader: {
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.sm,
+  },
   eyebrow: {
     letterSpacing: 0.8,
-    marginBottom: 2,
+    marginBottom: 3,
   },
   mixCard: { gap: SPACING.sm },
   sectionTop: {

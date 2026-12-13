@@ -7,7 +7,7 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { Delete } from 'lucide-react-native';
-import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY } from '@/theme';
+import { useTheme, getElevation, MOTION, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { getCurrencyInfo } from '@/utils/currencies';
 import { haptics } from '@/utils/haptics';
 
@@ -23,6 +23,10 @@ export interface NumericKeypadProps {
   onChange: (nextValue: string) => void;
   showQuickChips?: boolean;
   quickChips?: readonly QuickAmountChip[];
+  /** Tighter vertical sizing for short landscape viewports */
+  compact?: boolean;
+  /** Taller, elevated tactile keycaps for desktop/laptop side-by-side panels */
+  spacious?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -58,20 +62,49 @@ function getDefaultQuickChips(currencyCode: string): readonly QuickAmountChip[] 
 function KeypadButton({
   label,
   isBackspace = false,
+  isUtility = false,
+  compact = false,
+  spacious = false,
   onPress,
   onLongPress,
 }: {
   label: string;
   isBackspace?: boolean;
+  isUtility?: boolean;
+  compact?: boolean;
+  spacious?: boolean;
   onPress: () => void;
   onLongPress?: () => void;
 }) {
-  const { colors, reducedMotion } = useTheme();
+  const { colors, isDark, reducedMotion } = useTheme();
   const scale = useSharedValue(1);
 
   const animStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
   }));
+
+  const getKeyBg = (pressed: boolean, hovered: boolean) => {
+    if (!spacious) {
+      return pressed
+        ? colors.surfacePressed
+        : hovered
+          ? (isDark ? '#1E1E24' : '#F3F4F6')
+          : colors.surfaceSubtle;
+    }
+    if (pressed) return isDark ? '#2B2B32' : '#E4E4E9';
+    if (isUtility) {
+      if (hovered) return isDark ? '#1F1F26' : '#E7E7EC';
+      return isDark ? '#141418' : '#EFEFF2';
+    }
+    if (hovered) return isDark ? '#23232A' : '#F5F6F8';
+    return isDark ? '#1A1A1F' : '#FFFFFF';
+  };
+
+  const getKeyBorder = (hovered: boolean) => {
+    if (!spacious) return hovered ? colors.borderStrong : colors.border;
+    if (hovered) return isDark ? 'rgba(255, 255, 255, 0.20)' : 'rgba(9, 9, 11, 0.18)';
+    return isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(9, 9, 11, 0.10)';
+  };
 
   return (
     <Animated.View style={[styles.keyWrap, animStyle]}>
@@ -88,7 +121,7 @@ function KeypadButton({
         }}
         onPressIn={() => {
           if (!reducedMotion) {
-            scale.set(withSpring(0.92, MOTION.springSnappy));
+            scale.set(withSpring(0.94, MOTION.springSnappy));
           }
         }}
         onPressOut={() => {
@@ -98,18 +131,34 @@ function KeypadButton({
         }}
         accessibilityRole="button"
         accessibilityLabel={isBackspace ? 'Backspace' : label}
-        style={({ pressed }) => [
+        style={({ pressed, hovered }) => [
           styles.keyButton,
+          compact && styles.keyButtonCompact,
+          spacious && styles.keyButtonSpacious,
+          spacious && !isUtility && getElevation(1, isDark),
           {
-            backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
-            borderColor: colors.border,
+            backgroundColor: getKeyBg(pressed, hovered),
+            borderColor: getKeyBorder(hovered),
           },
         ]}
       >
         {isBackspace ? (
-          <Delete size={22} color={colors.textPrimary} strokeWidth={1.9} />
+          <Delete
+            size={compact ? 20 : 21}
+            color={spacious ? colors.textSecondary : colors.textPrimary}
+            strokeWidth={1.9}
+          />
         ) : (
-          <Text style={[styles.keyText, { color: colors.textPrimary }]}>{label}</Text>
+          <Text
+            style={[
+              styles.keyText,
+              compact && styles.keyTextCompact,
+              spacious && styles.keyTextSpacious,
+              { color: colors.textPrimary },
+            ]}
+          >
+            {label}
+          </Text>
         )}
       </Pressable>
     </Animated.View>
@@ -122,9 +171,11 @@ export function NumericKeypad({
   onChange,
   showQuickChips = true,
   quickChips,
+  compact = false,
+  spacious = false,
   style,
 }: NumericKeypadProps) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const info = getCurrencyInfo(currencyCode);
   const zeroDecimal = info.minorUnitDigits === 0;
   const maxDecimals = info.minorUnitDigits;
@@ -191,27 +242,39 @@ export function NumericKeypad({
   ];
 
   return (
-    <View style={[styles.container, style]}>
+    <View style={[styles.container, spacious && styles.containerSpacious, style]}>
       {showQuickChips ? (
-        <View style={styles.chipRow}>
+        <View style={[styles.chipRow, compact && styles.rowCompact, spacious && styles.rowSpacious]}>
           {chips.map((chip) => (
             <Pressable
               key={chip.label}
               onPress={() => handleQuickAdd(chip.addMajor)}
               accessibilityRole="button"
               accessibilityLabel={`Add ${chip.label}`}
-              style={({ pressed }) => [
+              style={({ pressed, hovered }) => [
                 styles.chip,
+                compact && styles.chipCompact,
+                spacious && styles.chipSpacious,
                 {
-                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
-                  borderColor: colors.border,
+                  backgroundColor: pressed
+                    ? (isDark ? '#2B2B32' : '#E4E4E9')
+                    : hovered
+                      ? (isDark ? '#23232A' : '#F2F3F5')
+                      : spacious
+                        ? (isDark ? '#17171C' : '#FFFFFF')
+                        : colors.surfaceSubtle,
+                  borderColor: hovered
+                    ? (isDark ? 'rgba(255, 255, 255, 0.20)' : 'rgba(9, 9, 11, 0.18)')
+                    : spacious
+                      ? (isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(9, 9, 11, 0.10)')
+                      : colors.border,
                 },
               ]}
             >
               <Text
                 style={[
                   TYPOGRAPHY.caption,
-                  { color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+                  { color: colors.textSecondary, fontVariant: ['tabular-nums'], fontWeight: '600' },
                 ]}
                 numberOfLines={1}
               >
@@ -219,23 +282,68 @@ export function NumericKeypad({
               </Text>
             </Pressable>
           ))}
+          {spacious && value.length > 0 ? (
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                handleClear();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Clear amount"
+              style={({ pressed, hovered }) => [
+                styles.clearChip,
+                {
+                  backgroundColor: pressed || hovered
+                    ? colors.expenseSoft
+                    : isDark
+                      ? '#17171C'
+                      : '#FFFFFF',
+                  borderColor: hovered
+                    ? colors.expense
+                    : isDark
+                      ? 'rgba(255, 255, 255, 0.10)'
+                      : 'rgba(9, 9, 11, 0.10)',
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  TYPOGRAPHY.caption,
+                  { color: colors.expense, fontWeight: '600' },
+                ]}
+                numberOfLines={1}
+              >
+                Clear
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
 
-      <View style={styles.grid}>
+      <View style={[styles.grid, compact && styles.gridCompact, spacious && styles.gridSpacious]}>
         {rows.map((row, rowIdx) => (
-          <View key={rowIdx} style={styles.row}>
+          <View key={rowIdx} style={[styles.row, compact && styles.rowCompact, spacious && styles.rowSpacious]}>
             {row.map((token) =>
               token === 'BACKSPACE' ? (
                 <KeypadButton
                   key={token}
                   label="Backspace"
                   isBackspace
+                  isUtility
+                  compact={compact}
+                  spacious={spacious}
                   onPress={handleBackspace}
                   onLongPress={handleClear}
                 />
               ) : (
-                <KeypadButton key={token} label={token} onPress={() => handleDigit(token)} />
+                <KeypadButton
+                  key={token}
+                  label={token}
+                  isUtility={token === '.' || token === '00'}
+                  compact={compact}
+                  spacious={spacious}
+                  onPress={() => handleDigit(token)}
+                />
               ),
             )}
           </View>
@@ -248,6 +356,9 @@ export function NumericKeypad({
 const styles = StyleSheet.create({
   container: {
     gap: SPACING.xs,
+  },
+  containerSpacious: {
+    gap: 10,
   },
   chipRow: {
     flexDirection: 'row',
@@ -262,12 +373,40 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 6,
   },
+  chipCompact: {
+    minHeight: 30,
+  },
+  chipSpacious: {
+    minHeight: 36,
+    borderWidth: 1,
+    borderRadius: RADII.md,
+  },
+  clearChip: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   grid: {
     gap: 8,
+  },
+  gridCompact: {
+    gap: 6,
+  },
+  gridSpacious: {
+    gap: 10,
   },
   row: {
     flexDirection: 'row',
     gap: 8,
+  },
+  rowCompact: {
+    gap: 6,
+  },
+  rowSpacious: {
+    gap: 10,
   },
   keyWrap: {
     flex: 1,
@@ -279,10 +418,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  keyButtonCompact: {
+    height: 42,
+  },
+  keyButtonSpacious: {
+    height: 56,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+  },
   keyText: {
     fontSize: 22,
     lineHeight: 26,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
+  },
+  keyTextCompact: {
+    fontSize: 20,
+    lineHeight: 24,
+  },
+  keyTextSpacious: {
+    fontSize: 22,
+    lineHeight: 26,
+    fontWeight: '600',
   },
 });

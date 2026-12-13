@@ -964,6 +964,7 @@ export function InputField({
 const styles = StyleSheet.create({
   flex: {
     flex: 1,
+    minHeight: 0,
   },
   fullWidth: {
     width: '100%',

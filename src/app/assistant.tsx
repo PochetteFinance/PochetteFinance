@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -9,12 +9,22 @@ import {
 } from 'react-native';
 import { AssistantMark } from '@/components/AssistantMark';
 import { Text, TextInput } from '@/components/Typography';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, {
+  FadeIn,
+  FadeInDown,
+  FadeOut,
+  interpolateColor,
+  LinearTransition,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   ArrowLeft,
   ArrowUp,
+  Compass,
   FileSearch,
   SquarePen,
   ArrowUpRight,
@@ -22,11 +32,13 @@ import {
   Square,
   ShieldCheck,
 } from 'lucide-react-native';
+import { AdvisorCard } from '@/components/AdvisorCard';
+import { AgenticInputGlow } from '@/components/AgenticInputGlow';
 import { RADII, SPACING, TYPOGRAPHY, useTheme, getElevation } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import type { AssistantMessage } from '@/types/analytics';
+import type { AdvisorScenarioSnapshot, AssistantMessage } from '@/types/analytics';
 import {
   BottomSheet,
   Button,
@@ -37,6 +49,7 @@ import {
 import {
   askFinancialAssistant,
   isCloudAiConfigured,
+  SUGGESTED_ADVISOR_PROMPTS,
   SUGGESTED_ASSISTANT_PROMPTS,
 } from '@/services/ai/assistant';
 import { useDictation } from '@/components/useDictation';
@@ -44,7 +57,7 @@ import { generateId } from '@/utils/id';
 import { haptics } from '@/utils/haptics';
 
 export default function AssistantScreen() {
-  const { colors, reducedMotion, isDark } = useTheme();
+  const { colors, reducedMotion, isDark, accentPreset } = useTheme();
   const { isDesktop } = useResponsive();
   const router = useRouter();
 
@@ -69,6 +82,37 @@ export default function AssistantScreen() {
   const [input, setInput] = useState('');
   const voice = useDictation(input, setInput);
   const [thinking, setThinking] = useState(false);
+  const [advisorMode, setAdvisorMode] = useState(false);
+  const [isScreenFocused, setIsScreenFocused] = useState(true);
+  const advisorProgress = useSharedValue(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsScreenFocused(true);
+      return () => {
+        setIsScreenFocused(false);
+      };
+    }, []),
+  );
+
+  useEffect(() => {
+    advisorProgress.value = withTiming(advisorMode ? 1 : 0, {
+      duration: reducedMotion ? 100 : 220,
+    });
+  }, [advisorMode, reducedMotion, advisorProgress]);
+
+  const advisorPillAnimatedStyle = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(
+      advisorProgress.value,
+      [0, 1],
+      [colors.surface, colors.accent],
+    ),
+    borderColor: interpolateColor(
+      advisorProgress.value,
+      [0, 1],
+      [colors.border, colors.accent],
+    ),
+  }), [colors.surface, colors.accent, colors.border]);
 
   const [consentSheetOpen, setConsentSheetOpen] = useState(false);
   const [supportingIds, setSupportingIds] = useState<string[] | null>(null);
@@ -77,6 +121,45 @@ export default function AssistantScreen() {
 
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+
+  const assistantCtx = useMemo(
+    () => ({
+      accounts,
+      goalContributions,
+      recurringOccurrences,
+      categories,
+      transactions,
+      budgets,
+      recurringRules,
+      savingsGoals,
+      vehicles,
+      exchangeRates,
+      baseCurrency: settings.baseCurrency,
+    }),
+    [
+      accounts,
+      goalContributions,
+      recurringOccurrences,
+      categories,
+      transactions,
+      budgets,
+      recurringRules,
+      savingsGoals,
+      vehicles,
+      exchangeRates,
+      settings.baseCurrency,
+    ],
+  );
+
+  const lastAdvisorScenario: AdvisorScenarioSnapshot | null = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const sc = messages[i].advisorReport?.scenario;
+      if (sc) return sc;
+    }
+    return null;
+  }, [messages]);
+
+  const activePrompts = advisorMode ? SUGGESTED_ADVISOR_PROMPTS : SUGGESTED_ASSISTANT_PROMPTS;
 
   const supportingTransactions = useMemo(() => {
     if (!supportingIds) return [];
@@ -95,7 +178,7 @@ export default function AssistantScreen() {
       id: generateId(),
       role: 'user',
       content: question,
-      source: cloudActive ? 'cloud_ai' : 'offline_engine',
+      source: advisorMode ? 'offline_advisor' : cloudActive ? 'cloud_ai' : 'offline_engine',
       createdAt: new Date().toISOString(),
     };
 
@@ -107,22 +190,12 @@ export default function AssistantScreen() {
     try {
       const reply = await askFinancialAssistant({
         question,
-        ctx: {
-          accounts,
-          goalContributions,
-          recurringOccurrences,
-          categories,
-          transactions,
-          budgets,
-          recurringRules,
-          savingsGoals,
-          vehicles,
-          exchangeRates,
-          baseCurrency: settings.baseCurrency,
-        },
+        ctx: assistantCtx,
         consentGranted: settings.aiConsentGranted,
         ledgerConsentGranted: settings.aiLedgerConsentGranted,
         customEndpoint: settings.aiProviderEndpoint,
+        advisorMode,
+        previousScenario: lastAdvisorScenario,
       });
       setMessages((prev) => [...prev, reply]);
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
@@ -137,7 +210,13 @@ export default function AssistantScreen() {
       {isDesktop ? (
         <ResponsiveHeader
           title="Ask Pochette"
-          subtitle={cloudActive && signedIn ? 'Cloud AI' : 'On-device private assistant'}
+          subtitle={
+            advisorMode
+              ? 'Offline Advisor · On device'
+              : cloudActive && signedIn
+                ? 'Cloud AI'
+                : 'On-device private assistant'
+          }
           hideBackOnDesktop
           maxWidth={860}
           right={(
@@ -169,7 +248,11 @@ export default function AssistantScreen() {
           <View style={styles.headerCenter}>
             <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Pochette</Text>
             <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-              {cloudActive && signedIn ? 'Cloud AI' : 'On device'}
+              {advisorMode
+                ? 'Offline Advisor'
+                : cloudActive && signedIn
+                  ? 'Cloud AI'
+                  : 'On device'}
             </Text>
           </View>
           <Pressable
@@ -211,9 +294,11 @@ export default function AssistantScreen() {
               <Text style={[TYPOGRAPHY.title1, { textAlign: 'center', color: colors.textPrimary, fontSize: 25, lineHeight: 33 }]}>
                 {voice.listening ? 'Listening…' : 'How can I help?'}
               </Text>
-              {voice.listening && <Text style={[TYPOGRAPHY.body, styles.introText, { color: colors.textSecondary }]}>
-                {input || 'Tap stop to review your question.'}
-              </Text>}
+              {voice.listening && (
+                <Text style={[TYPOGRAPHY.body, styles.introText, { color: colors.textSecondary }]}>
+                  {input || 'Tap stop to review your question.'}
+                </Text>
+              )}
             </Animated.View>
           )}
 
@@ -237,30 +322,48 @@ export default function AssistantScreen() {
                       styles.bubble,
                       isUser
                         ? { backgroundColor: colors.hairline }
-                        : { paddingHorizontal: 2, paddingVertical: 8, maxWidth: '100%' },
+                        : {
+                            paddingHorizontal: 2,
+                            paddingVertical: 8,
+                            maxWidth: '100%',
+                            width: msg.advisorReport ? '100%' : undefined,
+                          },
                     ]}
                   >
                     {!isUser ? (
                       <View style={styles.bubbleHeader}>
                         <AssistantMark size={21} />
                         <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>
-                          {msg.source === 'cloud_ai' ? 'Pochette · Cloud AI' : 'Pochette'}
+                          {msg.source === 'offline_advisor'
+                            ? 'Pochette · Offline Advisor'
+                            : msg.source === 'cloud_ai'
+                              ? 'Pochette · Cloud AI'
+                              : 'Pochette'}
                         </Text>
                       </View>
                     ) : null}
 
-                    <Text
-                      style={[
-                        TYPOGRAPHY.body,
-                        {
-                          color: colors.textPrimary,
-                          lineHeight: 24,
-                          fontVariant: ['tabular-nums'],
-                        },
-                      ]}
-                    >
-                      {msg.content}
-                    </Text>
+                    {!isUser && msg.advisorReport ? (
+                      <AdvisorCard
+                        report={msg.advisorReport}
+                        masked={settings.hideBalances}
+                        disabled={thinking || voice.listening}
+                        onSelectFollowUp={(prompt) => void sendQuestion(prompt)}
+                      />
+                    ) : (
+                      <Text
+                        style={[
+                          TYPOGRAPHY.body,
+                          {
+                            color: colors.textPrimary,
+                            lineHeight: 24,
+                            fontVariant: ['tabular-nums'],
+                          },
+                        ]}
+                      >
+                        {msg.content}
+                      </Text>
+                    )}
 
                     {msg.disclaimer ? (
                       <Text
@@ -310,10 +413,11 @@ export default function AssistantScreen() {
         {!messages.length && !voice.listening && (
           <ScrollView horizontal style={{ flexGrow: 0 }} showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.prompts} keyboardShouldPersistTaps="handled">
-            {SUGGESTED_ASSISTANT_PROMPTS.map(prompt => (
+            {activePrompts.map(prompt => (
               <Pressable key={prompt} onPress={() => sendQuestion(prompt)}
                 accessibilityRole="button" style={({ pressed }) => [styles.promptChip, {
-                  borderColor: colors.border, backgroundColor: pressed ? colors.accentSoft : colors.surface,
+                  borderColor: colors.border,
+                  backgroundColor: pressed ? colors.accentSoft : colors.surface,
                 }]}>
                 <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>{prompt}</Text>
                 <ArrowUpRight size={15} color={colors.textSecondary} />
@@ -324,8 +428,76 @@ export default function AssistantScreen() {
 
         {/* Composer */}
         <View style={[styles.composerBar, { backgroundColor: colors.background, borderTopColor: colors.hairline }]}>
+          {/* Advisor Mode Toggle Row */}
+          <View style={styles.modeRow}>
+            <Animated.View
+              layout={
+                reducedMotion
+                  ? undefined
+                  : LinearTransition.springify().damping(18).stiffness(240)
+              }
+              style={[styles.advisorToggleWrap, advisorPillAnimatedStyle]}
+            >
+              <Pressable
+                onPress={() => {
+                  haptics.selection();
+                  setAdvisorMode((prev) => !prev);
+                }}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: advisorMode }}
+                accessibilityLabel="Toggle Offline Advisor mode"
+                style={({ pressed }) => [
+                  styles.advisorTogglePill,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Compass
+                  size={14}
+                  color={advisorMode ? colors.onAccent : colors.textSecondary}
+                  strokeWidth={2.1}
+                />
+                <Text
+                  style={[
+                    TYPOGRAPHY.caption,
+                    {
+                      color: advisorMode ? colors.onAccent : colors.textSecondary,
+                      fontWeight: advisorMode ? '700' : '600',
+                    },
+                  ]}
+                >
+                  Advisor
+                </Text>
+                <Animated.View
+                  key={advisorMode ? 'on' : 'off'}
+                  entering={reducedMotion ? undefined : FadeIn.duration(160)}
+                  exiting={reducedMotion ? undefined : FadeOut.duration(120)}
+                >
+                  <Text
+                    style={[
+                      TYPOGRAPHY.caption,
+                      {
+                        color: advisorMode ? colors.onAccent : colors.textTertiary,
+                        opacity: advisorMode ? 0.88 : 1,
+                        fontSize: 11,
+                      },
+                    ]}
+                  >
+                    {advisorMode ? '· Offline' : 'Off'}
+                  </Text>
+                </Animated.View>
+              </Pressable>
+            </Animated.View>
+          </View>
 
           <View style={[styles.inputBox, messages.length > 0 && { paddingLeft: 6 }, getElevation(1, isDark), { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <AgenticInputGlow
+              active={advisorMode}
+              isDark={isDark}
+              accentPreset={accentPreset}
+              isFocused={isScreenFocused}
+              reducedMotion={reducedMotion}
+              borderRadius={29}
+            />
             {messages.length > 0 && (
               <Pressable accessibilityRole="button" accessibilityLabel="New chat" disabled={thinking || voice.listening}
                 style={styles.sendBtn} onPress={() => { setMessages([]); setInput(''); }}>
@@ -336,11 +508,11 @@ export default function AssistantScreen() {
               editable={!voice.listening}
               value={input}
               onChangeText={setInput}
-              placeholder="Ask Pochette"
+              placeholder={advisorMode ? 'Ask Advisor' : 'Ask Pochette'}
               multiline
               numberOfLines={1}
               submitBehavior="submit"
-              placeholderTextColor={colors.textTertiary}
+              placeholderTextColor={advisorMode ? colors.textSecondary : colors.textTertiary}
               style={[styles.textInput, TYPOGRAPHY.body, { color: colors.textPrimary }]}
               onSubmitEditing={() => sendQuestion(input)}
               onKeyPress={(e) => {
@@ -356,7 +528,7 @@ export default function AssistantScreen() {
               accessibilityLabel={voice.listening ? 'Stop dictation' : 'Dictate question'}
               onPress={voice.toggle}
               disabled={thinking}
-              style={[styles.sendBtn, { backgroundColor: voice.listening ? colors.expense : colors.surface }]}
+              style={[styles.sendBtn, { backgroundColor: voice.listening ? colors.expense : 'transparent' }]}
             >
               {voice.listening ? <Square size={15} color="white" fill="white" /> : <Mic size={22} color={colors.textPrimary} />}
             </Pressable>
@@ -509,6 +681,23 @@ const styles = StyleSheet.create({
   composerBar: {
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
+  },
+  modeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  advisorToggleWrap: {
+    borderRadius: 999,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  advisorTogglePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
   },
   inputBox: {
     flexDirection: 'row',

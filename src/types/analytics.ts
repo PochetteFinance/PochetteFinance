@@ -121,14 +121,74 @@ export interface FinancialInsight {
   relatedTransactionIds?: string[];
 }
 
+export type AdvisorVerdict = 'safe' | 'caution' | 'high_risk';
+export type AdvisorPillarStatus = 'good' | 'warning' | 'danger' | 'neutral';
+
+export interface AdvisorPillar {
+  id: 'runway' | 'budget' | 'savings' | 'forecast';
+  label: string;
+  status: AdvisorPillarStatus;
+  headline: string;
+  detail: string;
+  beforeValue?: string;
+  afterValue?: string;
+  /** Optional 0..150 percentage for rendering a sleek utilization bar */
+  progressPct?: number;
+}
+
+export interface AdvisorHorizonPoint {
+  monthLabel: string;
+  projectedEndBalanceMinor: number;
+  projectedNetSavingsMinor: number;
+  shortfall: boolean;
+}
+
+export interface AdvisorFollowUpChip {
+  label: string;
+  prompt: string;
+}
+
+export interface AdvisorScenarioSnapshot {
+  kind: 'purchase' | 'recurring' | 'safe_to_spend' | 'forecast' | 'savings_what_if' | 'income_what_if' | 'diagnostic';
+  amountMinor: number;
+  currencyCode: string;
+  itemLabel?: string;
+  categoryId?: string | null;
+  categoryName?: string | null;
+  frequency?: 'once' | 'weekly' | 'biweekly' | 'monthly' | 'yearly';
+  installments?: number;
+  delayMonths?: number;
+  includeSavingsAccounts?: boolean;
+}
+
+export interface AdvisorReport {
+  verdict: AdvisorVerdict;
+  verdictTitle: string;
+  verdictSubtitle: string;
+  currencyCode: string;
+  metrics: {
+    label: string;
+    value: string;
+    tone: AdvisorPillarStatus;
+  }[];
+  pillars: AdvisorPillar[];
+  horizon?: AdvisorHorizonPoint[];
+  recommendations: string[];
+  followUps: AdvisorFollowUpChip[];
+  /** Optional subtle transparency note when data is sparse or assumed */
+  assumptionNote?: string;
+  scenario?: AdvisorScenarioSnapshot;
+}
+
 export interface AssistantMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
-  source: 'offline_engine' | 'cloud_ai';
+  source: 'offline_engine' | 'cloud_ai' | 'offline_advisor';
   createdAt: string;
   supportingTransactionIds?: string[];
   disclaimer?: string;
+  advisorReport?: AdvisorReport;
 }
 
 export interface FinanceAnalyticsBundle {

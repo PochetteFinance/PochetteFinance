@@ -19,6 +19,7 @@ import {
 import { Text } from '@/components/Typography';
 import { Card, EmptyState } from '@/components/ui';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
+import { useResponsive } from '@/hooks/useResponsive';
 import type { FinanceAnalyticsBundle, FinancialInsight } from '@/types/analytics';
 import { formatMoney, formatPercentage } from '@/utils/money';
 import { haptics } from '@/utils/haptics';
@@ -102,6 +103,7 @@ export function FindingsView({
   onJumpToTab,
 }: FindingsViewProps) {
   const { colors, isDark } = useTheme();
+  const { isWideLayout } = useResponsive();
   const [filter, setFilter] = useState<FindingFilter>('all');
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [trimPct, setTrimPct] = useState<TrimPct>(10);
@@ -193,9 +195,12 @@ export function FindingsView({
 
   return (
     <View style={styles.root}>
-      {/* 1. Interactive Financial Pulse Hero Card */}
-      {hasData ? (
-        <Card elevated style={styles.pulseCard}>
+      {/* 1 & 2. Financial Pulse + Savings Simulator side-by-side on wide screens */}
+      {hasData || topDiscretionaryMinor > 0 ? (
+        <View style={isWideLayout ? styles.wideHeroRow : styles.singleStack}>
+          {hasData ? (
+            <View style={isWideLayout ? styles.wideHeroCol : undefined}>
+              <Card elevated style={[styles.pulseCard, isWideLayout && styles.stretchCard]}>
           <View style={styles.pulseTop}>
             <View style={styles.ringWrap}>
               <Svg width={ringSize} height={ringSize}>
@@ -216,8 +221,7 @@ export function FindingsView({
                   strokeLinecap="round"
                   strokeDasharray={`${circumference} ${circumference}`}
                   strokeDashoffset={strokeDashoffset}
-                  rotation={-90}
-                  origin={`${ringSize / 2}, ${ringSize / 2}`}
+                  transform={`rotate(-90 ${ringSize / 2} ${ringSize / 2})`}
                   fill="none"
                 />
               </Svg>
@@ -293,12 +297,14 @@ export function FindingsView({
               <Text style={[styles.pillarLbl, { color: colors.textTertiary }]}>Fixed</Text>
             </Pressable>
           </View>
-        </Card>
-      ) : null}
+              </Card>
+            </View>
+          ) : null}
 
-      {/* 2. Interactive What-If Savings Simulator */}
-      {topDiscretionaryMinor > 0 ? (
-        <Card style={styles.simCard}>
+          {/* 2. Interactive What-If Savings Simulator */}
+          {topDiscretionaryMinor > 0 ? (
+            <View style={isWideLayout ? styles.wideHeroCol : undefined}>
+              <Card style={[styles.simCard, isWideLayout && styles.stretchCard]}>
           <View style={styles.simHeader}>
             <View style={{ flex: 1 }}>
               <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary, letterSpacing: 0.7 }]}>
@@ -366,7 +372,10 @@ export function FindingsView({
               </>
             ) : null}
           </View>
-        </Card>
+              </Card>
+            </View>
+          ) : null}
+        </View>
       ) : null}
 
       {/* 3. Actionable Findings Feed */}
@@ -405,8 +414,8 @@ export function FindingsView({
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterRow}
-            style={{ flexGrow: 0, marginHorizontal: -SPACING.md }}
+            contentContainerStyle={[styles.filterRow, isWideLayout && styles.filterRowWide]}
+            style={isWideLayout ? { flexGrow: 0 } : { flexGrow: 0, marginHorizontal: -SPACING.md }}
           >
             {(
               [
@@ -651,6 +660,22 @@ export function FindingsView({
 
 const styles = StyleSheet.create({
   root: { gap: SPACING.md },
+  singleStack: { gap: SPACING.md },
+  wideHeroRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: SPACING.md,
+  },
+  wideHeroCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  stretchCard: {
+    flex: 1,
+  },
+  filterRowWide: {
+    paddingHorizontal: 0,
+  },
   pulseCard: { gap: SPACING.md },
   pulseTop: {
     flexDirection: 'row',

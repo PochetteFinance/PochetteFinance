@@ -30,6 +30,8 @@ export interface PeriodSelectorProps {
   onOffsetChange: (nextOffset: number) => void;
   allowFuture?: boolean;
   variant?: 'segmented' | 'plain';
+  /** 'inline' places preset tabs and date navigation on a single compact row for wide screens */
+  layout?: 'stacked' | 'inline';
   style?: StyleProp<ViewStyle>;
 }
 
@@ -41,9 +43,11 @@ export function PeriodSelector({
   onOffsetChange,
   allowFuture = false,
   variant = 'segmented',
+  layout = 'stacked',
   style,
 }: PeriodSelectorProps) {
   const { colors, reducedMotion } = useTheme();
+  const isInline = layout === 'inline';
   const canGoForward = allowFuture || offset < 0;
   const activeIdx = Math.max(0, PERIOD_OPTIONS.findIndex((o) => o.value === preset));
   const trackWidth = useSharedValue(0);
@@ -68,18 +72,25 @@ export function PeriodSelector({
   });
 
   return (
-    <View style={[styles.container, style]}>
+    <View style={[styles.container, isInline && styles.containerInline, style]}>
       {variant === 'plain' ? (
         <View
-          style={styles.periodOptions}
+          style={[
+            styles.periodOptions,
+            isInline && [
+              styles.periodOptionsInline,
+              { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+            ],
+          ]}
           onLayout={(e) => trackWidth.set(e.nativeEvent.layout.width)}
         >
           <Animated.View
             pointerEvents="none"
             style={[
               styles.slidingPill,
+              isInline && styles.slidingPillInline,
               {
-                backgroundColor: colors.surfaceSubtle,
+                backgroundColor: isInline ? colors.surface : colors.surfaceSubtle,
                 borderColor: colors.borderStrong,
               },
               slidingPillStyle,
@@ -97,17 +108,20 @@ export function PeriodSelector({
                     onPresetChange(option.value);
                     onOffsetChange(0);
                   }}
-                  style={styles.periodOption}
+                  style={[styles.periodOption, isInline && styles.periodOptionInline]}
                 >
                   <SelectionLabel
                     selected={active}
-                    style={[TYPOGRAPHY.callout, { color: colors.textTertiary, fontWeight: '500' }]}
+                    style={[
+                      isInline ? TYPOGRAPHY.caption : TYPOGRAPHY.callout,
+                      { color: colors.textTertiary, fontWeight: '500' },
+                    ]}
                     selectedStyle={{ color: colors.textPrimary, fontWeight: '700' }}
                   >
                     {option.label}
                   </SelectionLabel>
                 </Pressable>
-                {idx < PERIOD_OPTIONS.length - 1 ? (
+                {!isInline && idx < PERIOD_OPTIONS.length - 1 ? (
                   <View
                     pointerEvents="none"
                     style={[
@@ -123,17 +137,21 @@ export function PeriodSelector({
             );
           })}
         </View>
-      ) : <SegmentedControl
-        options={PERIOD_OPTIONS}
-        value={preset}
-        onChange={(next) => {
-          onPresetChange(next);
-          if (offset !== 0) onOffsetChange(0);
-        }}
-        size="sm"
-      />}
+      ) : (
+        <View style={isInline ? styles.segmentedInlineWrap : undefined}>
+          <SegmentedControl
+            options={PERIOD_OPTIONS}
+            value={preset}
+            onChange={(next) => {
+              onPresetChange(next);
+              if (offset !== 0) onOffsetChange(0);
+            }}
+            size="sm"
+          />
+        </View>
+      )}
 
-      <View style={styles.navRow}>
+      <View style={[styles.navRow, isInline && styles.navRowInline]}>
         <Pressable
           onPress={() => {
             haptics.selection();
@@ -144,10 +162,11 @@ export function PeriodSelector({
           accessibilityLabel="Previous period"
           style={[
             styles.arrowBtn,
+            isInline && styles.arrowBtnInline,
             { backgroundColor: colors.surface, borderColor: colors.border },
           ]}
         >
-          <ChevronLeft size={17} color={colors.textPrimary} strokeWidth={2} />
+          <ChevronLeft size={isInline ? 15 : 17} color={colors.textPrimary} strokeWidth={2} />
         </Pressable>
 
         <Pressable
@@ -159,9 +178,15 @@ export function PeriodSelector({
           }}
           accessibilityRole="button"
           accessibilityLabel={`Selected period ${label}`}
-          style={styles.labelWrap}
+          style={[styles.labelWrap, isInline && styles.labelWrapInline]}
         >
-          <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]} numberOfLines={1}>
+          <Text
+            style={[
+              isInline ? TYPOGRAPHY.caption : TYPOGRAPHY.callout,
+              { color: colors.textPrimary, fontWeight: isInline ? '600' : undefined },
+            ]}
+            numberOfLines={1}
+          >
             {label}
           </Text>
           {offset !== 0 ? (
@@ -181,6 +206,7 @@ export function PeriodSelector({
           accessibilityLabel="Next period"
           style={[
             styles.arrowBtn,
+            isInline && styles.arrowBtnInline,
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,
@@ -188,7 +214,7 @@ export function PeriodSelector({
             },
           ]}
         >
-          <ChevronRight size={17} color={colors.textPrimary} strokeWidth={2} />
+          <ChevronRight size={isInline ? 15 : 17} color={colors.textPrimary} strokeWidth={2} />
         </Pressable>
       </View>
     </View>
@@ -223,11 +249,36 @@ const styles = StyleSheet.create({
   container: {
     gap: 10,
   },
+  containerInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  periodOptionsInline: {
+    width: 244,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 1,
+  },
+  slidingPillInline: {
+    top: 3,
+    bottom: 3,
+  },
+  periodOptionInline: {
+    minHeight: 32,
+    paddingHorizontal: 6,
+  },
+  segmentedInlineWrap: {
+    width: 244,
+  },
   navRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
+  },
+  navRowInline: {
+    gap: 6,
   },
   arrowBtn: {
     width: 36,
@@ -237,11 +288,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  arrowBtnInline: {
+    width: 32,
+    height: 32,
+  },
   labelWrap: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 36,
+  },
+  labelWrapInline: {
+    flex: 0,
+    minWidth: 118,
+    paddingHorizontal: 4,
+    minHeight: 32,
   },
   resetHint: {
     fontSize: 10.5,
