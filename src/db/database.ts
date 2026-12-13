@@ -105,7 +105,7 @@ export interface DatabaseRepository {
   clearOutbox(): Promise<void>;
 
   replaceAllData(snapshot: DatabaseSnapshot): Promise<void>;
-  mergeAllData(snapshot: DatabaseSnapshot): Promise<MergeResult>;
+  mergeAllData(snapshot: DatabaseSnapshot, options?: { seedCloud?: boolean }): Promise<MergeResult>;
   wipeAllData(keepSettings?: Partial<AppSettings>): Promise<DatabaseSnapshot>;
 }
 
@@ -706,7 +706,7 @@ class LocalStoreRepository implements DatabaseRepository {
     this.persist();
   }
 
-  async mergeAllData(snapshot: DatabaseSnapshot): Promise<MergeResult> {
+  async mergeAllData(snapshot: DatabaseSnapshot, options?: { seedCloud?: boolean }): Promise<MergeResult> {
     await this.init();
     const s = this.ensureState();
     const result: MergeResult = { added: 0, updated: 0, skipped: 0 };
@@ -756,6 +756,7 @@ class LocalStoreRepository implements DatabaseRepository {
 
     // Recalculate account balances cleanly from opening balances + merged transactions
     s.accounts = recalculateAllAccountBalances(s.accounts, s.transactions);
+    if (options?.seedCloud && result.added) s.settings.lastSyncedAt = null;
     this.persist();
     return result;
   }
@@ -2160,7 +2161,7 @@ export class SqliteRepository implements DatabaseRepository {
     });
   }
 
-  async mergeAllData(snapshot: DatabaseSnapshot): Promise<MergeResult> {
+  async mergeAllData(snapshot: DatabaseSnapshot, options?: { seedCloud?: boolean }): Promise<MergeResult> {
     const current = await this.loadFullSnapshot();
     const counters: MergeResult = { added: 0, updated: 0, skipped: 0 };
 
@@ -2213,6 +2214,8 @@ export class SqliteRepository implements DatabaseRepository {
       })(),
     };
 
+    // Persist the seed request atomically so the next sync uploads missing rows even after a restart.
+    if (options?.seedCloud && counters.added) merged.settings.lastSyncedAt = null;
     if (counters.added || counters.updated) await this.replaceAllData(merged);
     return counters;
   }

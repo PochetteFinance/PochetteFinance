@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from '@/components/Typography';
 import Animated, {
   FadeInDown,
@@ -11,7 +11,7 @@ import Animated, {
 import { LinearGradient } from 'expo-linear-gradient';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button, InputField, SegmentedControl } from '@/components/ui';
-import { signInWithSupabase, signUpWithSupabase, isSupabaseConfigured } from '@/services/sync/supabaseClient';
+import { signInWithSupabase, signUpWithSupabase, isSupabaseConfigured, requestPasswordReset } from '@/services/sync/supabaseClient';
 import { TYPOGRAPHY, useTheme, getElevation } from '@/theme';
 import { haptics } from '@/utils/haptics';
 
@@ -99,6 +99,7 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [confirm, setConfirm] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const enabled = isSupabaseConfigured() && !userEmail;
   const creating = mode === 'signup';
@@ -142,6 +143,35 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
     }
   };
 
+  const sendResetLink = async () => {
+    if (busy) return;
+    setConfirm(false);
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+      setNotice('Enter the email address for your account.');
+      return;
+    }
+    setNotice('');
+    setBusy(true);
+    onBusyChange?.(true);
+    try {
+      const result = await requestPasswordReset(email);
+      setConfirm(result.ok);
+      setNotice(result.ok
+        ? 'If an account exists for this email, a reset link will arrive shortly. Open it on a device with Pochette.'
+        : result.error ?? 'Could not send the reset link. Try again.');
+    } finally {
+      setBusy(false);
+      onBusyChange?.(false);
+    }
+  };
+
+  const toggleRecovery = (value: boolean) => {
+    setRecovering(value);
+    setPassword('');
+    setNotice('');
+    setConfirm(false);
+  };
+
   return (
     <View style={styles.wrap}>
       <View style={styles.deck} accessible={false}>
@@ -157,27 +187,36 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
       </View>
       <Animated.View entering={reducedMotion ? undefined : FadeInDown.duration(380).delay(180)} style={styles.form}>
         <Text style={[TYPOGRAPHY.pageTitle, styles.center, { color: colors.textPrimary }]}>
-          {enabled && !creating ? 'Welcome back' : 'Pochette'}
+          {enabled ? recovering ? 'Reset password' : creating ? 'Create your account' : 'Sign in to Pochette' : 'Pochette'}
         </Text>
         <Text style={[TYPOGRAPHY.body, styles.center, { color: colors.textSecondary }]}>
           {userEmail ? 'Signed in as ' + userEmail : enabled
-            ? 'Sign in for cloud features. You choose when to sync in More.'
+            ? recovering ? 'We’ll email you a link to choose a new password.' : 'Sign in to sync your ledger and use cloud features.'
             : 'See your balances, track spending and ask questions about your money. Everything starts on this device.'}
         </Text>
         {enabled && <>
-          <SegmentedControl
+          {!recovering && <SegmentedControl
             options={[{ value: 'signin', label: 'Sign in' }, { value: 'signup', label: 'Create account' }]}
             value={mode}
             onChange={value => { if (!busy) { setMode(value); setNotice(''); setPassword(''); } }}
-          />
+          />}
           <InputField label="Email" placeholder="you@example.com" value={email} onChangeText={setEmail}
             editable={!busy} autoComplete="email" keyboardType="email-address" autoCapitalize="none" autoCorrect={false}
-            returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordRef.current?.focus()} />
-          <InputField ref={passwordRef} label="Password" placeholder={creating ? 'At least 6 characters' : 'Password'}
+            returnKeyType={recovering ? 'send' : 'next'} submitBehavior="submit"
+            onSubmitEditing={recovering ? sendResetLink : () => passwordRef.current?.focus()} />
+          {!recovering && <InputField ref={passwordRef} label="Password" placeholder={creating ? 'At least 6 characters' : 'Password'}
             editable={!busy} secureTextEntry value={password} onChangeText={setPassword}
-            autoComplete={creating ? 'new-password' : 'current-password'} onSubmitEditing={submit} returnKeyType="go" />
+            autoComplete={creating ? 'new-password' : 'current-password'} onSubmitEditing={submit} returnKeyType="go" />}
           {!!activeNotice && <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.callout, { color: activeConfirm ? colors.accent : colors.expense }]}>{activeNotice}</Text>}
-          <Button title={creating ? 'Create account' : 'Sign in'} loading={busy} onPress={submit} fullWidth size="lg" />
+          <Button title={recovering ? 'Send reset link' : creating ? 'Create account' : 'Sign in'}
+            loading={busy} onPress={recovering ? sendResetLink : submit} fullWidth size="lg" />
+          {!creating && (
+            <Pressable accessibilityRole="button" disabled={busy} onPress={() => toggleRecovery(!recovering)} style={styles.authLink}>
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.accent }]}>
+                {recovering ? 'Back to sign in' : 'Forgot password?'}
+              </Text>
+            </Pressable>
+          )}
         </>}
       </Animated.View>
     </View>
@@ -192,4 +231,5 @@ const styles = StyleSheet.create({
   face: { flex: 1, padding: 12, borderRadius: 16, justifyContent: 'space-between' },
   form: { gap: 14 },
   center: { textAlign: 'center' },
+  authLink: { minHeight: 44, alignSelf: 'center', justifyContent: 'center' },
 });

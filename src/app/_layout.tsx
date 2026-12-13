@@ -18,29 +18,32 @@ import { EndOfMonthReportPopup } from '@/components/reports/EndOfMonthReportPopu
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
+export const unstable_settings = { anchor: '(tabs)' };
+
 function RootNavigator() {
   const { colors, isDark, reducedMotion } = useTheme();
   const isHydrated = useFinanceStore((s) => s.isHydrated);
   const hasCompletedOnboarding = useFinanceStore((s) => s.settings.hasCompletedOnboarding);
   const segments = useSegments();
+  const firstSegment = segments[0];
+  const inOnboarding = firstSegment === 'onboarding';
+  const inPasswordRecovery = firstSegment === 'reset-password';
 
   useEffect(() => {
-    if (isHydrated) {
+    if (isHydrated && (inPasswordRecovery || (hasCompletedOnboarding ? !inOnboarding : inOnboarding))) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [isHydrated]);
+  }, [hasCompletedOnboarding, inOnboarding, inPasswordRecovery, isHydrated]);
 
   useEffect(() => {
-    if (!isHydrated) return;
-    const firstSegment = segments[0];
-    const inOnboarding = firstSegment === 'onboarding';
+    if (!isHydrated || inPasswordRecovery) return;
 
     if (!hasCompletedOnboarding && !inOnboarding) {
       router.replace('/onboarding');
     } else if (hasCompletedOnboarding && inOnboarding) {
       router.replace('/(tabs)');
     }
-  }, [isHydrated, hasCompletedOnboarding, segments]);
+  }, [isHydrated, hasCompletedOnboarding, inOnboarding, inPasswordRecovery]);
 
   if (!isHydrated) {
     return (

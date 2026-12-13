@@ -26,7 +26,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useSegments } from 'expo-router';
+import { usePathname } from 'expo-router';
 import { FileBarChart2 } from 'lucide-react-native';
 import { MonthlyReportContent } from './MonthlyReportContent';
 import { getElevation, useTheme } from '@/theme';
@@ -51,7 +51,7 @@ export function useEndOfMonthReportTrigger(): {
   const monthlyReports = useFinanceStore((s) => s.monthlyReports);
   const previewPopupMonthYear = useFinanceStore((s) => s.previewPopupMonthYear);
   const syncMonthlyReports = useFinanceStore((s) => s.syncMonthlyReports);
-  const segments = useSegments();
+  const pathname = usePathname();
 
   const [tick, setTick] = useState(0);
 
@@ -73,10 +73,7 @@ export function useEndOfMonthReportTrigger(): {
     }
 
     // Appear ONLY on the Home tab screen
-    const first = segments[0];
-    const second = segments[1];
-    const isHomeTab = first === '(tabs)' && (!second || second === 'index');
-    if (!isHomeTab) {
+    if (pathname !== '/') {
       return { report: null, isPreview: false };
     }
 
@@ -91,13 +88,13 @@ export function useEndOfMonthReportTrigger(): {
     void tick;
     const candidate = getPopupCandidateReport(monthlyReports, new Date());
     return { report: candidate, isPreview: false };
-  }, [isHydrated, hasCompletedOnboarding, monthlyReports, previewPopupMonthYear, segments, tick]);
+  }, [isHydrated, hasCompletedOnboarding, monthlyReports, previewPopupMonthYear, pathname, tick]);
 }
 
 export function EndOfMonthReportPopup() {
   const { colors, isDark, reducedMotion } = useTheme();
   const insets = useSafeAreaInsets();
-  const segments = useSegments();
+  const pathname = usePathname();
   const { width: winWidth, height: winHeight } = useWindowDimensions();
   const [overlaySize, setOverlaySize] = useState<{ width: number; height: number } | null>(null);
 
@@ -131,8 +128,7 @@ export function EndOfMonthReportPopup() {
   // (no route navigation / transition / Home flash).
   const [expandedReport, setExpandedReport] = useState<MonthlyReport | null>(null);
 
-  const segs: readonly string[] = segments;
-  const isHomeTab = segs[0] === '(tabs)' && (!segs[1] || segs[1] === 'index');
+  const isHomeTab = pathname === '/';
   const activeReport = expandedReport ?? report;
   const isExpanded = isHomeTab && expandedReport !== null;
 

@@ -252,6 +252,8 @@ export default function NewTransactionScreen() {
 
   // Inline FX rate entry when missing
   const [customRateInput, setCustomRateInput] = useState('');
+  const [editingQuickRate, setEditingQuickRate] = useState(false);
+  const hideKeypad = keyboardHeight > 0 && (Platform.OS !== 'android' || editingQuickRate);
   const [saveCustomRate, setSaveCustomRate] = useState(true);
 
   // Vehicle / Fuel fields
@@ -694,7 +696,7 @@ export default function NewTransactionScreen() {
         style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, backdropAnimStyle]}
       />
       <Animated.View style={[styles.sheetContainer, { backgroundColor: colors.background }, sheetAnimStyle]}>
-        <ScreenContainer keyboardAvoiding padded={false}>
+        <ScreenContainer keyboardAvoiding={mode !== 'quick' || Platform.OS !== 'android'} padded={false}>
           <GestureDetector gesture={headerDismissGesture}>
             <View>
               <View style={styles.dragHandleArea}>
@@ -818,6 +820,8 @@ export default function NewTransactionScreen() {
                   }
                   keyboardType="decimal-pad"
                   value={customRateInput}
+                  onFocus={() => setEditingQuickRate(true)}
+                  onBlur={() => setEditingQuickRate(false)}
                   onChangeText={setCustomRateInput}
                 />
               </View>
@@ -966,7 +970,7 @@ export default function NewTransactionScreen() {
           </KeyboardAwareScrollView>
 
           {/* Clean Single-Row Recurring Strip (opens animated frequency popup when turned on) */}
-          {txType !== 'adjustment' && keyboardHeight === 0 ? (
+          {txType !== 'adjustment' && !hideKeypad ? (
             <View
               style={[
                 styles.quickRecurringBar,
@@ -1047,7 +1051,7 @@ export default function NewTransactionScreen() {
           ) : null}
 
           {/* Custom Fintech Numeric Keypad (hidden while system keyboard is open for note/FX input) */}
-          {keyboardHeight === 0 ? (
+          {!hideKeypad ? (
             <NumericKeypad
               value={amountInput}
               currencyCode={currencyCode}
@@ -2225,6 +2229,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  dateInputsRow: {
+    flexDirection: 'row',
+    gap: 10,
   },
   addTagBtn: {
     width: 48,

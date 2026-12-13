@@ -341,7 +341,6 @@ export default function BudgetsScreen() {
 
       <BottomSheet
         visible={sheetOpen}
-        hideFooterWhileTyping
         onClose={() => setSheetOpen(false)}
         title={editing ? 'Edit budget' : 'New budget'}
         footer={

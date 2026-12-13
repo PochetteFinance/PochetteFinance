@@ -1,4 +1,5 @@
 import type { Account, Category, Transaction } from '@/types/domain';
+import { readWallet } from './walletImport';
 import { getCurrencyInfo } from '@/utils/currencies';
 import { minorToMajorNumber } from '@/utils/money';
 import {
@@ -373,6 +374,7 @@ export interface BackupEntityCounts {
 }
 
 export interface BackupPreviewResult {
+  wallet?: boolean;
   valid: boolean;
   encrypted: boolean;
   requiresPassword: boolean;
@@ -587,11 +589,12 @@ export function previewBackup(
     return baseFail(['Backup file root must be a JSON object.']);
   }
 
-  if (parsed.app !== BACKUP_APP_ID) {
+  const wallet = parsed.source === 'Wallet by BudgetBakers' && !parsed.app;
+  if (!wallet && parsed.app !== BACKUP_APP_ID) {
     return baseFail(['This file is not a valid Pochette backup archive.']);
   }
 
-  const formatVersion = typeof parsed.formatVersion === 'number' ? parsed.formatVersion : null;
+  const formatVersion = wallet ? 1 : typeof parsed.formatVersion === 'number' ? parsed.formatVersion : null;
   const exportedAt = typeof parsed.exportedAt === 'string' ? parsed.exportedAt : null;
 
   if (formatVersion == null || formatVersion < 1 || formatVersion > BACKUP_FORMAT_VERSION) {
@@ -606,7 +609,18 @@ export function previewBackup(
   const warnings: string[] = [];
   let dataSectionRaw: unknown = null;
 
-  if (parsed.encrypted === true) {
+  if (wallet) {
+    if (existingSnapshot?.settings.isDemoMode) {
+      return baseFail(['Exit Demo Mode before importing Wallet records into your personal ledger.']);
+    }
+    try {
+      const result = readWallet(parsed, existingSnapshot);
+      dataSectionRaw = result.snapshot;
+      warnings.push(...result.warnings);
+    } catch (error) {
+      return baseFail([error instanceof Error ? error.message : 'Invalid Wallet export.']);
+    }
+  } else if (parsed.encrypted === true) {
     if (!password || password.trim().length === 0) {
       return baseFail(['This backup is password-protected. Enter the backup password to preview and restore.'], {
         encrypted: true,
@@ -711,6 +725,7 @@ export function previewBackup(
 
   return {
     valid: true,
+    wallet,
     encrypted: parsed.encrypted === true,
     requiresPassword: false,
     formatVersion,
@@ -732,10 +747,10 @@ export async function restoreBackup(
     db?: DatabaseRepository;
   },
 ): Promise<BackupRestoreResult> {
-  const mode = options?.mode ?? 'replace';
   const db = options?.db ?? getDatabase();
   const existing = await db.loadFullSnapshot();
   const preview = previewBackup(rawText, options?.password, existing);
+  const mode = preview.wallet ? 'merge' : options?.mode ?? 'replace';
 
   if (!preview.valid || !preview.data) {
     return {
@@ -751,7 +766,7 @@ export async function restoreBackup(
   };
 
   if (mode === 'merge') {
-    const mergeResult = await db.mergeAllData(incomingSnapshot);
+    const mergeResult = await db.mergeAllData(incomingSnapshot, { seedCloud: preview.wallet });
     return {
       ok: true,
       mode,

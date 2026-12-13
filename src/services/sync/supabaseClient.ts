@@ -1,5 +1,4 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import * as Linking from 'expo-linking';
 
 declare const require: ((id: string) => unknown) | undefined;
 
@@ -146,6 +145,7 @@ export async function signUpWithSupabase(
   }
 
   try {
+    const Linking = await import('expo-linking');
     const emailRedirectTo = Linking.createURL('/');
     const { data, error } = await client.auth.signUp({
       email: email.trim(),
@@ -168,9 +168,81 @@ export async function signUpWithSupabase(
   }
 }
 
+export const PASSWORD_RESET_PATH = 'reset-password';
+
+function authLinkParams(url: string): URLSearchParams {
+  const parsed = new URL(url);
+  const params = new URLSearchParams(parsed.search);
+  new URLSearchParams(parsed.hash.slice(1)).forEach((value, key) => params.set(key, value));
+  return params;
+}
+
+export function isPasswordRecoveryUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.pathname.replace(/^\/(?:--\/)?/, '') === PASSWORD_RESET_PATH
+      || (parsed.protocol === 'pochette:' && parsed.hostname === PASSWORD_RESET_PATH)
+      || authLinkParams(url).get('type') === 'recovery';
+  } catch {
+    return false;
+  }
+}
+
+export async function requestPasswordReset(email: string): Promise<SupabaseAuthResult> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Password recovery is unavailable on this build.' };
+
+  try {
+    const redirectTo = `pochette://${PASSWORD_RESET_PATH}`;
+    const { error } = await client.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+    return error ? { ok: false, error: error.message } : { ok: true };
+  } catch {
+    return { ok: false, error: 'Could not send the reset link. Try again.' };
+  }
+}
+
+export async function openPasswordRecovery(url: string): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client || !isPasswordRecoveryUrl(url)) return false;
+
+  try {
+    const params = authLinkParams(url);
+    if (params.has('error') || params.has('error_code')) return false;
+    const code = params.get('code');
+    const tokenHash = params.get('token_hash');
+    if (params.get('type') === 'recovery' && tokenHash) {
+      const { data, error } = await client.auth.verifyOtp({ type: 'recovery', token_hash: tokenHash });
+      return !error && Boolean(data.session);
+    }
+    if (code) {
+      const { data, error } = await client.auth.exchangeCodeForSession(code);
+      return !error && Boolean(data.session);
+    }
+    const accessToken = params.get('access_token');
+    const refreshToken = params.get('refresh_token');
+    if (params.get('type') !== 'recovery' || !accessToken || !refreshToken) return false;
+    const { data, error } = await client.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+    return !error && Boolean(data.session);
+  } catch {
+    return false;
+  }
+}
+
+export async function updateRecoveredPassword(password: string): Promise<SupabaseAuthResult> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Password recovery is unavailable on this build.' };
+
+  try {
+    const { error } = await client.auth.updateUser({ password });
+    return error ? { ok: false, error: error.message } : { ok: true };
+  } catch {
+    return { ok: false, error: 'Could not update your password. Try again.' };
+  }
+}
+
 export async function handleSupabaseAuthUrl(url: string): Promise<boolean> {
   const client = getSupabaseClient();
-  if (!client || !url) return false;
+  if (!client || !url || isPasswordRecoveryUrl(url)) return false;
 
   try {
     const hashIndex = url.indexOf('#');

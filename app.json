@@ -66,6 +66,36 @@
       ],
       "expo-sharing",
       [
+        "expo-widgets",
+        {
+          "bundleIdentifier": "com.mizan.finance.widgets",
+          "groupIdentifier": "group.com.mizan.finance",
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "QuickExpense",
+              "displayName": "Add expense",
+              "description": "Open Pochette’s quick expense form.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall"
+                ],
+                "contentMarginsDisabled": true,
+                "initialLayout": "src/widgets/QuickExpenseIOS.tsx"
+              },
+              "android": {
+                "minWidth": 110,
+                "minHeight": 110,
+                "targetCellWidth": 2,
+                "targetCellHeight": 2,
+                "resizeMode": "none",
+                "initialLayout": "src/widgets/QuickExpenseAndroid.tsx"
+              }
+            }
+          ]
+        }
+      ],
+      [
         "expo-speech-recognition",
         {
           "microphonePermission": "Pochette uses your microphone to dictate a question when you tap the mic.",
