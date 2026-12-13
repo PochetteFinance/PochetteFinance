@@ -116,8 +116,6 @@ export default function VehiclesScreen() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<Vehicle | null>(null);
   const fixProblemRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const nextServiceRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const nextInsuranceRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [name, setName] = useState('');
   const [currencyCode, setCurrencyCode] = useState(settings.baseCurrency);
   const [nextServiceDate, setNextServiceDate] = useState('');
@@ -908,9 +906,7 @@ export default function VehiclesScreen() {
               setFormError(null);
             }}
             placeholder="e.g. Honda Civic, Daily Car"
-            returnKeyType="next"
-            submitBehavior="submit"
-            onSubmitEditing={() => nextServiceRef.current?.focus()}
+            returnKeyType="done"
             error={formError}
           />
 
@@ -945,28 +941,31 @@ export default function VehiclesScreen() {
             </ScrollView>
           </View>
 
-          <View style={styles.twoCol}>
-            <InputField
-              ref={nextServiceRef}
-              label="Next Service (Optional)"
-              value={nextServiceDate}
-              onChangeText={setNextServiceDate}
-              placeholder="YYYY-MM-DD"
-              returnKeyType="next"
-              submitBehavior="submit"
-              onSubmitEditing={() => nextInsuranceRef.current?.focus()}
-              containerStyle={styles.flexField}
-            />
-            <InputField
-              ref={nextInsuranceRef}
-              label="Insurance (Optional)"
-              value={nextInsuranceDate}
-              onChangeText={setNextInsuranceDate}
-              placeholder="YYYY-MM-DD"
-              returnKeyType="done"
-              containerStyle={styles.flexField}
-            />
-          </View>
+          <CalendarDateField
+            label="Next Service (Optional)"
+            value={nextServiceDate}
+            onChange={(nextKey) => {
+              setNextServiceDate(nextKey);
+              setFormError(null);
+            }}
+            maxToday={false}
+            placeholder="Select service date"
+            clearable
+            showShortcuts={false}
+          />
+
+          <CalendarDateField
+            label="Insurance Renewal (Optional)"
+            value={nextInsuranceDate}
+            onChange={(nextKey) => {
+              setNextInsuranceDate(nextKey);
+              setFormError(null);
+            }}
+            maxToday={false}
+            placeholder="Select insurance date"
+            clearable
+            showShortcuts={false}
+          />
         </View>
       </BottomSheet>
     </SafeAreaView>
