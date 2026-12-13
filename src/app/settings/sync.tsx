@@ -152,10 +152,10 @@ export default function CloudSyncSettingsScreen() {
               <View style={styles.switchRow}>
                 <View style={styles.copyCol}>
                   <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
-                    Automatic Background Sync
+                    Automatic Sync
                   </Text>
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    Sync this ledger now and queue future changes for reconnect.
+                    Save on this device first. When enabled, sync after changes, on startup and on reconnect.
                   </Text>
                 </View>
                 <Switch
@@ -217,7 +217,7 @@ export default function CloudSyncSettingsScreen() {
             </Card>
           </>
         ) : (
-          <Welcome onSignedIn={() => setFeedback({ ok: true, text: 'Signed in. Enable automatic sync to queue future changes.' })} />
+          <Welcome onSignedIn={() => setFeedback({ ok: true, text: 'Signed in. Enable automatic sync or use Sync Now.' })} />
         )}
 
         <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>

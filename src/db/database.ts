@@ -39,6 +39,11 @@ export interface MergeResult {
   skipped: number;
 }
 
+interface TransactionExtras {
+  settings: AppSettings;
+  vehicle?: Vehicle;
+}
+
 export interface DatabaseRepository {
   readonly backend: 'sqlite' | 'web-storage' | 'memory';
   init(): Promise<void>;
@@ -57,6 +62,7 @@ export interface DatabaseRepository {
     tx: Transaction,
     updatedAccounts: Account[],
     outboxItems?: SyncOutboxItem[],
+    extras?: TransactionExtras,
   ): Promise<void>;
   saveTransactionsBulkWithBalances(
     txs: Transaction[],
@@ -322,7 +328,10 @@ class LocalStoreRepository implements DatabaseRepository {
         window.localStorage.setItem(WEB_STORAGE_KEY, JSON.stringify(this.state));
       }
     } catch {
-      // Ignore quota / private browsing errors gracefully
+      // Discard the uncommitted snapshot. Reload the last durable copy on retry.
+      this.state = null;
+      this.initialized = false;
+      throw new Error('Could not save to browser storage. Check available space and storage permissions.');
     }
   }
 
@@ -366,7 +375,7 @@ class LocalStoreRepository implements DatabaseRepository {
           }
         }
       } catch {
-        this.state = createEmptySnapshot();
+        throw new Error('Could not read browser storage. Existing data has been left untouched.');
       }
     }
 
@@ -447,9 +456,12 @@ class LocalStoreRepository implements DatabaseRepository {
     tx: Transaction,
     updatedAccounts: Account[],
     outboxItems: SyncOutboxItem[] = [],
+    extras?: TransactionExtras,
   ): Promise<void> {
     await this.init();
     const s = this.ensureState();
+    if (extras) s.settings = buildDefaultSettings(extras.settings);
+    if (extras?.vehicle) this.upsertById(s.vehicles, { ...extras.vehicle });
     this.upsertById(s.transactions, { ...tx, tags: [...tx.tags] });
     for (const acc of updatedAccounts) {
       this.upsertById(s.accounts, { ...acc });
@@ -961,7 +973,9 @@ function mapTransactionRow(r: TransactionRow): Transaction {
   };
 }
 
-class SqliteRepository implements DatabaseRepository {
+// Update referenced rows in place. SQLite REPLACE deletes the original row,
+// which can reject a balance update or cascade into child records.
+export class SqliteRepository implements DatabaseRepository {
   readonly backend = 'sqlite' as const;
   private db: SQLiteDB | null = null;
   private initPromise: Promise<void> | null = null;
@@ -1047,11 +1061,28 @@ class SqliteRepository implements DatabaseRepository {
 
   private async runUpsertAccount(db: SQLiteDB, a: Account): Promise<void> {
     await db.runAsync(
-      `INSERT OR REPLACE INTO accounts (
+      `INSERT INTO accounts (
         id, name, type, currency_code, opening_balance_minor, current_balance_minor,
         credit_limit_minor, icon, card_style, include_in_net_worth, is_archived,
         sort_order, notes, created_at, updated_at, version, deleted_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        type = excluded.type,
+        currency_code = excluded.currency_code,
+        opening_balance_minor = excluded.opening_balance_minor,
+        current_balance_minor = excluded.current_balance_minor,
+        credit_limit_minor = excluded.credit_limit_minor,
+        icon = excluded.icon,
+        card_style = excluded.card_style,
+        include_in_net_worth = excluded.include_in_net_worth,
+        is_archived = excluded.is_archived,
+        sort_order = excluded.sort_order,
+        notes = excluded.notes,
+        created_at = excluded.created_at,
+        updated_at = excluded.updated_at,
+        version = excluded.version,
+        deleted_at = excluded.deleted_at`,
       [
         a.id,
         a.name,
@@ -1076,10 +1107,23 @@ class SqliteRepository implements DatabaseRepository {
 
   private async runUpsertCategory(db: SQLiteDB, c: Category): Promise<void> {
     await db.runAsync(
-      `INSERT OR REPLACE INTO categories (
+      `INSERT INTO categories (
         id, name, kind, icon, color, parent_id, sort_order, is_system,
         is_archived, created_at, updated_at, version, deleted_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        kind = excluded.kind,
+        icon = excluded.icon,
+        color = excluded.color,
+        parent_id = excluded.parent_id,
+        sort_order = excluded.sort_order,
+        is_system = excluded.is_system,
+        is_archived = excluded.is_archived,
+        created_at = excluded.created_at,
+        updated_at = excluded.updated_at,
+        version = excluded.version,
+        deleted_at = excluded.deleted_at`,
       [
         c.id,
         c.name,
@@ -1100,7 +1144,7 @@ class SqliteRepository implements DatabaseRepository {
 
   private async runUpsertTransaction(db: SQLiteDB, t: Transaction): Promise<void> {
     await db.runAsync(
-      `INSERT OR REPLACE INTO transactions (
+      `INSERT INTO transactions (
         id, type, amount_minor, adjustment_sign, currency_code, base_currency_code,
         exchange_rate, converted_base_amount_minor, account_id, to_account_id,
         to_amount_minor, to_currency_code, category_id, subcategory_id, merchant,
@@ -1108,7 +1152,39 @@ class SqliteRepository implements DatabaseRepository {
         savings_goal_id, vehicle_id, vehicle_expense_kind, fuel_liters,
         fuel_price_per_liter_minor, odometer_km, is_full_tank, is_excluded_from_reports,
         created_at, updated_at, version, deleted_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        type = excluded.type,
+        amount_minor = excluded.amount_minor,
+        adjustment_sign = excluded.adjustment_sign,
+        currency_code = excluded.currency_code,
+        base_currency_code = excluded.base_currency_code,
+        exchange_rate = excluded.exchange_rate,
+        converted_base_amount_minor = excluded.converted_base_amount_minor,
+        account_id = excluded.account_id,
+        to_account_id = excluded.to_account_id,
+        to_amount_minor = excluded.to_amount_minor,
+        to_currency_code = excluded.to_currency_code,
+        category_id = excluded.category_id,
+        subcategory_id = excluded.subcategory_id,
+        merchant = excluded.merchant,
+        notes = excluded.notes,
+        tags_json = excluded.tags_json,
+        occurred_at = excluded.occurred_at,
+        recurring_id = excluded.recurring_id,
+        recurring_occurrence_date = excluded.recurring_occurrence_date,
+        savings_goal_id = excluded.savings_goal_id,
+        vehicle_id = excluded.vehicle_id,
+        vehicle_expense_kind = excluded.vehicle_expense_kind,
+        fuel_liters = excluded.fuel_liters,
+        fuel_price_per_liter_minor = excluded.fuel_price_per_liter_minor,
+        odometer_km = excluded.odometer_km,
+        is_full_tank = excluded.is_full_tank,
+        is_excluded_from_reports = excluded.is_excluded_from_reports,
+        created_at = excluded.created_at,
+        updated_at = excluded.updated_at,
+        version = excluded.version,
+        deleted_at = excluded.deleted_at`,
       [
         t.id,
         t.type,
@@ -1175,11 +1251,26 @@ class SqliteRepository implements DatabaseRepository {
 
   private async runUpsertGoal(db: SQLiteDB, g: SavingsGoal): Promise<void> {
     await db.runAsync(
-      `INSERT OR REPLACE INTO savings_goals (
+      `INSERT INTO savings_goals (
         id, name, target_amount_minor, current_amount_minor, currency_code,
         target_date, linked_account_id, icon, color, is_completed, is_archived,
         created_at, updated_at, version, deleted_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        target_amount_minor = excluded.target_amount_minor,
+        current_amount_minor = excluded.current_amount_minor,
+        currency_code = excluded.currency_code,
+        target_date = excluded.target_date,
+        linked_account_id = excluded.linked_account_id,
+        icon = excluded.icon,
+        color = excluded.color,
+        is_completed = excluded.is_completed,
+        is_archived = excluded.is_archived,
+        created_at = excluded.created_at,
+        updated_at = excluded.updated_at,
+        version = excluded.version,
+        deleted_at = excluded.deleted_at`,
       [
         g.id,
         g.name,
@@ -1224,11 +1315,28 @@ class SqliteRepository implements DatabaseRepository {
 
   private async runUpsertVehicle(db: SQLiteDB, v: Vehicle): Promise<void> {
     await db.runAsync(
-      `INSERT OR REPLACE INTO vehicles (
+      `INSERT INTO vehicles (
         id, name, make, model, year, current_odometer_km, purchase_price_minor,
         currency_code, mileage_unit, next_service_odometer_km, next_service_date,
         next_insurance_date, is_archived, created_at, updated_at, version, deleted_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        make = excluded.make,
+        model = excluded.model,
+        year = excluded.year,
+        current_odometer_km = excluded.current_odometer_km,
+        purchase_price_minor = excluded.purchase_price_minor,
+        currency_code = excluded.currency_code,
+        mileage_unit = excluded.mileage_unit,
+        next_service_odometer_km = excluded.next_service_odometer_km,
+        next_service_date = excluded.next_service_date,
+        next_insurance_date = excluded.next_insurance_date,
+        is_archived = excluded.is_archived,
+        created_at = excluded.created_at,
+        updated_at = excluded.updated_at,
+        version = excluded.version,
+        deleted_at = excluded.deleted_at`,
       [
         v.id,
         v.name,
@@ -1253,12 +1361,33 @@ class SqliteRepository implements DatabaseRepository {
 
   private async runUpsertRecurringRule(db: SQLiteDB, r: RecurringRule): Promise<void> {
     await db.runAsync(
-      `INSERT OR REPLACE INTO recurring_rules (
+      `INSERT INTO recurring_rules (
         id, title, type, amount_minor, currency_code, category_id, account_id,
         to_account_id, frequency, custom_interval_days, start_date, end_date,
         next_due_date, reminder_days_before, is_paused, is_subscription, notes,
         created_at, updated_at, version, deleted_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        title = excluded.title,
+        type = excluded.type,
+        amount_minor = excluded.amount_minor,
+        currency_code = excluded.currency_code,
+        category_id = excluded.category_id,
+        account_id = excluded.account_id,
+        to_account_id = excluded.to_account_id,
+        frequency = excluded.frequency,
+        custom_interval_days = excluded.custom_interval_days,
+        start_date = excluded.start_date,
+        end_date = excluded.end_date,
+        next_due_date = excluded.next_due_date,
+        reminder_days_before = excluded.reminder_days_before,
+        is_paused = excluded.is_paused,
+        is_subscription = excluded.is_subscription,
+        notes = excluded.notes,
+        created_at = excluded.created_at,
+        updated_at = excluded.updated_at,
+        version = excluded.version,
+        deleted_at = excluded.deleted_at`,
       [
         r.id,
         r.title,
@@ -1592,9 +1721,12 @@ class SqliteRepository implements DatabaseRepository {
     tx: Transaction,
     updatedAccounts: Account[],
     outboxItems: SyncOutboxItem[] = [],
+    extras?: TransactionExtras,
   ): Promise<void> {
     const db = await this.getDb();
     await db.withTransactionAsync(async () => {
+      if (extras) await this.saveSettings(extras.settings);
+      if (extras?.vehicle) await this.runUpsertVehicle(db, extras.vehicle);
       await this.runUpsertTransaction(db, tx);
       for (const acc of updatedAccounts) {
         await this.runUpsertAccount(db, acc);
@@ -1835,7 +1967,7 @@ class SqliteRepository implements DatabaseRepository {
       syncOutbox: current.syncOutbox,
     };
 
-    await this.replaceAllData(merged);
+    if (counters.added || counters.updated) await this.replaceAllData(merged);
     return counters;
   }
 

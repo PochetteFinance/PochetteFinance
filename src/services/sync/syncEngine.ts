@@ -502,6 +502,8 @@ export async function runSyncCycle(params: {
   ownerId?: string;
   bindOwner?: (userId: string) => Promise<void>;
 }): Promise<SyncCycleResult> {
+  // Keep edits made during a multi-table pull eligible for the next cycle.
+  const startedAt = new Date().toISOString();
   const db = params.db ?? getDatabase();
   const outbox = await db.getOutboxItems();
 
@@ -673,7 +675,7 @@ export async function runSyncCycle(params: {
     }
 
     const remainingOutbox = await db.getOutboxItems();
-    const syncedAt = new Date().toISOString();
+    const syncedAt = remainingOutbox.length ? params.lastSyncedAt : startedAt;
     return {
       ok: remainingOutbox.length === 0,
       skipped: false,

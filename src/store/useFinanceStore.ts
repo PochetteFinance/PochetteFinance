@@ -93,7 +93,9 @@ function makeOutboxIfEnabled(
   settings: AppSettings,
   items: { entityType: SyncEntityType; entityId: string; operation: 'upsert' | 'delete'; payload: unknown }[],
 ): SyncOutboxItem[] {
-  if (!settings.cloudSyncEnabled || settings.isDemoMode) return [];
+  // A linked ledger tracks edits locally even while automatic uploads are
+  // paused. Otherwise a later manual sync would silently miss those edits.
+  if (settings.isDemoMode || (!settings.cloudSyncEnabled && !settings.syncOwnerId)) return [];
   const nowIso = new Date().toISOString();
   return items.map((i) => createOutboxItem(i.entityType, i.entityId, i.operation, i.payload, nowIso));
 }
@@ -460,21 +462,24 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     ]);
 
     const db = getDatabase();
-    await db.saveTransactionWithBalances(transaction, updatedAccounts, outbox);
+    let updatedVehicle: Vehicle | undefined;
 
     // Update vehicle odometer if a higher odometer reading was recorded
     let nextVehicles = state.vehicles;
     if (transaction.vehicleId && transaction.odometerKm != null) {
       const vehicle = state.vehicles.find((v) => v.id === transaction.vehicleId);
       if (vehicle && transaction.odometerKm > vehicle.currentOdometerKm) {
-        const updatedVehicle: Vehicle = {
+        updatedVehicle = {
           ...vehicle,
           currentOdometerKm: transaction.odometerKm,
           updatedAt: nowIso,
           version: vehicle.version + 1,
         };
-        await db.upsertVehicle(updatedVehicle);
-        nextVehicles = state.vehicles.map((v) => (v.id === updatedVehicle.id ? updatedVehicle : v));
+        const vehicleUpdate = updatedVehicle;
+        outbox.push(...makeOutboxIfEnabled(state.settings, [{
+          entityType: 'vehicles', entityId: vehicle.id, operation: 'upsert', payload: vehicleUpdate,
+        }]));
+        nextVehicles = state.vehicles.map((v) => (v.id === vehicle.id ? vehicleUpdate : v));
       }
     }
 
@@ -488,7 +493,9 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         transaction.categoryId,
       ),
     };
-    await db.saveSettings(nextSettings);
+    await db.saveTransactionWithBalances(transaction, updatedAccounts, outbox, {
+      settings: nextSettings, vehicle: updatedVehicle,
+    });
 
     set((s) => ({
       accounts: nextAccounts,
@@ -1599,43 +1606,87 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       },
     }));
 
-    const db = getDatabase();
-    const result = await runSyncCycle({
-      db,
-      lastSyncedAt: state.settings.lastSyncedAt,
-      ownerId: state.settings.syncOwnerId,
-      bindOwner: syncOwnerId => get().updateSettings({ syncOwnerId }),
-    });
-
-    if (result.pulled > 0) {
-      const refreshed = await db.loadActiveSnapshot();
-      set({
-        accounts: refreshed.accounts,
-        categories: refreshed.categories,
-        transactions: refreshed.transactions,
-        budgets: refreshed.budgets,
-        savingsGoals: refreshed.savingsGoals,
-        goalContributions: refreshed.goalContributions,
-        vehicles: refreshed.vehicles,
-        recurringRules: refreshed.recurringRules,
-        recurringOccurrences: refreshed.recurringOccurrences,
-        exchangeRates: refreshed.exchangeRates,
+    try {
+      const db = getDatabase();
+      const result = await runSyncCycle({
+        db,
+        lastSyncedAt: state.settings.lastSyncedAt,
+        ownerId: state.settings.syncOwnerId,
+        bindOwner: syncOwnerId => get().updateSettings({ syncOwnerId }),
       });
-    }
 
-    if (result.syncedAt && result.syncedAt !== state.settings.lastSyncedAt) {
-      await get().updateSettings({ lastSyncedAt: result.syncedAt });
-    }
+      if (result.pulled > 0) {
+        const refreshed = await db.loadActiveSnapshot();
+        set({
+          accounts: refreshed.accounts,
+          categories: refreshed.categories,
+          transactions: refreshed.transactions,
+          budgets: refreshed.budgets,
+          savingsGoals: refreshed.savingsGoals,
+          goalContributions: refreshed.goalContributions,
+          vehicles: refreshed.vehicles,
+          recurringRules: refreshed.recurringRules,
+          recurringOccurrences: refreshed.recurringOccurrences,
+          exchangeRates: refreshed.exchangeRates,
+        });
+      }
 
-    set((s) => ({
-      syncStatus: {
-        isConfigured: result.isConfigured,
-        isSyncing: false,
-        pendingCount: result.pendingCount,
-        lastSyncedAt: result.syncedAt ?? s.syncStatus.lastSyncedAt,
-        lastError: result.error,
-        userEmail: result.userEmail ?? s.syncStatus.userEmail,
-      },
-    }));
+      if (result.syncedAt && result.syncedAt !== state.settings.lastSyncedAt) {
+        await get().updateSettings({ lastSyncedAt: result.syncedAt });
+      }
+
+      set((s) => ({
+        syncStatus: {
+          isConfigured: result.isConfigured,
+          isSyncing: false,
+          pendingCount: result.pendingCount,
+          lastSyncedAt: result.syncedAt ?? s.syncStatus.lastSyncedAt,
+          lastError: result.error,
+          userEmail: result.userEmail ?? s.syncStatus.userEmail,
+        },
+      }));
+    } catch (error) {
+      set((s) => ({
+        syncStatus: {
+          ...s.syncStatus,
+          isSyncing: false,
+          lastError: error instanceof Error ? error.message : 'Could not synchronize this ledger.',
+        },
+      }));
+    }
   },
 }));
+
+// Upload after local commits, coalescing bursts. No polling while idle.
+// Writes arriving during a sync get one follow-up, failures wait for another
+// save, session restore, reconnect or explicit retry.
+let uploadTimer: ReturnType<typeof setTimeout> | undefined;
+let syncRequested = false;
+useFinanceStore.subscribe((state, previous) => {
+  const status = state.syncStatus;
+  if (!state.isHydrated || state.settings.isDemoMode || !state.settings.cloudSyncEnabled ||
+      !status.isConfigured || !status.userEmail) {
+    clearTimeout(uploadTimer);
+    syncRequested = false;
+    return;
+  }
+  if (status.isSyncing && !previous.syncStatus.isSyncing) {
+    clearTimeout(uploadTimer);
+    syncRequested = false;
+    return;
+  }
+  const restored = !previous.isHydrated || !previous.syncStatus.userEmail;
+  const committed = status.pendingCount > previous.syncStatus.pendingCount &&
+    !(previous.syncStatus.isSyncing && !status.isSyncing);
+  if (restored || committed) syncRequested = true;
+  if (!syncRequested) return;
+  clearTimeout(uploadTimer);
+  if (status.isSyncing) return;
+  uploadTimer = setTimeout(() => {
+    syncRequested = false;
+    const current = useFinanceStore.getState();
+    if (current.settings.cloudSyncEnabled && !current.settings.isDemoMode && current.syncStatus.userEmail) {
+      void current.triggerSync();
+    }
+  }, 1200);
+});
