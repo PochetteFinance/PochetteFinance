@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -11,7 +10,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
-import { KeyboardAwareScrollView, useKeyboardHeight } from '@/components/KeyboardAwareScrollView';
+import { KeyboardAwareScrollView, useKeyboardFrame } from '@/components/KeyboardAwareScrollView';
 import { Text } from '@/components/Typography';
 import Animated, {
   Easing,
@@ -36,6 +35,7 @@ export interface BottomSheetProps {
   scrollable?: boolean;
   maxHeightPct?: number;
   footer?: React.ReactNode;
+  hideFooterWhileTyping?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
 }
 
@@ -48,12 +48,21 @@ export function BottomSheet({
   scrollable = true,
   maxHeightPct = 0.88,
   footer,
+  hideFooterWhileTyping = false,
   contentStyle,
 }: BottomSheetProps) {
   const { colors, reducedMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const keyboardHeight = useKeyboardHeight();
+  const keyboardFrame = useKeyboardFrame();
+  const [modalHeight, setModalHeight] = useState(0);
+  const viewportHeight = modalHeight || windowHeight;
+  // A modal window may already resize for the keyboard. Inset only any remaining overlap.
+  const keyboardOverlap = keyboardFrame ? Math.max(0, viewportHeight - keyboardFrame.screenY) : 0;
+  const maxSheetHeight = Math.max(0, Math.min(
+    Math.round(viewportHeight * maxHeightPct),
+    viewportHeight - keyboardOverlap - insets.top,
+  ));
   const dismissDistance = Math.max(420, Math.round(windowHeight * maxHeightPct));
 
   const [mounted, setMounted] = useState(visible);
@@ -90,7 +99,7 @@ export function BottomSheet({
         return;
       }
       if (reducedMotion) {
-        translateY.set(dismissDistance);
+        translateY.set(sheetHeightSV.value + 32);
         scrimOpacity.set(0);
       } else {
         const exitY = Math.max(260, sheetHeightSV.value + 32);
@@ -106,7 +115,7 @@ export function BottomSheet({
         );
       }
     }
-  }, [visible, mounted, reducedMotion, dismissDistance, translateY, scrimOpacity, sheetHeightSV, isSwipeDismissing, finishUnmount]);
+  }, [visible, mounted, reducedMotion, translateY, scrimOpacity, sheetHeightSV, isSwipeDismissing, finishUnmount]);
 
   const triggerDismiss = useCallback(() => {
     haptics.light();
@@ -174,6 +183,7 @@ export function BottomSheet({
       <GestureHandlerRootView
         style={styles.root}
         pointerEvents={visible ? 'auto' : 'none'}
+        onLayout={({ nativeEvent }) => setModalHeight(nativeEvent.layout.height)}
       >
         <Animated.View
           style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, scrimAnim]}
@@ -186,14 +196,8 @@ export function BottomSheet({
           />
         </Animated.View>
 
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={[
-            styles.kav,
-            Platform.OS === 'android' && keyboardHeight > 0
-              ? { paddingBottom: keyboardHeight }
-              : null,
-          ]}
+        <View
+          style={[styles.sheetArea, { paddingBottom: keyboardOverlap }]}
           pointerEvents="box-none"
         >
           <Animated.View
@@ -202,7 +206,7 @@ export function BottomSheet({
               if (h > 0) sheetHeightSV.set(h);
             }}
             layout={
-              visible && !reducedMotion
+              visible && !reducedMotion && !keyboardFrame
                 ? LinearTransition.duration(200).easing(Easing.out(Easing.cubic))
                 : undefined
             }
@@ -211,8 +215,8 @@ export function BottomSheet({
               {
                 backgroundColor: colors.surfaceElevated,
                 borderColor: colors.borderStrong,
-                maxHeight: Math.round(windowHeight * maxHeightPct),
-                paddingBottom: Math.max(
+                maxHeight: maxSheetHeight,
+                paddingBottom: keyboardFrame ? SPACING.sm : Math.max(
                   insets.bottom + SPACING.sm,
                   Platform.OS === 'android' ? 28 : SPACING.lg,
                 ),
@@ -280,11 +284,11 @@ export function BottomSheet({
             )}
 
             {/* Footer */}
-            {footer ? (
+            {footer && !(hideFooterWhileTyping && keyboardFrame) ? (
               <View style={[styles.footer, { borderTopColor: colors.hairline }]}>{footer}</View>
             ) : null}
           </Animated.View>
-        </KeyboardAvoidingView>
+        </View>
       </GestureHandlerRootView>
     </Modal>
   );
@@ -295,7 +299,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
   },
-  kav: {
+  sheetArea: {
     flex: 1,
     justifyContent: 'flex-end',
   },

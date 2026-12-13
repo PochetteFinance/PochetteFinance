@@ -11,6 +11,8 @@ import {
   Keyboard,
   Platform,
   ScrollView,
+  type KeyboardEvent,
+  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type ScrollViewProps,
@@ -25,19 +27,21 @@ export interface KeyboardScrollContextValue {
 
 export const KeyboardScrollContext = createContext<KeyboardScrollContextValue | null>(null);
 
-export function useKeyboardHeight(): number {
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
+export function useKeyboardFrame() {
+  const [frame, setFrame] = useState<KeyboardEvent['endCoordinates'] | null>(
+    () => Platform.OS === 'web' ? null : Keyboard.metrics() ?? null,
+  );
 
   useEffect(() => {
     if (Platform.OS === 'web') return;
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillChangeFrame' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
 
     const showSub = Keyboard.addListener(showEvent, (event) => {
-      setKeyboardHeight(event.endCoordinates?.height ?? 0);
+      setFrame(event.endCoordinates);
     });
     const hideSub = Keyboard.addListener(hideEvent, () => {
-      setKeyboardHeight(0);
+      setFrame(null);
     });
 
     return () => {
@@ -46,7 +50,11 @@ export function useKeyboardHeight(): number {
     };
   }, []);
 
-  return keyboardHeight;
+  return frame;
+}
+
+export function useKeyboardHeight(): number {
+  return useKeyboardFrame()?.height ?? 0;
 }
 
 export type ScrollViewRef = React.ComponentRef<typeof ScrollView>;
@@ -65,6 +73,7 @@ export function KeyboardAwareScrollView({
   padForKeyboard = true,
   scrollRef: externalRef,
   onScroll,
+  onLayout,
   contentContainerStyle,
   keyboardShouldPersistTaps = 'handled',
   ...rest
@@ -73,61 +82,59 @@ export function KeyboardAwareScrollView({
   const scrollViewRef = externalRef ?? internalRef;
   const scrollOffsetYRef = useRef(0);
   const focusedNodeRef = useRef<React.ComponentRef<typeof NativeTextInput> | null>(null);
-  const keyboardHeightRef = useRef(0);
+  const keyboardFrame = useKeyboardFrame();
+  const keyboardFrameRef = useRef(keyboardFrame);
+  const queuedScroll = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { height: windowHeight } = useWindowDimensions();
-  const keyboardHeight = useKeyboardHeight();
 
   const scrollNodeIntoView = useCallback(
-    (node: React.ComponentRef<typeof NativeTextInput> | null, kbHeight: number) => {
-      if (Platform.OS === 'web' || !node || kbHeight <= 0) return;
+    (node: React.ComponentRef<typeof NativeTextInput> | null) => {
+      const frame = keyboardFrameRef.current;
+      if (Platform.OS === 'web' || !node || !frame) return;
       const scroller = scrollViewRef.current;
-      if (!scroller || typeof node.measureInWindow !== 'function') return;
+      const viewport = scroller?.getNativeScrollRef();
+      if (!scroller || !viewport || typeof node.measureInWindow !== 'function') return;
 
-      node.measureInWindow((_x, y, _w, h) => {
-        if (!Number.isFinite(y) || !Number.isFinite(h)) return;
-        const inputBottom = y + h;
-        const visibleBottom = windowHeight - kbHeight - extraScrollHeight;
-        if (inputBottom > visibleBottom) {
-          const delta = inputBottom - visibleBottom;
-          scroller.scrollTo({
-            y: Math.max(0, scrollOffsetYRef.current + delta),
-            animated: true,
-          });
-        } else if (y < 72) {
-          const delta = 72 - y;
-          scroller.scrollTo({
-            y: Math.max(0, scrollOffsetYRef.current - delta),
-            animated: true,
-          });
-        }
+      viewport.measureInWindow((_x, top, _width, height) => {
+        node.measureInWindow((_inputX, y, _inputWidth, inputHeight) => {
+          if (focusedNodeRef.current !== node || keyboardFrameRef.current !== frame || height <= 0 || inputHeight <= 0) return;
+          const bottom = padForKeyboard ? Math.min(top + height, frame.screenY) : top + height;
+          const clearance = Math.min(extraScrollHeight, Math.max(0, (bottom - top - inputHeight) / 2));
+          const delta = y < top + clearance
+            ? y - top - clearance
+            : Math.max(0, y + inputHeight - bottom + clearance);
+          if (Math.abs(delta) > 1) {
+            scroller.scrollTo({ y: Math.max(0, scrollOffsetYRef.current + delta), animated: true });
+          }
+        });
       });
     },
-    [extraScrollHeight, scrollViewRef, windowHeight],
+    [extraScrollHeight, padForKeyboard, scrollViewRef],
   );
 
+  const scheduleFocusedScroll = useCallback(() => {
+    if (queuedScroll.current !== null) clearTimeout(queuedScroll.current);
+    if (Platform.OS === 'web' || !keyboardFrameRef.current) return;
+    queuedScroll.current = setTimeout(() => {
+      queuedScroll.current = null;
+      scrollNodeIntoView(focusedNodeRef.current);
+    }, 65);
+  }, [scrollNodeIntoView]);
+
   useEffect(() => {
-    keyboardHeightRef.current = keyboardHeight;
-    if (keyboardHeight > 0 && focusedNodeRef.current) {
-      const node = focusedNodeRef.current;
-      const timer = setTimeout(() => {
-        scrollNodeIntoView(node, keyboardHeight);
-      }, 60);
-      return () => clearTimeout(timer);
-    }
-    return undefined;
-  }, [keyboardHeight, scrollNodeIntoView]);
+    keyboardFrameRef.current = keyboardFrame;
+    scheduleFocusedScroll();
+    return () => {
+      if (queuedScroll.current !== null) clearTimeout(queuedScroll.current);
+    };
+  }, [keyboardFrame, scheduleFocusedScroll, windowHeight]);
 
   const notifyFocus = useCallback(
     (node: React.ComponentRef<typeof NativeTextInput> | null) => {
       focusedNodeRef.current = node;
-      const kbHeight = keyboardHeightRef.current;
-      if (kbHeight > 0) {
-        setTimeout(() => {
-          scrollNodeIntoView(node, keyboardHeightRef.current || kbHeight);
-        }, 80);
-      }
+      scheduleFocusedScroll();
     },
-    [scrollNodeIntoView],
+    [scheduleFocusedScroll],
   );
 
   const notifyBlur = useCallback((node: React.ComponentRef<typeof NativeTextInput> | null) => {
@@ -148,18 +155,23 @@ export function KeyboardAwareScrollView({
     },
     [onScroll],
   );
+  const handleLayout = useCallback((event: LayoutChangeEvent) => {
+    onLayout?.(event);
+    scheduleFocusedScroll();
+  }, [onLayout, scheduleFocusedScroll]);
 
   return (
     <KeyboardScrollContext.Provider value={contextValue}>
       <ScrollView
         ref={scrollViewRef}
         keyboardShouldPersistTaps={keyboardShouldPersistTaps}
-        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+        automaticallyAdjustKeyboardInsets={padForKeyboard && Platform.OS === 'ios'}
         scrollEventThrottle={16}
         onScroll={handleScroll}
+        onLayout={handleLayout}
         contentContainerStyle={[
           contentContainerStyle,
-          padForKeyboard && keyboardHeight > 0 ? { paddingBottom: keyboardHeight + 40 } : null,
+          padForKeyboard && keyboardFrame ? { paddingBottom: keyboardFrame.height + 40 } : null,
         ]}
         {...rest}
       >
