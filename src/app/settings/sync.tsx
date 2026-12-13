@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   Pressable,
-  ScrollView,
   StyleSheet,
   Switch,
   View,
@@ -34,6 +33,7 @@ import {
   signOutSupabase,
 } from '@/services/sync/supabaseClient';
 import { Welcome } from '@/components/Welcome';
+import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { formatFullDate, formatTime } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 
@@ -62,7 +62,7 @@ export default function CloudSyncSettingsScreen() {
         setFeedback({ ok: false, text: result.error || 'Unable to sign out.' });
         return;
       }
-      await updateSettings({ cloudSyncEnabled: false });
+      await updateSettings({ cloudSyncEnabled: false, syncOwnerId: '', lastSyncedAt: null });
       haptics.selection();
       setFeedback({ ok: true, text: 'Signed out. Your local ledger remains safely stored on this device.' });
     } finally {
@@ -94,7 +94,7 @@ export default function CloudSyncSettingsScreen() {
 
       <CloudPullToRefresh>
         {({ scrollProps }) => (
-          <ScrollView
+          <KeyboardAwareScrollView
             keyboardShouldPersistTaps="handled"
             automaticallyAdjustKeyboardInsets
             contentContainerStyle={[styles.content, desktopContentStyle]}
@@ -245,7 +245,7 @@ export default function CloudSyncSettingsScreen() {
         <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
           This device keeps one local ledger, even after sign-out. Only sync with your own account. Use App Lock to protect your local data.
         </Text>
-          </ScrollView>
+          </KeyboardAwareScrollView>
         )}
       </CloudPullToRefresh>
     </SafeAreaView>

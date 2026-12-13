@@ -41,6 +41,7 @@ export function useDictation(input: string, setInput: (text: string) => void) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let started = false;
     let received = false;
+    let requestedStop = false;
     const end = (abort: boolean) => {
       if (session.current?.end !== end) return;
       session.current = null;
@@ -51,6 +52,7 @@ export function useDictation(input: string, setInput: (text: string) => void) {
     };
     const stop = () => {
       if (!started) return end(true);
+      requestedStop = true;
       clearTimeout(timer);
       timer = setTimeout(() => end(true), 3000);
       speech.stop();
@@ -83,13 +85,20 @@ export function useDictation(input: string, setInput: (text: string) => void) {
         }),
         speech.addListener('end', () => {
           if (session.current?.end !== end) return;
+          if (!requestedStop) {
+            timer = setTimeout(() => {
+              if (!received) setError('No speech detected. Tap the mic to try again.');
+              end(false);
+            }, 1200);
+            return;
+          }
           if (!received) setError('No speech detected. Tap the mic to try again.');
           end(false);
         }),
       );
       timer = setTimeout(stop, 45000);
       haptics.selection();
-      speech.start({ lang: 'en-US', interimResults: true, continuous: false });
+      speech.start({ lang: 'en-US', interimResults: true, continuous: true });
       started = true;
     } catch {
       setError('Dictation couldn’t start. You can still type your question.');

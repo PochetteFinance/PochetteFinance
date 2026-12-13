@@ -138,7 +138,7 @@ export function ScreenContainer({
       {keyboardAvoiding ? (
         <KeyboardAvoidingView
           style={styles.flex}
-          behavior={Platform.OS === 'web' ? undefined : 'padding'}
+          behavior={Platform.OS === 'ios' || Platform.OS === 'web' ? 'padding' : undefined}
         >
           {content}
         </KeyboardAvoidingView>
