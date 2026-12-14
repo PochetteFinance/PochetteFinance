@@ -34,7 +34,7 @@ import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { clearVoiceHistoryForWipe, useVoicePreferences } from '@/voice/preferences';
 import { changeInbox, useCaptureInbox } from '@/capture/inbox';
-import { androidCapture } from '@/capture/native';
+import { androidCapture, iosCapture } from '@/capture/native';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { AccentPreset, AppearanceMode } from '@/types/domain';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -110,6 +110,7 @@ export default function AppSettingsScreen() {
     try {
       if (captureScope) {
         androidCapture?.clearCapture?.();
+        await iosCapture?.configure(captureScope, false);
         await changeInbox(captureScope, () => ({ enabled: false, items: [], wallets: {}, walletHistory: [] }));
       }
       if (dangerAction === 'reset_cloud') {
@@ -339,9 +340,6 @@ export default function AppSettingsScreen() {
             </View>
             <ChevronRight size={18} color={colors.textTertiary} />
           </Pressable>
-        </View>
-
-        <View style={[styles.groupCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Pressable accessibilityRole="button" onPress={() => router.push('/settings/smart-capture' as Href)}
             style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}>
             <View style={[styles.iconBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>

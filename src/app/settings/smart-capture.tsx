@@ -8,13 +8,14 @@ import { useFinanceStore } from '@/store/useFinanceStore';
 import { SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { formatMoney } from '@/utils/money';
 import { useVoicePreferences } from '@/voice/preferences';
-import { candidateMatches, detectPayment, type CaptureSource } from '@/capture/detect';
+import { candidateMatches, detectPayment, possibleCrossSourceDuplicate, type CaptureSource } from '@/capture/detect';
 import { changeInbox, saveCandidate, setCaptureStatus, useCaptureInbox } from '@/capture/inbox';
 import { consumeNativeAssistant } from '@/components/voice/NativeAssistantListener';
 import { parseAssistantRoute } from '@/voice/assistantHandoff';
 import { clearSharedPayloads, getSharedPayloads } from 'expo-sharing';
-import { androidCapture } from '@/capture/native';
+import { androidCapture, iosCapture } from '@/capture/native';
 import { CaptureSources } from '@/capture/CaptureSources';
+import { AppleCaptureSetup } from '@/capture/AppleCaptureSetup';
 
 export default function SmartCaptureScreen() {
   const { colors } = useTheme();
@@ -89,6 +90,7 @@ export default function SmartCaptureScreen() {
                 onPress={() => void perform(async () => {
                   if (inbox?.enabled) {
                     await androidCapture?.configureCapture?.(scope, []);
+                    await iosCapture?.configure(scope, false);
                   }
                   await changeInbox(scope, state => ({ ...state, enabled: !state.enabled,
                     wallets: state.enabled ? {} : state.wallets, walletHistory: state.enabled ? [] : state.walletHistory }));
@@ -103,13 +105,14 @@ export default function SmartCaptureScreen() {
               ))}
             </View>}
             {inbox?.items.filter(item => sourceFilter === 'all' || sourceFilter === item.source).map(item => {
-              const duplicate = transactions.some(transaction => candidateMatches(item, transaction));
+              const duplicate = transactions.some(transaction => candidateMatches(item, transaction)) ||
+                inbox.items.some(other => other.id !== item.id && other.status !== 'ignored' && possibleCrossSourceDuplicate(item, other));
               const actionable = inbox.enabled && (item.status === 'pending' || item.status === 'deferred');
               return (
                 <Card key={item.id} style={styles.card}>
                   <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>{item.merchant ?? (item.kind === 'refund' ? 'Refund' : 'Payment')} · {formatMoney(item.amountMinor, item.currency)}</Text>
                   <Text style={{ color: colors.textSecondary }}>{sourceLabels[item.source]} · {item.status}</Text>
-                  {duplicate && actionable && <Text style={{ color: colors.textSecondary }}>Possible duplicate in Activity. Review before saving.</Text>}
+                  {duplicate && actionable && <Text style={{ color: colors.textSecondary }}>Possible duplicate. Review before saving.</Text>}
                   {actionable && (
                     <View style={styles.actions}>
                       <Button title="Review transaction" size="sm" onPress={() => {
@@ -124,15 +127,15 @@ export default function SmartCaptureScreen() {
             })}
             {inbox?.enabled && Platform.OS === 'android' && inbox.items.length === 0 && <Text style={{ color: colors.textSecondary }}>New payments will appear here after you approve a payment app.</Text>}
             {!!inbox && (inbox.items.length > 0 || inbox.walletHistory.length > 0) && <Button title="Clear capture history" variant="secondary" disabled={busy}
-              onPress={() => void perform(() => changeInbox(scope, current => ({ ...current, items: [], walletHistory: [] })))} />}
+              onPress={() => void perform(async () => {
+                await iosCapture?.discard(scope);
+                await changeInbox(scope, current => ({ ...current, items: [], walletHistory: [] }));
+              })} />}
             {inbox?.enabled && Platform.OS === 'android' && (
               <CaptureSources key={scope} scope={scope} wallets={inbox.wallets} authorized={authorized} />
             )}
             {inbox?.enabled && Platform.OS === 'ios' && (
-              <Card style={styles.card}>
-                <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Apple Shortcuts</Text>
-                <Text style={{ color: colors.textSecondary }}>Add the Import payment receipt action to a shortcut and assign a text input. You can run it manually or pass receipt text from an eligible personal automation. Review any result inside Pochette.</Text>
-              </Card>
+              <AppleCaptureSetup key={scope} scope={scope} authorized={authorized} />
             )}
             {inbox?.enabled && <Button title={manual ? 'Hide paste receipt' : 'Paste a receipt'} variant="secondary"
               onPress={() => { setManual(!manual); if (manual) setRaw(''); }} />}
@@ -157,6 +160,8 @@ export default function SmartCaptureScreen() {
 
 const sourceLabels = {
   paste: 'Pasted receipt', shortcut: 'Apple Shortcuts', notification: 'Payment notification', shared: 'Shared receipt',
+  'ios-notification': 'iPhone notification', 'ios-message': 'Message automation', 'ios-email': 'Email automation',
+  'ios-apple-pay': 'Wallet transaction',
 };
 
 const styles = StyleSheet.create({

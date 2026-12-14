@@ -2,11 +2,24 @@ import { useEffect, useEffectEvent } from 'react';
 import { AppState } from 'react-native';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { useVoicePreferences } from '@/voice/preferences';
-import { detectPayment } from './detect';
+import { detectPayment, readAppleCapture, type Candidate } from './detect';
 import { canReceiveCapture, changeInbox, saveCandidate, useCaptureInbox } from './inbox';
-import { androidCapture } from './native';
+import { androidCapture, iosCapture } from './native';
 
-const native = androidCapture;
+const native = iosCapture ?? androidCapture;
+
+async function pendingCandidates(owner: string): Promise<{ id: string; candidate: Candidate | null }[]> {
+  if (iosCapture) {
+    const queue = await iosCapture.pendingCaptures(owner);
+    return queue.map(event => ({ id: 'apple-' + event.id, candidate: readAppleCapture(event.candidateJson) }));
+  }
+  const queue = await androidCapture?.pendingCaptures?.(owner) ?? [];
+  return queue.map(event => {
+    const candidate = Date.now() - event.posted <= 48 * 60 * 60 * 1000
+      ? detectPayment(event.payment, 'notification', event.posted) : null;
+    return { id: 'notification-' + event.id, candidate: candidate && { ...candidate, sourceApp: event.app || undefined } };
+  });
+}
 
 export function CaptureDelivery() {
   const { scope, authorized } = useVoicePreferences();
@@ -22,7 +35,7 @@ export function CaptureDelivery() {
   }, [scope, hidden, enabled]);
 
   useEffect(() => {
-    if (!native?.listCaptureApps || !scope || !enabled || hidden || !hasSpace) return;
+    if (!native || !scope || !enabled || hidden || !hasSpace) return;
     let ended = false;
     let running = false;
     let requested = false;
@@ -34,19 +47,13 @@ export function CaptureDelivery() {
       try {
         while (requested && !ended && mayImport(scope)) {
           requested = false;
-          const pending = await native.pendingCaptures?.(scope) ?? [];
+          const pending = await pendingCandidates(scope);
           for (const event of pending) {
             const inbox = useCaptureInbox.getState()[scope];
             if (ended || !mayImport(scope) || !inbox?.enabled || !canReceiveCapture(inbox.items)) break;
-            if (Date.now() - event.posted > 48 * 60 * 60 * 1000) {
-              await native.acknowledgeCapture?.(scope, event.id);
-              continue;
-            }
-            const candidate = detectPayment(event.payment, 'notification', event.posted);
-            if (candidate) {
-              await saveCandidate(scope, { ...candidate, sourceApp: event.app || undefined }, 'notification-' + event.id);
-            }
-            await native.acknowledgeCapture?.(scope, event.id);
+            if (event.candidate) await saveCandidate(scope, event.candidate, event.id);
+            if (iosCapture) await iosCapture.acknowledgeCapture(scope, event.id.slice('apple-'.length));
+            else await androidCapture?.acknowledgeCapture?.(scope, event.id.slice('notification-'.length));
           }
         }
       } catch {

@@ -5,7 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import { create } from 'zustand';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { isQuickVoiceLink, VoiceAccess, voiceScope } from './access';
-import { androidCapture } from '@/capture/native';
+import { androidCapture, iosCapture } from '@/capture/native';
 
 export interface VoicePreferences {
   enabled: boolean;
@@ -74,7 +74,10 @@ function subscribe(listener: () => void) {
 }
 export function setVoiceOwner(owner: string | null) {
   if (identity === owner) return;
-  if (identity) androidCapture?.clearCapture?.();
+  if (identity) {
+    androidCapture?.clearCapture?.();
+    void iosCapture?.clear().catch(() => {});
+  }
   identity = owner;
   example = undefined;
   for (const listener of listeners) listener();

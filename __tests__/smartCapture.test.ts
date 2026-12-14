@@ -1,10 +1,62 @@
 /// <reference types="node" />
 import { describe, expect, test } from '@jest/globals';
 import { performance } from 'node:perf_hooks';
-import { detectPayment, suggestFields } from '@/capture/detect';
+import { runInNewContext } from 'node:vm';
+import { detectApplePayment, detectPayment, possibleCrossSourceDuplicate, readAppleCapture, sameCaptureReference, suggestFields } from '@/capture/detect';
 import type { Account, Category, Transaction } from '@/types/domain';
 
 describe('Smart Capture extraction', () => {
+  test('the bundled Shortcuts detector runs the shared rules without React Native', () => {
+    const { buildDetector } = require('../plugins/smartCaptureDetector.js');
+    const sandbox: { pochetteDetectApplePayment?: typeof detectApplePayment } = {};
+    runInNewContext(buildDetector(process.cwd()), sandbox);
+    const instant = Date.parse('2026-12-14T10:00:00Z');
+    const input = {
+      origin: 'ios-notification', title: 'Payment approved', message: 'Paid USD 12.50 at Example Shop',
+      sourceApp: 'Example Bank',
+    };
+    expect(sandbox.pochetteDetectApplePayment?.(input, instant)).toEqual(detectApplePayment(input, instant));
+    expect(sandbox.pochetteDetectApplePayment?.(input, instant)).toMatchObject({
+      source: 'ios-notification', amountMinor: 1250, currency: 'USD', merchant: 'Example Shop', sourceApp: 'Example Bank',
+    });
+  });
+
+  test('accepts eligible Shortcut trigger inputs and rejects ambiguity and redacted notification text', () => {
+    const instant = 1797242400000;
+    const payment = { title: 'Paid USD 12.50', message: 'Paid USD 12.50 at Example Shop', origin: 'ios-notification' };
+    expect(detectApplePayment(payment, instant)).toMatchObject({ amountMinor: 1250, merchant: 'Example Shop' });
+    expect(detectApplePayment({ ...payment, title: 'Paid USD 20' }, instant)).toBeNull();
+    expect(detectApplePayment({ ...payment, subtitle: 'Declined payment' }, instant)).toBeNull();
+    expect(detectApplePayment({ ...payment, subtitle: 'Ｐｅｎｄｉｎｇ' }, instant)).toBeNull();
+    expect(detectApplePayment({ ...payment, title: 'Card alert', message: 'Your card has been charged USD 12.50 at Example Shop' }, instant))
+      .toMatchObject({ amountMinor: 1250, merchant: 'Example Shop' });
+    expect(detectApplePayment({ ...payment, title: 'Alert', message: 'Open your bank app' }, instant)).toBeNull();
+    expect(detectApplePayment({ ...payment, title: '', message: 'Your OTP is 1234 for USD 12' }, instant)).toBeNull();
+    for (const origin of ['ios-message', 'ios-email']) {
+      expect(detectApplePayment({ origin, message: 'Refunded USD 12.50 from Example Shop' }, instant))
+        .toMatchObject({ source: origin, direction: 'income' });
+    }
+    expect(detectApplePayment({ origin: 'ios-apple-pay', amount: '12,50', currency: 'EUR', merchant: 'Example Shop' }, instant))
+      .toMatchObject({ amountMinor: 1250, source: 'ios-apple-pay', direction: 'expense' });
+    expect(detectApplePayment({ origin: 'ios-apple-pay', amount: '12.50', currency: '$' }, instant)).toBeNull();
+  });
+
+  test('validates persisted candidates and distinguishes a cross-source warning from an exact match', () => {
+    const instant = 1797242400000;
+    const a = detectApplePayment({ origin: 'ios-notification', message: 'Paid USD 12.50 at Example Shop' }, instant)!;
+    const email = { ...a, source: 'ios-email' as const, receivedAt: instant + 60_000 };
+    expect(readAppleCapture(JSON.stringify(a), instant)).toMatchObject(a);
+    expect(readAppleCapture(JSON.stringify({ ...a, amountMinor: 5000 }), instant)).toBeNull();
+    expect(readAppleCapture(JSON.stringify(a), instant + 49 * 60 * 60 * 1000)).toBeNull();
+    expect(possibleCrossSourceDuplicate(a, email)).toBe(true);
+    expect(possibleCrossSourceDuplicate(a, { ...a, receivedAt: instant + 60_000 })).toBe(false);
+    expect(possibleCrossSourceDuplicate(a, { ...email, receivedAt: instant + 10 * 60_000 })).toBe(false);
+    expect(sameCaptureReference(a, email)).toBe(false);
+    const referenceHash = 'a'.repeat(64);
+    expect(sameCaptureReference({ ...a, referenceHash }, { ...email, referenceHash })).toBe(true);
+    expect(sameCaptureReference({ ...a, referenceHash }, { ...email, referenceHash, amountMinor: 1600 })).toBe(false);
+  });
+
   test('localizes currency amounts and ignores balances', () => {
     expect(detectPayment('Paid USD 1,234.56 at Amazon. Available balance USD 333.40', 'paste')).toMatchObject({
       amountMinor: 123456, currency: 'USD', direction: 'expense', merchant: 'Amazon',

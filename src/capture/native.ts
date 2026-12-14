@@ -15,3 +15,13 @@ export const androidCapture = Platform.OS === 'android' ? requireOptionalNativeM
   pendingCaptures?(scope: string): Promise<{id: string; payment: string; posted: number; app?: string}[]>;
   acknowledgeCapture?(scope: string, id: string): Promise<void>;
 }>('PochetteVoice') : null;
+
+export const iosCapture = Platform.OS === 'ios' ? requireOptionalNativeModule<{
+  addListener(event: 'onCaptureChange', listener: () => void): { remove(): void };
+  isEnabled(scope: string): Promise<boolean>;
+  configure(scope: string, enabled: boolean): Promise<void>;
+  clear(): Promise<void>;
+  discard(scope: string): Promise<void>;
+  pendingCaptures(scope: string): Promise<{ id: string; candidateJson: string }[]>;
+  acknowledgeCapture(scope: string, id: string): Promise<void>;
+}>('PochetteCaptureAutomation') : null;

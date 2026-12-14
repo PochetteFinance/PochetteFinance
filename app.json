@@ -11,6 +11,14 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.mizan.finance",
       "buildNumber": "1",
+      "privacyManifests": {
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": ["CA92.1"]
+          }
+        ]
+      },
       "infoPlist": {
         "NSFaceIDUsageDescription": "Pochette uses Face ID to unlock your private financial data.",
         "ITSAppUsesNonExemptEncryption": false,
@@ -42,6 +50,7 @@
     "plugins": [
       "expo-router",
       "./plugins/withCenteredAndroidIcon",
+      "./plugins/withSmartCaptureDetector",
       [
         "expo-splash-screen",
         {

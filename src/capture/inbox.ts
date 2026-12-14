@@ -3,7 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { create } from 'zustand';
 import { generateId } from '@/utils/id';
 import type { Transaction } from '@/types/domain';
-import type { Candidate, CaptureWalletUse, Suggestion } from './detect';
+import { sameCaptureReference, type Candidate, type CaptureWalletUse, type Suggestion } from './detect';
 
 const empty = { enabled: false, items: [] as Suggestion[], wallets: {} as Record<string, string>, walletHistory: [] as CaptureWalletUse[] };
 type Inbox = typeof empty;
@@ -91,6 +91,7 @@ export function saveCandidate(scope: string, candidate: Candidate, deliveryId?: 
   return changeInbox(scope, inbox => {
     if (!inbox.enabled) throw new Error('Enable Smart Capture to import a receipt.');
     if (deliveryId && inbox.items.some(item => item.id === deliveryId)) return inbox;
+    if (candidate.referenceHash && inbox.items.some(item => sameCaptureReference(item, candidate))) return inbox;
     if (!canReceiveCapture(inbox.items)) {
       throw new Error('Review or dismiss a suggestion before importing another.');
     }

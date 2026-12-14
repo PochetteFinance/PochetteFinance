@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Image, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { AppState, Image, Linking, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Check, ChevronRight, Search, Smartphone } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
-import { BottomSheet, Button, Card, InputField } from '@/components/ui';
+import { BottomSheet, Button, Card, InputField, WalletCard } from '@/components/ui';
 import { getNotificationPermissionStatus, requestNotificationPermission, type NotificationPermissionState } from '@/services/notifications/scheduler';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { formatMoney } from '@/utils/money';
 import { forgetCaptureApp, setCaptureWallet } from './inbox';
 import { androidCapture, type CaptureApp } from './native';
 
@@ -19,12 +20,16 @@ export function CaptureSources({ scope, wallets, authorized }: {
   authorized: () => boolean;
 }) {
   const { colors } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const tileWidth = width >= 350 && fontScale < 1.65 ? '48%' : '100%';
   const accounts = useFinanceStore(state => state.accounts);
+  const hideBalances = useFinanceStore(state => state.settings.hideBalances);
   const [apps, setApps] = useState<CaptureApp[]>([]);
   const [permission, setPermission] = useState(false);
   const [approved, setApproved] = useState<string[]>([]);
   const [alerts, setAlerts] = useState<NotificationPermissionState>();
   const [sheet, setSheet] = useState<'apps' | CaptureApp>();
+  const [walletDraft, setWalletDraft] = useState<string>();
   const [search, setSearch] = useState('');
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const [icons, setIcons] = useState<Record<string, string>>({});
@@ -74,11 +79,10 @@ export function CaptureSources({ scope, wallets, authorized }: {
   };
 
   const active = accounts.filter(account => !account.deletedAt && !account.isArchived);
+  const walletPreview = active.find(account => account.id === walletDraft);
   const query = search.trim().toLocaleLowerCase();
   const listedApps = apps.filter(app => app.label.toLocaleLowerCase().includes(query));
-  const selectedApps = listedApps.filter(app => approved.includes(app.id));
-  const otherApps = listedApps.filter(app => !approved.includes(app.id));
-  const visibleApps = otherApps.slice(0, visibleCount);
+  const visibleApps = listedApps.slice(0, visibleCount);
   const missingIcons = [...new Set([...approved, ...(sheet === 'apps' ? visibleApps.map(app => app.id) : [])])]
     .filter(id => icons[id] === undefined).slice(0, 32).join(' ');
   useEffect(() => {
@@ -101,8 +105,8 @@ export function CaptureSources({ scope, wallets, authorized }: {
     <Pressable key={app.id} accessibilityRole="checkbox" accessibilityLabel={app.label}
       accessibilityState={{ checked: selected, disabled: busy }} disabled={busy}
       onPress={() => void run(() => choose(app.id))}
-      style={({ pressed }) => [styles.pickerRow, { borderBottomColor: colors.hairline },
-        pressed && { backgroundColor: colors.surfacePressed }]}>
+      style={({ pressed }) => [styles.pickerRow,
+        { backgroundColor: pressed ? colors.surfacePressed : selected ? colors.surfaceSubtle : 'transparent' }]}>
       {appIcon(app.id)}
       <Text style={[styles.rowCopy, TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{app.label}</Text>
       <View style={[styles.check, { borderColor: selected ? colors.accent : colors.borderStrong,
@@ -131,7 +135,7 @@ export function CaptureSources({ scope, wallets, authorized }: {
             const wallet = active.find(account => account.id === wallets[id]);
             return (
               <Pressable key={id} accessibilityRole="button" accessibilityLabel={app.label + ' wallet settings'}
-                onPress={() => setSheet(app)} style={rowStyle}>
+                onPress={() => { setWalletDraft(wallet?.id); setSheet(app); }} style={rowStyle}>
                 {appIcon(id)}
                 <View style={styles.rowCopy}>
                   <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{app.label}</Text>
@@ -153,38 +157,68 @@ export function CaptureSources({ scope, wallets, authorized }: {
               })} />
           )}
           <BottomSheet visible={sheet === 'apps'} title="Payment apps"
-            subtitle="Choose which apps Pochette can use to detect payments."
+            subtitle="Select the apps that send your payment alerts."
             onClose={() => setSheet(undefined)} stickyFooter
-            footer={<Button title="Done" disabled={busy} onPress={() => setSheet(undefined)} />}>
-            <InputField accessibilityLabel="Find an installed app" placeholder="Search installed apps"
-              value={search} onChangeText={value => { setSearch(value); setVisibleCount(pageSize); }} autoCorrect={false}
-              leftElement={<Search size={17} color={colors.textSecondary} />} />
-            {!!selectedApps.length && <View style={styles.group}>
-              <Text style={[TYPOGRAPHY.caption, styles.groupLabel, { color: colors.textSecondary }]}>Selected</Text>
-              <View style={[styles.groupRows, { borderColor: colors.border }]}>{selectedApps.map(app => pickerRow(app, true))}</View>
+            headerContent={<View style={styles.pickerSearch}>
+              <InputField accessibilityLabel="Find an installed app" placeholder="Search installed apps"
+                value={search} onChangeText={value => { setSearch(value); setVisibleCount(pageSize); }} autoCorrect={false}
+                leftElement={<Search size={17} color={colors.textSecondary} />} />
+              {!!approved.length && <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                {approved.length} selected
+              </Text>}
             </View>}
-            {!!visibleApps.length && <View style={styles.group}>
-              <Text style={[TYPOGRAPHY.caption, styles.groupLabel, { color: colors.textSecondary }]}>Installed apps</Text>
-              <View style={[styles.groupRows, { borderColor: colors.border }]}>{visibleApps.map(app => pickerRow(app, false))}</View>
+            footer={<Button title="Done" disabled={busy} onPress={() => setSheet(undefined)} />}>
+            {!!visibleApps.length && <View style={styles.pickerList}>
+              {visibleApps.map(app => pickerRow(app, approved.includes(app.id)))}
             </View>}
             {listedApps.length === 0 && <Text style={{ color: colors.textSecondary }}>{
               query ? 'No apps match your search.' : 'No installed apps are available.'
             }</Text>}
-            {otherApps.length > visibleCount && <Button title="Show more apps" size="sm" variant="ghost"
+            {listedApps.length > visibleCount && <Button title="Show more apps" size="sm" variant="ghost"
               onPress={() => setVisibleCount(count => count + pageSize)} />}
             {error && <Text accessibilityRole="alert" style={{ color: colors.expense }}>{error}</Text>}
           </BottomSheet>
           {sheet && sheet !== 'apps' && (
-            <BottomSheet visible title={sheet.label} subtitle="Choose a preferred wallet for matching currencies." onClose={() => setSheet(undefined)}>
-              <Button title="Suggest wallet automatically" variant={wallets[sheet.id] ? 'secondary' : 'primary'} disabled={busy}
-                onPress={() => void run(async () => { await setCaptureWallet(scope, sheet.id); setSheet(undefined); })} />
-              {active.map(wallet => (
-                <Pressable key={wallet.id} style={rowStyle} accessibilityRole="radio" accessibilityState={{ checked: wallets[sheet.id] === wallet.id, disabled: busy }}
-                  disabled={busy} onPress={() => void run(async () => { await setCaptureWallet(scope, sheet.id, wallet.id); setSheet(undefined); })}>
-                  <Text style={[styles.rowCopy, TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{wallet.name} · {wallet.currencyCode}</Text>
-                  {wallets[sheet.id] === wallet.id && <Check size={18} color={colors.accent} />}
+            <BottomSheet visible title="Payment wallet" subtitle={sheet.label} onClose={() => setSheet(undefined)} stickyFooter
+              footer={<Button title="Save wallet setting" disabled={busy || (!!walletDraft && !walletPreview)}
+                onPress={() => void run(async () => { await setCaptureWallet(scope, sheet.id, walletDraft); setSheet(undefined); })} />}>
+              <View style={[styles.groupRows, { borderColor: colors.border }]}>
+                <Pressable style={rowStyle} accessibilityRole="radio" accessibilityState={{ checked: !walletDraft, disabled: busy }}
+                  disabled={busy} onPress={() => setWalletDraft(undefined)}>
+                  <View style={styles.rowCopy}>
+                    <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Automatic</Text>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Suggest a wallet from confirmed payments.</Text>
+                  </View>
+                  {!walletDraft && <Check size={18} color={colors.accent} />}
                 </Pressable>
-              ))}
+              </View>
+              <View style={styles.walletGrid}>
+                {active.map(wallet => {
+                  const selected = walletDraft === wallet.id;
+                  return (
+                    <Pressable key={wallet.id} accessibilityRole="radio"
+                      accessibilityLabel={[wallet.name, wallet.currencyCode, hideBalances ? 'Balance hidden' : formatMoney(wallet.currentBalanceMinor, wallet.currencyCode)].join(', ')}
+                      accessibilityState={{ checked: selected, disabled: busy }} disabled={busy} onPress={() => setWalletDraft(wallet.id)}
+                      style={({ pressed }) => [styles.walletTile, { width: tileWidth,
+                        borderColor: selected ? colors.accent : colors.border,
+                        backgroundColor: pressed ? colors.surfacePressed : selected ? colors.accentSoft : colors.surface }]}>
+                      <View pointerEvents="none" importantForAccessibility="no-hide-descendants">
+                        <WalletCard account={wallet} masked compact fullWidth artworkOnly />
+                      </View>
+                      <View style={styles.walletTileDetails}>
+                        <View style={styles.rowCopy}>
+                          <Text numberOfLines={1} style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{wallet.name}</Text>
+                          <Text numberOfLines={1} style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                            {formatMoney(wallet.currentBalanceMinor, wallet.currencyCode, { masked: hideBalances })}
+                            {' · ' + wallet.currencyCode}
+                          </Text>
+                        </View>
+                        {selected && <Check size={16} color={colors.accent} />}
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
               {error && <Text accessibilityRole="alert" style={{ color: colors.expense }}>{error}</Text>}
               <Button title="Stop capturing this app" size="sm" variant="secondary" disabled={busy}
                 onPress={() => void run(async () => { await choose(sheet.id); setSheet(undefined); })} />
@@ -201,12 +235,15 @@ const styles = StyleSheet.create({
   card: { gap: SPACING.sm },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingHorizontal: SPACING.sm, borderRadius: RADII.md, gap: SPACING.sm },
   rowCopy: { flex: 1, gap: SPACING.xxs },
-  group: { gap: SPACING.xs },
-  groupLabel: { paddingHorizontal: SPACING.xxs },
   groupRows: { borderWidth: StyleSheet.hairlineWidth, borderRadius: RADII.md, overflow: 'hidden' },
-  pickerRow: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: SPACING.sm,
-    paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs, borderBottomWidth: StyleSheet.hairlineWidth },
+  pickerSearch: { paddingHorizontal: SPACING.lg, paddingTop: SPACING.sm, gap: SPACING.xs },
+  pickerList: { gap: SPACING.xxs },
+  pickerRow: { minHeight: 52, borderRadius: RADII.sm, flexDirection: 'row', alignItems: 'center', gap: SPACING.sm,
+    paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs },
   appIcon: { width: 35, height: 35, borderRadius: RADII.xs, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   appImage: { width: '100%', height: '100%' },
   check: { width: 22, height: 22, borderRadius: RADII.pill, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  walletGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: SPACING.sm },
+  walletTile: { padding: SPACING.xs, gap: SPACING.xs, borderRadius: RADII.md, borderWidth: 1 },
+  walletTileDetails: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xxs },
 });

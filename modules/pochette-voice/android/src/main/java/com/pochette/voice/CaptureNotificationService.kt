@@ -207,7 +207,7 @@ object CaptureNotifications {
     val intent = PendingIntent.getActivity(ctx, 381, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     @Suppress("DEPRECATION")
     val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else Notification.Builder(ctx)
-    manager.notify(381, builder.setSmallIcon(android.R.drawable.ic_menu_info_details).setContentTitle("Pochette")
+    manager.notify(381, builder.setSmallIcon(R.drawable.pochette_notification_icon).setContentTitle("Pochette")
       .setContentText("A possible payment is ready to review.").setVisibility(Notification.VISIBILITY_PRIVATE)
       .setContentIntent(intent).setAutoCancel(true).build())
   }

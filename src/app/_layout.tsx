@@ -23,6 +23,7 @@ import { VoiceDockProvider } from '@/components/voice/VoiceDock';
 import { NativeAssistantListener } from '@/components/voice/NativeAssistantListener';
 import { CaptureDelivery } from '@/capture/CaptureDelivery';
 import { CaptureReviewPrompt } from '@/capture/CaptureReviewPrompt';
+import { CaptureNotificationLink } from '@/capture/CaptureNotificationLink';
 import { DesktopShell } from '@/components/web/DesktopShell';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -75,7 +76,8 @@ function RootNavigator() {
       <AppLockGate>
         <VoiceDockProvider>
         {hasCompletedOnboarding && <NativeAssistantListener />}
-        {hasCompletedOnboarding && Platform.OS === 'android' && <><CaptureDelivery /><CaptureReviewPrompt /></>}
+        {hasCompletedOnboarding && Platform.OS !== 'web' && <><CaptureDelivery /><CaptureReviewPrompt /></>}
+        {hasCompletedOnboarding && Platform.OS === 'ios' && <CaptureNotificationLink />}
         <StatusBar style={isDark ? 'light' : 'dark'} />
         {Platform.OS === 'android' ? (
           <AndroidStack

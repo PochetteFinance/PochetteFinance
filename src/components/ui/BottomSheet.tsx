@@ -37,6 +37,7 @@ export interface BottomSheetProps {
   dismissible?: boolean;
   maxHeightPct?: number;
   footer?: React.ReactNode;
+  headerContent?: React.ReactNode;
   stickyFooter?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
 }
@@ -51,6 +52,7 @@ export function BottomSheet({
   dismissible = true,
   maxHeightPct = 0.88,
   footer,
+  headerContent,
   stickyFooter = false,
   contentStyle,
 }: BottomSheetProps) {
@@ -304,6 +306,7 @@ export function BottomSheet({
                 ) : null}
               </View>
             </GestureDetector>
+            {headerContent}
 
             {/* Body */}
             {scrollable ? (

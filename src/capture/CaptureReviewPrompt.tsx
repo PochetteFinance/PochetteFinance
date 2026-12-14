@@ -11,7 +11,7 @@ import { useFinanceStore } from '@/store/useFinanceStore';
 import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { formatMoney } from '@/utils/money';
 import { useVoicePreferences } from '@/voice/preferences';
-import { candidateMatches, suggestFields } from './detect';
+import { candidateMatches, possibleCrossSourceDuplicate, suggestFields } from './detect';
 import { setCaptureStatus, useCaptureInbox } from './inbox';
 
 export const captureInboxRoute = '/settings/smart-capture' as Href;
@@ -47,14 +47,16 @@ function PendingCapturePrompt({ scope, authorized, pause }: {
   const accounts = useFinanceStore(state => state.accounts);
   const categories = useFinanceStore(state => state.categories);
   const transactions = useFinanceStore(state => state.transactions);
-  const item = inbox?.enabled ? inbox.items.find(entry => entry.source === 'notification' && entry.status === 'pending') : undefined;
+  const item = inbox?.enabled ? inbox.items.find(entry =>
+    (entry.source === 'notification' || entry.source.startsWith('ios-')) && entry.status === 'pending') : undefined;
   if (!item || !inbox) return null;
 
   const preferredWallet = item.sourceApp ? inbox.wallets[item.sourceApp] : undefined;
   const proposed = suggestFields(item, accounts, categories, transactions, preferredWallet, inbox.walletHistory);
   const wallet = accounts.find(entry => entry.id === proposed.accountId)?.name;
   const category = categories.find(entry => entry.id === (proposed.subcategoryId ?? proposed.categoryId))?.name;
-  const duplicate = transactions.some(entry => candidateMatches(item, entry));
+  const duplicate = transactions.some(entry => candidateMatches(item, entry)) ||
+    inbox.items.some(other => other.id !== item.id && other.status !== 'ignored' && possibleCrossSourceDuplicate(item, other));
   const incoming = item.direction === 'income';
   const title = item.kind === 'refund' ? 'Refund detected' : incoming ? 'Money received' : 'Payment detected';
   const openInbox = () => act('inbox');
@@ -108,7 +110,7 @@ function PendingCapturePrompt({ scope, authorized, pause }: {
               </View>}
             </View>
             {duplicate && <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-              A similar payment is already in Activity.
+              Review this possible duplicate before saving.
             </Text>}
             <View style={styles.footer}>
               <Button title="Review transaction" onPress={() => act('review')} />

@@ -414,6 +414,7 @@ export interface WalletCardProps {
   onLongPress?: () => void;
   compact?: boolean;
   fullWidth?: boolean;
+  artworkOnly?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -424,6 +425,7 @@ export function WalletCard({
   onLongPress,
   compact = false,
   fullWidth = false,
+  artworkOnly = false,
   style,
 }: WalletCardProps) {
   const { colors, isDark, reducedMotion } = useTheme();
@@ -590,9 +592,9 @@ export function WalletCard({
     <View style={cardWidth}>
       <View style={[styles.cardFrame, getElevation(2, isDark)]}>
         {artworkIssuer ? <WalletIssuerArt issuer={artworkIssuer} rounded /> : customArtwork}
-        {accountDetails}
+        {!artworkOnly && accountDetails}
       </View>
-      {creditDetails}
+      {!artworkOnly && creditDetails}
     </View>
   );
 

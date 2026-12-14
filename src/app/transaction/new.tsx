@@ -50,7 +50,7 @@ import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { showAlert, showConfirm } from '@/utils/alert';
 import { useVoicePreferences } from '@/voice/preferences';
 import { acquireCaptureReview, confirmCapture, releaseCaptureReview, useCaptureInbox } from '@/capture/inbox';
-import { candidateMatches, suggestFields, type CaptureWalletUse, type Suggestion } from '@/capture/detect';
+import { candidateMatches, possibleCrossSourceDuplicate, suggestFields, type CaptureWalletUse, type Suggestion } from '@/capture/detect';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import {
@@ -495,8 +495,10 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
 
   const handleSave = async (addAnother: boolean, duplicateAccepted = false) => {
     if (capture && (!captureScope || !captureAuthorized?.() || captureSaving.current || captureSaved.current)) return;
-    if (capture && !duplicateAccepted && useFinanceStore.getState().transactions.some(transaction => candidateMatches(capture, transaction))) {
-      showConfirm({ title: 'Possible duplicate', message: 'A similar payment is already in Activity.',
+    if (capture && !duplicateAccepted && (useFinanceStore.getState().transactions.some(transaction => candidateMatches(capture, transaction)) ||
+      (captureScope && useCaptureInbox.getState()[captureScope]?.items.some(item =>
+        item.id !== capture.id && item.status !== 'ignored' && possibleCrossSourceDuplicate(capture, item))))) {
+      showConfirm({ title: 'Possible duplicate', message: 'A similar payment is already in Activity or Smart Capture. Check it before saving.',
         confirmLabel: 'Save anyway', onConfirm: () => handleSave(false, true) });
       return;
     }
