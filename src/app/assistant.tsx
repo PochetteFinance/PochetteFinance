@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -8,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import { AssistantMark } from '@/components/AssistantMark';
+import { KeyboardClearanceView } from '@/components/KeyboardClearanceView';
 import { Text, TextInput } from '@/components/Typography';
 import Animated, {
   FadeIn,
@@ -278,7 +278,7 @@ export default function AssistantScreen() {
         </View>
       )}
 
-      <KeyboardAvoidingView
+      <KeyboardClearanceView
         style={[
           styles.flex,
           isDesktop && {
@@ -287,7 +287,6 @@ export default function AssistantScreen() {
             alignSelf: 'center',
           },
         ]}
-        behavior={Platform.OS === 'web' ? undefined : 'padding'}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 4 : 0}
       >
         <ScrollView
@@ -555,7 +554,7 @@ export default function AssistantScreen() {
             {voice.error || (voice.listening ? 'Listening… Tap stop to review.' : 'Dictated questions stay on this device.')}
           </Text>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardClearanceView>
 
       {/* AI Privacy Consent BottomSheet */}
       <BottomSheet

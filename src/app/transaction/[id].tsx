@@ -36,6 +36,7 @@ import { AppIcon } from '@/utils/icons';
 import {
   Badge,
   Button,
+  CalendarDateField,
   Card,
   Divider,
   EmptyState,
@@ -57,7 +58,6 @@ export default function TransactionDetailScreen() {
   const { isWideLayout } = useResponsive();
   const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
   const merchantRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const dateKeyRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const notesRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const tagsRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
@@ -582,16 +582,13 @@ export default function TransactionDetailScreen() {
                   onChangeText={setMerchant}
                   returnKeyType="next"
                   submitBehavior="submit"
-                  onSubmitEditing={() => dateKeyRef.current?.focus()}
-                />
-                <InputField
-                  ref={dateKeyRef}
-                  label="Date (YYYY-MM-DD)"
-                  value={dateKey}
-                  onChangeText={setDateKey}
-                  returnKeyType="next"
-                  submitBehavior="submit"
                   onSubmitEditing={() => notesRef.current?.focus()}
+                />
+                <CalendarDateField
+                  label="Transaction date"
+                  value={dateKey}
+                  onChange={setDateKey}
+                  maxToday={false}
                 />
                 <InputField
                   ref={notesRef}

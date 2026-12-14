@@ -4,6 +4,7 @@ import { performance } from 'node:perf_hooks';
 import { DEFAULT_APP_SETTINGS, DEFAULT_CATEGORIES } from '@/db/defaultCategories';
 import { buildTransactionRecord, buildUpdatedTransactionRecord, applyBalanceDeltasToAccounts } from '@/db/ledger';
 import type { CreateTransactionInput, FinanceStoreState } from '@/types/store';
+import type { AppearanceMode } from '@/types/domain';
 import { createSession, registry, type SessionOptions } from '@/voice/engine';
 import { currency, dateRange, matchCategory, matchNamed, money, normalize, singleDay } from '@/voice/engine/language';
 import { toDateKey } from '@/utils/date';
@@ -342,6 +343,29 @@ describe('local ledger integration', () => {
     expect((await session.submit('Move $200 from bank to lira')).kind).toBe('error');
     expect((await session.submit('Move $200 from bank to bank')).kind).toBe('question');
   });
+  test('expense understands a custom category and transfer understands conversational wallet directions', async () => {
+    const { state, approve } = setup();
+    state.categories.push({
+      ...state.categories.find(c => c.id === 'cat_groceries')!, id: 'cat_custom_clinic', name: 'Clinic Supplies',
+    });
+    await approve('I spent $15 on clinic supplies from bank');
+    expect(state.transactions[0]).toMatchObject({ categoryId: 'cat_custom_clinic', accountId: 'bank', amountMinor: 1500 });
+    await approve('Move $20 out of Bank into Cash');
+    expect(state.transactions[0]).toMatchObject({ type: 'transfer', accountId: 'bank', toAccountId: 'cash', amountMinor: 2000 });
+  });
+  test('recurring income and transfers require confirmation and do not post a one-off transaction', async () => {
+    const { state, session, approve } = setup();
+    await approve('Schedule a monthly salary of $500 into Bank starting tomorrow');
+    expect(state.addRecurringRule).toHaveBeenLastCalledWith(expect.objectContaining({
+      type: 'income', amountMinor: 50000, accountId: 'bank', frequency: 'monthly',
+    }));
+    await approve('Schedule a monthly transfer of $20 from Cash to Bank starting tomorrow');
+    expect(state.addRecurringRule).toHaveBeenLastCalledWith(expect.objectContaining({
+      type: 'transfer', amountMinor: 2000, accountId: 'cash', toAccountId: 'bank', frequency: 'monthly',
+    }));
+    expect(await session.submit('I spent $12 on fuel every month')).toMatchObject({ kind: 'error' });
+    expect(state.addTransaction).not.toHaveBeenCalled();
+  });
   test('multiple instructions get separate previews', async () => {
     const { state, session, preferences } = setup();
     Object.assign(preferences, { autoSave: true, expenseAccount: 'cash', incomeAccount: 'bank' });
@@ -405,6 +429,169 @@ describe('read-only commands, context and security', () => {
     expect((await session.submit('Disable app lock')).kind).toBe('error');
     await approve('Switch to dark mode');
     expect(state.updateSettings).toHaveBeenCalledWith({ appearanceMode: 'dark' });
+  });
+  test.each([
+    ['Add a transaction', '/transaction/new'],
+    ['Open income form', '/transaction/new?type=income'],
+    ['Open transfer form', '/transaction/new?type=transfer'],
+    ['Pull up spending breakdown', '/(tabs)/insights?section=breakdown'],
+    ['Open upcoming bills', '/recurring'],
+  ])('opens the core destination for %s without saving anything', async (command, route) => {
+    const { session, state, options } = setup();
+    expect(await session.submit(command)).toMatchObject({ kind: 'answer' });
+    expect(options.navigate).toHaveBeenCalledWith(route);
+    expect(state.addTransaction).not.toHaveBeenCalled();
+  });
+  test('go back uses page history and respects authorization', async () => {
+    const { options } = setup();
+    const goBack = jest.fn(() => true);
+    const conversation = createSession({ ...options, goBack });
+    expect(await conversation.submit('Go back')).toMatchObject({ kind: 'answer', message: 'Going back.' });
+    goBack.mockReturnValue(false);
+    expect(await conversation.submit('Previous page')).toMatchObject({ kind: 'answer', message: 'There’s no previous page.' });
+    options.authorized.mockReturnValue(false);
+    expect(await conversation.submit('Back')).toMatchObject({ kind: 'error' });
+    expect(goBack).toHaveBeenCalledTimes(2);
+  });
+  test('wallet and amount corrections replace the preview without changing the ledger', async () => {
+    const { state, session } = setup();
+    expect(await session.submit('I spent $10 on fuel from Cash')).toMatchObject({
+      kind: 'confirm', details: expect.arrayContaining(['From wallet: Cash · USD']),
+    });
+    expect(await session.submit('Switch the wallet to Bank')).toMatchObject({
+      kind: 'confirm', details: expect.arrayContaining(['From wallet: Bank · USD']),
+    });
+    expect(await session.submit('Change the amount to fifteen dollars')).toMatchObject({ kind: 'confirm', message: '$15.00' });
+    expect(state.addTransaction).not.toHaveBeenCalled();
+    expect(await session.confirm()).toMatchObject({ kind: 'success' });
+    expect(state.transactions[0]).toMatchObject({ accountId: 'bank', amountMinor: 1500 });
+  });
+  test('opens the last saved expense in the editor while leaving its data intact', async () => {
+    const { state, session, options, approve } = setup();
+    await approve('I spent $10 on fuel from Cash');
+    expect(await session.submit('Edit my last expense')).toMatchObject({ kind: 'answer' });
+    expect(options.navigate).toHaveBeenCalledWith('/transaction/tx0?edit=1');
+    expect(state.updateTransaction).not.toHaveBeenCalled();
+  });
+  test.each([
+    ['Could you make the app darker?', 'dark'],
+    ['Change my theme to night mode', 'dark'],
+    ['Please turn dark mood on', 'dark'],
+    ['Dark mode', 'dark'],
+    ['Put Pochette in light mode', 'light'],
+    ['Go back to light', 'light'],
+    ['Switch from dark mode to light mode', 'light'],
+    ['Follow my phone’s appearance', 'system'],
+    ['Set theme to automatic', 'system'],
+  ] satisfies [string, AppearanceMode][])('scores appearance wording and reviews %s before saving', async (text, appearanceMode) => {
+    const { session, preferences, state } = setup();
+    preferences.autoSave = true;
+    expect(await session.submit(text)).toMatchObject({ kind: 'confirm', message: 'Use ' + appearanceMode + ' mode?' });
+    expect(await session.submit('yes')).toMatchObject({ kind: 'confirm' });
+    expect(state.updateSettings).not.toHaveBeenCalled();
+    expect(await session.confirm()).toMatchObject({ kind: 'success' });
+    expect(state.updateSettings).toHaveBeenCalledWith({ appearanceMode });
+  });
+  test.each(['Change my theme', 'Switch to dark or light mode'])('asks for an appearance when %s is unresolved', async text => {
+    const { session, state } = setup();
+    expect(await session.submit(text)).toMatchObject({
+      kind: 'question', details: expect.arrayContaining(['Use dark mode', 'Use light mode']),
+    });
+    expect(await session.confirm()).toMatchObject({ kind: 'error' });
+    expect(await session.submit('The light one')).toMatchObject({ kind: 'confirm', message: 'Use light mode?' });
+    expect(state.updateSettings).not.toHaveBeenCalled();
+  });
+  test.each([
+    'I like dark mode', 'My phone is in light mode', 'Do not change my theme to dark',
+    'What does dark mode do?', 'Make it dark outside', 'Turn the light on', 'Set up a dark mode shortcut',
+    'Bring up the account password', 'Show me the security screen',
+  ])('abstains on %s', async text => {
+    const { session, state, options } = setup();
+    expect(await session.submit(text)).toMatchObject({ kind: 'error' });
+    expect(state.updateSettings).not.toHaveBeenCalled();
+    expect(options.navigate).not.toHaveBeenCalled();
+  });
+  test('recognizes a new scored command while asking for an expense detail', async () => {
+    const { session, state, options } = setup();
+    expect(await session.submit('Add a lunch expense')).toMatchObject({ kind: 'question' });
+    expect(await session.submit('Can I see the budget page?')).toMatchObject({ kind: 'answer' });
+    expect(options.navigate).toHaveBeenCalledWith('/budgets');
+    expect(state.addTransaction).not.toHaveBeenCalled();
+  });
+  test.each(['Lunch was fifteen from Cash', 'I used Cash to pay fifteen dollars for lunch'])(
+    'reviews the amount and account for %s', async command => {
+      const { session, state, preferences } = setup();
+      preferences.autoSave = true;
+      expect(await session.submit(command)).toMatchObject({
+        kind: 'confirm', title: 'Expense', details: expect.arrayContaining([expect.stringContaining('Cash')]),
+      });
+      expect(state.addTransaction).not.toHaveBeenCalled();
+      expect(await session.confirm()).toMatchObject({ kind: 'success' });
+      expect(state.transactions[0]).toMatchObject({ amountMinor: 1500, accountId: 'cash' });
+    },
+  );
+  test('understands short balance, bill, and navigation questions', async () => {
+    const { session, options } = setup();
+    expect(await session.submit('How much money is in Cash?')).toMatchObject({ kind: 'answer', message: expect.stringContaining('Cash') });
+    expect(await session.submit('Any subscriptions renewing soon?')).toMatchObject({ kind: 'answer' });
+    expect(await session.submit('Pull up my budgets')).toMatchObject({ kind: 'answer' });
+    expect(options.navigate).toHaveBeenCalledWith('/budgets');
+  });
+  test('a continuous voice session requires the Confirm button for a reviewed expense', async () => {
+    const { state, options } = setup();
+    const conversation = createSession({ ...options, requireTapToConfirm: true });
+    expect(await conversation.submit('I spent $20 on fuel from cash')).toMatchObject({ kind: 'confirm' });
+    expect(await conversation.submit('yes')).toMatchObject({ kind: 'confirm' });
+    expect(state.addTransaction).not.toHaveBeenCalled();
+    expect(await conversation.confirm()).toMatchObject({ kind: 'success' });
+    expect(state.addTransaction).toHaveBeenCalledTimes(1);
+  });
+  test('one explicit spoken confirmation saves the reviewed expense and never saves a second time', async () => {
+    const { state, options } = setup();
+    const voice = createSession({ ...options, requireTapToConfirm: true, allowSpokenExpenseConfirmation: true });
+    expect(await voice.submitExpenseReview('Confirm expense')).toMatchObject({ kind: 'error' });
+    expect(await voice.submit('I just grabbed coffee for $15 from Cash')).toMatchObject({ spokenConfirmation: 'expense' });
+    expect(await voice.submitExpenseReview('yes')).toMatchObject({ kind: 'confirm' });
+    expect(state.addTransaction).not.toHaveBeenCalled();
+    expect(await voice.submitExpenseReview('Confirm expense')).toMatchObject({ kind: 'success' });
+    expect(await voice.submitExpenseReview('Confirm')).toMatchObject({ kind: 'error' });
+    expect(state.addTransaction).toHaveBeenCalledTimes(1);
+  });
+  test('spoken expense confirmation cannot approve a transfer or stale preview', async () => {
+    const { state, options } = setup();
+    const voice = createSession({ ...options, requireTapToConfirm: true, allowSpokenExpenseConfirmation: true });
+    expect(await voice.submit('Move $20 from Cash to Bank')).toMatchObject({ kind: 'confirm' });
+    expect(await voice.submitExpenseReview('Confirm expense')).toMatchObject({ kind: 'confirm' });
+    expect(state.addTransaction).not.toHaveBeenCalled();
+    await voice.submit('I spent $10 on fuel from Cash');
+    options.authorized.mockReturnValue(false);
+    expect(await voice.submitExpenseReview('Confirm expense')).toMatchObject({ kind: 'error' });
+    expect(state.addTransaction).not.toHaveBeenCalled();
+  });
+  test('keeps the same expense preview after misheard confirmation and unusable corrections', async () => {
+    const { state, options } = setup();
+    const voice = createSession({ ...options, requireTapToConfirm: true, allowSpokenExpenseConfirmation: true });
+    const preview = await voice.submit('I spent $10 on fuel from Cash');
+    for (const text of ['Come firm', 'no', 'Open settings', 'Change the amount to something']) {
+      expect(await voice.submitExpenseReview(text)).toEqual({ ...preview, retryNotice: expect.any(String) });
+      expect(state.addTransaction).not.toHaveBeenCalled();
+    }
+    expect(options.navigate).not.toHaveBeenCalled();
+    expect(await voice.submitExpenseReview('Confirm expense')).toMatchObject({ kind: 'success' });
+    expect(state.addTransaction).toHaveBeenCalledTimes(1);
+  });
+  test('can cancel a kept expense preview and never refreshes stale details from a misheard confirmation', async () => {
+    const { state, options } = setup();
+    const voice = createSession({ ...options, requireTapToConfirm: true, allowSpokenExpenseConfirmation: true });
+    await voice.submit('I spent $10 on fuel from Cash');
+    await voice.submitExpenseReview('Come firm');
+    expect(await voice.submitExpenseReview('Cancel')).toMatchObject({ kind: 'answer', message: 'Canceled.' });
+    expect(await voice.confirm()).toMatchObject({ kind: 'error' });
+    await voice.submit('I spent $10 on fuel from Cash');
+    state.accounts[0].version++;
+    expect(await voice.submitExpenseReview('Come firm')).toMatchObject({ kind: 'error' });
+    expect(await voice.confirm()).toMatchObject({ kind: 'error' });
+    expect(state.addTransaction).not.toHaveBeenCalled();
   });
   test.each(['cancel', 'stale', 'locked', 'changed owner', 'expired', 'hidden', 'replaced'])('pending change denied after %s', async reason => {
     const { session, state, options, pass } = setup();

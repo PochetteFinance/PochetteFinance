@@ -24,6 +24,7 @@ import type { Budget, BudgetPeriod } from '@/types/domain';
 import {
   BottomSheet,
   Button,
+  CalendarDateField,
   CloudPullToRefresh,
   EmptyState,
   InputField,
@@ -57,8 +58,6 @@ export default function BudgetsScreen() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<Budget | null>(null);
   const amountRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const startDateRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const endDateRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const thresholdRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const [name, setName] = useState('');
@@ -436,7 +435,7 @@ export default function BudgetsScreen() {
             returnKeyType="next"
             submitBehavior="submit"
             onSubmitEditing={() =>
-              (period === 'custom' ? startDateRef.current : thresholdRef.current)?.focus()
+              (period !== 'custom' ? thresholdRef.current : null)?.focus()
             }
           />
 
@@ -475,27 +474,23 @@ export default function BudgetsScreen() {
 
           {period === 'custom' ? (
             <View style={styles.customDatesRow}>
-              <InputField
-                ref={startDateRef}
-                label="Start (YYYY-MM-DD)"
+              <CalendarDateField
+                label="Start date"
                 value={startDate}
-                onChangeText={setStartDate}
-                placeholder="2026-12-01"
-                containerStyle={styles.flexField}
-                returnKeyType="next"
-                submitBehavior="submit"
-                onSubmitEditing={() => endDateRef.current?.focus()}
+                onChange={value => {
+                  setStartDate(value);
+                  if (endDate && value > endDate) setEndDate('');
+                }}
+                maxToday={false}
+                placeholder="Select start date"
               />
-              <InputField
-                ref={endDateRef}
-                label="End (YYYY-MM-DD)"
+              <CalendarDateField
+                label="End date"
                 value={endDate}
-                onChangeText={setEndDate}
-                placeholder="2026-12-31"
-                containerStyle={styles.flexField}
-                returnKeyType="next"
-                submitBehavior="submit"
-                onSubmitEditing={() => thresholdRef.current?.focus()}
+                onChange={setEndDate}
+                minDate={startDate || undefined}
+                maxToday={false}
+                placeholder="Select end date"
               />
             </View>
           ) : null}
@@ -581,8 +576,7 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
     borderWidth: 1,
   },
-  customDatesRow: { flexDirection: 'row', gap: SPACING.xs },
-  flexField: { flex: 1 },
+  customDatesRow: { gap: SPACING.sm },
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',

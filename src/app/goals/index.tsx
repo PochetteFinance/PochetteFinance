@@ -1,3 +1,4 @@
+import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Pressable,
@@ -455,7 +456,7 @@ export default function SavingsGoalsScreen() {
                         size="sm"
                         leftElement={<ArrowUpRight size={15} color={colors.onAccent} />}
                         onPress={() =>
-                          router.push({
+                          openTransactionEditor({
                             pathname: '/transaction/new',
                             params: { accountId: linkedAccount.id, type: 'income' },
                           })

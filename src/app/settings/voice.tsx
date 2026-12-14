@@ -6,11 +6,13 @@ import { AudioLines, BookOpen, Check, ChevronRight, LayoutGrid, Mic, MicOff, typ
 import { Text } from '@/components/Typography';
 import { BottomSheet, Card, Divider } from '@/components/ui';
 import { VoiceAccessNotice } from '@/components/voice/VoiceAccessNotice';
+import { useOpenVoice } from '@/components/voice/VoiceDock';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { RADII, TYPOGRAPHY, useTheme } from '@/theme';
 import { useVoicePreferences } from '@/voice/preferences';
 import { getCapabilities, requestPermission } from '@/voice/speech';
+import { clearWakeCheck, startWakeCheck, useWakeCheck } from '@/voice/wakeCheck';
 
 type Capabilities = Awaited<ReturnType<typeof getCapabilities>>;
 type Choice = { id?: string; name: string };
@@ -19,6 +21,22 @@ const native = Platform.OS === 'ios' || Platform.OS === 'android';
 const unavailable: Capabilities = {
   permission: false, available: false, voices: [], reason: 'Couldn’t check this device. Typed commands still work.',
 };
+
+function WakeCheckRow() {
+  const { stage, text } = useWakeCheck();
+  const running = stage === 'waiting' || stage === 'heard' || stage === 'matched';
+  const heard = text ? ' Heard “' + text + '”.' : '';
+  const subtitle = stage === 'idle' ? 'See what this device hears when you try the wake phrase.'
+    : stage === 'waiting' ? 'Say “Hey Pochette” and pause.'
+      : stage === 'heard' ? 'Waiting for a wake phrase match.' + heard
+        : stage === 'matched' ? 'Phrase matched. Opening Voice.'
+          : stage === 'opened' ? 'The Voice panel opened.' + heard
+            : stage === 'not-opened' ? 'The phrase matched, but the Voice panel did not open.' + heard
+              : text ? 'The recognizer returned speech, but there was no wake phrase match.' + heard
+                : 'No speech result arrived during this test.';
+  return <Row title={running ? 'Stop wake phrase test' : 'Test wake phrase'} subtitle={subtitle}
+    onPress={running ? clearWakeCheck : startWakeCheck} />;
+}
 
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   const { colors } = useTheme();
@@ -68,6 +86,7 @@ export default function VoiceSettings() {
 }
 
 function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePreferences>; hidden: boolean }) {
+  const openVoice = useOpenVoice();
   const { colors } = useTheme();
   const { ready, preferences: prefs, update, entries, clearHistory } = profile;
   const accounts = useFinanceStore(state => state.accounts);
@@ -91,13 +110,17 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
     const sub = AppState.addEventListener('change', state => {
       if (state === 'active') void refresh();
       else {
+        clearWakeCheck();
         setHistory(false);
         setSheet(undefined);
       }
     });
+    const blur = AppState.addEventListener('blur', clearWakeCheck);
     return () => {
       focused = false;
+      clearWakeCheck();
       sub.remove();
+      blur.remove();
     };
   }, [ready]));
 
@@ -142,15 +165,20 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
               <Divider />
               <Row icon={device?.available ? Mic : MicOff} title={status}
                 subtitle={device?.reason ?? (device?.available ? 'English · on-device recognition' : undefined)} />
-              <Pressable accessibilityRole="button" onPress={() => router.push('/voice' as Href)}
+              <Pressable accessibilityRole="button" onPress={() => openVoice({ listen: prefs.autoListen })}
                 style={({ pressed }) => [styles.action, { backgroundColor: colors.accent }, pressed && styles.pressed]}>
                 <Text style={[TYPOGRAPHY.headline, { color: colors.onAccent }]}>Open Quick Voice</Text>
               </Pressable>
             </>}
           </Card>
+          {prefs.enabled && prefs.wakePhrase && device?.available && device.permission && (
+            <Group title="Wake phrase"><WakeCheckRow /></Group>
+          )}
           <Group title="Getting started">
             <Row icon={BookOpen} title="How to use" subtitle="Browse commands and try examples."
               onPress={() => router.push('/settings/voice-guide' as Href)} />
+            <Row icon={Mic} title="Voice practice" subtitle="Try three short lessons using sample data."
+              onPress={() => router.push('/settings/voice-practice')} />
             {native && <Row title="Add the widget" icon={LayoutGrid}
               subtitle={Platform.OS === 'android'
                 ? 'Touch and hold your Home screen, choose Widgets and find Pochette Quick Voice.'
@@ -162,6 +190,15 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
                 subtitle={requesting ? 'Requesting access…' : device.permission ? 'Allowed · manage in device settings' : permissionHint || 'Tap to allow access'} />}
               {device?.available && <Row title="Listen on open" subtitle="Start listening when Quick Voice opens."
                 value={prefs.autoListen} onToggle={autoListen => update({ autoListen })} />}
+              {(device?.available || prefs.wakePhrase) && <Row title="“Hey Pochette”"
+                subtitle="Start a voice session while Pochette is open and unlocked. Say “Close Voice” to end it. Speech stays on this device."
+                value={prefs.wakePhrase} onToggle={async wakePhrase => {
+                  if (!wakePhrase || device?.permission || await requestPermission().catch(() => false)) {
+                    if (!wakePhrase) clearWakeCheck();
+                    update({ wakePhrase });
+                    if (wakePhrase && !device?.permission) setDevice(await getCapabilities().catch(() => unavailable));
+                  } else setPermissionHint('Allow the microphone in device settings to use “Hey Pochette.”');
+                }} />}
               <Row title="Haptic feedback" value={prefs.haptics} onToggle={haptics => update({ haptics })} />
               {!!device?.voices.length && <Row title="Spoken responses" subtitle="Reads replies aloud, including amounts when visible."
                 value={prefs.spoken} onToggle={spoken => update({ spoken })} />}
@@ -179,7 +216,7 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
               {!!active.length && picker('Income account', wallets, prefs.incomeAccount, incomeAccount => update({ incomeAccount }))}
               {!!active.length && picker('Currency', currencies, prefs.currency, currency => update({ currency }))}
               <Row title="Confirm before saving" value={!prefs.autoSave} onToggle={confirm => update({ autoSave: !confirm })}
-                subtitle="Turn off to save clear, eligible expenses and income immediately. Transfers and deletions still need approval." />
+                subtitle="Turn off to save eligible expenses and income from a manual command. Hands-free follow-ups and transfers still require review." />
             </Group>
           )}
           <Group title="Privacy">

@@ -1,3 +1,4 @@
+import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
@@ -36,6 +37,7 @@ import { getGoalCurrentMinor } from '@/utils/goals';
 import { formatShortDate, getPeriodRange } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { AssistantMark } from '@/components/AssistantMark';
+import { useOpenVoice } from '@/components/voice/VoiceDock';
 import { ScrubLineChart } from '@/components/charts';
 import { NativeTabSwipeWrapper } from '@/components/ui/NativeTabSwipeWrapper';
 import {
@@ -270,6 +272,7 @@ const UpcomingRecurringRow = React.memo(function UpcomingRecurringRow({
 });
 
 export default function HomeDashboardScreen() {
+  const openVoice = useOpenVoice();
   const { colors } = useTheme();
   const accounts = useFinanceStore((s) => s.accounts);
   const categories = useFinanceStore((s) => s.categories);
@@ -479,7 +482,7 @@ export default function HomeDashboardScreen() {
           <Text style={[TYPOGRAPHY.bodyMedium, { flex: 1, color: colors.textPrimary }]}>Ask Pochette</Text>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Open Pochette Voice"
-          onPress={() => router.push('/voice')}
+          onPress={() => openVoice()}
           style={({ pressed }) => [styles.askVoice, { backgroundColor: colors.accentSoft, opacity: pressed ? 0.65 : 1 }]}>
           <Mic size={17} strokeWidth={2} color={colors.accent} />
           <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Voice</Text>
@@ -872,7 +875,7 @@ export default function HomeDashboardScreen() {
               title="No activity recorded yet"
               description={isDesktop ? 'Click New Transaction or press N to record your first entry.' : 'Tap + below to record your first transaction in seconds.'}
               actionLabel="Record Transaction"
-              onAction={() => router.push('/transaction/new')}
+              onAction={() => openTransactionEditor('/transaction/new')}
               style={{ paddingVertical: SPACING.lg }}
             />
           </Card>

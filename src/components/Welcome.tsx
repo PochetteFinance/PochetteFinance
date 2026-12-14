@@ -11,7 +11,7 @@ import Animated, {
 import { LinearGradient } from 'expo-linear-gradient';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button, InputField, SegmentedControl } from '@/components/ui';
-import { signInWithSupabase, signUpWithSupabase, isSupabaseConfigured, requestPasswordReset } from '@/services/sync/supabaseClient';
+import { signInWithSupabase, signUpWithSupabase, isSupabaseConfigured, requestPasswordReset, resendSignupConfirmation } from '@/services/sync/supabaseClient';
 import { TYPOGRAPHY, useTheme, getElevation } from '@/theme';
 import { haptics } from '@/utils/haptics';
 
@@ -99,6 +99,7 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [confirm, setConfirm] = useState(false);
+  const [confirmationEmail, setConfirmationEmail] = useState<string | null>(null);
   const [recovering, setRecovering] = useState(false);
   const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const enabled = isSupabaseConfigured() && !userEmail;
@@ -126,17 +127,35 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
     try {
       const result = await (creating ? signUpWithSupabase : signInWithSupabase)(email, password);
       if (!result.ok) {
+        if (result.needsEmailConfirmation) setConfirmationEmail(email.trim());
         haptics.error();
         setNotice(result.error || 'Unable to sign in. Please try again.');
       } else if (result.needsEmailConfirmation) {
+        setConfirmationEmail(email.trim());
         setConfirm(true);
-        setNotice('Check your inbox to confirm your email, then sign in.');
+        setNotice('Open the confirmation email on this device to return to Pochette.');
         setMode('signin');
         setPassword('');
       } else {
         haptics.success();
         onSignedIn(result.email ?? email.trim());
       }
+    } finally {
+      setBusy(false);
+      onBusyChange?.(false);
+    }
+  };
+
+  const resendConfirmation = async () => {
+    if (busy || !confirmationEmail || email.trim() !== confirmationEmail) return;
+    setBusy(true);
+    onBusyChange?.(true);
+    try {
+      const result = await resendSignupConfirmation(confirmationEmail);
+      setConfirm(result.ok);
+      setNotice(result.ok
+        ? 'If this address still needs confirmation, check your inbox and spam folder.'
+        : result.error ?? 'Could not request another confirmation email.');
     } finally {
       setBusy(false);
       onBusyChange?.(false);
@@ -210,6 +229,11 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
           {!!activeNotice && <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.callout, { color: activeConfirm ? colors.accent : colors.expense }]}>{activeNotice}</Text>}
           <Button title={recovering ? 'Send reset link' : creating ? 'Create account' : 'Sign in'}
             loading={busy} onPress={recovering ? sendResetLink : submit} fullWidth size="lg" />
+          {!creating && !recovering && confirmationEmail && email.trim() === confirmationEmail && (
+            <Pressable accessibilityRole="button" disabled={busy} onPress={resendConfirmation} style={styles.authLink}>
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.accent }]}>Resend confirmation email</Text>
+            </Pressable>
+          )}
           {!creating && (
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => toggleRecovery(!recovering)} style={styles.authLink}>
               <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.accent }]}>

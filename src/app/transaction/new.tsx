@@ -5,6 +5,7 @@ import { MorphingNoteTab, type MorphingNoteHandle } from '@/components/MorphingN
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BackHandler,
+  Dimensions,
   Platform,
   Pressable,
   ScrollView,
@@ -169,9 +170,16 @@ function AccentSwitch({
 
 export default function NewTransactionScreen() {
   const { colors, reducedMotion } = useTheme();
-  const { isWideLayout, contentWidth, height: windowHeight } = useResponsive();
-  const isShortWide = isWideLayout && windowHeight < 580;
+  const { isWideLayout: wideViewport, contentWidth, width: windowWidth, height: windowHeight } = useResponsive();
   const keyboardHeight = useKeyboardHeight();
+  const useRoomyKeypad = windowWidth >= 768;
+  const screen = Dimensions.get('screen');
+  // The IME can make a portrait tablet's window wider than it is tall.
+  // Keep its amount form in the same layout while the keyboard resizes it.
+  const isWideLayout = Platform.OS !== 'web' && keyboardHeight > 0
+    ? useRoomyKeypad && screen.width > screen.height
+    : wideViewport;
+  const isShortWide = isWideLayout && windowHeight < 580;
   const sheetHeight = Math.max(windowHeight, 640);
   const translateY = useSharedValue(reducedMotion ? 0 : sheetHeight);
   const backdropOpacity = useSharedValue(reducedMotion ? 1 : 0);
@@ -1256,8 +1264,7 @@ export default function NewTransactionScreen() {
                       CATEGORY
                     </Text>
                     <Text
-                      style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
-                      numberOfLines={1}
+                      style={[TYPOGRAPHY.caption, styles.wideCategoryName, { color: colors.textPrimary, fontWeight: '600' }]}
                     >
                       {selectedCategoryObj?.name ?? 'Choose'}
                     </Text>
@@ -1352,15 +1359,14 @@ export default function NewTransactionScreen() {
               ]}
             >
               <View style={styles.quickWideRightInner}>
-                <NumericKeypad
-                  value={amountInput}
-                  currencyCode={currencyCode}
-                  onChange={setAmountInput}
-                  compact={isShortWide}
-                  spacious={!isShortWide}
-                />
-
-                <View style={styles.quickWideFooter}>
+                {!hideKeypad && (
+                  <ScrollView style={styles.quickWideKeypadScroll} contentContainerStyle={styles.quickWideKeypadContent}
+                    keyboardShouldPersistTaps="handled">
+                    <NumericKeypad value={amountInput} currencyCode={currencyCode} onChange={setAmountInput}
+                      compact={isShortWide} spacious={!isShortWide} showQuickChips={!isShortWide} />
+                  </ScrollView>
+                )}
+                <View style={[styles.quickWideFooter, hideKeypad && styles.quickWideFooterAtBottom]}>
                   <Button
                     title="Save & Add"
                     variant="secondary"
@@ -1579,8 +1585,7 @@ export default function NewTransactionScreen() {
             {txType !== 'transfer' && visibleCategories.length > 0 ? (
               <View style={styles.quickCatSection}>
                 <Text
-                  style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}
-                  numberOfLines={1}
+                  style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600', textAlign: 'center' }]}
                 >
                   {selectedCategoryObj?.name ?? 'Category'}
                 </Text>
@@ -1614,7 +1619,8 @@ export default function NewTransactionScreen() {
               value={amountInput}
               currencyCode={currencyCode}
               onChange={setAmountInput}
-              style={{ paddingHorizontal: SPACING.md }}
+              spacious={useRoomyKeypad}
+              style={[styles.mobileKeypad, useRoomyKeypad && styles.tabletKeypad]}
             />
           ) : null}
 
@@ -3418,6 +3424,7 @@ const styles = StyleSheet.create({
   },
   quickCatRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
@@ -3748,13 +3755,16 @@ const styles = StyleSheet.create({
   },
   wideCatRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 8,
   },
   quickCatIconBtnFill: {
-    flex: 1,
-    width: undefined,
+    flexGrow: 1,
+    flexBasis: 44,
+    minWidth: 44,
   },
+  wideCategoryName: { flexShrink: 1, textAlign: 'right' },
   wideExtrasStack: {
     gap: SPACING.xs,
   },
@@ -3777,9 +3787,8 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
   },
   quickWideRight: {
-    flex: 0.94,
+    flex: 1,
     minWidth: 300,
-    justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.lg,
@@ -3790,13 +3799,35 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
   },
   quickWideRightInner: {
+    flex: 1,
+    minHeight: 0,
     width: '100%',
-    maxWidth: 344,
-    gap: SPACING.md,
+    maxWidth: 400,
+  },
+  quickWideKeypadScroll: {
+    flex: 1,
+    minHeight: 0,
+  },
+  quickWideKeypadContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingVertical: SPACING.xs,
   },
   quickWideFooter: {
     flexDirection: 'row',
     gap: 10,
+    paddingTop: SPACING.xs,
+  },
+  quickWideFooterAtBottom: {
+    marginTop: 'auto',
+  },
+  mobileKeypad: {
+    paddingHorizontal: SPACING.md,
+  },
+  tabletKeypad: {
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
   },
   detailedWideSplitRoot: {
     flex: 1,

@@ -3,7 +3,7 @@ import type { CreateTransactionInput } from '@/types/store';
 import { validateTransactionInput } from '@/db/ledger';
 import { toDateKey } from '@/utils/date';
 import { convertMinorAmount, formatMoney, resolveExchangeRate } from '@/utils/money';
-import { action, type Context, Missing, plan, query, VoiceError } from './types';
+import { action, type Context, Missing, navigation, plan, query, VoiceError } from './types';
 import { contains, currency, datePattern, dateRange, matchCategory, matchNamed, money, normalize, numberValue, periodPattern, singleDay, stripMoney } from './language';
 
 const active = <T extends { isArchived: boolean; deletedAt: string | null }>(item: T) => !item.deletedAt && !item.isArchived;
@@ -56,7 +56,7 @@ export function categoryFor(ctx: Context, type: 'income' | 'expense', text: stri
   let found: Category | undefined;
   try { found = matchCategory(name, list); } catch { /* ask for a unique choice */ }
   if (found || !list.length) return found;
-  throw new Missing('category', 'Which category fits?', [...options(list), 'Uncategorized']);
+  throw new Missing('category', 'Which category fits?', [...new Set(list.map(category => category.name)), 'Uncategorized']);
 }
 
 export function vehicleFor(ctx: Context, required: boolean) {
@@ -100,16 +100,19 @@ function prepareEntry(ctx: Context, type: 'expense' | 'income' | 'transfer') {
   const { text, fields, prefs, state, now } = ctx;
   const notes = fields.note ?? text.match(notePart)?.[1];
   const body = text.replace(notePart, '').trim();
+  if (/\b(?:recurring|weekly|biweekly|monthly|quarterly|yearly|every (?:day|week|month|quarter|year))\b/.test(body)) {
+    throw new VoiceError('To schedule this, say “Schedule a monthly expense, income, or transfer” with the details.');
+  }
   if (fields.date && !singleDay(fields.date, now)) throw new Missing('date', 'Use today, yesterday or YYYY-MM-DD.');
   const day = entryDay(fields.date ?? body, now);
   const dated = body.replace(dateWithPreposition, '').replace(/\s+/g, ' ').trim();
   const transfer = type === 'transfer';
-  const routing = transfer ? dated.match(/\bfrom (.+?) to (.+)$/) : undefined;
+  const routing = transfer ? dated.match(/\b(?:from|out of) (.+?) (?:to|into) (.+)$/) : undefined;
   const accountBeforePurpose = transfer ? undefined : dated.match(/^(.*?)\b(from|using|via|out of) (.+?) (for|on|under|at) (.+)$/);
-  const source = transfer ? routing?.[1] ?? dated.match(/\bfrom (.+)$/)?.[1] :
+  const source = transfer ? routing?.[1] ?? dated.match(/\b(?:from|out of) (.+)$/)?.[1] :
     accountBeforePurpose?.[3] ?? dated.match(accountPart)?.[1];
-  const destination = transfer ? routing?.[2] ?? dated.match(/\bto (.+)$/)?.[1] : undefined;
-  const description = (transfer ? dated.replace(/\b(?:from|to) .+$/, '') :
+  const destination = transfer ? routing?.[2] ?? dated.match(/\b(?:to|into) (.+)$/)?.[1] : undefined;
+  const description = (transfer ? dated.replace(/\b(?:from|out of|to|into) .+$/, '') :
     accountBeforePurpose ? [accountBeforePurpose[1], accountBeforePurpose[4], accountBeforePurpose[5]].join(' ') :
       dated.replace(accountPart, '')).trim();
   const amountText = fields.amount ?? description;
@@ -125,7 +128,8 @@ function prepareEntry(ctx: Context, type: 'expense' | 'income' | 'transfer') {
     type, amountMinor, accountId: account.id, currencyCode: account.currencyCode,
     merchant: 'Transfer', occurredAt: day.toISOString(), notes,
   };
-  const details: string[] = [account.name + ' · ' + account.currencyCode, toDateKey(day)];
+  const walletLabel = type === 'income' ? 'To wallet: ' : 'From wallet: ';
+  const details: string[] = [walletLabel + account.name + ' · ' + account.currencyCode, toDateKey(day)];
   let canAuto = false;
   if (transfer) {
     const to = accountFor(ctx, 'transfer', undefined, destination, true);
@@ -236,6 +240,19 @@ function changeTransaction(ctx: Context, operation: 'delete' | 'amount' | 'note'
 }
 
 export const transactions = [
+  navigation({ id: 'transaction.open.edit', category: 'Expenses', description: 'Open the edit form for your latest matching transaction.',
+    examples: ['Edit my last expense', 'Edit my latest transaction'],
+    patterns: [/^(?:edit|open (?:the )?edit form for) (?:my |the )?(?:last|latest) (?:expense|income|transfer|transaction)$/],
+    required: [],
+    run: ctx => {
+      if (ctx.state.settings.hideBalances) throw new VoiceError('Show balances before opening an expense for editing.');
+      const text = ctx.text.replace(/^open (?:the )?edit form for /, '');
+      const tx = findTransactions({ ...ctx, text })[0];
+      if (!tx) return { kind: 'error', message: 'No matching transaction found.' };
+      ctx.navigate('/transaction/' + encodeURIComponent(tx.id) + '?edit=1');
+      return { kind: 'answer', message: 'Opening the transaction editor.' };
+    },
+  }),
   action({ id: 'transaction.delete', category: 'Expenses', description: 'Review and delete one matching transaction.', risk: 'destructive',
     examples: ['Delete the fuel expense from yesterday', 'Undo my last transaction'], patterns: [/^(?:delete|undo|remove)\b.*\b(?:expense|transaction|income|transfer)\b/],
     required: ['transaction'], optional: ['date', 'merchant'], prepare: ctx => changeTransaction(ctx, 'delete') }),

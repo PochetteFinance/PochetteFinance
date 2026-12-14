@@ -1,3 +1,4 @@
+import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -132,7 +133,7 @@ function IOSNativeTabBarOverlay({
           setProvenance(nativeEvent.provenance);
           if (nativeEvent.preventedScreenKey === 'add') {
             haptics.medium();
-            router.push('/transaction/new');
+            openTransactionEditor('/transaction/new');
           }
         }}
       >

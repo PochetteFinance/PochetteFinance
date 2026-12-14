@@ -28,7 +28,7 @@ import { dockClearance } from '@/components/ui/dockGeometry';
 import { AssistantMark } from '@/components/AssistantMark';
 import { Text } from '@/components/Typography';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   AlertTriangle,
   Car,
@@ -192,6 +192,7 @@ interface DrilldownState {
 }
 
 export default function InsightsScreen() {
+  const { section } = useLocalSearchParams<{ section?: string }>();
   const { bottom } = useSafeAreaInsets();
   const { isDesktop, isWideLayout, pageMaxWidth } = useResponsive();
   const pageContentStyle = [
@@ -287,6 +288,17 @@ export default function InsightsScreen() {
     },
     [activeTab, followsSwipe, progress, reducedMotion],
   );
+
+  useFocusEffect(useCallback(() => {
+    if (!section) return;
+    const target = section === 'findings' ? 'insights' : INSIGHTS_TABS.find(tab => tab === section);
+    if (!target) return;
+    const frame = requestAnimationFrame(() => {
+      switchTab(target);
+      router.setParams({ section: undefined });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [router, section, switchTab]));
 
   const tabIndicatorStyle = useAnimatedStyle(() => {
     const innerW = tabBarWidth.value - TAB_TRACK_INSET * 2;

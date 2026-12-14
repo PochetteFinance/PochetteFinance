@@ -4,6 +4,9 @@ import { router, useFocusEffect, type Href } from 'expo-router';
 import { useSharedValue } from 'react-native-reanimated';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { haptics } from '@/utils/haptics';
+import { isCloseVoiceCommand } from '@/voice/conversation';
+import { openTransactionEditor } from '@/utils/openTransactionEditor';
+import { wakeRequest } from '@/voice/wakePhrase';
 import { createSession, type Reply } from '@/voice/engine';
 import { createPracticeSession, type VoiceLessonId } from '@/voice/practice';
 import { consumeVoiceExample, onQuickVoice, type useVoicePreferences } from '@/voice/preferences';
@@ -17,18 +20,35 @@ const idleLimitMs = 120_000;
 const recordingLimitMs = 45_000;
 
 export function useQuickVoice(voice: ReturnType<typeof useVoicePreferences>, listenOnOpen = true, lesson?: VoiceLessonId) {
+  const [focused, setFocused] = useState(false);
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    return () => setFocused(false);
+  }, []));
+  return useVoiceSession(voice, focused, listenOnOpen, lesson);
+}
+
+export function useVoiceSession(
+  voice: ReturnType<typeof useVoicePreferences>, active: boolean,
+  listenOnOpen = false, lesson?: VoiceLessonId, inline = false, requireConfirmation = false,
+  onClose?: () => void,
+  onRepeatWake?: (command: string) => void,
+) {
   const { ready, preferences } = voice;
   const hidden = useFinanceStore((state) => state.settings.hideBalances);
   // Guide examples are held in memory. URLs must never supply a command or confirmation.
-  const [example] = useState(() => voice.scope && !lesson ? consumeVoiceExample() : undefined);
+  const [example] = useState(() => voice.scope && !lesson && !inline ? consumeVoiceExample() : undefined);
   const [input, setInput] = useState(example ?? '');
   const [phase, setPhase] = useState<Phase>('idle');
   const [reply, setReply] = useState<Reply>();
+  const currentReply = useRef<Reply | undefined>(undefined);
   const [notice, setNotice] = useState('');
+  const [captureQuiet, setCaptureQuiet] = useState(false);
   const [unavailable, setUnavailable] = useState('');
   const [lastCommand, setLastCommand] = useState('');
   const level = useSharedValue(0);
   const current = useRef(voice);
+  const alwaysReview = useRef(requireConfirmation);
   const focused = useRef(false);
   const started = useRef(false);
   const widgetPending = useRef(false);
@@ -41,7 +61,8 @@ export function useQuickVoice(voice: ReturnType<typeof useVoicePreferences>, lis
 
   useLayoutEffect(() => {
     current.current = voice;
-  }, [voice]);
+    alwaysReview.current = requireConfirmation;
+  }, [requireConfirmation, voice]);
 
   const authorized = useCallback(() => {
     const context = current.current;
@@ -54,16 +75,27 @@ export function useQuickVoice(voice: ReturnType<typeof useVoicePreferences>, lis
     engine.current ??= lesson ? createPracticeSession(lesson, authorized) : createSession({
       getState: useFinanceStore.getState,
       authorized,
+      requireTapToConfirm: inline,
+      allowSpokenExpenseConfirmation: inline,
+      goBack: () => {
+        if (!authorized() || !router.canGoBack()) return false;
+        router.back();
+        return true;
+      },
       preferences: () => {
         const settings = current.current.preferences;
-        return example ? { ...settings, autoSave: false } : settings;
+        return example || alwaysReview.current ? { ...settings, autoSave: false } : settings;
       },
       navigate: (path) => {
-        if (authorized() && path.startsWith('/') && !path.startsWith('//')) router.replace(path as Href);
+        if (authorized() && path.startsWith('/') && !path.startsWith('//')) {
+          if (inline && (path === '/transaction/new' || path.startsWith('/transaction/new?'))) openTransactionEditor(path as Href);
+          else if (inline) router.navigate(path as Href);
+          else router.replace(path as Href);
+        }
       },
     });
     return engine.current;
-  }, [authorized, example, lesson]);
+  }, [authorized, example, inline, lesson]);
 
   const transition = useCallback((next: Phase) => {
     busy.current = next;
@@ -86,19 +118,27 @@ export function useQuickVoice(voice: ReturnType<typeof useVoicePreferences>, lis
     engine.current?.cancel();
     setInput('');
     setLastCommand('');
+    currentReply.current = undefined;
     setReply(undefined);
     setNotice('');
+    setCaptureQuiet(false);
   }, [interrupt]);
 
-  const run = useCallback(async (action: Action, raw = '') => {
+  const run = useCallback(async (action: Action, raw = '', spokenExpenseReview = false) => {
     const command = raw.trim();
     if (!authorized() || (action === 'submit' && !command) || busy.current === 'processing') return;
+    if (action === 'submit' && onClose && isCloseVoiceCommand(command)) {
+      reset();
+      onClose();
+      return;
+    }
     Keyboard.dismiss();
     interrupt();
     const token = generation.current;
     clearTimeout(expiry.current);
     transition('processing');
     setNotice('');
+    setCaptureQuiet(false);
     if (action === 'submit') {
       setLastCommand(command);
       setInput('');
@@ -106,13 +146,17 @@ export function useQuickVoice(voice: ReturnType<typeof useVoicePreferences>, lis
     let response: Reply;
     const session = getSession();
     try {
-      response = await (action === 'submit' ? session.submit(command) : session[action]());
+      response = await (action === 'submit'
+        ? spokenExpenseReview ? session.submitExpenseReview(command) : session.submit(command)
+        : session[action]());
     } catch {
       response = { kind: 'error', message: lesson ? 'Try the example again.' : 'I couldn’t finish that. Check your ledger before trying again.' };
       session.cancel();
     }
     if (token !== generation.current || !authorized()) return;
+    currentReply.current = response;
     setReply(response);
+    if (response.retryNotice) setNotice(response.retryNotice);
     transition('idle');
     expiry.current = setTimeout(reset, idleLimitMs);
     const { preferences: settings, remember } = current.current;
@@ -126,7 +170,7 @@ export function useQuickVoice(voice: ReturnType<typeof useVoicePreferences>, lis
     transition('speaking');
     try {
       const details = response.kind === 'answer' || response.kind === 'confirm' ? response.details?.slice(0, 2) : [];
-      const speech = [response.title, response.message, ...(details ?? [])].filter(Boolean).join('. ');
+      const speech = response.retryNotice ?? [response.title, response.message, ...(details ?? [])].filter(Boolean).join('. ');
       await speak(speech, settings.voiceId, settings.speed, () => {
         if (token === generation.current) transition('idle');
       });
@@ -135,14 +179,16 @@ export function useQuickVoice(voice: ReturnType<typeof useVoicePreferences>, lis
     } finally {
       if (token === generation.current) transition('idle');
     }
-  }, [authorized, getSession, interrupt, lesson, reset, transition]);
+  }, [authorized, getSession, interrupt, lesson, onClose, reset, transition]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (timeout = recordingLimitMs, prompt = true) => {
     if (!authorized() || !current.current.preferences.enabled || busy.current !== 'idle') return;
     Keyboard.dismiss();
+    const review = currentReply.current;
     const token = ++generation.current;
     const valid = () => token === generation.current && authorized();
     setNotice('');
+    setCaptureQuiet(false);
     transition('starting');
     const fail = (message: string) => {
       if (token !== generation.current) return;
@@ -159,6 +205,7 @@ export function useQuickVoice(voice: ReturnType<typeof useVoicePreferences>, lis
       }
       setUnavailable('');
       if (!capability.permission) {
+        if (!prompt) return fail('Allow microphone access in Settings, or type a command.');
         permissionDialog.current = true;
         let allowed: boolean;
         try {
@@ -170,26 +217,54 @@ export function useQuickVoice(voice: ReturnType<typeof useVoicePreferences>, lis
         if (!valid()) return fail('Tap the microphone when you’re ready.');
       }
       setInput('');
-      transition('listening');
-      if (current.current.preferences.haptics) haptics.light();
-      captureTimer.current = setTimeout(() => fail('Listening timed out. Review the text or try again.'), recordingLimitMs);
+      let hasTranscript = false;
+      const onSilence = () => {
+        if (!valid()) return;
+        if (!inline || !current.current.preferences.wakePhrase) {
+          fail('Listening stopped. Review the text or try again.');
+          return;
+        }
+        interrupt();
+        setCaptureQuiet(true);
+        if (hasTranscript) setNotice('Tap the keyboard to edit what I heard.');
+      };
+      captureTimer.current = setTimeout(onSilence, timeout);
+      const markListening = () => {
+        if (!valid() || busy.current !== 'starting') return;
+        transition('listening');
+        if (current.current.preferences.haptics) haptics.light();
+      };
       await listen({
+        onStart: markListening,
         onLevel: (value) => {
           if (valid()) level.set(Math.min(1, Math.max(0, value)));
         },
         onText: (text, final) => {
           if (!valid()) return;
+          markListening();
+          hasTranscript = Boolean(text.trim());
           setInput(text);
           // Only an explicit final result can trigger a submission. Partial speech stays editable.
-          if (final && text.trim()) void run('submit', text);
+          if (final && text.trim()) {
+            const wake = current.current.preferences.wakePhrase ? wakeRequest(text) : undefined;
+            const reviewingExpense = review?.spokenConfirmation === 'expense' && review === currentReply.current;
+            if (onRepeatWake && wake !== undefined && (!reviewingExpense || !wake)) {
+              interrupt();
+              setInput('');
+              onRepeatWake(wake);
+            } else {
+              void run('submit', reviewingExpense && wake ? wake : text, reviewingExpense);
+            }
+          }
         },
+        onSilence,
         onEnd: () => fail('Listening stopped. Review the text or try again.'),
         onError: fail,
       });
     } catch (error) {
       fail(error instanceof Error ? error.message : 'Couldn’t start the microphone. You can still type.');
     }
-  }, [authorized, interrupt, level, run, transition]);
+  }, [authorized, inline, interrupt, level, onRepeatWake, run, transition]);
 
   const micPress = () => {
     if (busy.current === 'listening') {
@@ -212,10 +287,10 @@ export function useQuickVoice(voice: ReturnType<typeof useVoicePreferences>, lis
     hasDraft.current = !!input.trim() || reply?.kind === 'confirm';
   }, [input, reply]);
 
-  useFocusEffect(useCallback(() => {
-    if (!ready || (!preferences.enabled && !lesson)) return;
+  useLayoutEffect(() => {
+    if (!active || !ready || (!preferences.enabled && !lesson)) return;
     focused.current = true;
-    let active = true;
+    let mounted = true;
     const open = (repeated = false) => {
       if (repeated) widgetPending.current = true;
       if (!authorized()) return;
@@ -227,9 +302,9 @@ export function useQuickVoice(voice: ReturnType<typeof useVoicePreferences>, lis
         void start();
       } else if (current.current.preferences.enabled) {
         void getCapabilities(false).then((result) => {
-          if (active) setUnavailable(result.available ? '' : result.reason || 'Offline speech is unavailable. Type below.');
+          if (mounted) setUnavailable(result.available ? '' : result.reason || 'Offline speech is unavailable. Type below.');
         }).catch(() => {
-          if (active) setUnavailable('Offline speech is unavailable. Type below.');
+          if (mounted) setUnavailable('Offline speech is unavailable. Type below.');
         });
       }
     };
@@ -237,19 +312,21 @@ export function useQuickVoice(voice: ReturnType<typeof useVoicePreferences>, lis
       if (state === 'active') open();
       else if (state === 'background' || !permissionDialog.current) reset();
     });
-    const unsubscribeFromWidget = lesson ? undefined : onQuickVoice(() => open(true));
+    const blur = AppState.addEventListener('blur', () => { if (!permissionDialog.current) reset(); });
+    const unsubscribeFromWidget = lesson || inline ? undefined : onQuickVoice(() => open(true));
     // Wait until the focused route commits before entering a native permission prompt.
     const frame = requestAnimationFrame(() => open());
     return () => {
       cancelAnimationFrame(frame);
-      active = false;
+      mounted = false;
       focused.current = false;
       app.remove();
+      blur.remove();
       unsubscribeFromWidget?.();
       widgetPending.current = false;
       if (started.current || busy.current !== 'idle') reset();
     };
-  }, [authorized, example, lesson, listenOnOpen, preferences.enabled, ready, reset, start]));
+  }, [active, authorized, example, inline, lesson, listenOnOpen, preferences.enabled, ready, reset, start]);
 
   useEffect(() => {
     const changed = previousHidden.current !== hidden;
@@ -264,11 +341,12 @@ export function useQuickVoice(voice: ReturnType<typeof useVoicePreferences>, lis
     if (busy.current !== 'idle') interrupt();
     setInput(value);
     setNotice('');
+    setCaptureQuiet(false);
   };
 
   return {
-    ready, enabled: preferences.enabled, phase, level, reply, notice, unavailable, input, lastCommand,
-    edit, reset, micPress, interrupt,
+    ready, enabled: preferences.enabled, phase, level, reply, notice, unavailable, input, lastCommand, captureQuiet,
+    edit, reset, micPress, interrupt, start, run,
     submit: (text: string) => void run('submit', text),
     confirm: () => void run('confirm'),
     undo: () => void run('undo'),

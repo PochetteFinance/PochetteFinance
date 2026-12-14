@@ -6,13 +6,18 @@ export type Reply = {
   title?: string;
   details?: string[];
   canUndo?: boolean;
+  spokenConfirmation?: 'expense';
+  retryNotice?: string;
 };
 
 export interface SessionOptions {
   getState: () => FinanceStoreState;
   authorized: () => boolean;
   navigate: (path: string) => void;
+  goBack?: () => boolean;
   allowedIntents?: ReadonlySet<string>;
+  requireTapToConfirm?: boolean;
+  allowSpokenExpenseConfirmation?: boolean;
   preferences: () => {
     expenseAccount?: string;
     incomeAccount?: string;
@@ -30,6 +35,7 @@ export type Context = {
   fields: Partial<Record<Field, string>>;
   prefs: ReturnType<SessionOptions['preferences']>;
   navigate: SessionOptions['navigate'];
+  goBack?: SessionOptions['goBack'];
 };
 
 export class VoiceError extends Error {}

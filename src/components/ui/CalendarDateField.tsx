@@ -1,6 +1,6 @@
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -148,6 +148,10 @@ export function CalendarDateField({
   const [viewMonth, setViewMonth] = useState(selectedDate.getMonth());
 
   const todayKey = toDateKey(new Date());
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayKey = toDateKey(yesterday);
+  const isAllowed = (key: string) => (!maxToday || key <= todayKey) && (!minDate || key >= minDate);
 
   const daysGrid = useMemo(() => {
     const firstOfMonth = new Date(viewYear, viewMonth, 1);
@@ -176,6 +180,7 @@ export function CalendarDateField({
   const handleToggle = () => {
     haptics.selection();
     if (!open) {
+      Keyboard.dismiss();
       const baseKey = hasValue
         ? value
         : minDate && /^\d{4}-\d{2}-\d{2}$/.test(minDate)
@@ -189,20 +194,20 @@ export function CalendarDateField({
   };
 
   const handleSelectDay = (key: string) => {
+    if (!isAllowed(key)) return;
     haptics.selection();
     onChange(key);
     setOpen(false);
   };
 
   const jumpQuick = (daysAgo: number) => {
-    haptics.selection();
     const d = new Date();
     d.setDate(d.getDate() - daysAgo);
     const key = toDateKey(d);
-    onChange(key);
+    if (!isAllowed(key)) return;
     setViewYear(d.getFullYear());
     setViewMonth(d.getMonth());
-    setOpen(false);
+    handleSelectDay(key);
   };
 
   return (
@@ -216,7 +221,7 @@ export function CalendarDateField({
       <Pressable
         onPress={handleToggle}
         accessibilityRole="button"
-        accessibilityLabel={`Select date, currently ${hasValue ? formatFriendlyDate(value) : placeholder}`}
+        accessibilityLabel={`${label || 'Date'}, ${hasValue ? formatFriendlyDate(value) : placeholder}`}
         style={[
           styles.trigger,
           {
@@ -320,9 +325,7 @@ export function CalendarDateField({
               const dayNum = Number(cellKey.slice(8, 10));
               const isSelected = hasValue && cellKey === value;
               const isToday = cellKey === todayKey;
-              const isDisabled =
-                (maxToday && cellKey > todayKey) ||
-                Boolean(minDate && cellKey < minDate);
+              const isDisabled = !isAllowed(cellKey);
 
               return (
                 <View key={cellKey} style={styles.dayCell}>
@@ -356,23 +359,25 @@ export function CalendarDateField({
           </View>
 
           {/* Quick Footer Shortcuts */}
-          {showShortcuts ? <View style={[styles.calFooter, { borderTopColor: colors.hairline }]}>
-            <Pressable
+          {showShortcuts && (isAllowed(yesterdayKey) || isAllowed(todayKey)) ? <View style={[styles.calFooter, { borderTopColor: colors.hairline }]}>
+            {isAllowed(yesterdayKey) && <Pressable
               onPress={() => jumpQuick(1)}
+              accessibilityRole="button"
               style={[styles.quickShortcut, { backgroundColor: colors.surface, borderColor: colors.border }]}
             >
               <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
                 Yesterday
               </Text>
-            </Pressable>
-            <Pressable
+            </Pressable>}
+            {isAllowed(todayKey) && <Pressable
               onPress={() => jumpQuick(0)}
+              accessibilityRole="button"
               style={[styles.quickShortcut, { backgroundColor: colors.accentSoft, borderColor: colors.accent }]}
             >
               <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
                 Today
               </Text>
-            </Pressable>
+            </Pressable>}
           </View> : null}
           </View>
         </Animated.View>

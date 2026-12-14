@@ -419,7 +419,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   keyButtonCompact: {
-    height: 42,
+    height: 44,
   },
   keyButtonSpacious: {
     height: 56,

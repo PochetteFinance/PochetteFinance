@@ -216,14 +216,12 @@ export function CategoryPicker({
                       TYPOGRAPHY.callout,
                       { color: colors.textPrimary, fontWeight: selected ? '600' : '500' },
                     ]}
-                    numberOfLines={1}
                   >
                     {category.name}
                   </Text>
                   {parentName ? (
                     <Text
                       style={[TYPOGRAPHY.caption, { color: colors.textTertiary, fontSize: 11 }]}
-                      numberOfLines={1}
                     >
                       {parentName}
                     </Text>
@@ -266,11 +264,11 @@ export function CategoryPicker({
             backgroundColor={`${category.color}1A`}
           />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]} numberOfLines={1}>
+            <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
               {category.name}
             </Text>
             {parentName ? (
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]} numberOfLines={1}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
                 {parentName}
               </Text>
             ) : null}
@@ -624,7 +622,7 @@ export function CategorySelectField({
             <Layers size={16} color={colors.textSecondary} strokeWidth={1.8} />
           </View>
         )}
-        <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flex: 1 }]} numberOfLines={1}>
+        <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flex: 1, minWidth: 0 }]}>
           {selected
             ? selectedParentName
               ? `${selectedParentName} · ${selected.name}`
@@ -775,6 +773,7 @@ const styles = StyleSheet.create({
   row: {
     minHeight: 52,
     paddingHorizontal: 8,
+    paddingVertical: 8,
     alignItems: 'center',
     flexDirection: 'row',
     gap: 14,

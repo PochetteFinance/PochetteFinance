@@ -9,9 +9,11 @@ type NativeVoice = {
   stop(): void | Promise<void>;
 };
 type Callbacks = {
-  onText(text: string, final: boolean): void;
+  onStart?(): void;
+  onText(text: string, final: boolean, alternatives?: readonly string[]): void;
+  onSilence?(): void;
   onLevel(level: number): void;
-  onError(message: string): void;
+  onError(message: string, retry?: 'silence' | 'interrupted'): void;
   onEnd(): void;
 };
 
@@ -99,6 +101,7 @@ function failure(code: string) {
   switch (code) {
     case 'not-allowed': return denied;
     case 'no-speech':
+    case 'no-match':
     case 'speech-timeout': return noSpeech;
     case 'audio-capture':
     case 'interrupted':
@@ -107,7 +110,7 @@ function failure(code: string) {
   }
 }
 
-export async function listen(callbacks: Callbacks) {
+export async function listen(callbacks: Callbacks, wakePhrase = false) {
   cancelListening();
   stopSpeaking();
   const id = generation;
@@ -123,7 +126,7 @@ export async function listen(callbacks: Callbacks) {
   let finished = false;
   let final = false;
   const subscriptions: { remove(): void }[] = [];
-  const finish = (cancel: boolean, notify: boolean, message?: string) => {
+  const finish = (cancel: boolean, notify: boolean, message?: string, interrupted = false) => {
     if (finished) return;
     finished = true;
     session = undefined;
@@ -134,7 +137,14 @@ export async function listen(callbacks: Callbacks) {
       try { speech.setAudioSessionActiveIOS(false); } catch { /* Already interrupted. */ }
     }
     if (notify) {
-      if (message && !final) callbacks.onError(message);
+      if (message === noSpeech && !final && callbacks.onSilence) {
+        callbacks.onSilence();
+        return;
+      }
+      if (message && !final) {
+        if (wakePhrase) callbacks.onError(message, message === noSpeech ? 'silence' : interrupted ? 'interrupted' : undefined);
+        else callbacks.onError(message);
+      }
       callbacks.onEnd();
     }
   };
@@ -147,33 +157,45 @@ export async function listen(callbacks: Callbacks) {
   };
   session = { stop, cancel: () => finish(true, false) };
   try {
+    if (callbacks.onStart) subscriptions.push(speech.addListener('start', callbacks.onStart));
     subscriptions.push(speech.addListener('result', event => {
-      const text = event.results[0]?.transcript.trim();
-      if (!text || final || finished || AppState.currentState !== 'active') return;
-      final = event.isFinal;
-      callbacks.onText(text, final);
+      if (final || finished || AppState.currentState !== 'active') return;
+      const text = event.results[0]?.transcript.trim() ?? '';
+      const alternatives = wakePhrase ? event.results.slice(1).map(result => result.transcript.trim()).filter(Boolean) : [];
+      if (!text && !alternatives.length) return;
+      final = !wakePhrase && event.isFinal;
+      // Wake mode can receive several final segments before the session ends.
+      if (alternatives.length) {
+        callbacks.onText(text, event.isFinal, alternatives);
+      } else {
+        callbacks.onText(text, event.isFinal);
+      }
     }));
     subscriptions.push(speech.addListener('volumechange', event => {
       if (!finished) callbacks.onLevel(Math.max(0, Math.min(1, event.value / 10)));
     }));
     subscriptions.push(speech.addListener('error', event => {
       probe = undefined;
-      finish(false, true, failure(event.error));
+      const interrupted = ['audio-capture', 'busy', 'interrupted'].includes(event.error);
+      finish(false, true, failure(event.error), interrupted);
     }));
     subscriptions.push(speech.addListener('end', () => finish(false, true, noSpeech)));
     subscriptions.push(AppState.addEventListener('change', state => {
       if (state !== 'active') finish(true, true, 'Listening paused. Tap the microphone to try again.');
     }));
-    timer = setTimeout(stop, 30000);
+    timer = wakePhrase
+      ? setTimeout(() => finish(true, true), 45_000)
+      : setTimeout(stop, 30_000);
     speech.start({
       lang: language === 'unknown' ? 'en-US' : language,
       requiresOnDeviceRecognition: true,
       interimResults: true,
-      continuous: false,
-      maxAlternatives: 1,
-      androidAudioFocus: true,
+      continuous: wakePhrase,
+      maxAlternatives: wakePhrase ? 3 : 1,
+      contextualStrings: wakePhrase ? ['Hey Pochette'] : undefined,
+      androidAudioFocus: !wakePhrase,
       recordingOptions: { persist: false },
-      volumeChangeEventOptions: { enabled: true, intervalMillis: 85 },
+      volumeChangeEventOptions: { enabled: !wakePhrase, intervalMillis: 85 },
     });
   } catch {
     finish(true, false);

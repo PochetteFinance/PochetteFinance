@@ -77,13 +77,29 @@ function hexToRgba(hex: string, alpha: number): string {
  * Dynamic Island and Android status bar) so there is never a hard cut-off seam.
  * Mount once inside `<SafeAreaProvider>` in `src/app/_layout.tsx`.
  */
-export function CloudPullGlowOverlay() {
+export function CloudPullGlowOverlay({ voiceStrength = 0 }: { voiceStrength?: number }) {
   const { colors, isDark, reducedMotion } = useTheme();
   const insets = useSafeAreaInsets();
 
   const pullGlow = useSharedValue(0);
   const activeGlow = useSharedValue(0);
   const pulseGlow = useSharedValue(1);
+  const voiceGlow = useSharedValue(0);
+  const voicePulse = useSharedValue(1);
+
+  useEffect(() => {
+    voiceGlow.set(reducedMotion ? voiceStrength : withTiming(voiceStrength, { duration: 240 }));
+    if (!reducedMotion && voiceStrength >= 1) {
+      voicePulse.set(withRepeat(withSequence(
+        withTiming(0.67, { duration: 700, easing: Easing.inOut(Easing.sin) }),
+        withTiming(1, { duration: 700, easing: Easing.inOut(Easing.sin) }),
+      ), -1));
+    }
+    return () => {
+      cancelAnimation(voicePulse);
+      voicePulse.set(1);
+    };
+  }, [reducedMotion, voiceGlow, voicePulse, voiceStrength]);
 
   useEffect(() => {
     const listener: GlowListener = {
@@ -162,9 +178,8 @@ export function CloudPullGlowOverlay() {
   }, [colors.accent, isDark]);
 
   const glowAnimatedStyle = useAnimatedStyle(() => {
-    const strength = Math.max(pullGlow.value, activeGlow.value);
     return {
-      opacity: strength * pulseGlow.value,
+      opacity: Math.max(voiceGlow.value * voicePulse.value, Math.max(pullGlow.value, activeGlow.value) * pulseGlow.value),
     };
   });
 

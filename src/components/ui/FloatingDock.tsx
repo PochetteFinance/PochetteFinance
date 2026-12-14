@@ -1,3 +1,4 @@
+import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/Typography';
@@ -209,7 +210,7 @@ export function FloatingDock({ state, navigateToTab, emitter, navigation, blurTa
   const select = useCallback((slot: number, fromDrag = false) => {
     if (slot === 2) {
       haptics.medium();
-      router.push('/transaction/new');
+      openTransactionEditor('/transaction/new');
       return;
     }
     const route = state.routes.find(r => r.name === dockSlots[slot]);

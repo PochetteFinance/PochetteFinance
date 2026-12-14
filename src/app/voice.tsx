@@ -1,16 +1,18 @@
-import React, { useRef } from 'react';
+import React, { useCallback, useRef } from 'react';
 import {
-  KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View,
+  Platform, Pressable, ScrollView, StyleSheet, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
-import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import {
   ArrowUp, BookOpen, Check, ChevronRight, CircleAlert, Pencil, Settings2, X,
 } from 'lucide-react-native';
 import { Text, TextInput } from '@/components/Typography';
+import { KeyboardClearanceView } from '@/components/KeyboardClearanceView';
 import { Card } from '@/components/ui';
 import { VoiceOrb } from '@/components/voice/VoiceOrb';
+import { useOpenVoice } from '@/components/voice/VoiceDock';
 import { VoiceAccessNotice } from '@/components/voice/VoiceAccessNotice';
 import { useQuickVoice } from '@/components/voice/useQuickVoice';
 import { safeGoBack } from '@/hooks/useResponsive';
@@ -45,6 +47,17 @@ function Action({ label, onPress, secondary = false }: {
 export default function QuickVoiceScreen() {
   const profile = useVoicePreferences();
   const { mode } = useLocalSearchParams<{ mode?: string }>();
+  const openVoice = useOpenVoice();
+  const useDock = Platform.OS !== 'web' && mode === undefined && profile.ready && profile.preferences.enabled;
+  useFocusEffect(useCallback(() => {
+    if (!useDock) return;
+    const frame = requestAnimationFrame(() => {
+      openVoice({ listen: profile.preferences.autoListen });
+      safeGoBack();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [openVoice, profile.preferences.autoListen, useDock]));
+  if (useDock) return null;
   return <Assistant key={profile.scope} profile={profile} listenOnOpen={mode !== 'manual'} />;
 }
 
@@ -110,7 +123,7 @@ function Assistant({ profile, listenOnOpen }: {
             </View>
           </View>
         ) : (
-          <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'web' ? undefined : 'padding'}>
+          <KeyboardClearanceView style={styles.screen}>
             <ScrollView
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
@@ -225,7 +238,7 @@ function Assistant({ profile, listenOnOpen }: {
             </ScrollView>
             <View style={styles.footer}>
               <View style={[styles.composer, getElevation(1, isDark), {
-                backgroundColor: colors.surfaceElevated, borderColor: listening ? colors.accent : colors.border,
+                backgroundColor: colors.surfaceElevated, borderColor: colors.border,
               }]}>
                 <TextInput
                   ref={input}
@@ -265,7 +278,7 @@ function Assistant({ profile, listenOnOpen }: {
                 </Pressable>
               </View>
             </View>
-          </KeyboardAvoidingView>
+          </KeyboardClearanceView>
         )}
       </View>
     </SafeAreaView>

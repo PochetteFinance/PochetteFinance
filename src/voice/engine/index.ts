@@ -1,6 +1,7 @@
 import { datePattern, normalize, periodPattern } from './language';
 import { interpretPhrasing, uncertainWrite } from './intent';
 import { destinations, operations } from './operations';
+import { scoreCommand } from './scoring';
 import { queries } from './queries';
 import { history, transactions } from './transactions';
 import { type Context, type Definition, type Field, Missing, type Plan, type Reply, type SessionOptions, type Undo, VoiceError } from './types';
@@ -24,9 +25,25 @@ function duplicateKey(values: unknown[]) {
   return hash;
 }
 
+function cleanCommand(text: string) {
+  return text.replace(/^(?:(?:hey )?pochette |please |(?:can|could|would) you |just |um |uh )+/, '').replace(/ please$/, '');
+}
+
+function matches(entry: Definition, command: string) {
+  return entry.patterns.some(pattern => pattern.test(command));
+}
+
+function scored(command: string) {
+  return scoreCommand(command, canonical => destinations.some(entry => entry.id !== 'guide' && matches(entry, canonical)));
+}
+
+class CommandChoice extends VoiceError {
+  constructor(readonly choices: string[]) { super('Which appearance would you like?'); }
+}
+
 function classify(text: string): Draft {
-  const command = text.replace(/^(?:(?:hey )?pochette |please |(?:can|could|would) you |just |um |uh )+/, '').replace(/ please$/, '');
-  const entry = registry.find(item => item.patterns.some(pattern => pattern.test(command)));
+  const command = cleanCommand(text);
+  const entry = registry.find(item => matches(item, command));
   if (!entry || entry.id === 'guide') {
     const variant = interpretPhrasing(command);
     if (variant) {
@@ -40,6 +57,12 @@ function classify(text: string): Draft {
         inferred: true, manual: true,
       };
     }
+    const fallback = scored(command);
+    if (fallback?.kind === 'question') throw new CommandChoice(fallback.choices);
+    if (fallback?.kind === 'match') {
+      const matched = registry.find(item => (item.id === 'theme' || item.risk === 'navigation') && matches(item, fallback.text));
+      if (matched) return { entry: matched, text: fallback.text, fields: {}, inferred: true, manual: true };
+    }
   }
   if (!entry) throw new VoiceError('Try a different command or ask “What can you do?”');
   if (entry.confirmation !== 'never' && uncertainWrite.test(command)) {
@@ -49,6 +72,12 @@ function classify(text: string): Draft {
 }
 
 function correct(text: string, draft: Draft): Draft | undefined {
+  const requestedEdit = text.match(/^(?:actually )?(?:change|switch|set) (?:the |my )?(wallet|account|amount|category) to (.+?)(?: instead)?$/);
+  if (requestedEdit) {
+    const field = (requestedEdit[1] === 'wallet' ? 'account' : requestedEdit[1]) as Field;
+    if (![...draft.entry.optional ?? [], ...draft.entry.required].includes(field)) return;
+    return { ...draft, fields: { ...draft.fields, [field]: requestedEdit[2] }, manual: true, preview: undefined };
+  }
   if (!/^(?:actually|no |use |make (?:it|that)|change (?:it|that)|instead )/.test(text)) return;
   const value = text.replace(/^(?:actually |no |use |make (?:it|that) |change (?:it|that) (?:to )?|instead )+/, '').replace(/ instead$/, '');
   const qualified = value.match(/^(?:from |account |category |under |to |into |note |vehicle |date |amount )/);
@@ -74,6 +103,7 @@ export function createSession(options: SessionOptions) {
   let touched = 0;
   let pending: Draft | undefined;
   let previous: Draft | undefined;
+  let appearanceChoices: string[] = [];
   let remaining: Draft[] = [];
   let undo: Undo | undefined;
   let generation = 0;
@@ -82,6 +112,7 @@ export function createSession(options: SessionOptions) {
   function cancel() {
     generation++;
     pending = previous = undo = undefined;
+    appearanceChoices = [];
     owner = undefined;
     remaining = [];
   }
@@ -130,14 +161,16 @@ export function createSession(options: SessionOptions) {
     }
   }
 
-  async function resolve(draft: Draft, confirming = false): Promise<Reply> {
+  async function resolve(draft: Draft, confirming = false, review?: 'retry' | 'correction'): Promise<Reply> {
     const state = guard(draft.entry);
     pending = undefined;
     let response: Reply | Plan;
     try {
-      response = draft.entry.validate({ ...draft, state, prefs: options.preferences(), now: now(), navigate: options.navigate });
+      response = draft.entry.validate({
+        ...draft, state, prefs: options.preferences(), now: now(), navigate: options.navigate, goBack: options.goBack,
+      });
     } catch (error) {
-      if (!(error instanceof Missing) || confirming) throw error;
+      if (!(error instanceof Missing) || confirming || review) throw error;
       pending = { ...draft, question: error.field, preview: undefined, manual: true };
       return { kind: 'question', message: error.message, details: error.choices };
     }
@@ -145,14 +178,17 @@ export function createSession(options: SessionOptions) {
       if (draft.entry.risk === 'read') previous = draft;
       return response;
     }
-    if (confirming && response.fingerprint !== draft.preview) {
+    if ((confirming || review === 'retry') && response.fingerprint !== draft.preview) {
       throw new VoiceError('The details changed. Please review a new command.');
     }
     if (confirming || !draft.manual && draft.entry.confirmation === 'preference' && response.auto && options.preferences().autoSave) {
       return commit(draft, response);
     }
     pending = { ...draft, question: undefined, preview: response.fingerprint };
-    return { kind: 'confirm', title: response.title, message: response.message, details: response.details };
+    const spokenConfirmation = options.allowSpokenExpenseConfirmation &&
+      (draft.entry.id === 'expense' || draft.entry.id === 'vehicle.expense') ? 'expense' : undefined;
+    return { kind: 'confirm', title: response.title, message: response.message, details: response.details,
+      ...(spokenConfirmation ? { spokenConfirmation } : {}) };
   }
 
   async function runSequence(draft: Draft, confirming = false): Promise<Reply> {
@@ -179,18 +215,38 @@ export function createSession(options: SessionOptions) {
     return failure('No command to process.');
   }
 
-  async function dispatch(action: 'submit' | 'confirm' | 'undo', raw = ''): Promise<Reply> {
+  async function dispatch(action: 'submit' | 'confirm' | 'undo', raw = '', spokenExpenseReview = false): Promise<Reply> {
     if (running) return failure('Please wait for the current command.');
     running = true;
     try {
       const instant = now().getTime();
       if (instant - touched >= expiry || instant < touched) cancel();
       touched = instant;
-      if (raw.length > 500) throw new VoiceError('Try a shorter command.');
-      const text = normalize(raw);
-      if (action === 'submit' && /^(?:cancel|stop|never ?mind|no|forget it)$/.test(text)) {
+      const reviewingExpense = spokenExpenseReview && options.allowSpokenExpenseConfirmation && pending?.preview &&
+        (pending.entry.id === 'expense' || pending.entry.id === 'vehicle.expense') ? pending : undefined;
+      if (raw.length > 500 && !reviewingExpense) throw new VoiceError('Try a shorter command.');
+      const text = raw.length > 500 ? '' : normalize(raw);
+      if (action === 'submit' && (/^(?:cancel|stop|never ?mind|forget it)$/.test(text) || text === 'no' && !reviewingExpense)) {
         cancel();
         return { kind: 'answer', message: 'Canceled.' };
+      }
+      const explicitExpenseConfirmation = /^(?:please )?confirm(?: (?:the |this )?expense)?(?: please)?$/.test(text);
+      if (reviewingExpense) {
+        if (explicitExpenseConfirmation) return await runSequence(reviewingExpense, true);
+        const command = cleanCommand(text);
+        const correction = !scored(command) && !destinations.some(entry => matches(entry, command)) &&
+          !uncertainWrite.test(command) && correct(text, reviewingExpense);
+        let retryNotice = 'Say “Confirm expense” again, tap Confirm, or close Voice.';
+        if (correction) {
+          try {
+            return await resolve(correction, false, 'correction');
+          } catch (error) {
+            if (!(error instanceof VoiceError)) throw error;
+            retryNotice = 'That detail wasn’t changed. You can try the correction again or close Voice.';
+          }
+        }
+        const reply = await resolve({ ...reviewingExpense, manual: true }, false, 'retry');
+        return { ...reply, retryNotice };
       }
       if (action === 'undo' || text === 'undo') {
         const state = guard();
@@ -206,21 +262,33 @@ export function createSession(options: SessionOptions) {
         cancel();
         return { kind: 'success', message: 'Undone.' };
       }
-      if (action === 'confirm' || /^(?:confirm|yes|save it)$/.test(text)) {
+      if (action === 'confirm' || explicitExpenseConfirmation || /^(?:yes|save it)$/.test(text)) {
         if (!pending?.preview) return failure('No pending change. Say the command again.');
-        if (action !== 'confirm' && (pending.entry.risk !== 'low' || pending.inferred)) return await runSequence(pending);
+        if (action !== 'confirm' && (options.requireTapToConfirm || pending.entry.risk !== 'low' || pending.inferred)) {
+          return await runSequence(pending);
+        }
         return await runSequence(pending, true);
+      }
+      if (appearanceChoices.length) {
+        const choice = cleanCommand(text).match(/^(?:the )?(dark|light|system)(?: (?:one|mode|theme))?$/)?.[1];
+        const selected = choice && appearanceChoices.some(label => label === 'Use ' + choice + ' mode');
+        appearanceChoices = [];
+        if (selected) {
+          return await runSequence({ ...classify('use ' + choice + ' mode'), inferred: true, manual: true });
+        }
       }
       const prior = pending;
       pending = undefined;
-      const correction = prior && correct(text, prior);
+      const command = cleanCommand(text);
+      const newControl = prior && (scored(command) || destinations.some(entry => matches(entry, command)));
+      const correction = prior && !newControl && correct(text, prior);
       if (correction) return await runSequence(correction);
       const followUp = text.replace(/^(?:and |what about |how about |for )+/, '').replace(/ (?:then|instead)$/, '');
       if (previous && !prior && (followUp.match(periodPattern)?.[0] === followUp || followUp.match(datePattern)?.[0] === followUp)) {
         const next = previous.text.replace(periodPattern, '').replace(datePattern, '').trim() + ' ' + followUp;
         return await runSequence({ ...previous, text: next });
       }
-      if (prior?.question && text && !registry.some(entry => entry.patterns.some(pattern => pattern.test(text)))) {
+      if (prior?.question && text && !newControl && !registry.some(entry => matches(entry, command))) {
         if (uncertainWrite.test(text) && prior.entry.confirmation !== 'never') {
           throw new VoiceError('Give one clear detail or start a new command.');
         }
@@ -240,6 +308,12 @@ export function createSession(options: SessionOptions) {
       return await runSequence(drafts[0]);
     } catch (error) {
       cancel();
+      if (error instanceof CommandChoice) {
+        if (!options.authorized()) return failure('Unlock Pochette to continue.');
+        if (options.allowedIntents && !options.allowedIntents.has('theme')) return failure('Try the example for this lesson.');
+        appearanceChoices = error.choices;
+        return { kind: 'question', message: error.message, details: error.choices };
+      }
       return failure(error instanceof VoiceError ? error.message : 'I couldn’t complete that. Check your ledger before trying again.');
     } finally {
       running = false;
@@ -248,6 +322,7 @@ export function createSession(options: SessionOptions) {
 
   return {
     submit: (text: string) => dispatch('submit', text),
+    submitExpenseReview: (text: string) => dispatch('submit', text, true),
     confirm: () => dispatch('confirm'),
     undo: () => dispatch('undo'),
     cancel,

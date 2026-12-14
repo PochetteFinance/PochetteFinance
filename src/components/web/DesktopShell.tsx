@@ -1,3 +1,4 @@
+import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import React, { useEffect } from 'react';
 import {
   Platform,
@@ -91,7 +92,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
       if (event.key === 'n' || event.key === 'N') {
         if (pathname !== '/transaction/new') {
           event.preventDefault();
-          router.push('/transaction/new');
+          openTransactionEditor('/transaction/new');
         }
       } else if (event.key === '/') {
         if (pathname !== '/activity') {
@@ -378,7 +379,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
         {/* Primary New Transaction CTA */}
         <View style={styles.ctaWrap}>
           <Pressable
-            onPress={() => router.push('/transaction/new')}
+            onPress={() => openTransactionEditor('/transaction/new')}
             accessibilityRole="button"
             accessibilityLabel="Record new transaction"
             style={({ pressed, hovered }) => [

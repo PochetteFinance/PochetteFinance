@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
 import {
   ActivityIndicator,
   Pressable,
@@ -192,6 +193,7 @@ function ConfirmRuleButton({
 }
 
 export default function RecurringScreen() {
+  const { widgetAction } = useLocalSearchParams<{ widgetAction?: string }>();
   const { colors } = useTheme();
   const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle();
@@ -287,7 +289,7 @@ export default function RecurringScreen() {
     };
   }, [exchangeRates, recurringRules, settings.baseCurrency]);
 
-  const openCreate = () => {
+  const openCreate = useCallback(() => {
     setEditing(null);
     setTitle('');
     setType('expense');
@@ -304,7 +306,16 @@ export default function RecurringScreen() {
     setNotes('');
     setFormError(null);
     setSheetOpen(true);
-  };
+  }, [activeAccounts, categories, settings.lastUsedAccountId]);
+
+  useEffect(() => {
+    if (widgetAction !== 'new') return;
+    const frame = requestAnimationFrame(() => {
+      openCreate();
+      router.setParams({ widgetAction: undefined });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [widgetAction, openCreate]);
 
   const openEdit = (rule: RecurringRule) => {
     setEditing(rule);

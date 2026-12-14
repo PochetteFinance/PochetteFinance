@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { NATIVE_SIGNUP_CONFIRMATION_URL, isSignupConfirmationUrl, parseSignupConfirmation, SIGNUP_CONFIRMATION_PATH } from './authLinks';
 
 declare const require: ((id: string) => unknown) | undefined;
 
@@ -122,7 +123,11 @@ export async function signInWithSupabase(
       password,
     });
     if (error) {
-      return { ok: false, error: error.message };
+      return {
+        ok: false,
+        error: error.message,
+        needsEmailConfirmation: error.code === 'email_not_confirmed',
+      };
     }
     return {
       ok: true,
@@ -134,6 +139,13 @@ export async function signInWithSupabase(
       error: err instanceof Error ? err.message : 'Unable to sign in.',
     };
   }
+}
+
+async function signupConfirmationRedirect() {
+  const { Platform } = await import('react-native');
+  if (Platform.OS !== 'web') return NATIVE_SIGNUP_CONFIRMATION_URL;
+  const { createURL } = await import('expo-linking');
+  return createURL('/' + SIGNUP_CONFIRMATION_PATH);
 }
 
 export async function signUpWithSupabase(
@@ -149,8 +161,7 @@ export async function signUpWithSupabase(
   }
 
   try {
-    const Linking = await import('expo-linking');
-    const emailRedirectTo = Linking.createURL('/');
+    const emailRedirectTo = await signupConfirmationRedirect();
     const { data, error } = await client.auth.signUp({
       email: email.trim(),
       password,
@@ -173,6 +184,37 @@ export async function signUpWithSupabase(
 }
 
 export const PASSWORD_RESET_PATH = 'reset-password';
+
+export async function resendSignupConfirmation(email: string): Promise<SupabaseAuthResult> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: 'Email confirmation is unavailable on this build.' };
+
+  try {
+    const { error } = await client.auth.resend({
+      type: 'signup',
+      email: email.trim(),
+      options: { emailRedirectTo: await signupConfirmationRedirect() },
+    });
+    return error ? { ok: false, error: error.message } : { ok: true };
+  } catch {
+    return { ok: false, error: 'Could not request another confirmation email. Try again.' };
+  }
+}
+
+export async function completeSignupConfirmation(url: string): Promise<boolean> {
+  const confirmation = parseSignupConfirmation(url);
+  const client = getSupabaseClient();
+  if (!confirmation || !client) return false;
+  try {
+    const { data, error } = confirmation.kind === 'otp'
+      ? await client.auth.verifyOtp({ type: confirmation.type, token_hash: confirmation.tokenHash })
+      : confirmation.kind === 'code' ? await client.auth.exchangeCodeForSession(confirmation.code)
+        : await client.auth.setSession({ access_token: confirmation.accessToken, refresh_token: confirmation.refreshToken });
+    return !error && Boolean(data.session);
+  } catch {
+    return false;
+  }
+}
 
 function authLinkParams(url: string): URLSearchParams {
   const parsed = new URL(url);
@@ -246,7 +288,8 @@ export async function updateRecoveredPassword(password: string): Promise<Supabas
 
 export async function handleSupabaseAuthUrl(url: string): Promise<boolean> {
   const client = getSupabaseClient();
-  if (!client || !url || isPasswordRecoveryUrl(url)) return false;
+  // The confirmation and recovery screens own their respective auth requests.
+  if (!client || !url || isSignupConfirmationUrl(url) || isPasswordRecoveryUrl(url)) return false;
 
   try {
     const hashIndex = url.indexOf('#');

@@ -14,6 +14,13 @@ import { RADII, TYPOGRAPHY, useTheme } from '@/theme';
 import { registry } from '@/voice/engine';
 import { setVoiceExample, useVoicePreferences } from '@/voice/preferences';
 
+const everydayExamples = [
+  ['Log an expense', 'Lunch was fifteen from Cash'],
+  ['Check a balance', 'How much money is in Cash?'],
+  ['See upcoming bills', 'Any subscriptions renewing soon?'],
+  ['Open a page', 'Pull up my budgets'],
+] as const;
+
 const troubleshooting = [
   ['Why does Voice need the microphone?', 'The microphone lets this device transcribe your speech while Voice is open. Allow it in Voice settings, or type commands without granting access. Pochette doesn’t save the audio.'],
   ['How do I use Voice offline?', Platform.OS === 'android'
@@ -100,7 +107,7 @@ function Guide({ profile }: { profile: ReturnType<typeof useVoicePreferences> })
     Keyboard.dismiss();
     if (!enabled) return settings();
     setVoiceExample(example);
-    router.push('/voice' as Href);
+    router.push('/voice?mode=example' as Href);
   }
 
   return (
@@ -121,7 +128,7 @@ function Guide({ profile }: { profile: ReturnType<typeof useVoicePreferences> })
             Enable Pochette Voice in settings. Open Quick Voice and allow the microphone to speak in English, or type instead.
           </Text>
           <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>
-            Say “Add a fuel expense”. Reply with the amount, then choose an account if asked. Check the preview before confirming. Tap Undo if offered.
+            Start with any example below. If Voice asks for one detail, answer it directly. Check the preview before confirming a change.
           </Text>
           <Pressable accessibilityRole="button" onPress={() => router.push('/settings/voice-practice' as Href)}
             style={({ pressed }) => [styles.settings, pressed && styles.pressed]}>
@@ -133,6 +140,23 @@ function Guide({ profile }: { profile: ReturnType<typeof useVoicePreferences> })
             <Text style={[TYPOGRAPHY.headline, { color: colors.accent }]}>Voice settings</Text>
           </Pressable>
         </View>}
+        {!term && <Card style={styles.card}>
+          {everydayExamples.map(([label, example], index) => (
+            <React.Fragment key={label}>
+              {index > 0 && <Divider />}
+              <View style={styles.row}>
+                <View style={styles.flex}>
+                  <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{label}</Text>
+                  <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>{example}</Text>
+                </View>
+                <Pressable accessibilityRole="button" accessibilityLabel={enabled ? 'Try ' + example : 'Open Voice settings'}
+                  onPress={() => tryExample(example)} style={styles.try}>
+                  <Text style={[TYPOGRAPHY.headline, { color: colors.accent }]}>{enabled ? 'Try it' : 'Enable'}</Text>
+                </Pressable>
+              </View>
+            </React.Fragment>
+          ))}
+        </Card>}
         {!!categories.length && <View style={styles.intro}>
           <Text accessibilityRole="header" style={[TYPOGRAPHY.title2, { color: colors.textPrimary }]}>Commands</Text>
           <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>

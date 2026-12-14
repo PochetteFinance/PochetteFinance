@@ -1,3 +1,4 @@
+import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Pressable,
@@ -211,7 +212,7 @@ export default function AccountDetailScreen() {
         <Pressable
           onPress={() => {
             haptics.light();
-            router.push({
+            openTransactionEditor({
               pathname: '/transaction/new',
               params: { accountId: account.id },
             });
@@ -225,7 +226,7 @@ export default function AccountDetailScreen() {
         <Pressable
           onPress={() => {
             haptics.light();
-            router.push({
+            openTransactionEditor({
               pathname: '/transaction/new',
               params: { accountId: account.id, type: 'transfer' },
             });
@@ -310,7 +311,7 @@ export default function AccountDetailScreen() {
               description="Record an expense, income, or transfer on this account."
               actionLabel="Record Transaction"
               onAction={() =>
-                router.push({
+                openTransactionEditor({
                   pathname: '/transaction/new',
                   params: { accountId: account.id },
                 })

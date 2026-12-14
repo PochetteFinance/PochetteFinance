@@ -1,3 +1,4 @@
+import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import { NativeTabSwipeWrapper } from '@/components/ui/NativeTabSwipeWrapper';
 import { dockClearance } from '@/components/ui/dockGeometry';
@@ -811,7 +812,7 @@ export default function ActivityScreen() {
                 setSearch('');
                 clearAllFilters();
               } else {
-                router.push('/transaction/new');
+                openTransactionEditor('/transaction/new');
               }
             }}
           />

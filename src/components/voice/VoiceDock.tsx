@@ -1,0 +1,344 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { router, useSegments } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, { interpolate, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring } from 'react-native-reanimated';
+import { ArrowUp, AudioLines, Keyboard as KeyboardIcon, Mic, Square, X } from 'lucide-react-native';
+import { Text, TextInput } from '@/components/Typography';
+import { KeyboardClearanceView } from '@/components/KeyboardClearanceView';
+import { useKeyboardFrame } from '@/components/KeyboardAwareScrollView';
+import { CloudPullGlowOverlay } from '@/components/ui';
+import { dockClearance } from '@/components/ui/dockGeometry';
+import { getElevation, TYPOGRAPHY, useTheme } from '@/theme';
+import { canContinueVoice, FOLLOW_UP_LISTEN_MS, shouldWaitForWake } from '@/voice/conversation';
+import { useVoicePreferences } from '@/voice/preferences';
+import { reportWakePanelOpened } from '@/voice/wakeCheck';
+import { useVoiceSession } from './useQuickVoice';
+import { useWakePhrase } from './useWakePhrase';
+
+type VoiceRequest = { listen: boolean };
+const OpenVoice = createContext((_options?: VoiceRequest) => router.push('/voice'));
+export const useOpenVoice = () => useContext(OpenVoice);
+const mobile = Platform.OS === 'ios' || Platform.OS === 'android';
+const micSize = 48;
+
+export function VoiceDockProvider({ children }: { children: ReactNode }) {
+  const profile = useVoicePreferences();
+  const [segment, subpage] = useSegments();
+  const blocked = segment === 'voice' || segment === 'assistant' || segment === 'onboarding' ||
+    segment === 'reset-password' || segment === 'auth' || (segment === 'settings' && subpage === 'voice-practice') ||
+    (segment === 'transaction' && subpage === 'new');
+  const [request, setRequest] = useState<(VoiceRequest & { scope: string | null })>();
+  const show = mobile && profile.ready && profile.preferences.enabled;
+  const open = useCallback((options?: VoiceRequest) => {
+    if (show) setRequest({ listen: options?.listen ?? true, scope: profile.scope });
+    else router.push('/voice');
+  }, [profile.scope, show]);
+  const consume = useCallback(() => setRequest(undefined), []);
+  useEffect(() => {
+    if (show || !request) return;
+    const frame = requestAnimationFrame(consume);
+    return () => cancelAnimationFrame(frame);
+  }, [consume, request, show]);
+
+  return (
+    <OpenVoice.Provider value={open}>
+      {children}
+      {show ? <VoiceDock key={profile.scope} profile={profile} available={!blocked} tab={segment === '(tabs)'}
+        showLauncher={!(segment === 'settings' && subpage === 'voice')}
+        request={request?.scope === profile.scope ? request : undefined} consume={consume} />
+        : <CloudPullGlowOverlay />}
+    </OpenVoice.Provider>
+  );
+}
+
+function VoiceDock({ profile, available, tab, showLauncher, request, consume }: {
+  profile: ReturnType<typeof useVoicePreferences>;
+  available: boolean;
+  tab: boolean;
+  showLauncher: boolean;
+  request?: VoiceRequest;
+  consume: () => void;
+}) {
+  const { colors, isDark, reducedMotion } = useTheme();
+  const insets = useSafeAreaInsets();
+  const [open, setOpen] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [continuing, setContinuing] = useState(false);
+  const keyboard = Boolean(useKeyboardFrame());
+  const [reviewVoiceWrites, setReviewVoiceWrites] = useState(false);
+  const [activation, setActivation] = useState<{ command: string; prompt: boolean }>();
+  const active = available && open;
+  const morph = useSharedValue(0);
+  const panelWidth = useSharedValue(micSize);
+  const panelHeight = useSharedValue(64);
+  useEffect(() => {
+    const goal = active ? 1 : 0;
+    morph.set(reducedMotion ? goal : withSpring(goal, {
+      duration: active ? 720 : 510,
+      dampingRatio: active ? 0.98 : 1,
+    }));
+  }, [active, morph, reducedMotion]);
+
+  const lift = useDerivedValue(() => interpolate(morph.get(), [0, 0.38, 0.72, 1], [0, -10, -5, 0], 'clamp'));
+  const surfaceMotion = useAnimatedStyle(() => {
+    const progress = Math.max(0, Math.min(1, morph.get()));
+    const height = micSize + (panelHeight.get() - micSize) * progress;
+    // Let the mic lift as a rounded bubble before it stretches into the panel.
+    const width = micSize + (panelWidth.get() - micSize) * progress ** 1.8;
+    return {
+      width,
+      height,
+      borderRadius: interpolate(progress, [0, 0.55, 1], [micSize / 2, Math.min(height / 2, 34), 26]),
+      transform: [{ translateY: lift.get() }],
+    };
+  });
+  const panelMotion = useAnimatedStyle(() => ({
+    opacity: interpolate(morph.get(), [0.64, 0.96], [0, 1], 'clamp'),
+    transform: [{ translateY: lift.get() + interpolate(morph.get(), [0.64, 1], [5, 0], 'clamp') }],
+  }));
+  const micMotion = useAnimatedStyle(() => ({
+    opacity: interpolate(morph.get(), [0, 0.52], [1, 0], 'clamp'),
+    transform: [
+      { translateY: lift.get() },
+      { translateX: interpolate(morph.get(), [0, 0.52], [0, -12], 'clamp') },
+      { scale: interpolate(morph.get(), [0, 0.52], [1, 0.92], 'clamp') },
+    ],
+  }));
+  const closePanel = useCallback(() => {
+    Keyboard.dismiss();
+    setOpen(false);
+    setTyping(false);
+    setContinuing(false);
+    setReviewVoiceWrites(false);
+    setActivation(undefined);
+  }, []);
+  const showPanel = useCallback((listen: boolean, wakeCommand?: string) => {
+    const fromWake = wakeCommand !== undefined;
+    if (fromWake) setReviewVoiceWrites(true);
+    if (listen) {
+      setContinuing(true);
+      setActivation({ command: wakeCommand ?? '', prompt: !fromWake });
+    }
+    setOpen(true);
+  }, []);
+  const repeatWake = useCallback((command: string) => showPanel(true, command), [showPanel]);
+  const voice = useVoiceSession(profile, active, false, undefined, true, reviewVoiceWrites, closePanel, repeatWake);
+  const { reset, run, start, reply, phase } = voice;
+  const recording = phase === 'starting' || phase === 'listening' || phase === 'finishing';
+  const busy = recording || phase === 'processing';
+  // A visible result can stay on screen after a quiet turn. The microphone
+  // should be available for the wake phrase again unless there is work to review.
+  const standby = phase === 'idle' && !typing && !activation && shouldWaitForWake(voice.captureQuiet, reply);
+  const wake = useWakePhrase(available && (!open || standby) && !keyboard && profile.preferences.wakePhrase,
+    profile.authorized, command => showPanel(true, command));
+
+  const close = useCallback(() => {
+    reset();
+    closePanel();
+  }, [closePanel, reset]);
+
+  useEffect(() => {
+    if (available || !open) return;
+    const frame = requestAnimationFrame(close);
+    return () => cancelAnimationFrame(frame);
+  }, [available, close, open]);
+  useEffect(() => {
+    if (!active) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => { close(); return true; });
+    const app = AppState.addEventListener('change', state => { if (state === 'background') close(); });
+    return () => {
+      back.remove();
+      app.remove();
+    };
+  }, [active, close]);
+  function launch() {
+    if (active) return;
+    showPanel(true);
+  }
+
+  useEffect(() => {
+    if (!request || !available) return;
+    const frame = requestAnimationFrame(() => {
+      consume();
+      if (active) return;
+      showPanel(request.listen);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, available, consume, request, showPanel]);
+
+  useEffect(() => {
+    if (!active || !activation) return;
+    // Show the control before any native microphone permission dialog.
+    const frame = requestAnimationFrame(() => {
+      if (!activation.prompt) {
+        reportWakePanelOpened();
+        if (__DEV__) console.info('[Pochette wake] Voice panel opened.');
+      }
+      setActivation(undefined);
+      if (activation.command) void run('submit', activation.command);
+      else void start(FOLLOW_UP_LISTEN_MS, activation.prompt);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [activation, active, run, start]);
+
+  const handledReply = useRef<typeof reply>(undefined);
+  useEffect(() => {
+    if (!active || !continuing || typing || phase !== 'idle' || !reply ||
+      !canContinueVoice(reply, handledReply.current) || handledReply.current === reply) return;
+    // Wait for a spoken response and its audio session to end before reopening the mic.
+    const timer = setTimeout(() => {
+      handledReply.current = reply;
+      setReviewVoiceWrites(true);
+      void start(FOLLOW_UP_LISTEN_MS, false);
+    }, 480);
+    return () => clearTimeout(timer);
+  }, [active, continuing, phase, reply, start, typing]);
+
+  function pressMic() {
+    if (phase === 'idle') {
+      handledReply.current = reply;
+      setTyping(false);
+      setContinuing(true);
+      setActivation({ command: '', prompt: true });
+    } else {
+      setContinuing(false);
+      voice.micPress();
+    }
+  }
+
+  const bottom = keyboard ? 8 : tab ? dockClearance(insets.bottom) + 6 : insets.bottom + 14;
+  const status = phase === 'listening' ? 'Listening…' : phase === 'starting' ? 'Opening microphone…'
+    : phase === 'finishing' ? 'Finishing…' : phase === 'processing' ? 'Working…'
+      : phase === 'speaking' ? 'Reading aloud…' : reply?.kind === 'confirm' ? 'Review and confirm'
+        : wake.waiting ? 'Waiting for “Hey Pochette”' : 'Pochette Voice';
+  const visibleReply = phase === 'processing' ? undefined : reply;
+  const expenseReview = reply?.kind === 'confirm' && reply.spokenConfirmation === 'expense';
+  const showReviewActions = reply?.kind === 'confirm' && phase !== 'processing' && (!typing || !voice.input.trim());
+  const note = voice.notice || reply?.retryNotice || voice.unavailable || wake.notice;
+  const iconColor = colors.textPrimary;
+  const glow = active && phase === 'listening' ? 1 : 0;
+
+  return (
+    <>
+      <CloudPullGlowOverlay voiceStrength={glow} />
+      {available && (active || (showLauncher && !keyboard)) && (
+        <KeyboardClearanceView pointerEvents="box-none" style={styles.overlay}>
+          <View pointerEvents="box-none" style={[styles.anchor, { paddingBottom: bottom, paddingLeft: insets.left + 14, paddingRight: insets.right + 14 }]}>
+            <View pointerEvents="box-none" style={styles.morphHost}
+              onLayout={event => panelWidth.set(event.nativeEvent.layout.width)}>
+              <Animated.View pointerEvents="none" style={[styles.surface, Platform.OS === 'android' ? {
+                boxShadow: isDark ? '0px 5px 16px rgba(0, 0, 0, 0.45)' : '0px 5px 16px rgba(9, 9, 11, 0.14)',
+              } : getElevation(2, isDark),
+                { backgroundColor: colors.surface, borderColor: colors.border }, surfaceMotion]} />
+              {active && (
+              <Animated.View style={[styles.panel, panelMotion]}
+                onLayout={event => panelHeight.set(event.nativeEvent.layout.height)}>
+                <View style={styles.row}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={recording ? 'Finish listening' : phase === 'speaking' ? 'Stop reading aloud' : 'Start listening'}
+                    onPress={pressMic} disabled={phase === 'processing'}
+                    style={[styles.icon, { backgroundColor: recording ? colors.accent : colors.accentSoft }]}>
+                    {recording ? <Square size={15} color={colors.onAccent} /> : <Mic size={19} color={colors.accent} />}
+                  </Pressable>
+                  <View style={styles.status}>
+                    <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.bodyMedium, { color: iconColor }]}>{status}</Text>
+                    {phase === 'listening' && continuing && (
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        {expenseReview ? 'Say “Confirm expense” or “Cancel”' : 'Say “Close Voice” to stop'}
+                      </Text>
+                    )}
+                  </View>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Type a command" style={styles.icon} onPress={() => {
+                    setContinuing(false);
+                    voice.interrupt();
+                    setTyping(value => !value);
+                  }}><KeyboardIcon size={19} color={iconColor} /></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Close Voice" style={styles.icon} onPress={close}>
+                    <X size={20} color={iconColor} />
+                  </Pressable>
+                </View>
+                {(visibleReply || note || (voice.input && !typing)) && (
+                  <ScrollView style={styles.result} contentContainerStyle={styles.resultContent}
+                    keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+                    {visibleReply?.title && <Text style={[TYPOGRAPHY.headline, { color: iconColor }]}>{visibleReply.title}</Text>}
+                    {visibleReply && <Text style={[TYPOGRAPHY.body, { color: iconColor }]}>{visibleReply.message}</Text>}
+                    {visibleReply?.details?.map((detail, index) => (
+                      visibleReply.kind === 'question'
+                        ? <Pressable key={index} accessibilityRole="button" onPress={() => voice.submit(detail)}
+                            style={({ pressed }) => [styles.choice,
+                              { backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle },
+                            ]}>
+                            <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.accent }]}>{detail}</Text>
+                          </Pressable>
+                        : <Text key={index} style={[TYPOGRAPHY.callout, styles.detail, { color: colors.textSecondary }]}>{detail}</Text>
+                    ))}
+                    {!!(note || (!typing && voice.input)) && (
+                      <Text style={[TYPOGRAPHY.callout, styles.detail, { color: colors.textSecondary }]}>{note || voice.input}</Text>
+                    )}
+                  </ScrollView>
+                )}
+                {(showReviewActions || (!busy && reply?.canUndo)) && (
+                  <View style={styles.actions}>
+                    {reply.kind === 'confirm' ? <>
+                      <Pressable accessibilityRole="button" style={styles.action} onPress={reset}>
+                        <Text style={[TYPOGRAPHY.bodyMedium, { color: iconColor }]}>Cancel</Text>
+                      </Pressable>
+                      <Pressable accessibilityRole="button" style={[styles.action, { backgroundColor: colors.accent }]} onPress={voice.confirm}>
+                        <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.onAccent }]}>Confirm</Text>
+                      </Pressable>
+                    </> : (
+                      <Pressable accessibilityRole="button" style={styles.action} onPress={voice.undo}>
+                        <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.accent }]}>Undo</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                )}
+                {typing && <View style={[styles.row, styles.composer, { borderColor: colors.border }]}>
+                  <TextInput autoFocus accessibilityLabel="Voice command" placeholder="Type a command" placeholderTextColor={colors.textSecondary}
+                    value={voice.input} onChangeText={voice.edit} style={[styles.input, TYPOGRAPHY.body, { color: iconColor }]}
+                    returnKeyType="send" onSubmitEditing={() => voice.submit(voice.input)} />
+                  <Pressable accessibilityRole="button" accessibilityLabel="Run command" style={styles.icon}
+                    disabled={busy || !voice.input.trim()} onPress={() => voice.submit(voice.input)}>
+                    <ArrowUp size={20} color={voice.input.trim() ? colors.accent : colors.textSecondary} />
+                  </Pressable>
+                </View>}
+              </Animated.View>
+              )}
+              {showLauncher && !keyboard && (
+                <Animated.View pointerEvents={active ? 'none' : 'box-none'} importantForAccessibility={active ? 'no-hide-descendants' : 'auto'}
+                  accessibilityElementsHidden={active} style={[styles.micPosition, micMotion]}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={wake.waiting ? 'Open Voice. Wake phrase listening' : 'Start Pochette Voice'}
+                    accessibilityHint={wake.notice || undefined} onPress={launch} onLongPress={() => router.push('/settings/voice')}
+                    style={({ pressed }) => [styles.launcher, { opacity: pressed ? 0.7 : 1 }]}>
+                    {wake.waiting ? <AudioLines size={20} color={colors.accent} /> : <Mic size={20} color={iconColor} />}
+                  </Pressable>
+                </Animated.View>
+              )}
+            </View>
+          </View>
+        </KeyboardClearanceView>
+      )}
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: { ...StyleSheet.absoluteFill, zIndex: 60 },
+  anchor: { flex: 1, justifyContent: 'flex-end', alignItems: 'flex-end' },
+  morphHost: { width: '100%', maxWidth: 390, minHeight: micSize, flexShrink: 1 },
+  surface: { position: 'absolute', bottom: 0, right: 0, borderWidth: StyleSheet.hairlineWidth },
+  micPosition: { position: 'absolute', bottom: 0, right: 0 },
+  launcher: { width: micSize, height: micSize, borderRadius: micSize / 2, alignItems: 'center', justifyContent: 'center' },
+  panel: { width: '100%', flexShrink: 1, padding: 9, gap: 5 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  status: { flex: 1, minWidth: 0 },
+  icon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  result: { maxHeight: 230, flexShrink: 1, marginHorizontal: 9, marginBottom: 5 },
+  resultContent: { paddingVertical: 3, gap: 5 },
+  choice: { minHeight: 44, justifyContent: 'center', paddingVertical: 8, paddingHorizontal: 12, borderRadius: 12 },
+  detail: { paddingVertical: 4 },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 5 },
+  action: { minHeight: 44, paddingHorizontal: 15, borderRadius: 22, justifyContent: 'center' },
+  composer: { borderTopWidth: StyleSheet.hairlineWidth },
+  input: { flex: 1, minHeight: 44, paddingHorizontal: 10 },
+});

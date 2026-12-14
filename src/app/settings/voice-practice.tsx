@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
-import { ArrowRight, ArrowUp, Check, Mic, Square, X } from 'lucide-react-native';
+import { ArrowUp, Check, X } from 'lucide-react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text, TextInput } from '@/components/Typography';
@@ -69,7 +69,7 @@ function Course({ profile }: { profile: ReturnType<typeof useVoicePreferences> }
           </View>
           <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Practice complete</Text>
           <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>
-            Try the same commands with your own ledger. Open Voice from More or use the Quick Voice widget.
+            Try the same commands with your own ledger. Tap the mic or open the Quick Voice widget.
           </Text>
           <LessonButton label="Open Pochette Voice" onPress={() => router.replace('/voice?mode=manual')} />
           <LessonButton label="Practice again" secondary onPress={() => setStep(0)} />
@@ -86,6 +86,7 @@ function Lesson({ index, profile, onNext }: {
 }) {
   const lesson = voiceLessons[index];
   const voice = useQuickVoice(profile, false, lesson.id);
+  const [typing, setTyping] = useState(false);
   const { colors, reducedMotion } = useTheme();
   const { phase, reply } = voice;
   const recording = phase === 'starting' || phase === 'listening' || phase === 'finishing';
@@ -102,7 +103,7 @@ function Lesson({ index, profile, onNext }: {
         <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>Lesson {index + 1} of {voiceLessons.length}</Text>
         <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>{lesson.title}</Text>
         <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>{lesson.instruction}</Text>
-        <Text style={[TYPOGRAPHY.callout, { color: colors.accent }]}>Practice uses sample data only.</Text>
+        <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>Your real transactions stay unchanged.</Text>
       </Animated.View>
 
       {reply && !blocked && (
@@ -124,28 +125,31 @@ function Lesson({ index, profile, onNext }: {
       )}
 
       {showExample && (
-        <Pressable accessibilityRole="button" accessibilityLabel={'Try “' + example + '”'}
-          onPress={() => voice.submit(example)} style={({ pressed }) => [
-            styles.example, { backgroundColor: pressed ? colors.surfacePressed : colors.surface, borderColor: colors.border },
-          ]}>
-          <View style={styles.flex}>
-            <Text style={[TYPOGRAPHY.callout, { color: colors.accent }]}>Try this example</Text>
-            <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{example}</Text>
-          </View>
-          <ArrowRight size={18} color={colors.textSecondary} />
-        </Pressable>
+        <Card style={styles.section}>
+          <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>
+            {question ? 'Try this reply' : complete ? 'Try a follow-up' : 'Start with this example'}
+          </Text>
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>“{example}”</Text>
+          <LessonButton label={question ? 'Send example reply' : 'Try example'} onPress={() => {
+            setTyping(false);
+            voice.submit(example);
+          }} />
+        </Card>
       )}
 
       {!review && (!complete || lesson.id === 'spending') && (
         <View style={styles.section}>
-          <View style={[styles.composer, { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}>
-            {voice.enabled && !voice.unavailable && (
-              <Pressable accessibilityRole="button" accessibilityLabel={recording ? 'Finish speaking' : 'Speak your practice command'}
-                onPress={voice.micPress} disabled={phase === 'processing'} style={styles.icon}>
-                {recording ? <Square size={19} color={colors.accent} /> : <Mic size={22} color={colors.accent} />}
-              </Pressable>
-            )}
-            <TextInput accessibilityLabel="Practice command" editable={!blocked}
+          {phase !== 'processing' && <View style={styles.options}>
+            {voice.enabled && !voice.unavailable && <LessonButton label={recording ? 'Finish speaking' : 'Speak instead'}
+              secondary onPress={() => { setTyping(false); voice.micPress(); }} />}
+            {!recording && <LessonButton label={typing ? 'Hide keyboard' : 'Type instead'}
+              secondary onPress={() => setTyping(value => !value)} />}
+          </View>}
+          {recording && <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.callout, { color: colors.accent }]}>
+            {phase === 'listening' ? 'Listening…' : 'Getting the microphone ready…'}
+          </Text>}
+          {typing && !recording && <View style={[styles.composer, { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}>
+            <TextInput autoFocus accessibilityLabel="Practice command" editable={!blocked}
               style={[styles.input, { color: colors.textPrimary }]} value={voice.input} onChangeText={voice.edit}
               placeholder={recording ? 'Listening…' : question ? 'Type your answer' : 'Type your own command'}
               placeholderTextColor={colors.textSecondary}
@@ -154,7 +158,7 @@ function Lesson({ index, profile, onNext }: {
               disabled={blocked || !voice.input.trim()} onPress={() => voice.submit(voice.input)} style={styles.icon}>
               <ArrowUp size={22} color={blocked || !voice.input.trim() ? colors.textTertiary : colors.accent} />
             </Pressable>
-          </View>
+          </View>}
           {!!(voice.notice || voice.unavailable) &&
             <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>
               {voice.notice || voice.unavailable}
@@ -164,7 +168,9 @@ function Lesson({ index, profile, onNext }: {
       {complete && !blocked && (
         <LessonButton label={index === voiceLessons.length - 1 ? 'Finish practice' : 'Next lesson'} onPress={onNext} />
       )}
-      {!complete && <LessonButton label="Skip lesson" secondary onPress={onNext} />}
+      {!complete && !blocked && <Pressable accessibilityRole="button" onPress={onNext} style={styles.skip}>
+        <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>Skip lesson</Text>
+      </Pressable>}
     </KeyboardAwareScrollView>
   );
 }
@@ -178,9 +184,9 @@ const styles = StyleSheet.create({
   segment: { flex: 1, height: 4, borderRadius: 2 },
   content: { paddingHorizontal: 22, paddingTop: 22, paddingBottom: 32, gap: 16 },
   section: { gap: 10 },
-  flex: { flex: 1 },
   mark: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center' },
-  example: { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: RADII.lg, borderWidth: StyleSheet.hairlineWidth, padding: 16 },
+  options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  skip: { alignSelf: 'center', justifyContent: 'center', minHeight: 44, paddingHorizontal: 14 },
   composer: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4, borderWidth: 1, borderRadius: RADII.xl },
   input: { flex: 1, paddingHorizontal: 10, paddingVertical: 12, minHeight: 48, fontSize: 16 },
   action: { borderRadius: RADII.pill, minHeight: 46, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 9 },

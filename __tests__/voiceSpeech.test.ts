@@ -121,6 +121,64 @@ test('unknown Android model only attempts the strict offline recognizer, without
   expect(mockSpeech.start).toHaveBeenCalledTimes(1);
 });
 
+test('wake mode accepts multiple offline segments, then releases the microphone in the background', async () => {
+  await bridge.listen(callbacks, true);
+  expect(mockSpeech.start).toHaveBeenCalledWith(expect.objectContaining({
+    continuous: true,
+    requiresOnDeviceRecognition: true,
+    recordingOptions: { persist: false },
+    androidAudioFocus: false,
+    maxAlternatives: 3,
+  }));
+  mockEvents.get('result')?.({ results: [{ transcript: 'background conversation' }], isFinal: true });
+  mockEvents.get('result')?.({ results: [{ transcript: 'Hey Pochette' }], isFinal: true });
+  expect(callbacks.onText.mock.calls).toEqual([
+    ['background conversation', true],
+    ['Hey Pochette', true],
+  ]);
+  mockEvents.get('change')?.('background');
+  expect(mockSpeech.abort).toHaveBeenCalledTimes(1);
+  expect(mockEvents.has('result')).toBe(false);
+});
+
+test('wake recognition exposes final alternatives for a misheard phrase', async () => {
+  await bridge.listen(callbacks, true);
+  mockEvents.get('result')?.({ results: [{ transcript: 'a pocket' }, { transcript: 'hey pocket' }], isFinal: true });
+  expect(callbacks.onText).toHaveBeenCalledWith('a pocket', true, ['hey pocket']);
+});
+
+test('wake recognition forwards alternatives in interim results', async () => {
+  await bridge.listen(callbacks, true);
+  mockEvents.get('result')?.({ results: [{ transcript: 'a pocket' }, { transcript: 'hey pocket' }], isFinal: false });
+  expect(callbacks.onText).toHaveBeenCalledWith('a pocket', false, ['hey pocket']);
+});
+
+test('an empty primary wake transcript does not promote an alternative to a command', async () => {
+  await bridge.listen(callbacks, true);
+  mockEvents.get('result')?.({ results: [{ transcript: ' ' }, { transcript: 'hey pocket open settings' }], isFinal: true });
+  expect(callbacks.onText).toHaveBeenCalledWith('', true, ['hey pocket open settings']);
+});
+
+test('quiet command capture releases the mic and signals standby once', async () => {
+  const onSilence = jest.fn();
+  await bridge.listen({ ...callbacks, onSilence });
+  mockEvents.get('error')?.({ error: 'no-speech' });
+  mockEvents.get('end')?.();
+  expect(onSilence).toHaveBeenCalledTimes(1);
+  expect(callbacks.onError).not.toHaveBeenCalled();
+  expect(callbacks.onEnd).not.toHaveBeenCalled();
+  expect(mockEvents.has('result')).toBe(false);
+});
+
+test('wake recognition distinguishes retriable microphone interruption from unsupported recognition', async () => {
+  await bridge.listen(callbacks, true);
+  mockEvents.get('error')?.({ error: 'busy' });
+  expect(callbacks.onError).toHaveBeenLastCalledWith(expect.stringContaining('microphone'), 'interrupted');
+  await bridge.listen(callbacks, true);
+  mockEvents.get('error')?.({ error: 'network' });
+  expect(callbacks.onError).toHaveBeenLastCalledWith(expect.stringContaining('Offline'), undefined);
+});
+
 test('cancel during permission check prevents a delayed microphone start', async () => {
   const pending = bridge.listen(callbacks);
   bridge.cancelListening();

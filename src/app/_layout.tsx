@@ -19,7 +19,7 @@ import { subscribeToRealtimeSync } from '@/services/sync/syncEngine';
 import { AppLoadingScreen } from '@/components/AppLoadingScreen';
 import { AppLockGate } from '@/components/AppLockGate';
 import { EndOfMonthReportPopup } from '@/components/reports/EndOfMonthReportPopup';
-import { CloudPullGlowOverlay } from '@/components/ui';
+import { VoiceDockProvider } from '@/components/voice/VoiceDock';
 import { DesktopShell } from '@/components/web/DesktopShell';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -33,23 +33,23 @@ function RootNavigator() {
   const segments = useSegments();
   const firstSegment = segments[0];
   const inOnboarding = firstSegment === 'onboarding';
-  const inPasswordRecovery = firstSegment === 'reset-password';
+  const inAuthFlow = firstSegment === 'reset-password' || firstSegment === 'auth';
 
   useEffect(() => {
-    if (isHydrated && (inPasswordRecovery || (hasCompletedOnboarding ? !inOnboarding : inOnboarding))) {
+    if (isHydrated && (inAuthFlow || (hasCompletedOnboarding ? !inOnboarding : inOnboarding))) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [hasCompletedOnboarding, inOnboarding, inPasswordRecovery, isHydrated]);
+  }, [hasCompletedOnboarding, inOnboarding, inAuthFlow, isHydrated]);
 
   useEffect(() => {
-    if (!isHydrated || inPasswordRecovery) return;
+    if (!isHydrated || inAuthFlow) return;
 
     if (!hasCompletedOnboarding && !inOnboarding) {
       router.replace('/onboarding');
     } else if (hasCompletedOnboarding && inOnboarding) {
       router.replace('/(tabs)');
     }
-  }, [isHydrated, hasCompletedOnboarding, inOnboarding, inPasswordRecovery]);
+  }, [isHydrated, hasCompletedOnboarding, inOnboarding, inAuthFlow]);
 
   if (!isHydrated) {
     return null;
@@ -70,6 +70,7 @@ function RootNavigator() {
   return (
     <ThemeProvider value={navigationTheme}>
       <AppLockGate>
+        <VoiceDockProvider>
         <StatusBar style={isDark ? 'light' : 'dark'} />
         {Platform.OS === 'android' ? (
           <AndroidStack
@@ -141,6 +142,7 @@ function RootNavigator() {
               />
               <Stack.Screen
                 name="transaction/new"
+                dangerouslySingular
                 options={{
                   presentation: 'transparentModal',
                   animation: 'none',
@@ -181,6 +183,7 @@ function RootNavigator() {
           </DesktopShell>
         )}
         <EndOfMonthReportPopup />
+        </VoiceDockProvider>
       </AppLockGate>
     </ThemeProvider>
   );
@@ -213,7 +216,6 @@ function ThemedRootContainer({ fontsReady }: { fontsReady: boolean }) {
     <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.background }]}>
       <SafeAreaProvider style={[styles.root, { backgroundColor: colors.background }]}>
         {appReady && revealApp ? <RootNavigator /> : null}
-        <CloudPullGlowOverlay />
         {fontsReady && !loadingDone ? (
           <AppLoadingScreen
             isReady={appReady}

@@ -1,3 +1,4 @@
+import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useRef, useState } from 'react';
 import {
@@ -523,7 +524,7 @@ export default function VehiclesScreen() {
                     />
                     <Pressable
                       onPress={() =>
-                        router.push(`/transaction/new?vehicleId=${selectedVehicle.id}` as never)
+                        openTransactionEditor(`/transaction/new?vehicleId=${selectedVehicle.id}` as never)
                       }
                       accessibilityRole="button"
                       accessibilityLabel="Log other vehicle expense"

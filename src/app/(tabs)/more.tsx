@@ -86,7 +86,7 @@ export default function MoreHubScreen() {
   const profile: HubRowItem[] = [
     { id: 'sync', label: syncStatus.userEmail || (syncStatus.isConfigured ? 'Sign in' : 'Cloud sync'),
       detail: syncStatus.userEmail ? 'Account' : undefined, route: '/settings/sync', icon: Cloud },
-    { id: 'voice', label: 'Pochette Voice', route: '/voice?mode=manual', icon: Mic },
+    { id: 'voice', label: 'Pochette Voice', detail: 'Settings & help', route: '/settings/voice', icon: Mic },
     { id: 'voice-practice', label: 'Voice practice', route: '/settings/voice-practice', icon: BookOpen },
     { id: 'assistant', label: 'Ask Pochette', route: '/assistant', icon: Sparkles },
   ];
