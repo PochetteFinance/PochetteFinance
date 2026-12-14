@@ -90,7 +90,8 @@ export default function SmartCaptureScreen() {
                   if (inbox?.enabled) {
                     await androidCapture?.configureCapture?.(scope, []);
                   }
-                  await changeInbox(scope, state => ({ ...state, enabled: !state.enabled, wallets: state.enabled ? {} : state.wallets }));
+                  await changeInbox(scope, state => ({ ...state, enabled: !state.enabled,
+                    wallets: state.enabled ? {} : state.wallets, walletHistory: state.enabled ? [] : state.walletHistory }));
                 })} />
             </Card>
             {message ? <Text accessibilityRole="alert" style={{ color: colors.textSecondary }}>{message}</Text> : null}
@@ -122,8 +123,8 @@ export default function SmartCaptureScreen() {
               );
             })}
             {inbox?.enabled && Platform.OS === 'android' && inbox.items.length === 0 && <Text style={{ color: colors.textSecondary }}>New payments will appear here after you approve a payment app.</Text>}
-            {!!inbox?.items.length && <Button title="Clear capture history" variant="secondary" disabled={busy}
-              onPress={() => void perform(() => changeInbox(scope, current => ({ ...current, items: [] })))} />}
+            {!!inbox && (inbox.items.length > 0 || inbox.walletHistory.length > 0) && <Button title="Clear capture history" variant="secondary" disabled={busy}
+              onPress={() => void perform(() => changeInbox(scope, current => ({ ...current, items: [], walletHistory: [] })))} />}
             {inbox?.enabled && Platform.OS === 'android' && (
               <CaptureSources key={scope} scope={scope} wallets={inbox.wallets} authorized={authorized} />
             )}

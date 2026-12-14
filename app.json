@@ -41,6 +41,7 @@
     },
     "plugins": [
       "expo-router",
+      "./plugins/withCenteredAndroidIcon",
       [
         "expo-splash-screen",
         {

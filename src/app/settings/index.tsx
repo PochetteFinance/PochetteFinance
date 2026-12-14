@@ -110,7 +110,7 @@ export default function AppSettingsScreen() {
     try {
       if (captureScope) {
         androidCapture?.clearCapture?.();
-        await changeInbox(captureScope, () => ({ enabled: false, items: [], wallets: {} }));
+        await changeInbox(captureScope, () => ({ enabled: false, items: [], wallets: {}, walletHistory: [] }));
       }
       if (dangerAction === 'reset_cloud') {
         const res = await resetCloudAndLocalData();

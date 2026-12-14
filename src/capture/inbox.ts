@@ -2,9 +2,10 @@ import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { create } from 'zustand';
 import { generateId } from '@/utils/id';
-import type { Candidate, Suggestion } from './detect';
+import type { Transaction } from '@/types/domain';
+import type { Candidate, CaptureWalletUse, Suggestion } from './detect';
 
-const empty = { enabled: false, items: [] as Suggestion[], wallets: {} as Record<string, string> };
+const empty = { enabled: false, items: [] as Suggestion[], wallets: {} as Record<string, string>, walletHistory: [] as CaptureWalletUse[] };
 type Inbox = typeof empty;
 const options = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 const key = (scope: string) => 'pochette.capture.' + scope;
@@ -26,15 +27,17 @@ async function read(scope: string): Promise<Inbox> {
   const current = useCaptureInbox.getState()[scope];
   if (current) return current;
   if (Platform.OS === 'web') return empty;
-  const [stored, wallets] = await Promise.all([
+  const [stored, wallets, walletHistory] = await Promise.all([
     SecureStore.getItemAsync(key(scope), options),
     SecureStore.getItemAsync(key(scope) + '.wallets', options),
+    SecureStore.getItemAsync(key(scope) + '.wallet-history', options),
   ]);
   const inbox = stored ? JSON.parse(stored) as Pick<Inbox, 'enabled' | 'items'> : empty;
   return {
     enabled: inbox.enabled,
     items: inbox.items.filter(item => Date.now() - item.receivedAt < MAX_AGE),
     wallets: wallets ? JSON.parse(wallets) as Inbox['wallets'] : {},
+    walletHistory: walletHistory ? JSON.parse(walletHistory) as CaptureWalletUse[] : [],
   };
 }
 
@@ -49,6 +52,11 @@ export function changeInbox(scope: string, edit: (inbox: Inbox) => Inbox = inbox
         if (Object.keys(next.wallets).length) {
           await SecureStore.setItemAsync(key(scope) + '.wallets', JSON.stringify(next.wallets), options);
         } else await SecureStore.deleteItemAsync(key(scope) + '.wallets', options);
+      }
+      if (next.walletHistory !== inbox.walletHistory) {
+        const historyKey = key(scope) + '.wallet-history';
+        if (next.walletHistory.length) await SecureStore.setItemAsync(historyKey, JSON.stringify(next.walletHistory), options);
+        else await SecureStore.deleteItemAsync(historyKey, options);
       }
     }
     useCaptureInbox.setState({ [scope]: next });
@@ -71,6 +79,14 @@ export function setCaptureWallet(scope: string, app: string, wallet?: string) {
   });
 }
 
+export function forgetCaptureApp(scope: string, app: string) {
+  return changeInbox(scope, inbox => {
+    const wallets = { ...inbox.wallets };
+    delete wallets[app];
+    return { ...inbox, wallets, walletHistory: inbox.walletHistory.filter(use => use.sourceApp !== app) };
+  });
+}
+
 export function saveCandidate(scope: string, candidate: Candidate, deliveryId?: string) {
   return changeInbox(scope, inbox => {
     if (!inbox.enabled) throw new Error('Enable Smart Capture to import a receipt.');
@@ -87,4 +103,15 @@ export function saveCandidate(scope: string, candidate: Candidate, deliveryId?: 
 
 export function setCaptureStatus(scope: string, id: string, status: Suggestion['status']) {
   return changeInbox(scope, inbox => ({ ...inbox, items: inbox.items.map(item => item.id === id ? { ...item, status } : item) }));
+}
+
+export function confirmCapture(scope: string, candidate: Suggestion, saved: Transaction) {
+  return changeInbox(scope, inbox => {
+    const isSamePayment = candidate.sourceApp && candidate.currency === saved.currencyCode && candidate.direction === saved.type;
+    const items = inbox.items.map(item => item.id === candidate.id ? { ...item, status: 'confirmed' as const } : item);
+    if (!inbox.enabled || !isSamePayment || !candidate.sourceApp) return { ...inbox, items };
+    const previous = inbox.walletHistory.filter(entry => entry.transactionId !== saved.id);
+    const walletHistory = [{ sourceApp: candidate.sourceApp, transactionId: saved.id }, ...previous].slice(0, 12);
+    return { ...inbox, items, walletHistory };
+  });
 }

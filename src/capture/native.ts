@@ -9,6 +9,7 @@ export const androidCapture = Platform.OS === 'android' ? requireOptionalNativeM
   openCaptureSettings?(): void;
   captureApps?(scope: string): string[];
   listCaptureApps?(): Promise<CaptureApp[]>;
+  captureAppIcons?(ids: string[]): Promise<Record<string, string>>;
   configureCapture?(scope: string, apps: string[]): Promise<void>;
   clearCapture?(): void;
   pendingCaptures?(scope: string): Promise<{id: string; payment: string; posted: number; app?: string}[]>;

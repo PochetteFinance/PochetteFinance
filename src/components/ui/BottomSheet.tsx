@@ -37,6 +37,7 @@ export interface BottomSheetProps {
   dismissible?: boolean;
   maxHeightPct?: number;
   footer?: React.ReactNode;
+  stickyFooter?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
 }
 
@@ -50,6 +51,7 @@ export function BottomSheet({
   dismissible = true,
   maxHeightPct = 0.88,
   footer,
+  stickyFooter = false,
   contentStyle,
 }: BottomSheetProps) {
   const { colors, isDark, reducedMotion } = useTheme();
@@ -313,7 +315,7 @@ export function BottomSheet({
                 padForKeyboard={false}
               >
                 {children}
-                {footer ? (
+                {footer && !stickyFooter ? (
                   <View style={[styles.inlineFooter, { borderTopColor: colors.hairline }]}>{footer}</View>
                 ) : null}
               </KeyboardAwareScrollView>
@@ -322,7 +324,7 @@ export function BottomSheet({
             )}
 
             {/* Footer */}
-            {footer && !scrollable ? (
+            {footer && (!scrollable || stickyFooter) ? (
               <View style={[styles.footer, { borderTopColor: colors.hairline }]}>{footer}</View>
             ) : null}
           </Animated.View>

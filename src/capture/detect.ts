@@ -15,6 +15,7 @@ export type Candidate = {
   sourceApp?: string;
 };
 export type Suggestion = Candidate & { id: string; ledgerId: string; status: 'pending' | 'deferred' | 'ignored' | 'confirmed' };
+export type CaptureWalletUse = { sourceApp: string; transactionId: string };
 
 const excluded = /(?<!\p{L})(?:otp|passcode|verification code|pin code|cvv|password|declined|failed|pending|authorization only|cancelled|canceled|reversed|reversal|unpaid|payment due|offer|promo(?:tion)?|insufficient funds|not (?:paid|received|charged)|refusé|échoué|annulé|en attente)(?!\p{L})|رمز التحقق|مرفوض|فشلت|قيد الانتظار|تم إلغاء|عرض خاص/iu;
 const directions = [
@@ -91,7 +92,8 @@ const merchantCategories: [RegExp, string[]][] = [
   [/\b(?:fuel station|gas station|petrol station)\b/, ['fuel']],
 ];
 
-export function suggestFields(candidate: Candidate, accounts: Account[], categories: Category[], transactions: Transaction[], preferredAccount?: string) {
+export function suggestFields(candidate: Candidate, accounts: Account[], categories: Category[], transactions: Transaction[],
+  preferredAccount?: string, sourceHistory: readonly CaptureWalletUse[] = []) {
   const wallets = accounts.filter(account => !account.deletedAt && !account.isArchived && account.currencyCode === candidate.currency);
   const key = candidate.merchant && merchantKey(candidate.merchant);
   const history = key ? transactions.filter(tx => !tx.deletedAt && tx.type === candidate.direction && tx.currencyCode === candidate.currency && merchantKey(tx.merchant) === key) : [];
@@ -103,9 +105,17 @@ export function suggestFields(candidate: Candidate, accounts: Account[], categor
   const parent = category?.parentId ? categories.find(item => item.id === category.parentId && !item.deletedAt && !item.isArchived) : undefined;
   const historicalAccounts = new Set(history.map(tx => tx.accountId));
   const preferred = wallets.find(wallet => wallet.id === preferredAccount);
-  const learned = historicalAccounts.size === 1 ? wallets.find(wallet => historicalAccounts.has(wallet.id)) : undefined;
+  const sourceIds = new Set(candidate.sourceApp ? sourceHistory.filter(entry => entry.sourceApp === candidate.sourceApp)
+    .map(entry => entry.transactionId) : []);
+  const sourcePayments = sourceIds.size ? transactions.filter(tx => sourceIds.has(tx.id) && !tx.deletedAt &&
+    tx.currencyCode === candidate.currency && tx.type === candidate.direction) : [];
+  const sourceWallets = new Set(sourcePayments.map(tx => tx.accountId));
+  const learnedSource = sourcePayments.length >= 2 && sourceWallets.size === 1
+    ? wallets.find(wallet => sourceWallets.has(wallet.id)) : undefined;
+  const learnedMerchant = sourceWallets.size <= 1 && historicalAccounts.size === 1
+    ? wallets.find(wallet => historicalAccounts.has(wallet.id) && (!sourceWallets.size || sourceWallets.has(wallet.id))) : undefined;
   return {
-    accountId: (preferred ?? (wallets.length === 1 ? wallets[0] : learned))?.id ?? '',
+    accountId: (preferred ?? (wallets.length === 1 ? wallets[0] : learnedSource ?? learnedMerchant))?.id ?? '',
     categoryId: parent?.id ?? (category?.parentId ? null : category?.id) ?? null,
     subcategoryId: parent ? category?.id ?? null : null,
   };

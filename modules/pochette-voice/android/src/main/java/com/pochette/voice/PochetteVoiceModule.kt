@@ -78,6 +78,9 @@ class PochetteVoiceModule : Module() {
     AsyncFunction("listCaptureApps") {
       appContext.reactContext?.let(CaptureNotifications::installedApps) ?: emptyList<Map<String, String>>()
     }
+    AsyncFunction("captureAppIcons") { ids: List<String> ->
+      appContext.reactContext?.let { CaptureNotifications.appIcons(it, ids) } ?: emptyMap<String, String>()
+    }
     AsyncFunction("configureCapture") { owner: String, apps: List<String> ->
       appContext.reactContext?.let { CaptureNotifications.configure(it, owner, apps) }
     }

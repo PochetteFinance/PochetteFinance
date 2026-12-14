@@ -9,6 +9,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -21,6 +23,7 @@ import android.service.notification.StatusBarNotification
 import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.security.KeyStore
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
@@ -71,6 +74,24 @@ object CaptureNotifications {
       }
       .sortedBy { it["label"] }
       .toList()
+  }
+
+  fun appIcons(ctx: Context, ids: List<String>): Map<String, String> {
+    val manager = ctx.packageManager
+    return ids.distinct().take(32).mapNotNull { id ->
+      if (id == ctx.packageName) return@mapNotNull null
+      val drawable = runCatching { manager.getApplicationIcon(id) }.getOrNull() ?: return@mapNotNull null
+      val bitmap = Bitmap.createBitmap(56, 56, Bitmap.Config.ARGB_8888)
+      try {
+        drawable.setBounds(0, 0, bitmap.width, bitmap.height)
+        drawable.draw(Canvas(bitmap))
+        val stream = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+        id to "data:image/png;base64,${Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)}"
+      } finally {
+        bitmap.recycle()
+      }
+    }.toMap()
   }
 
   fun permission(ctx: Context): Boolean {

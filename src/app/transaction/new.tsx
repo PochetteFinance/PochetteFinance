@@ -49,8 +49,8 @@ import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { showAlert, showConfirm } from '@/utils/alert';
 import { useVoicePreferences } from '@/voice/preferences';
-import { acquireCaptureReview, releaseCaptureReview, setCaptureStatus, useCaptureInbox } from '@/capture/inbox';
-import { candidateMatches, suggestFields, type Suggestion } from '@/capture/detect';
+import { acquireCaptureReview, confirmCapture, releaseCaptureReview, useCaptureInbox } from '@/capture/inbox';
+import { candidateMatches, suggestFields, type CaptureWalletUse, type Suggestion } from '@/capture/detect';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import {
@@ -189,14 +189,15 @@ function CapturedTransaction({ id }: { id: string }) {
       <Button title="Go back" onPress={() => safeGoBack('/(tabs)')} /></ScreenContainer>;
   }
   return <TransactionForm key={scope} capture={item} captureScope={scope} captureAuthorized={profile.authorized}
-    captureWallet={item.sourceApp ? inbox.wallets[item.sourceApp] : undefined} />;
+    captureWallet={item.sourceApp ? inbox.wallets[item.sourceApp] : undefined} captureWalletHistory={inbox.walletHistory} />;
 }
 
-function TransactionForm({ capture, captureScope, captureAuthorized, captureWallet }: {
+function TransactionForm({ capture, captureScope, captureAuthorized, captureWallet, captureWalletHistory }: {
   capture?: Suggestion;
   captureScope?: string;
   captureAuthorized?: () => boolean;
   captureWallet?: string;
+  captureWalletHistory?: CaptureWalletUse[];
 }) {
   const { colors, reducedMotion } = useTheme();
   const { isWideLayout: wideViewport, contentWidth, width: windowWidth, height: windowHeight } = useResponsive();
@@ -290,7 +291,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
     [vehicles],
   );
 
-  const suggested = capture ? suggestFields(capture, accounts, categories, transactions, captureWallet) : undefined;
+  const suggested = capture ? suggestFields(capture, accounts, categories, transactions, captureWallet, captureWalletHistory) : undefined;
   const defaultAccountId = capture ? suggested?.accountId ?? '' :
     (params.accountId && activeAccounts.some((a) => a.id === params.accountId)
       ? params.accountId
@@ -599,7 +600,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
       if (capture && (!captureAuthorized?.() || useFinanceStore.getState().settings.hideBalances)) {
         throw new Error('Unlock Pochette to continue reviewing this capture.');
       }
-      await addTransaction({
+      const saved = await addTransaction({
         id: capture?.ledgerId,
         type: txType,
         amountMinor: parsedAmountMinor,
@@ -626,7 +627,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
 
       if (capture && captureScope) {
         captureSaved.current = true;
-        await setCaptureStatus(captureScope, capture.id, 'confirmed').catch(() => {
+        await confirmCapture(captureScope, capture, saved).catch(() => {
           showAlert('Transaction saved', 'The inbox status could not be updated. Check Activity before retrying.');
         });
         haptics.success();

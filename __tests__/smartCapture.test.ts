@@ -47,6 +47,28 @@ describe('Smart Capture extraction', () => {
     expect(suggestFields(receipt, accounts, categories, mixed).accountId).toBe('');
   });
 
+  test('uses consistent saved payments from the same app and asks when wallets disagree', () => {
+    const candidate = { ...detectPayment('Paid USD 22 at New Store', 'notification')!, sourceApp: 'com.bank.android' };
+    const accounts = [
+      { id: 'bank', currencyCode: 'USD' },
+      { id: 'cash', currencyCode: 'USD' },
+    ] as Account[];
+    const transactions = [
+      { id: 'receipt-1', accountId: 'bank', currencyCode: 'USD', type: 'expense', merchant: 'Bakery' },
+      { id: 'receipt-2', accountId: 'bank', currencyCode: 'USD', type: 'expense', merchant: 'Market' },
+    ] as Transaction[];
+    const evidence = transactions.map(tx => ({ sourceApp: 'com.bank.android', transactionId: tx.id }));
+    const suggest = (history = transactions, observations = evidence, wallet?: string) =>
+      suggestFields(candidate, accounts, [], history, wallet, observations).accountId;
+    expect(suggest()).toBe('bank');
+    expect(suggest(transactions, evidence.slice(0, 1))).toBe('');
+    expect(suggest(transactions, [...evidence.slice(0, 1), { ...evidence[1], sourceApp: 'com.other' }])).toBe('');
+    expect(suggest([transactions[0], { ...transactions[1], currencyCode: 'LBP' }])).toBe('');
+    expect(suggest([transactions[0], { ...transactions[1], deletedAt: '2026-12-01' }])).toBe('');
+    expect(suggest([transactions[0], { ...transactions[1], accountId: 'cash' }])).toBe('');
+    expect(suggest(transactions, evidence, 'cash')).toBe('cash');
+  });
+
   test('synthetic benchmark holds out whole phrase families', () => {
     const families = [
       { split: 'development', kind: 'expense', render: (n: number) => `Paid USD ${n}.50 at Amazon. Available balance USD 800` },

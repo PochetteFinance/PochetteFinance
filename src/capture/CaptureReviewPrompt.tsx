@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { AppState, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { router, useSegments, type Href } from 'expo-router';
-import { ArrowDownLeft, ArrowUpRight, X } from 'lucide-react-native';
+import { X } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useKeyboardFrame } from '@/components/KeyboardAwareScrollView';
 import { Text } from '@/components/Typography';
+import { AssistantMark } from '@/components/AssistantMark';
 import { Button } from '@/components/ui';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
@@ -50,12 +51,11 @@ function PendingCapturePrompt({ scope, authorized, pause }: {
   if (!item || !inbox) return null;
 
   const preferredWallet = item.sourceApp ? inbox.wallets[item.sourceApp] : undefined;
-  const proposed = suggestFields(item, accounts, categories, transactions, preferredWallet);
+  const proposed = suggestFields(item, accounts, categories, transactions, preferredWallet, inbox.walletHistory);
   const wallet = accounts.find(entry => entry.id === proposed.accountId)?.name;
   const category = categories.find(entry => entry.id === (proposed.subcategoryId ?? proposed.categoryId))?.name;
   const duplicate = transactions.some(entry => candidateMatches(item, entry));
   const incoming = item.direction === 'income';
-  const DirectionIcon = incoming ? ArrowDownLeft : ArrowUpRight;
   const title = item.kind === 'refund' ? 'Refund detected' : incoming ? 'Money received' : 'Payment detected';
   const openInbox = () => act('inbox');
 
@@ -80,8 +80,8 @@ function PendingCapturePrompt({ scope, authorized, pause }: {
           { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <ScrollView bounces={false} style={styles.scroll} contentContainerStyle={styles.content}>
             <View style={styles.header}>
-              <View style={[styles.direction, { backgroundColor: colors.accentSoft }]} importantForAccessibility="no-hide-descendants">
-                <DirectionIcon size={19} color={colors.accent} strokeWidth={1.9} />
+              <View style={[styles.mark, { backgroundColor: colors.surfaceSubtle }]} importantForAccessibility="no-hide-descendants">
+                <AssistantMark size={20} />
               </View>
               <Text accessibilityRole="header" style={[styles.headerTitle, TYPOGRAPHY.title2, { color: colors.textPrimary }]}>
                 {title}
@@ -131,7 +131,7 @@ const styles = StyleSheet.create({
   content: { padding: SPACING.lg, gap: SPACING.md },
   header: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   headerTitle: { flex: 1 },
-  direction: { width: 38, height: 38, borderRadius: RADII.sm, alignItems: 'center', justifyContent: 'center' },
+  mark: { width: 36, height: 36, borderRadius: RADII.sm, alignItems: 'center', justifyContent: 'center' },
   close: { width: 44, height: 44, borderRadius: RADII.pill, alignItems: 'center', justifyContent: 'center' },
   amountGroup: { gap: SPACING.xxs },
   details: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: SPACING.sm, gap: SPACING.xs },
