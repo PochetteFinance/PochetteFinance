@@ -33,6 +33,7 @@ export interface CreateAccountInput {
 }
 
 export interface CreateTransactionInput {
+  id?: string;
   type: TransactionType;
   amountMinor: number;
   adjustmentSign?: 1 | -1 | null;

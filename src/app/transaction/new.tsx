@@ -47,7 +47,10 @@ import type {
 } from '@/types/domain';
 import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
-import { showAlert } from '@/utils/alert';
+import { showAlert, showConfirm } from '@/utils/alert';
+import { useVoicePreferences } from '@/voice/preferences';
+import { acquireCaptureReview, releaseCaptureReview, setCaptureStatus, useCaptureInbox } from '@/capture/inbox';
+import { candidateMatches, suggestFields, type Suggestion } from '@/capture/detect';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import {
@@ -169,6 +172,30 @@ function AccentSwitch({
 }
 
 export default function NewTransactionScreen() {
+  const { capture } = useLocalSearchParams<{ capture?: string }>();
+  if (!capture) return <TransactionForm />;
+  return <CapturedTransaction key={capture} id={capture} />;
+}
+
+function CapturedTransaction({ id }: { id: string }) {
+  const { colors } = useTheme();
+  const profile = useVoicePreferences();
+  const scope = profile.scope;
+  const inbox = useCaptureInbox(state => scope ? state[scope] : undefined);
+  const hidden = useFinanceStore(state => state.settings.hideBalances);
+  const item = inbox?.items.find(candidate => candidate.id === id);
+  if (!scope || hidden || !inbox?.enabled || !item || item.status === 'ignored' || item.status === 'confirmed') {
+    return <ScreenContainer><Text style={{ color: colors.textPrimary }}>This capture is unavailable.</Text>
+      <Button title="Go back" onPress={() => safeGoBack('/(tabs)')} /></ScreenContainer>;
+  }
+  return <TransactionForm key={scope} capture={item} captureScope={scope} captureAuthorized={profile.authorized} />;
+}
+
+function TransactionForm({ capture, captureScope, captureAuthorized }: {
+  capture?: Suggestion;
+  captureScope?: string;
+  captureAuthorized?: () => boolean;
+}) {
   const { colors, reducedMotion } = useTheme();
   const { isWideLayout: wideViewport, contentWidth, width: windowWidth, height: windowHeight } = useResponsive();
   const keyboardHeight = useKeyboardHeight();
@@ -261,7 +288,8 @@ export default function NewTransactionScreen() {
     [vehicles],
   );
 
-  const defaultAccountId =
+  const suggested = capture ? suggestFields(capture, accounts, categories, transactions) : undefined;
+  const defaultAccountId = capture ? suggested?.accountId ?? '' :
     (params.accountId && activeAccounts.some((a) => a.id === params.accountId)
       ? params.accountId
       : settings.lastUsedAccountId &&
@@ -272,16 +300,16 @@ export default function NewTransactionScreen() {
   const defaultAccount = activeAccounts.find((a) => a.id === defaultAccountId);
 
   const [mode, setMode] = useState<EntryMode>(
-    params.mode === 'detailed' || params.vehicleId ? 'detailed' : 'quick',
+    capture || params.mode === 'detailed' || params.vehicleId ? 'detailed' : 'quick',
   );
   const [txType, setTxType] = useState<TransactionType>(
-    params.type === 'income' || params.type === 'transfer' || params.type === 'adjustment'
+    capture?.direction ?? (params.type === 'income' || params.type === 'transfer' || params.type === 'adjustment'
       ? params.type
-      : 'expense',
+      : 'expense'),
   );
-  const [amountInput, setAmountInput] = useState('');
+  const [amountInput, setAmountInput] = useState(capture?.amount ?? '');
   const [currencyCode, setCurrencyCode] = useState(
-    defaultAccount?.currencyCode ?? settings.lastUsedCurrency ?? settings.baseCurrency,
+    capture?.currency ?? defaultAccount?.currencyCode ?? settings.lastUsedCurrency ?? settings.baseCurrency,
   );
   const [accountId, setAccountId] = useState(defaultAccountId);
   const [toAccountId, setToAccountId] = useState(
@@ -291,10 +319,10 @@ export default function NewTransactionScreen() {
   const [adjustmentSign, setAdjustmentSign] = useState<1 | -1>(1);
 
   const [categoryId, setCategoryId] = useState<string | null>(
-    params.vehicleId ? (params.kind === 'maintenance' ? 'cat_car_maint' : 'cat_fuel') : null,
+    capture ? suggested?.categoryId ?? null : params.vehicleId ? (params.kind === 'maintenance' ? 'cat_car_maint' : 'cat_fuel') : null,
   );
-  const [subcategoryId, setSubcategoryId] = useState<string | null>(null);
-  const [merchant, setMerchant] = useState('');
+  const [subcategoryId, setSubcategoryId] = useState<string | null>(suggested?.subcategoryId ?? null);
+  const [merchant, setMerchant] = useState(capture?.merchant ?? '');
   const [notes, setNotes] = useState('');
   const [dateKey, setDateKey] = useState(() => toDateKey(new Date()));
   const today = new Date();
@@ -332,7 +360,9 @@ export default function NewTransactionScreen() {
   // Picker modals
   const [currencyPickerOpen, setCurrencyPickerOpen] = useState(false);
   const [categoryPickerOpen, setCategoryPickerOpen] = useState(false);
-  const [accountPickerTarget, setAccountPickerTarget] = useState<'from' | 'to' | null>(null);
+  const [accountPickerTarget, setAccountPickerTarget] = useState<'from' | 'to' | null>(
+    capture && !defaultAccountId && activeAccounts.length ? 'from' : null,
+  );
   const [recurringPickerOpen, setRecurringPickerOpen] = useState(false);
   const [wideNoteOpen, setWideNoteOpen] = useState(false);
   const noteRef = useRef<MorphingNoteHandle>(null);
@@ -341,6 +371,8 @@ export default function NewTransactionScreen() {
   const fuelPriceRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [noteTabTop, setNoteTabTop] = useState<number | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
+  const captureSaving = useRef(false);
+  const captureSaved = useRef(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Keep currency aligned when switching source account in Quick mode
@@ -458,7 +490,13 @@ export default function NewTransactionScreen() {
     setTagDraft('');
   };
 
-  const handleSave = async (addAnother: boolean) => {
+  const handleSave = async (addAnother: boolean, duplicateAccepted = false) => {
+    if (capture && (!captureScope || !captureAuthorized?.() || captureSaving.current || captureSaved.current)) return;
+    if (capture && !duplicateAccepted && useFinanceStore.getState().transactions.some(transaction => candidateMatches(capture, transaction))) {
+      showConfirm({ title: 'Possible duplicate', message: 'A similar payment is already in Activity.',
+        confirmLabel: 'Save anyway', onConfirm: () => handleSave(false, true) });
+      return;
+    }
     setErrorMsg(null);
     if (activeAccounts.length === 0) {
       setErrorMsg('Create an account first before logging transactions.');
@@ -481,6 +519,10 @@ export default function NewTransactionScreen() {
       }
     }
 
+    if (capture) {
+      if (!acquireCaptureReview(capture.ledgerId)) return;
+      captureSaving.current = true;
+    }
     setSubmitting(true);
     try {
       // Save custom FX rate if user entered one and toggled persistence
@@ -552,7 +594,11 @@ export default function NewTransactionScreen() {
         ? Number.parseInt(odometerInput.replace(/,/g, ''), 10)
         : null;
 
+      if (capture && (!captureAuthorized?.() || useFinanceStore.getState().settings.hideBalances)) {
+        throw new Error('Unlock Pochette to continue reviewing this capture.');
+      }
       await addTransaction({
+        id: capture?.ledgerId,
         type: txType,
         amountMinor: parsedAmountMinor,
         adjustmentSign: txType === 'adjustment' ? adjustmentSign : null,
@@ -575,6 +621,16 @@ export default function NewTransactionScreen() {
         odometerKm: vehicleId && Number.isFinite(odometerKm) ? odometerKm : null,
         isFullTank: vehicleId && vehicleExpenseKind === 'fuel' ? isFullTank : null,
       });
+
+      if (capture && captureScope) {
+        captureSaved.current = true;
+        await setCaptureStatus(captureScope, capture.id, 'confirmed').catch(() => {
+          showAlert('Transaction saved', 'The inbox status could not be updated. Check Activity before retrying.');
+        });
+        haptics.success();
+        safeGoBack('/(tabs)');
+        return;
+      }
 
       if (saveAsRecurring && txType !== 'adjustment') {
         await addRecurringRule({
@@ -614,6 +670,8 @@ export default function NewTransactionScreen() {
         showAlert('Account required', 'Please create an account first.');
       }
     } finally {
+      if (capture) releaseCaptureReview(capture.ledgerId);
+      captureSaving.current = false;
       setSubmitting(false);
     }
   };
@@ -1367,14 +1425,16 @@ export default function NewTransactionScreen() {
                   </ScrollView>
                 )}
                 <View style={[styles.quickWideFooter, hideKeypad && styles.quickWideFooterAtBottom]}>
-                  <Button
-                    title="Save & Add"
-                    variant="secondary"
-                    size="md"
-                    disabled={submitting}
-                    onPress={() => handleSave(true)}
-                    style={{ flex: 1 }}
-                  />
+                  {!capture && (
+                    <Button
+                      title="Save & Add"
+                      variant="secondary"
+                      size="md"
+                      disabled={submitting}
+                      onPress={() => handleSave(true)}
+                      style={{ flex: 1 }}
+                    />
+                  )}
                   <Button
                     title="Save"
                     variant="primary"
@@ -1626,14 +1686,16 @@ export default function NewTransactionScreen() {
 
           {/* Quick Save Buttons */}
           <View style={styles.quickFooter}>
-            <Button
-              title="Save & Add"
-              variant="secondary"
-              size="md"
-              disabled={submitting}
-              onPress={() => handleSave(true)}
-              style={{ flex: 1 }}
-            />
+            {!capture && (
+              <Button
+                title="Save & Add"
+                variant="secondary"
+                size="md"
+                disabled={submitting}
+                onPress={() => handleSave(true)}
+                style={{ flex: 1 }}
+              />
+            )}
             <Button
               title="Save"
               variant="primary"
@@ -2101,7 +2163,7 @@ export default function NewTransactionScreen() {
                 ) : null}
               </View>
 
-              {txType !== 'adjustment' ? (
+              {!capture && txType !== 'adjustment' ? (
                 <>
                   <Divider />
 
@@ -2314,14 +2376,16 @@ export default function NewTransactionScreen() {
               ) : null}
             </View>
             <View style={styles.detailedStickyActionsWide}>
-              <Button
-                title="Save & Add"
-                variant="secondary"
-                size="md"
-                disabled={submitting}
-                onPress={() => handleSave(true)}
-                style={{ flex: 1 }}
-              />
+              {!capture && (
+                <Button
+                  title="Save & Add"
+                  variant="secondary"
+                  size="md"
+                  disabled={submitting}
+                  onPress={() => handleSave(true)}
+                  style={{ flex: 1 }}
+                />
+              )}
               <Button
                 title="Save Transaction"
                 variant="primary"
@@ -2959,7 +3023,7 @@ export default function NewTransactionScreen() {
           ) : null}
 
           {/* Optional Save as Recurring */}
-            <Card style={{ gap: SPACING.sm }}>
+            {!capture && <Card style={{ gap: SPACING.sm }}>
               <View style={styles.switchRow}>
                 <View style={styles.cardHeaderInline}>
                   <Repeat size={16} color={colors.textSecondary} />
@@ -3008,7 +3072,7 @@ export default function NewTransactionScreen() {
                   })}
                 </View>
               ) : null}
-            </Card>
+            </Card>}
             </View>
           ) : null}
 
@@ -3039,14 +3103,16 @@ export default function NewTransactionScreen() {
             </View>
           ) : null}
           <View style={isWideLayout ? styles.detailedStickyActionsWide : styles.detailedStickyActionsMobile}>
-            <Button
-              title="Save & Add"
-              variant="secondary"
-              size="md"
-              disabled={submitting}
-              onPress={() => handleSave(true)}
-              style={{ flex: 1 }}
-            />
+            {!capture && (
+              <Button
+                title="Save & Add"
+                variant="secondary"
+                size="md"
+                disabled={submitting}
+                onPress={() => handleSave(true)}
+                style={{ flex: 1 }}
+              />
+            )}
             <Button
               title="Save Transaction"
               variant="primary"

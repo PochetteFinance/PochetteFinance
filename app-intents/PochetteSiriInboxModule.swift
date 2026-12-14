@@ -11,7 +11,9 @@ final class PochetteSiriInbox: @unchecked Sendable {
   func enqueue(_ action: String, inputs: [String: String] = [:]) {
     lock.lock()
     pending = (UUID().uuidString, Date().timeIntervalSince1970, action,
-      inputs.filter { !$0.value.isEmpty && $0.value.utf16.count <= 120 })
+      inputs.filter { key, value in
+        !value.isEmpty && value.utf16.count <= (action == "capture-receipt" && key == "receipt" ? 3500 : 120)
+      })
     lock.unlock()
     NotificationCenter.default.post(name: Self.changed, object: nil)
   }
@@ -21,6 +23,13 @@ final class PochetteSiriInbox: @unchecked Sendable {
     defer { lock.unlock() }
     expire()
     return pending?.token
+  }
+
+  func isCapture(_ token: String) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    expire()
+    return pending?.token == token && pending?.action == "capture-receipt"
   }
 
   func take(_ token: String) -> [String: Any]? {
@@ -46,6 +55,7 @@ public class PochetteSiriInboxModule: Module {
     Name("PochetteSiriInbox")
     Events("onRequest")
     Function("pendingToken") { PochetteSiriInbox.shared.pendingToken() }
+    Function("isCapture") { (token: String) in PochetteSiriInbox.shared.isCapture(token) }
     Function("takeRequest") { (token: String) in PochetteSiriInbox.shared.take(token) }
     OnCreate {
       DispatchQueue.main.async { PochetteAppShortcuts.updateAppShortcutParameters() }

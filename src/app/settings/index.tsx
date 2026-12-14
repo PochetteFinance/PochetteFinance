@@ -32,7 +32,9 @@ import {
 import { ACCENT_PRESETS, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
-import { clearVoiceHistoryForWipe } from '@/voice/preferences';
+import { clearVoiceHistoryForWipe, useVoicePreferences } from '@/voice/preferences';
+import { changeInbox } from '@/capture/inbox';
+import { androidCapture } from '@/capture/native';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { AccentPreset, AppearanceMode } from '@/types/domain';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -52,6 +54,7 @@ export default function AppSettingsScreen() {
   const desktopContentStyle = useDesktopContentStyle(860);
   const router = useRouter();
   const settings = useFinanceStore((s) => s.settings);
+  const { scope: captureScope } = useVoicePreferences();
   const syncStatus = useFinanceStore((s) => s.syncStatus);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   const wipeAllData = useFinanceStore((s) => s.wipeAllData);
@@ -101,6 +104,10 @@ export default function AppSettingsScreen() {
     setWiping(true);
     setDangerError(null);
     try {
+      if (captureScope) {
+        androidCapture?.clearCapture?.();
+        await changeInbox(captureScope, () => ({ enabled: false, items: [] }));
+      }
       if (dangerAction === 'reset_cloud') {
         const res = await resetCloudAndLocalData();
         if (!res.ok) {
@@ -325,6 +332,20 @@ export default function AppSettingsScreen() {
             <View style={styles.rowCopy}>
               <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Assistant Integrations</Text>
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>Siri, Gemini, and shortcuts</Text>
+            </View>
+            <ChevronRight size={18} color={colors.textTertiary} />
+          </Pressable>
+        </View>
+
+        <View style={[styles.groupCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/settings/smart-capture' as Href)}
+            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}>
+            <View style={[styles.iconBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+              <FileText size={18} color={colors.textPrimary} />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Smart Capture</Text>
+              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>Import and review payment receipts</Text>
             </View>
             <ChevronRight size={18} color={colors.textTertiary} />
           </Pressable>

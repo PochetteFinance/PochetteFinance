@@ -46,6 +46,28 @@ class PochetteVoiceModule : Module() {
 
     Function("takeAssistantRequest") { token: String -> AssistantHandoff.take(token) }
 
+    Function("capturePermission") {
+      appContext.reactContext?.let(CaptureNotifications::permission) ?: false
+    }
+    Function("openCaptureSettings") {
+      appContext.currentActivity?.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+    Function("captureApps") { owner: String ->
+      appContext.reactContext?.let { CaptureNotifications.configuration(it, owner) } ?: emptyList()
+    }
+    AsyncFunction("configureCapture") { owner: String, apps: List<String> ->
+      appContext.reactContext?.let { CaptureNotifications.configure(it, owner, apps) }
+    }
+    Function("clearCapture") {
+      appContext.reactContext?.let(CaptureNotifications::clear)
+    }
+    AsyncFunction("pendingCaptures") { owner: String ->
+      appContext.reactContext?.let { CaptureNotifications.pending(it, owner) } ?: emptyList()
+    }
+    AsyncFunction("acknowledgeCapture") { owner: String, id: String ->
+      appContext.reactContext?.let { CaptureNotifications.acknowledge(it, owner, id) }
+    }
+
     Function("appFunctionsAvailable") {
       val context = appContext.reactContext
       Build.VERSION.SDK_INT >= 36 && context != null && runCatching {

@@ -5,6 +5,7 @@ import { router, type Href } from 'expo-router';
 import { parseAssistantRoute } from '@/voice/assistantHandoff';
 
 type SiriModule = {
+  isCapture?(token: string): boolean;
   pendingToken(): string | null;
   takeRequest(token: string): unknown;
   addListener(event: 'onRequest', listener: () => void): { remove(): void };
@@ -28,7 +29,8 @@ export function NativeAssistantListener() {
       const token = siri.pendingToken();
       if (!token || token === lastToken || !parseAssistantRoute(undefined, token)) return;
       lastToken = token;
-      router.navigate(`/assistant-action?token=${token}` as Href);
+      const route = siri.isCapture?.(token) ? '/settings/smart-capture' : '/assistant-action';
+      router.navigate(`${route}?token=${token}` as Href);
     };
     const event = siri.addListener('onRequest', open);
     const resume = AppState.addEventListener('change', open);

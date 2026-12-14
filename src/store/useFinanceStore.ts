@@ -680,9 +680,13 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
   addTransaction: async (input: CreateTransactionInput) => {
     const state = get();
+    if (input.id && state.transactions.some(transaction => transaction.id === input.id)) {
+      throw new Error('This transaction was already recorded. Check Activity.');
+    }
     const nowIso = new Date().toISOString();
 
     const { transaction, deltas } = buildTransactionRecord({
+      id: input.id,
       input,
       accounts: state.accounts,
       baseCurrency: state.settings.baseCurrency,
