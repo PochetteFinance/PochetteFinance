@@ -392,16 +392,6 @@ export function WalletCardPatternLayer({ pattern, palette }: WalletCardPatternLa
           </>
         ) : null}
 
-        {/* Subtle top rim specular highlight */}
-        <Line
-          x1={16}
-          y1={1}
-          x2={324}
-          y2={1}
-          stroke="#FFFFFF"
-          strokeOpacity={palette.isLight ? 0.65 : 0.22}
-          strokeWidth={1.2}
-        />
       </Svg>
     </View>
   );
