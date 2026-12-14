@@ -1,6 +1,6 @@
-# Mizan Build & Distribution Guide
+﻿# Pochette Build & Distribution Guide
 
-This guide covers every supported path for building, signing, testing, and distributing **Mizan** (`com.mizan.finance`) across **Android** (standalone APK & Google Play AAB) and **iOS** (Simulator, Ad-Hoc Internal, TestFlight, and App Store), plus **EAS Update** over-the-air channels.
+This guide covers every supported path for building, signing, testing, and distributing **Pochette** (`com.mizan.finance`) across **Android** (standalone APK & Google Play AAB) and **iOS** (Simulator, Ad-Hoc Internal, TestFlight, and App Store), plus **EAS Update** over-the-air channels.
 
 ---
 
@@ -10,11 +10,11 @@ Configured in [`app.json`](../app.json) and [`eas.json`](../eas.json):
 
 | Field | Value |
 | --- | --- |
-| App Name | `Mizan` |
-| Expo Slug | `mizan-finance` |
-| URL Scheme | `mizan://` |
-| Android Package | `com.mizan.finance` |
-| iOS Bundle Identifier | `com.mizan.finance` |
+| App Name | `Pochette` |
+| Expo Slug | `mizan-finance` (existing EAS project identifier) |
+| URL Scheme | `pochette://` |
+| Android Package | `com.mizan.finance` (kept stable for installed app updates) |
+| iOS Bundle Identifier | `com.mizan.finance` (kept stable for installed app updates) |
 | Semantic Version | `1.0.0` (`appVersionSource: "local"`) |
 | Android `versionCode` | `1` (increment for every Play Store upload) |
 | iOS `buildNumber` | `"1"` (increment for every App Store Connect upload) |
@@ -27,13 +27,14 @@ Configured in [`app.json`](../app.json) and [`eas.json`](../eas.json):
 
 ## 2. EAS Build Profiles (`eas.json`)
 
-Mizan defines 7 explicit profiles in [`eas.json`](../eas.json):
+Pochette defines 8 explicit profiles in [`eas.json`](../eas.json):
 
 | Profile | Platform(s) | Output | Distribution | Channel | Purpose |
 | --- | --- | --- | --- | --- | --- |
 | `development` | Android, iOS | Debug APK / Device IPA (`developmentClient: true`) | `internal` | `development` | Custom Expo Development Client (requires `expo-dev-client` installed) |
 | `preview` | Android, iOS | Release APK / Internal IPA | `internal` | `preview` | General internal QA builds |
 | `android-apk` | Android | Signed Release APK (`:app:assembleRelease`) | `internal` | `preview` | Direct sideloadable Android APK for phones & testers |
+| `android-apk-sidecar` | Android | Signed Release APK (`:app:assembleRelease`) | `internal` | `preview` | Installs alongside development app as `com.mizan.finance.preview` |
 | `ios-internal` | iOS | Ad-Hoc signed IPA (`simulator: false`) | `internal` | `preview` | Install on registered physical iPhones/iPads without TestFlight |
 | `ios-simulator` | iOS | Simulator `.tar.gz` / `.app` (`simulator: true`) | `internal` | `development` | macOS Xcode Simulator testing (no paid Apple Developer account needed) |
 | `production-android` | Android | Signed Play Store `.aab` (`app-bundle`) | Store (default) | `production` | Google Play Console internal/closed/production tracks |
@@ -65,24 +66,24 @@ Expo SDK 58 / React Native 0.88 (`agp 9.2.1`, `Gradle 9.4.1`) requires:
 
 ```powershell
 # PowerShell (Windows) — stores keystore outside the repository
-New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.mizan-keystore" | Out-Null
+New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.pochette-keystore" | Out-Null
 
 keytool -genkeypair -v `
   -storetype PKCS12 `
-  -keystore "$env:USERPROFILE\.mizan-keystore\mizan-release.keystore" `
-  -alias mizan-release `
+  -keystore "$env:USERPROFILE\.pochette-keystore\pochette-release.keystore" `
+  -alias pochette-release `
   -keyalg RSA `
   -keysize 4096 `
   -validity 10000 `
-  -dname "CN=Mizan Finance, OU=Mobile Engineering, O=Mizan, L=Beirut, S=Beirut, C=LB"
+  -dname "CN=Pochette, OU=Mobile Engineering, O=Pochette, L=Beirut, S=Beirut, C=LB"
 ```
 
-Store your keystore credentials safely in a password manager (and optionally in `$env:USERPROFILE\.mizan-keystore\keystore.properties` outside git):
+Store your keystore credentials safely in a password manager (and optionally in `$env:USERPROFILE\.pochette-keystore\keystore.properties` outside git):
 
 ```properties
-storeFile=C:/Users/<USER>/.mizan-keystore/mizan-release.keystore
+storeFile=C:/Users/<USER>/.pochette-keystore/pochette-release.keystore
 storePassword=<STRONG_PASSWORD>
-keyAlias=mizan-release
+keyAlias=pochette-release
 keyPassword=<STRONG_PASSWORD>
 ```
 
@@ -94,7 +95,7 @@ keyPassword=<STRONG_PASSWORD>
    ```bash
    npx expo prebuild --platform android --clean
    ```
-2. Configure `signingConfigs.release` in `android/app/build.gradle` (loading from your external `keystore.properties` or Gradle properties `-PMIZAN_UPLOAD_STORE_FILE=...`, etc.) so `buildTypes.release` uses `signingConfigs.release` instead of the debug keystore.
+2. Configure `signingConfigs.release` in `android/app/build.gradle` (loading from your external `keystore.properties` or Gradle properties `-PPOCHETTE_UPLOAD_STORE_FILE=...`, etc.) so `buildTypes.release` uses `signingConfigs.release` instead of the debug keystore.
 3. Compile the Release APK (with Hermes JS bytecode bundled inside):
    ```powershell
    cd android
@@ -116,7 +117,7 @@ Use `apksigner` (from Android Build-Tools) to confirm v2/v3 APK signature integr
 
 Confirm:
 - `Verifies` succeeds with zero warnings/errors.
-- Signer DN matches `CN=Mizan Finance` (not `CN=Android Debug`).
+- The APK uses the configured Expo Android signing key.
 - JS bundle (`assets/index.android.bundle`) is embedded inside the APK so the app launches 100% offline without Metro.
 
 ### 3.5 Installing the APK on an Android Phone
@@ -125,7 +126,7 @@ Confirm:
   ```bash
   adb install -r android/app/build/outputs/apk/release/app-release.apk
   ```
-- **Direct Sideload:** Transfer `mizan-release.apk` to the phone (USB, AirDrop/Quick Share, or private link), tap the file, and allow **"Install unknown apps"** for your file manager/browser.
+- **Direct Sideload:** Transfer `pochette-release.apk` to the phone (USB, AirDrop/Quick Share, or private link), tap the file, and allow **"Install unknown apps"** for your file manager/browser.
 
 ---
 
@@ -187,7 +188,7 @@ Because iOS apps require macOS/Xcode compilation, **EAS Build** compiles iOS bin
 npx eas-cli@latest build --platform ios --profile ios-simulator
 ```
 
-Download the `.tar.gz`, extract `Mizan.app`, and drag it onto a running Xcode Simulator on macOS (or run `xcrun simctl install booted Mizan.app`).
+Download the `.tar.gz`, extract `Pochette.app`, and drag it onto a running Xcode Simulator on macOS (or run `xcrun simctl install booted Pochette.app`).
 
 ### 5.3 Internal Ad-Hoc Distribution (`ios-internal`)
 
@@ -209,7 +210,7 @@ Download the `.tar.gz`, extract `Mizan.app`, and drag it onto a running Xcode Si
    - `ios.bundleIdentifier`: `"com.mizan.finance"` (registered in Apple Developer Portal & App Store Connect)
    - `ios.buildNumber`: incremented string (`"1"`, `"2"`, ...)
    - `ios.infoPlist.NSFaceIDUsageDescription`: clear user-facing rationale
-   - `ios.infoPlist.ITSAppUsesNonExemptEncryption`: `false` (avoids export compliance delays on every TestFlight upload because Mizan uses standard OS/TLS/exempt encryption)
+   - `ios.infoPlist.ITSAppUsesNonExemptEncryption`: `false` (avoids export compliance delays on every TestFlight upload because Pochette uses standard OS/TLS/exempt encryption)
 2. Build for App Store / TestFlight:
    ```bash
    npx eas-cli@latest build --platform ios --profile production-ios
@@ -265,4 +266,4 @@ Before cutting any release build (`android-apk`, `production-android`, `ios-inte
 - [ ] `npx expo-doctor` passes all checks.
 - [ ] `version`, `android.versionCode`, and `ios.buildNumber` in `app.json` are incremented appropriately.
 - [ ] `.env` contains zero server-side secrets; no `*.keystore` or `keystore.properties` files are tracked by git (`git status`).
-- [ ] Release APK verified with `apksigner verify` and smoke-tested offline (airplane mode) on a physical device or emulator.
+- [ ] Release APK verified with `apksigner verify` and smoke-tested offline (airplane mode) on a physical device or emulator.\n

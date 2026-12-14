@@ -30,6 +30,17 @@
         "gradleCommand": ":app:assembleRelease"
       }
     },
+    "android-apk-sidecar": {
+      "distribution": "internal",
+      "channel": "preview",
+      "env": {
+        "POCHETTE_ANDROID_SIDE_BY_SIDE": "1"
+      },
+      "android": {
+        "buildType": "apk",
+        "gradleCommand": ":app:assembleRelease"
+      }
+    },
     "ios-internal": {
       "distribution": "internal",
       "channel": "preview",

@@ -71,7 +71,12 @@ ${items.map(([id, title]) => `  <string name="pochette_shortcut_${id}">${title}<
     return mod;
   });
   return withAppBuildGradle(config, (mod) => {
-    const contents = mod.modResults.contents.split(marker)[0].trimEnd();
+    let contents = mod.modResults.contents.split(marker)[0].trimEnd();
+    if (process.env.POCHETTE_ANDROID_SIDE_BY_SIDE === '1') {
+      const defaultConfig = /defaultConfig\s*\{/;
+      if (!defaultConfig.test(contents)) throw new Error('Could not configure the Pochette side-by-side Android ID');
+      contents = contents.replace(defaultConfig, "defaultConfig {\n        applicationIdSuffix '.preview'");
+    }
     mod.modResults.contents = preview() ? contents + `
 
 ${marker}

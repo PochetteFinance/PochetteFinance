@@ -1,6 +1,6 @@
-# Mizan Security & Privacy Architecture
+﻿# Pochette Security & Privacy Architecture
 
-Mizan is engineered as a **local-first, privacy-respecting personal finance application**. Financial data never leaves your device unless you explicitly configure and opt into optional cloud sync, online FX rate fetching, or an external AI proxy.
+Pochette is engineered as a **local-first, privacy-respecting personal finance application**. Financial data never leaves your device unless you explicitly configure and opt into optional cloud sync, online FX rate fetching, or an external AI proxy.
 
 This document states both **implemented security guarantees** and **honest architectural limitations** so users, reviewers, and contributors can evaluate the exact threat model without overclaiming.
 
@@ -17,7 +17,7 @@ This document states both **implemented security guarantees** and **honest archi
   - **iOS:** Protected by iOS Data Protection (hardware AES-256 file encryption tied to the device passcode and Secure Enclave).
   - **Android:** Protected by Android File-Based Encryption (FBE) inside private app storage (`/data/data/com.mizan.finance/`), inaccessible to other non-root apps.
 - **Android Auto Backup Hardening:** The `expo-secure-store` config plugin configures `android:fullBackupContent` and `android:dataExtractionRules` so hardware-backed keystore entries are excluded from unencrypted device-to-device or cloud backups.
-- **Web Preview Adapter:** On Web (`Platform.OS === 'web'`), Mizan falls back to `window.localStorage` so the app can be previewed in browsers without SharedArrayBuffer/WASM constraints.
+- **Web Preview Adapter:** On Web (`Platform.OS === 'web'`), Pochette falls back to `window.localStorage` so the app can be previewed in browsers without SharedArrayBuffer/WASM constraints.
 
 ### Honest Limitations & Database Encryption Evaluation (SQLCipher)
 - **No Application-Layer SQLCipher Encryption (Current Version):** `mizan.db` is stored as a standard SQLite file protected by OS sandbox isolation and OS full-disk/file-based encryption, **not** an additional SQLCipher database password layer.
@@ -58,7 +58,7 @@ Implemented in [`src/services/security/auth.ts`](../src/services/security/auth.t
 
 - **Balance Privacy Masking:** Users can mask hero balances (`••••`) on demand from the Home screen or enable masked balances by default in Security settings.
 - **Notification Amount Redaction (`hideNotificationAmounts`):** Local notifications (`expo-notifications`) are requested **contextually** (never forced during onboarding). When `hideNotificationAmounts` is enabled, lock-screen alerts omit exact monetary values (e.g. *"An upcoming payment is due tomorrow"* instead of exposing balances or bill amounts).
-- **Zero Analytics / Zero Ad SDKs:** Mizan contains no advertising networks, no third-party behavioral tracking SDKs, and no background telemetry.
+- **Zero Analytics / Zero Ad SDKs:** Pochette contains no advertising networks, no third-party behavioral tracking SDKs, and no background telemetry.
 - **Double-Confirmed Wipe:** Wiping all local data requires double confirmation.
 
 ---
@@ -78,7 +78,7 @@ Implemented in `src/db/backup.ts`:
 
 ### Honest Limitations
 - **Unencrypted Exports Are Plaintext:** Plaintext JSON backups and CSV files contain readable transaction histories. The UI explicitly warns users before exporting unencrypted files and recommends storing backups in encrypted cloud drives or password-protected vaults.
-- **Passphrase Recovery:** Encrypted backup passphrases are never stored or transmitted; if a user forgets the backup password, Mizan cannot recover the encrypted file.
+- **Passphrase Recovery:** Encrypted backup passphrases are never stored or transmitted; if a user forgets the backup password, Pochette cannot recover the encrypted file.
 - **Custom Pure-JS Stream Construction vs. WebCrypto AES-GCM:** Pure-JS SHA-256 CTR/keystream + HMAC was chosen for cross-platform Hermes determinism without native OpenSSL/JSI dependencies. Users storing backups on untrusted public storage should use a high-entropy passphrase (14+ characters) and/or OS-level encrypted archives.
 
 ---
@@ -88,7 +88,7 @@ Implemented in `src/db/backup.ts`:
 Implemented in `src/services/sync/supabaseClient.ts`, `src/services/sync/syncEngine.ts`, and `supabase/migrations/001_initial_schema.sql`:
 
 ### What Is Implemented
-- **Strictly Opt-In:** If `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` are left blank, Mizan creates no network client and operates 100% offline.
+- **Strictly Opt-In:** If `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` are left blank, Pochette creates no network client and operates 100% offline.
 - **Transport Encryption:** All traffic to Supabase uses HTTPS/TLS.
 - **Row-Level Security (RLS):** Every synced Postgres table includes `user_id uuid references auth.users(id)` with `ALTER TABLE ... ENABLE ROW LEVEL SECURITY` and policies enforcing `auth.uid() = user_id` for `SELECT`, `INSERT`, `UPDATE`, and `DELETE`.
 - **Safe Client Credentials:** Only the publishable `EXPO_PUBLIC_SUPABASE_ANON_KEY` is used on the client; Supabase `service_role` keys are never included in the mobile app.
@@ -120,4 +120,4 @@ Implemented in `src/services/ai/assistant.ts` and `supabase/functions/ai-assista
 - **External Keystore Storage:** Release Android keystores (`*.keystore`, `*.jks`) and `keystore.properties` are stored **outside** the repository and explicitly excluded in [`.gitignore`](../.gitignore).
 - **Environment Isolation:** `.env` and `.env.*` (except the blank template `.env.example`) are excluded from git.
 - **Export Compliance:** `app.json` declares `ios.infoPlist.ITSAppUsesNonExemptEncryption: false` reflecting standard OS/TLS/exempt encryption usage.
-- **Reporting Security Issues:** If you discover a security vulnerability in Mizan, please avoid posting exploit details publicly and report privately to the repository maintainers with reproduction steps.
+- **Reporting Security Issues:** If you discover a security vulnerability in Pochette, please avoid posting exploit details publicly and report privately to the repository maintainers with reproduction steps.\n

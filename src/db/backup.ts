@@ -1088,8 +1088,8 @@ export async function exportBackupFile(
   options?: { password?: string; filename?: string },
 ): Promise<{ ok: boolean; uri?: string; filename: string; error?: string }> {
   const dateTag = new Date().toISOString().slice(0, 10);
-  const ext = options?.password?.trim() ? 'mizan.enc.json' : 'mizan.json';
-  const filename = options?.filename ?? `mizan-backup-${dateTag}.${ext}`;
+  const ext = options?.password?.trim() ? 'pochette.enc.json' : 'pochette.json';
+  const filename = options?.filename ?? `pochette-backup-${dateTag}.${ext}`;
   const content = serializeBackup(snapshot, { password: options?.password });
 
   return exportTextFile({
@@ -1107,7 +1107,7 @@ export async function exportCsvFile(
   filename?: string,
 ): Promise<{ ok: boolean; uri?: string; filename: string; error?: string }> {
   const dateTag = new Date().toISOString().slice(0, 10);
-  const resolvedName = filename ?? `mizan-transactions-${dateTag}.csv`;
+  const resolvedName = filename ?? `pochette-transactions-${dateTag}.csv`;
   const content = buildCsvExport(transactions, accounts, categories);
 
   return exportTextFile({

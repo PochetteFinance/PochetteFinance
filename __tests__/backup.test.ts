@@ -202,7 +202,7 @@ describe('Backup, Encryption, Integrity Verification & CSV Export', () => {
   test('password-protected encrypted backup hides plaintext, rejects wrong password, detects tampering, and restores cleanly', async () => {
     const sample = buildTestSnapshot();
     const envelope = createBackupPayload(sample, {
-      password: 'Mizan-Secret-Pass-2026!',
+      password: 'Pochette-Test-Pass-2026!',
       iterations: 2_000,
     });
 
@@ -227,18 +227,18 @@ describe('Backup, Encryption, Integrity Verification & CSV Export', () => {
     const tamperedObj = JSON.parse(raw);
     const ct: string = tamperedObj.ciphertext;
     tamperedObj.ciphertext = (ct[0] === 'A' ? 'B' : 'A') + ct.slice(1);
-    const tamperedPreview = previewBackup(JSON.stringify(tamperedObj), 'Mizan-Secret-Pass-2026!');
+    const tamperedPreview = previewBackup(JSON.stringify(tamperedObj), 'Pochette-Test-Pass-2026!');
     expect(tamperedPreview.valid).toBe(false);
 
     // Correct password -> full valid preview & restore into fresh DB
-    const validPreview = previewBackup(raw, 'Mizan-Secret-Pass-2026!');
+    const validPreview = previewBackup(raw, 'Pochette-Test-Pass-2026!');
     expect(validPreview.valid).toBe(true);
     expect(validPreview.counts?.transactions).toBe(sample.transactions.length);
 
     const db = createInMemoryRepository();
     await db.init();
     const restoreRes = await restoreBackup(raw, {
-      password: 'Mizan-Secret-Pass-2026!',
+      password: 'Pochette-Test-Pass-2026!',
       mode: 'replace',
       db,
     });
