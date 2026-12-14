@@ -21,6 +21,7 @@ export function WalletIssuerArt({ issuer, rounded = false }: { issuer: AccountCa
         accessible={false}
         fadeDuration={0}
       />
+      <View pointerEvents="none" style={styles.topRim} />
     </View>
   );
 }
@@ -38,6 +39,14 @@ const styles = StyleSheet.create({
     left: 0,
     width: '100%',
     height: '100%',
+  },
+  topRim: {
+    position: 'absolute',
+    top: StyleSheet.hairlineWidth,
+    left: 16,
+    right: 16,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: 'rgba(255,255,255,0.58)',
   },
   fullCard: {
     borderRadius: RADII.lg,
