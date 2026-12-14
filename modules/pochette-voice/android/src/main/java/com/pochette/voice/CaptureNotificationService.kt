@@ -11,6 +11,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -20,6 +22,7 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyStore
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -32,12 +35,14 @@ class CaptureNotificationService : NotificationListenerService() {
   }
 
   override fun onNotificationPosted(event: StatusBarNotification) {
-    if (!CaptureNotifications.approved(this, event.packageName)) return
+    val owner = CaptureNotifications.approvedOwner(this, event.packageName) ?: return
+    if (event.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
     val extras = event.notification.extras ?: return
     val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
     val body = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
       ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
-    CaptureNotifications.submit(this, event.packageName, event.key, event.postTime, "$title $body")
+    val occurrence = event.notification.`when`.takeIf { event.postTime - it in 0..172_800_000L } ?: event.postTime
+    CaptureNotifications.submit(applicationContext, owner, event.packageName, event.key, event.postTime, occurrence, title, body)
   }
 }
 
@@ -45,11 +50,28 @@ object CaptureNotifications {
   private const val TAG = "pochette_capture"
   private const val CHANNEL = "pochette_capture_review"
   private val worker = Executors.newSingleThreadExecutor()
-  private val blocked = Regex("\\b(otp|passcode|password|pin|cvv|verification|declined|failed|pending|reversed|reversal|cancelled|canceled|unpaid|promo|offer|due|transfer|withdrawal|request)\\b", RegexOption.IGNORE_CASE)
-  private val marker = Regex("\\b(paid|purchase(?:d)?|payment (?:successful|completed|approved)|refunded|credited|received|debited)\\b", RegexOption.IGNORE_CASE)
-  private val secondary = Regex("\\b(balance|credit limit|tax|shipping|points)\\b", RegexOption.IGNORE_CASE)
-  private val amount = Regex("\\b(USD|LBP|EUR|GBP|AED|SAR|CAD|AUD|CHF|JPY|TRY|EGP|JOD|KWD)\\s+(\\d{1,14}(?:\\.\\d{1,3})?)(?![\\d.,]|\\s+\\d)", RegexOption.IGNORE_CASE)
+  private val observers = CopyOnWriteArraySet<() -> Unit>()
+  private val main = Handler(Looper.getMainLooper())
   private fun prefs(ctx: Context) = ctx.getSharedPreferences(TAG, Context.MODE_PRIVATE)
+
+  fun observe(callback: () -> Unit) { observers.add(callback) }
+  fun unobserve(callback: () -> Unit) { observers.remove(callback) }
+  private fun changed() { main.post { observers.forEach { it() } } }
+
+  @Suppress("DEPRECATION")
+  fun installedApps(ctx: Context): List<Map<String, String>> {
+    val manager = ctx.packageManager
+    val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    return manager.queryIntentActivities(launcher, 0).asSequence()
+      .filter { it.activityInfo.packageName != ctx.packageName && it.activityInfo.enabled }
+      .distinctBy { it.activityInfo.packageName }
+      .map {
+        val label = it.loadLabel(manager).toString().trim().take(70)
+        mapOf("id" to it.activityInfo.packageName, "label" to label.ifEmpty { it.activityInfo.packageName })
+      }
+      .sortedBy { it["label"] }
+      .toList()
+  }
 
   fun permission(ctx: Context): Boolean {
     val name = ComponentName(ctx, CaptureNotificationService::class.java)
@@ -58,46 +80,58 @@ object CaptureNotifications {
       .orEmpty().split(':').any { ComponentName.unflattenFromString(it) == name }
   }
 
-  @Synchronized fun approved(ctx: Context, app: String): Boolean =
-    permission(ctx) && app != ctx.packageName && prefs(ctx).getStringSet("apps", emptySet()).orEmpty().contains(app)
+  @Synchronized fun approvedOwner(ctx: Context, app: String): String? {
+    val prefs = prefs(ctx)
+    if (app == ctx.packageName || app !in prefs.getStringSet("apps", emptySet()).orEmpty() || !permission(ctx)) return null
+    return prefs.getString("owner", null)
+  }
 
   @Synchronized fun configuration(ctx: Context, owner: String): List<String> =
     if (prefs(ctx).getString("owner", null) == owner) prefs(ctx).getStringSet("apps", emptySet()).orEmpty().sorted() else emptyList()
 
   @Synchronized fun configure(ctx: Context, owner: String, apps: List<String>) {
     val current = prefs(ctx)
-    val allowed = apps.filter { it != ctx.packageName && it.matches(Regex("[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z][a-zA-Z0-9_]*)+")) }.take(15)
-    val write = current.edit().putString("owner", owner).putStringSet("apps", allowed.toSet())
-    if (allowed.toSet() != current.getStringSet("apps", emptySet()) || current.getString("owner", null) != owner) write.remove("queue")
-    write.apply()
+    val allowed = apps.filter { it != ctx.packageName && it.matches(Regex("[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z][a-zA-Z0-9_]*)+")) }.take(15).toSet()
+    val prior = current.getStringSet("apps", emptySet()).orEmpty()
+    val sameOwner = current.getString("owner", null) == owner
+    if (sameOwner && allowed == prior) return
+    if (!sameOwner || allowed.isEmpty()) current.edit().remove("queue").apply()
+    else if (!allowed.containsAll(prior)) save(ctx, load(ctx).filter { it.optString("app") in allowed })
+    current.edit().putString("owner", owner).putStringSet("apps", allowed).apply()
+    if (allowed.isEmpty()) ctx.getSystemService(NotificationManager::class.java).cancel(381)
+    changed()
   }
 
-  @Synchronized fun clear(ctx: Context) = prefs(ctx).edit().clear().apply()
-
-  fun submit(ctx: Context, app: String, id: String, posted: Long, raw: String) {
-    if (raw.length !in 3..3500 || blocked.containsMatchIn(raw) || Regex("[\\u0600-\\u06ff]").containsMatchIn(raw)) return
-    val primary = raw.split(secondary, limit = 2).first()
-    val signal = marker.find(primary)?.value?.lowercase() ?: return
-    if (primary.count { it == '$' || it == '€' || it == '£' } > 0) return
-    val currencies = Regex("\\b(?:USD|LBP|EUR|GBP|AED|SAR|CAD|AUD|CHF|JPY|TRY|EGP|JOD|KWD)\\b", RegexOption.IGNORE_CASE)
-    if (currencies.findAll(primary).count() != 1) return
-    val money = amount.findAll(primary).singleOrNull() ?: return
-    if (money.range.first > 0 && primary[money.range.first - 1] in "-−") return
-    val projection = "$signal ${money.groupValues[1].uppercase()} ${money.groupValues[2]}"
-    worker.execute { runCatching { enqueue(ctx.applicationContext, app, id, posted, projection) } }
+  @Synchronized fun clear(ctx: Context) {
+    prefs(ctx).edit().clear().apply()
+    ctx.getSystemService(NotificationManager::class.java).cancel(381)
+    changed()
   }
 
-  @Synchronized private fun enqueue(ctx: Context, app: String, id: String, posted: Long, projection: String) {
-    if (!approved(ctx, app)) return
+  fun submit(ctx: Context, owner: String, app: String, id: String, posted: Long, occurrence: Long, title: String, body: String) {
+    if (title.length + body.length !in 3..3500) return
+    worker.execute {
+      runCatching {
+        val projection = CapturePaymentParser.detect(title, body)?.projection()
+        if (projection != null) enqueue(ctx, owner, app, id, posted, occurrence, projection)
+      }
+    }
+  }
+
+  @Synchronized private fun enqueue(ctx: Context, owner: String, app: String, id: String, posted: Long, occurrence: Long, projection: String) {
+    if (approvedOwner(ctx, app) != owner) return
     val records = load(ctx)
-    val fingerprint = java.security.MessageDigest.getInstance("SHA-256").digest(id.toByteArray())
-      .let { Base64.encodeToString(it, Base64.NO_WRAP) }
-    val previous = records.firstOrNull { it.optString("id") == fingerprint }
-    if (previous?.optString("payment") == projection || previous?.optBoolean("seen") == true) return
-    val record = JSONObject().put("id", fingerprint).put("payment", projection).put("posted", posted)
-    save(ctx, (listOf(record) + records.filter { it.optString("id") != fingerprint }).take(25))
+    val delivery = fingerprint("$id:$occurrence")
+    if (records.any { it.optString("id") == delivery }) return
+    val record = JSONObject().put("id", delivery)
+      .put("app", app).put("payment", projection).put("posted", posted)
+    save(ctx, (listOf(record) + records).take(25))
+    changed()
     notify(ctx)
   }
+
+  private fun fingerprint(input: String): String = java.security.MessageDigest.getInstance("SHA-256")
+    .digest(input.toByteArray()).let { Base64.encodeToString(it, Base64.NO_WRAP or Base64.URL_SAFE) }
 
   @Synchronized fun pending(ctx: Context, owner: String): List<Map<String, Any>> {
     if (!permission(ctx)) {
@@ -106,7 +140,8 @@ object CaptureNotifications {
     }
     if (prefs(ctx).getString("owner", null) != owner) return emptyList()
     return load(ctx).filterNot { it.optBoolean("seen") }.reversed().map { item ->
-      mapOf("id" to item.getString("id"), "payment" to item.getString("payment"), "posted" to item.getLong("posted").toDouble())
+      mapOf("id" to item.getString("id"), "payment" to item.getString("payment"),
+        "app" to item.optString("app"), "posted" to item.getLong("posted").toDouble())
     }
   }
 

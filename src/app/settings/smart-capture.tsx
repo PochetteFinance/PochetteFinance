@@ -14,16 +14,7 @@ import { consumeNativeAssistant } from '@/components/voice/NativeAssistantListen
 import { parseAssistantRoute } from '@/voice/assistantHandoff';
 import { clearSharedPayloads, getSharedPayloads } from 'expo-sharing';
 import { androidCapture } from '@/capture/native';
-
-async function importNotifications(owner: string, authorized: () => boolean) {
-  const pending = await androidCapture?.pendingCaptures?.(owner) ?? [];
-  for (const event of pending) {
-    if (!authorized() || useFinanceStore.getState().settings.hideBalances) return;
-    const candidate = detectPayment(event.payment, 'notification', event.posted);
-    if (candidate) await saveCandidate(owner, candidate, 'notification-' + event.id);
-    await androidCapture?.acknowledgeCapture?.(owner, event.id);
-  }
-}
+import { CaptureSources } from '@/capture/CaptureSources';
 
 export default function SmartCaptureScreen() {
   const { colors } = useTheme();
@@ -34,22 +25,12 @@ export default function SmartCaptureScreen() {
   const [raw, setRaw] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [packageName, setPackageName] = useState('');
-  const [approved, setApproved] = useState<string[]>([]);
-  const [permission, setPermission] = useState(false);
+  const [manual, setManual] = useState(false);
   const [sourceFilter, setSourceFilter] = useState<CaptureSource | 'all'>('all');
   const scope = profile.scope;
-  const { token } = useLocalSearchParams();
-  const { shared } = useLocalSearchParams();
+  const { token, shared } = useLocalSearchParams();
   const authorized = profile.authorized;
   const consumed = useRef<string | undefined>(undefined);
-  const checked = useRef<string | null>(null);
-  const captureEnabled = inbox?.enabled;
-  useEffect(() => {
-    if (!scope || hidden || !captureEnabled || !permission || !authorized() || checked.current === scope) return;
-    checked.current = scope;
-    void importNotifications(scope, authorized).catch(() => setMessage('Could not import all notifications. Review the inbox and try again.'));
-  }, [scope, hidden, captureEnabled, permission, authorized]);
   useEffect(() => {
     if (Platform.OS !== 'android' || typeof shared !== 'string' || !/^\d+$/.test(shared) ||
         !scope || hidden || !inbox || !authorized()) return;
@@ -80,15 +61,7 @@ export default function SmartCaptureScreen() {
 
   useFocusEffect(useCallback(() => {
     if (scope) void changeInbox(scope).catch(() => setMessage('Could not open your local inbox.'));
-    const status = () => {
-      setPermission(androidCapture?.capturePermission?.() ?? false);
-      setApproved(scope ? androidCapture?.captureApps?.(scope) ?? [] : []);
-    };
-    status();
-    const subscription = AppState.addEventListener('change', state => {
-      if (state === 'active') status();
-      else setRaw('');
-    });
+    const subscription = AppState.addEventListener('change', state => { if (state !== 'active') setRaw(''); });
     return () => { subscription.remove(); setRaw(''); };
   }, [scope]));
 
@@ -111,68 +84,15 @@ export default function SmartCaptureScreen() {
           <>
             <Card style={styles.card}>
               <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Receipt inbox</Text>
-              <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>Pochette reads receipts on this device. Only reviewed transactions you save affect your ledger.</Text>
+              <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>Detect payments from approved apps. Review each transaction before saving.</Text>
               <Button variant="secondary" disabled={busy || !inbox} title={inbox?.enabled ? 'Turn off Smart Capture' : 'Enable Smart Capture'}
                 onPress={() => void perform(async () => {
                   if (inbox?.enabled) {
                     await androidCapture?.configureCapture?.(scope, []);
-                    setApproved([]);
                   }
-                  await changeInbox(scope, state => ({ ...state, enabled: !state.enabled }));
+                  await changeInbox(scope, state => ({ ...state, enabled: !state.enabled, wallets: state.enabled ? {} : state.wallets }));
                 })} />
             </Card>
-            {inbox?.enabled && (
-              <Card style={styles.card}>
-                <InputField label="Paste a payment receipt" placeholder="Paid USD 24.50 at the grocery store" multiline
-                  maxLength={3500} value={raw} onChangeText={setRaw} />
-                <Button title="Detect payment" disabled={busy || !raw.trim()} onPress={() => void perform(async () => {
-                  const candidate = detectPayment(raw, 'paste');
-                  setRaw('');
-                  if (!candidate) { setMessage('No clear completed payment found. Include one amount and its currency code.'); return; }
-                  await saveCandidate(scope, candidate);
-                })} />
-              </Card>
-            )}
-            {inbox?.enabled && Platform.OS === 'android' && (
-              <Card style={styles.card}>
-                <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Payment notifications</Text>
-                <Text style={{ color: colors.textSecondary }}>Android grants broad notification access. Pochette checks only the exact app IDs you approve below. Alerts show no payment details.</Text>
-                <Text style={{ color: colors.textSecondary }}>{androidCapture?.capturePermission
-                  ? permission ? 'Access granted' : 'Permission required'
-                  : 'Requires the updated Android build'}</Text>
-                {!!androidCapture?.openCaptureSettings && <Button title="Notification access" size="sm" variant="secondary"
-                  onPress={() => androidCapture?.openCaptureSettings?.()} />}
-                {!!androidCapture?.configureCapture && (
-                  <>
-                    <InputField label="Approved payment app ID" placeholder="com.example.bank" value={packageName}
-                      autoCapitalize="none" autoCorrect={false} onChangeText={setPackageName} />
-                    <Button title="Approve app" size="sm" disabled={!permission || !packageName.trim() || busy} onPress={() => void perform(async () => {
-                      const id = packageName.trim();
-                      if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(id)) {
-                        setMessage('Enter the exact Android application ID.');
-                        return;
-                      }
-                      await androidCapture?.configureCapture?.(scope, [...new Set([...approved, id])]);
-                      setApproved(androidCapture?.captureApps?.(scope) ?? []);
-                      setPackageName('');
-                    })} />
-                    {approved.map(app => <Button key={app} title={`Remove ${app}`} size="sm" variant="secondary" disabled={busy}
-                      onPress={() => void perform(async () => {
-                        await androidCapture?.configureCapture?.(scope, approved.filter(id => id !== app));
-                        setApproved(androidCapture?.captureApps?.(scope) ?? []);
-                      })} />)}
-                    <Button title="Check captured payments" size="sm" variant="secondary" disabled={busy || !permission}
-                      onPress={() => void perform(() => importNotifications(scope, authorized))} />
-                  </>
-                )}
-              </Card>
-            )}
-            {inbox?.enabled && Platform.OS === 'ios' && (
-              <Card style={styles.card}>
-                <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Apple Shortcuts</Text>
-                <Text style={{ color: colors.textSecondary }}>Add the Import payment receipt action to a shortcut and assign a text input. You can run it manually or pass receipt text from an eligible personal automation. Review any result inside Pochette.</Text>
-              </Card>
-            )}
             {message ? <Text accessibilityRole="alert" style={{ color: colors.textSecondary }}>{message}</Text> : null}
             {!!inbox?.items.length && <View style={styles.actions}>
               <Button title="All receipts" size="sm" variant={sourceFilter === 'all' ? 'primary' : 'secondary'} onPress={() => setSourceFilter('all')} />
@@ -191,7 +111,7 @@ export default function SmartCaptureScreen() {
                   {duplicate && actionable && <Text style={{ color: colors.textSecondary }}>Possible duplicate in Activity. Review before saving.</Text>}
                   {actionable && (
                     <View style={styles.actions}>
-                      <Button title="Review" size="sm" onPress={() => {
+                      <Button title="Review transaction" size="sm" onPress={() => {
                         if (profile.authorized()) router.push({ pathname: '/transaction/new', params: { capture: item.id } } as Href);
                       }} />
                       {item.status !== 'deferred' && <Button title="Later" size="sm" variant="secondary" disabled={busy} onPress={() => void perform(() => setCaptureStatus(scope, item.id, 'deferred'))} />}
@@ -201,9 +121,32 @@ export default function SmartCaptureScreen() {
                 </Card>
               );
             })}
-            {inbox && inbox.items.length === 0 && <Text style={{ color: colors.textSecondary }}>No receipts in your inbox.</Text>}
+            {inbox?.enabled && Platform.OS === 'android' && inbox.items.length === 0 && <Text style={{ color: colors.textSecondary }}>New payments will appear here after you approve a payment app.</Text>}
             {!!inbox?.items.length && <Button title="Clear capture history" variant="secondary" disabled={busy}
               onPress={() => void perform(() => changeInbox(scope, current => ({ ...current, items: [] })))} />}
+            {inbox?.enabled && Platform.OS === 'android' && (
+              <CaptureSources key={scope} scope={scope} wallets={inbox.wallets} authorized={authorized} />
+            )}
+            {inbox?.enabled && Platform.OS === 'ios' && (
+              <Card style={styles.card}>
+                <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Apple Shortcuts</Text>
+                <Text style={{ color: colors.textSecondary }}>Add the Import payment receipt action to a shortcut and assign a text input. You can run it manually or pass receipt text from an eligible personal automation. Review any result inside Pochette.</Text>
+              </Card>
+            )}
+            {inbox?.enabled && <Button title={manual ? 'Hide paste receipt' : 'Paste a receipt'} variant="secondary"
+              onPress={() => { setManual(!manual); if (manual) setRaw(''); }} />}
+            {inbox?.enabled && manual && (
+              <Card style={styles.card}>
+                <InputField label="Paste a payment receipt" placeholder="Paid USD 24.50 at the grocery store" multiline
+                  maxLength={3500} value={raw} onChangeText={setRaw} />
+                <Button title="Detect payment" disabled={busy || !raw.trim()} onPress={() => void perform(async () => {
+                  const candidate = detectPayment(raw, 'paste');
+                  setRaw('');
+                  if (!candidate) { setMessage('No clear completed payment found. Include one amount and its currency code.'); return; }
+                  await saveCandidate(scope, candidate);
+                })} />
+              </Card>
+            )}
           </>
         )}
       </View>

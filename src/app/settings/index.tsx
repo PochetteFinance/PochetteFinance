@@ -33,7 +33,7 @@ import { ACCENT_PRESETS, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { clearVoiceHistoryForWipe, useVoicePreferences } from '@/voice/preferences';
-import { changeInbox } from '@/capture/inbox';
+import { changeInbox, useCaptureInbox } from '@/capture/inbox';
 import { androidCapture } from '@/capture/native';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { AccentPreset, AppearanceMode } from '@/types/domain';
@@ -55,6 +55,10 @@ export default function AppSettingsScreen() {
   const router = useRouter();
   const settings = useFinanceStore((s) => s.settings);
   const { scope: captureScope } = useVoicePreferences();
+  const captureCount = useCaptureInbox(state => {
+    const inbox = captureScope ? state[captureScope] : undefined;
+    return inbox?.enabled ? inbox.items.filter(item => item.status === 'pending').length : 0;
+  });
   const syncStatus = useFinanceStore((s) => s.syncStatus);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   const wipeAllData = useFinanceStore((s) => s.wipeAllData);
@@ -106,7 +110,7 @@ export default function AppSettingsScreen() {
     try {
       if (captureScope) {
         androidCapture?.clearCapture?.();
-        await changeInbox(captureScope, () => ({ enabled: false, items: [] }));
+        await changeInbox(captureScope, () => ({ enabled: false, items: [], wallets: {} }));
       }
       if (dangerAction === 'reset_cloud') {
         const res = await resetCloudAndLocalData();
@@ -345,7 +349,9 @@ export default function AppSettingsScreen() {
             </View>
             <View style={styles.rowCopy}>
               <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Smart Capture</Text>
-              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>Import and review payment receipts</Text>
+              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                {captureCount && !settings.hideBalances ? `${captureCount} to review` : 'Detect and review payments'}
+              </Text>
             </View>
             <ChevronRight size={18} color={colors.textTertiary} />
           </Pressable>

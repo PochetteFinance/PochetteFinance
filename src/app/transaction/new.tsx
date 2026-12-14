@@ -188,13 +188,15 @@ function CapturedTransaction({ id }: { id: string }) {
     return <ScreenContainer><Text style={{ color: colors.textPrimary }}>This capture is unavailable.</Text>
       <Button title="Go back" onPress={() => safeGoBack('/(tabs)')} /></ScreenContainer>;
   }
-  return <TransactionForm key={scope} capture={item} captureScope={scope} captureAuthorized={profile.authorized} />;
+  return <TransactionForm key={scope} capture={item} captureScope={scope} captureAuthorized={profile.authorized}
+    captureWallet={item.sourceApp ? inbox.wallets[item.sourceApp] : undefined} />;
 }
 
-function TransactionForm({ capture, captureScope, captureAuthorized }: {
+function TransactionForm({ capture, captureScope, captureAuthorized, captureWallet }: {
   capture?: Suggestion;
   captureScope?: string;
   captureAuthorized?: () => boolean;
+  captureWallet?: string;
 }) {
   const { colors, reducedMotion } = useTheme();
   const { isWideLayout: wideViewport, contentWidth, width: windowWidth, height: windowHeight } = useResponsive();
@@ -288,7 +290,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized }: {
     [vehicles],
   );
 
-  const suggested = capture ? suggestFields(capture, accounts, categories, transactions) : undefined;
+  const suggested = capture ? suggestFields(capture, accounts, categories, transactions, captureWallet) : undefined;
   const defaultAccountId = capture ? suggested?.accountId ?? '' :
     (params.accountId && activeAccounts.some((a) => a.id === params.accountId)
       ? params.accountId
@@ -324,14 +326,14 @@ function TransactionForm({ capture, captureScope, captureAuthorized }: {
   const [subcategoryId, setSubcategoryId] = useState<string | null>(suggested?.subcategoryId ?? null);
   const [merchant, setMerchant] = useState(capture?.merchant ?? '');
   const [notes, setNotes] = useState('');
-  const [dateKey, setDateKey] = useState(() => toDateKey(new Date()));
+  const [dateKey, setDateKey] = useState(() => toDateKey(capture?.source === 'notification' ? new Date(capture.receivedAt) : new Date()));
   const today = new Date();
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   const todayKey = toDateKey(today);
   const yesterdayKey = toDateKey(yesterday);
   const dateShortcut = dateKey === todayKey ? 'today' : dateKey === yesterdayKey ? 'yesterday' : null;
   const [timeStr, setTimeStr] = useState(() => {
-    const now = new Date();
+    const now = capture?.source === 'notification' ? new Date(capture.receivedAt) : new Date();
     return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   });
   const [tags, setTags] = useState<string[]>([]);

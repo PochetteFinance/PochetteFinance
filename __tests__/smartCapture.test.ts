@@ -1,7 +1,8 @@
 /// <reference types="node" />
 import { describe, expect, test } from '@jest/globals';
 import { performance } from 'node:perf_hooks';
-import { detectPayment } from '@/capture/detect';
+import { detectPayment, suggestFields } from '@/capture/detect';
+import type { Account, Category, Transaction } from '@/types/domain';
 
 describe('Smart Capture extraction', () => {
   test('localizes currency amounts and ignores balances', () => {
@@ -21,10 +22,29 @@ describe('Smart Capture extraction', () => {
       'Paid $12 at Shop', 'Paid USD 12 and EUR 14 at Shop', 'Paid JOD 1,250 at Shop',
       'Pending authorization USD 12', 'Purchase declined USD 15', 'OTP 123456 for payment USD 50',
       'Purchase reversed USD 12', 'Unpaid order confirmation USD 12', 'Paid USD -12 at Shop',
-      'Paid USD 12.33333 at Shop', 'Available balance USD 200', 'Used USD 12 on vacation',
+      'Paid USD 12.33333 at Shop', 'Paid USD 12.50 \u2013 15.50', 'Available balance USD 200', 'Used USD 12 on vacation',
       'Order confirmation USD 12 https://example.invalid', 'Payment failed USD 12',
     ]) expect(detectPayment(input, 'paste')).toBeNull();
     expect(detectPayment('Refunded USD 12 from Shop', 'paste')).toMatchObject({ direction: 'income', kind: 'refund' });
+  });
+
+  test('fills a linked wallet and existing category without inventing financial fields', () => {
+    const receipt = detectPayment('Paid USD 12.50 at Spotify', 'notification')!;
+    const accounts = [
+      { id: 'bank', currencyCode: 'USD' },
+      { id: 'cash', currencyCode: 'USD' },
+      { id: 'lbp', currencyCode: 'LBP' },
+      { id: 'archived', currencyCode: 'USD', isArchived: true },
+    ] as Account[];
+    const categories = [{ id: 'subscriptions', kind: 'expense', name: 'Subscriptions' }] as Category[];
+    expect(suggestFields(receipt, accounts, categories, [], 'bank')).toMatchObject({ accountId: 'bank', categoryId: 'subscriptions' });
+    for (const invalid of ['lbp', 'archived', 'removed', undefined]) {
+      expect(suggestFields(receipt, accounts, [], [], invalid)).toMatchObject({ accountId: '', categoryId: null });
+    }
+    const history = [{ accountId: 'cash', currencyCode: 'USD', type: 'expense', merchant: 'Spotify', categoryId: 'subscriptions' }] as Transaction[];
+    expect(suggestFields(receipt, accounts, categories, history)).toMatchObject({ accountId: 'cash', categoryId: 'subscriptions' });
+    const mixed = [...history, { ...history[0], accountId: 'bank' }];
+    expect(suggestFields(receipt, accounts, categories, mixed).accountId).toBe('');
   });
 
   test('synthetic benchmark holds out whole phrase families', () => {

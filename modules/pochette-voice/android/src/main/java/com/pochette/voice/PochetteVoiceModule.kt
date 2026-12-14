@@ -1,5 +1,6 @@
 package com.pochette.voice
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ComponentName
 import android.content.Intent
@@ -10,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.provider.Settings
 import android.speech.RecognitionSupport
 import android.speech.RecognitionSupportCallback
 import android.speech.RecognizerIntent
@@ -40,9 +42,13 @@ class PochetteVoiceModule : Module() {
   private var active: Promise? = null
   private var utterance = 0L
   @Volatile private var foreground = true
+  private val captureChanged: () -> Unit = { sendEvent("onCaptureChange") }
 
   override fun definition() = ModuleDefinition {
     Name("PochetteVoice")
+    Events("onCaptureChange")
+    OnStartObserving("onCaptureChange") { CaptureNotifications.observe(captureChanged) }
+    OnStopObserving("onCaptureChange") { CaptureNotifications.unobserve(captureChanged) }
 
     Function("takeAssistantRequest") { token: String -> AssistantHandoff.take(token) }
 
@@ -50,10 +56,27 @@ class PochetteVoiceModule : Module() {
       appContext.reactContext?.let(CaptureNotifications::permission) ?: false
     }
     Function("openCaptureSettings") {
-      appContext.currentActivity?.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+      appContext.currentActivity?.let { activity ->
+        val opened = if (Build.VERSION.SDK_INT >= 30) {
+          val component = ComponentName(activity, CaptureNotificationService::class.java)
+          try {
+            activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+              .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component.flattenToString()))
+            true
+          } catch (_: ActivityNotFoundException) {
+            false
+          } catch (_: SecurityException) {
+            false
+          }
+        } else false
+        if (!opened) activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+      }
     }
     Function("captureApps") { owner: String ->
       appContext.reactContext?.let { CaptureNotifications.configuration(it, owner) } ?: emptyList()
+    }
+    AsyncFunction("listCaptureApps") {
+      appContext.reactContext?.let(CaptureNotifications::installedApps) ?: emptyList<Map<String, String>>()
     }
     AsyncFunction("configureCapture") { owner: String, apps: List<String> ->
       appContext.reactContext?.let { CaptureNotifications.configure(it, owner, apps) }
@@ -120,6 +143,7 @@ class PochetteVoiceModule : Module() {
       if (thread.isAlive) worker.post { cancel() }
     }
     OnDestroy {
+      CaptureNotifications.unobserve(captureChanged)
       foreground = false
       if (thread.isAlive) worker.post {
         cancel()

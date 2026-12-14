@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { generateId } from '@/utils/id';
 import type { Candidate, Suggestion } from './detect';
 
-const empty = { enabled: false, items: [] as Suggestion[] };
+const empty = { enabled: false, items: [] as Suggestion[], wallets: {} as Record<string, string> };
 type Inbox = typeof empty;
 const options = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 const key = (scope: string) => 'pochette.capture.' + scope;
@@ -25,9 +25,17 @@ export function releaseCaptureReview(id: string) { reviews.delete(id); }
 async function read(scope: string): Promise<Inbox> {
   const current = useCaptureInbox.getState()[scope];
   if (current) return current;
-  const stored = Platform.OS === 'web' ? null : await SecureStore.getItemAsync(key(scope), options);
-  const inbox = stored ? JSON.parse(stored) as Inbox : empty;
-  return { enabled: inbox.enabled, items: inbox.items.filter(item => Date.now() - item.receivedAt < MAX_AGE) };
+  if (Platform.OS === 'web') return empty;
+  const [stored, wallets] = await Promise.all([
+    SecureStore.getItemAsync(key(scope), options),
+    SecureStore.getItemAsync(key(scope) + '.wallets', options),
+  ]);
+  const inbox = stored ? JSON.parse(stored) as Pick<Inbox, 'enabled' | 'items'> : empty;
+  return {
+    enabled: inbox.enabled,
+    items: inbox.items.filter(item => Date.now() - item.receivedAt < MAX_AGE),
+    wallets: wallets ? JSON.parse(wallets) as Inbox['wallets'] : {},
+  };
 }
 
 export function changeInbox(scope: string, edit: (inbox: Inbox) => Inbox = inbox => inbox) {
@@ -36,7 +44,12 @@ export function changeInbox(scope: string, edit: (inbox: Inbox) => Inbox = inbox
     const next = edit({ ...inbox, items: inbox.items.filter(item => Date.now() - item.receivedAt < MAX_AGE) });
     if (Platform.OS !== 'web') {
       if (!next.enabled && !next.items.length) await SecureStore.deleteItemAsync(key(scope), options);
-      else await SecureStore.setItemAsync(key(scope), JSON.stringify(next), options);
+      else await SecureStore.setItemAsync(key(scope), JSON.stringify({ enabled: next.enabled, items: next.items }), options);
+      if (next.wallets !== inbox.wallets) {
+        if (Object.keys(next.wallets).length) {
+          await SecureStore.setItemAsync(key(scope) + '.wallets', JSON.stringify(next.wallets), options);
+        } else await SecureStore.deleteItemAsync(key(scope) + '.wallets', options);
+      }
     }
     useCaptureInbox.setState({ [scope]: next });
     return next;
@@ -46,11 +59,23 @@ export function changeInbox(scope: string, edit: (inbox: Inbox) => Inbox = inbox
   return task;
 }
 
+export const canReceiveCapture = (items: Suggestion[]) =>
+  items.filter(item => Date.now() - item.receivedAt < MAX_AGE && (item.status === 'pending' || item.status === 'deferred')).length < MAX_SUGGESTIONS;
+
+export function setCaptureWallet(scope: string, app: string, wallet?: string) {
+  return changeInbox(scope, inbox => {
+    const wallets = { ...inbox.wallets };
+    if (wallet) wallets[app] = wallet;
+    else delete wallets[app];
+    return { ...inbox, wallets };
+  });
+}
+
 export function saveCandidate(scope: string, candidate: Candidate, deliveryId?: string) {
   return changeInbox(scope, inbox => {
     if (!inbox.enabled) throw new Error('Enable Smart Capture to import a receipt.');
     if (deliveryId && inbox.items.some(item => item.id === deliveryId)) return inbox;
-    if (inbox.items.filter(item => item.status === 'pending' || item.status === 'deferred').length >= MAX_SUGGESTIONS) {
+    if (!canReceiveCapture(inbox.items)) {
       throw new Error('Review or dismiss a suggestion before importing another.');
     }
     const item: Suggestion = { ...candidate, id: deliveryId ?? generateId(), ledgerId: generateId(), status: 'pending' };
