@@ -6,7 +6,7 @@ import {
 } from 'react-native';
 import { Text } from '@/components/Typography';
 import { router } from 'expo-router';
-import { ArrowLeft, Plus } from 'lucide-react-native';
+import { ArrowDownUp, ArrowLeft, Plus } from 'lucide-react-native';
 import {
   isLiabilityAccount,
   type Account,
@@ -14,6 +14,7 @@ import {
 import { useTheme, SPACING, TYPOGRAPHY } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
+import { AccountOrderSheet } from '@/components/ui/AccountOrderSheet';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import {
   convertMinorAmount,
@@ -43,6 +44,7 @@ export default function AccountsIndexScreen() {
   const settings = useFinanceStore((s) => s.settings);
   const addAccount = useFinanceStore((s) => s.addAccount);
   const updateAccount = useFinanceStore((s) => s.updateAccount);
+  const reorderAccounts = useFinanceStore((s) => s.reorderAccounts);
   const archiveAccount = useFinanceStore((s) => s.archiveAccount);
   const deleteAccount = useFinanceStore((s) => s.deleteAccount);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
@@ -50,6 +52,7 @@ export default function AccountsIndexScreen() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
 
   const editingAccountTransactionCount = useMemo(() => {
     if (!editingAccount) return 0;
@@ -131,18 +134,34 @@ export default function AccountsIndexScreen() {
     setSheetOpen(true);
   };
 
+  const reorderButton = activeAccounts.length > 1 ? (
+    <Button
+      title="Reorder"
+      variant="secondary"
+      size="sm"
+      leftElement={<ArrowDownUp size={15} color={colors.textPrimary} />}
+      onPress={() => {
+        haptics.selection();
+        setOrderOpen(true);
+      }}
+    />
+  ) : null;
+
   return (
     <ScreenContainer scroll header={isDesktop ? (
       <ResponsiveHeader
         title="Accounts & Net Worth"
         hideBackOnDesktop
         right={(
-          <Button
-            title="Add Account"
-            size="sm"
-            onPress={openAddModal}
-            leftElement={<Plus size={16} color={colors.onAccent} strokeWidth={2.4} />}
-          />
+          <View style={styles.headerActions}>
+            {reorderButton}
+            <Button
+              title="Add Account"
+              size="sm"
+              onPress={openAddModal}
+              leftElement={<Plus size={16} color={colors.onAccent} strokeWidth={2.4} />}
+            />
+          </View>
         )}
       />
     ) : (
@@ -157,15 +176,18 @@ export default function AccountsIndexScreen() {
           <ArrowLeft size={18} color={colors.textPrimary} />
         </Pressable>
 
-        <Pressable
-          onPress={openAddModal}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Add account"
-          style={[styles.iconBtn, { backgroundColor: colors.accent, borderWidth: 0 }]}
-        >
-          <Plus size={19} color={colors.onAccent} strokeWidth={2.4} />
-        </Pressable>
+        <View style={styles.headerActions}>
+          {reorderButton}
+          <Pressable
+            onPress={openAddModal}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Add account"
+            style={[styles.iconBtn, { backgroundColor: colors.accent, borderWidth: 0 }]}
+          >
+            <Plus size={19} color={colors.onAccent} strokeWidth={2.4} />
+          </Pressable>
+        </View>
       </View>
     )}>
       {!isDesktop ? (
@@ -314,6 +336,7 @@ export default function AccountsIndexScreen() {
         onClose={() => setSheetOpen(false)}
         account={editingAccount}
         baseCurrency={baseCurrency}
+        masked={masked}
         transactionCount={editingAccountTransactionCount}
         onArchiveToggle={async (acc) => {
           await archiveAccount(acc.id, !acc.isArchived);
@@ -337,6 +360,12 @@ export default function AccountsIndexScreen() {
           }
         }}
       />
+      <AccountOrderSheet
+        accounts={activeAccounts}
+        visible={orderOpen}
+        onClose={() => setOrderOpen(false)}
+        onSave={reorderAccounts}
+      />
     </ScreenContainer>
   );
 }
@@ -356,6 +385,11 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
   },
   kpiRow: {
     flexDirection: 'row',

@@ -512,7 +512,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       cardStyle: input.cardStyle ?? DEFAULT_ACCOUNT_STYLES[input.type],
       includeInNetWorth: input.includeInNetWorth ?? true,
       isArchived: false,
-      sortOrder: state.accounts.length,
+      sortOrder: state.accounts.reduce((last, item) => Math.max(last, item.sortOrder), -1) + 1,
       notes: input.notes?.trim() ? input.notes.trim() : null,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -575,6 +575,42 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         ...s.syncStatus,
         pendingCount: s.syncStatus.pendingCount + outbox.length,
       },
+    }));
+  },
+
+  reorderAccounts: async (orderedIds) => {
+    const state = get();
+    const active = new Map(
+      state.accounts.filter((account) => !account.isArchived && !account.deletedAt)
+        .map((account) => [account.id, account]),
+    );
+    if (orderedIds.length !== active.size || new Set(orderedIds).size !== active.size ||
+      orderedIds.some((id) => !active.has(id))) {
+      throw new LedgerValidationError('Accounts changed while reordering. Reopen the list and try again.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const changes = orderedIds.flatMap((id, sortOrder) => {
+      const account = active.get(id)!;
+      return account.sortOrder === sortOrder ? [] : [{
+        ...account, sortOrder, updatedAt: nowIso, version: account.version + 1,
+      }];
+    });
+    if (!changes.length) return;
+    const outbox = makeOutboxIfEnabled(state.settings, changes.map((account) => ({
+      entityType: 'accounts', operation: 'upsert', entityId: account.id, payload: account,
+    })));
+    await getDatabase().saveAccountOrder(changes, outbox);
+
+    const byId = new Map(changes.map((account) => [account.id, account]));
+    set((s) => ({
+      accounts: s.accounts.map((account) => {
+        const change = byId.get(account.id);
+        return change && account.version === change.version - 1
+          ? { ...account, sortOrder: change.sortOrder, updatedAt: change.updatedAt, version: change.version }
+          : account;
+      }),
+      syncStatus: { ...s.syncStatus, pendingCount: s.syncStatus.pendingCount + outbox.length },
     }));
   },
 

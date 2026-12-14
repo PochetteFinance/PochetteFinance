@@ -39,6 +39,51 @@ function connect(db: DatabaseSync) {
   };
 }
 
+test('account order and its sync records save atomically without changing balances', async () => {
+  const db = new DatabaseSync(':memory:');
+  (openNativeSqliteDatabase as jest.Mock).mockImplementation(async () => connect(db));
+  const repo = new SqliteRepository();
+  const stamp = '2026-12-12T12:00:00.000Z';
+  const first: Account = {
+    id: 'first', name: 'Cash', type: 'cash', currencyCode: 'USD', openingBalanceMinor: 1500,
+    currentBalanceMinor: 1500, creditLimitMinor: null, icon: 'wallet', cardStyle: 'slate',
+    includeInNetWorth: true, isArchived: false, sortOrder: 0, notes: null,
+    createdAt: stamp, updatedAt: stamp, version: 1, deletedAt: null,
+  };
+  const second: Account = {
+    ...first, id: 'second', name: 'Card', sortOrder: 1, currentBalanceMinor: 2000,
+  };
+  const updatedAt = '2026-12-12T12:05:00.000Z';
+  const reordered = [
+    { ...first, sortOrder: 1, updatedAt, version: 2 },
+    { ...second, sortOrder: 0, updatedAt, version: 2 },
+  ];
+  const outbox = reordered.map((a) => createOutboxItem('accounts', a.id, 'upsert', a, updatedAt));
+  try {
+    await repo.init();
+    await repo.upsertAccounts([first, second]);
+    const before = await repo.loadFullSnapshot();
+    await expect(repo.saveAccountOrder([reordered[0], { ...reordered[1], version: 3 }], outbox))
+      .rejects.toThrow('Accounts changed');
+    expect(await repo.loadFullSnapshot()).toEqual(before);
+
+    db.exec("CREATE TRIGGER fail_order_sync BEFORE INSERT ON sync_outbox BEGIN SELECT RAISE(ABORT, 'order failure'); END;");
+    await expect(repo.saveAccountOrder(reordered, outbox)).rejects.toThrow('order failure');
+    expect(await repo.loadFullSnapshot()).toEqual(before);
+    db.exec('DROP TRIGGER fail_order_sync');
+
+    await repo.saveAccountOrder(reordered, outbox);
+    const after = await repo.loadActiveSnapshot();
+    expect(after.accounts).toMatchObject([
+      { id: 'second', sortOrder: 0, currentBalanceMinor: 2000, version: 2 },
+      { id: 'first', sortOrder: 1, currentBalanceMinor: 1500, version: 2 },
+    ]);
+    expect(after.syncOutbox).toHaveLength(2);
+  } finally {
+    db.close();
+  }
+});
+
 test('transaction, balance and sync queue survive restart and roll back together', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pochette-test-'));
   const path = join(dir, 'test.db');

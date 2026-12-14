@@ -1,21 +1,34 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Check } from 'lucide-react-native';
+import { Check, Wallet } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
-import type { AccountCardColor, AccountCardStyle } from '@/types/domain';
+import type { AccountCardColor, AccountCardIssuer, AccountCardStyle } from '@/types/domain';
 import {
   RADII,
   SPACING,
   TYPOGRAPHY,
+  WALLET_CARD_ASPECT_RATIO,
+  WALLET_CARD_ISSUERS,
   WALLET_CARD_PALETTES,
   WALLET_CARD_PATTERNS,
   formatWalletCardStyle,
+  isWalletIssuerPreset,
   parseWalletCardStyle,
+  selectWalletCardIssuer,
   useTheme,
 } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { WalletCardPatternLayer } from './WalletCard';
+import { WalletIssuerArt } from './WalletIssuerArt';
+
+const ISSUER_CHOICES: readonly { issuer: AccountCardIssuer | null; label: string }[] = [
+  { issuer: null, label: 'Custom' },
+  ...(Object.keys(WALLET_CARD_ISSUERS) as AccountCardIssuer[]).map(issuer => ({
+    issuer,
+    label: WALLET_CARD_ISSUERS[issuer].label,
+  })),
+];
 
 const FINISH_GROUPS: readonly {
   title: string;
@@ -31,7 +44,7 @@ const FINISH_GROUPS: readonly {
   },
   {
     title: 'Executive',
-    colors: ['crimson', 'rose', 'amethyst', 'sunset'],
+    colors: ['crimson', 'cerise', 'rose', 'amethyst', 'sunset'],
   },
 ];
 
@@ -42,13 +55,61 @@ export interface CardStylePickerProps {
 
 export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
   const { colors } = useTheme();
-  const { color: selectedColor, pattern: selectedPattern, palette: activePalette } =
-    parseWalletCardStyle(value);
+  const selection = parseWalletCardStyle(value);
+  const { color: selectedColor, pattern: selectedPattern, palette: activePalette, issuer: selectedIssuer } = selection;
+  const showingCardFace = isWalletIssuerPreset(selection);
   const activePatternLabel =
     WALLET_CARD_PATTERNS.find((p) => p.pattern === selectedPattern)?.label ?? 'Guilloché';
 
   return (
     <View style={styles.root}>
+      <View style={[styles.sectionCard, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+        <Text style={[styles.issuerHeading, { color: colors.textPrimary }]}>Card issuer</Text>
+        <View accessibilityRole="radiogroup" style={styles.issuerGrid}>
+          {ISSUER_CHOICES.map(({ issuer, label }) => {
+            const active = selectedIssuer === issuer;
+            return (
+              <Pressable
+                key={issuer ?? 'custom'}
+                accessibilityRole="radio"
+                accessibilityLabel={label}
+                accessibilityState={{ checked: active }}
+                onPress={() => {
+                  if (active && (!issuer || showingCardFace)) return;
+                  haptics.selection();
+                  onChange(selectWalletCardIssuer(value, issuer));
+                }}
+                style={({ pressed }) => [
+                  styles.issuerOption,
+                  {
+                    backgroundColor: active ? colors.accentSoft : colors.background,
+                    borderColor: active ? colors.accent : colors.border,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                {issuer ? (
+                  <WalletIssuerArt issuer={issuer} />
+                ) : (
+                  <View style={[styles.customFace, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+                    <Wallet size={22} color={colors.textSecondary} />
+                  </View>
+                )}
+                <View style={styles.issuerCaption}>
+                  <Text style={[styles.issuerLabel, { color: colors.textPrimary }]}>{label}</Text>
+                  {active && <Check size={13} color={colors.accent} strokeWidth={2.5} />}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+        {selectedIssuer && !showingCardFace ? (
+          <Text style={[styles.issuerHint, { color: colors.textSecondary }]}>
+            Tap {WALLET_CARD_ISSUERS[selectedIssuer].label} again to restore its card face.
+          </Text>
+        ) : null}
+      </View>
+
       {/* Card Finish Groups */}
       <View
         style={[
@@ -58,11 +119,13 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
       >
         <View style={styles.sectionHeader}>
           <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>CARD FINISH</Text>
-          <View style={[styles.activePill, { backgroundColor: colors.accentSoft }]}>
-            <Text style={[styles.activePillText, { color: colors.accent }]}>
-              {activePalette.label}
-            </Text>
-          </View>
+          {!showingCardFace && (
+            <View style={[styles.activePill, { backgroundColor: colors.accentSoft }]}>
+              <Text style={[styles.activePillText, { color: colors.accent }]}>
+                {activePalette.label}
+              </Text>
+            </View>
+          )}
         </View>
 
         <View style={styles.groupsWrap}>
@@ -84,7 +147,7 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
               <View style={styles.swatchGrid}>
                 {group.colors.map((colorKey) => {
                   const p = WALLET_CARD_PALETTES[colorKey];
-                  const active = selectedColor === colorKey;
+                  const active = !showingCardFace && selectedColor === colorKey;
                   return (
                     <Pressable
                       key={colorKey}
@@ -93,7 +156,7 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
                       accessibilityState={{ selected: active }}
                       onPress={() => {
                         haptics.selection();
-                        onChange(formatWalletCardStyle(colorKey, selectedPattern));
+                        onChange(formatWalletCardStyle(colorKey, selectedPattern, selectedIssuer));
                       }}
                       style={styles.swatchCell}
                     >
@@ -159,16 +222,18 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
       >
         <View style={styles.sectionHeader}>
           <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>CARD DESIGN</Text>
-          <View style={[styles.activePill, { backgroundColor: colors.accentSoft }]}>
-            <Text style={[styles.activePillText, { color: colors.accent }]}>
-              {activePatternLabel}
-            </Text>
-          </View>
+          {!showingCardFace && (
+            <View style={[styles.activePill, { backgroundColor: colors.accentSoft }]}>
+              <Text style={[styles.activePillText, { color: colors.accent }]}>
+                {activePatternLabel}
+              </Text>
+            </View>
+          )}
         </View>
 
         <View style={styles.patternGrid}>
           {WALLET_CARD_PATTERNS.map((item) => {
-            const active = selectedPattern === item.pattern;
+            const active = !showingCardFace && selectedPattern === item.pattern;
             return (
               <Pressable
                 key={item.pattern}
@@ -177,7 +242,7 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
                 accessibilityState={{ selected: active }}
                 onPress={() => {
                   haptics.selection();
-                  onChange(formatWalletCardStyle(selectedColor, item.pattern));
+                  onChange(formatWalletCardStyle(selectedColor, item.pattern, selectedIssuer));
                 }}
                 style={styles.patternCell}
               >
@@ -239,6 +304,48 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  issuerHeading: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  issuerGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.xs,
+  },
+  issuerOption: {
+    flexBasis: '46%',
+    flexGrow: 1,
+    gap: 5,
+    padding: 6,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+  },
+  customFace: {
+    width: '100%',
+    aspectRatio: WALLET_CARD_ASPECT_RATIO,
+    borderRadius: 9,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  issuerCaption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.xs,
+    paddingHorizontal: 2,
+  },
+  issuerLabel: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    minWidth: 0,
+  },
+  issuerHint: {
+    fontSize: 12,
+    lineHeight: 17,
   },
   activePill: {
     paddingHorizontal: 8,

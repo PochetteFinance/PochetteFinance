@@ -1,10 +1,12 @@
 import type {
   AccountCardColor,
+  AccountCardIssuer,
   AccountCardPattern,
   AccountCardStyle,
 } from '@/types/domain';
 
 export type WalletChipTone = 'gold' | 'silver' | 'dark';
+export const WALLET_CARD_ASPECT_RATIO = 1.6;
 
 export interface WalletCardPalette {
   label: string;
@@ -140,6 +142,17 @@ export const WALLET_CARD_PALETTES: Record<AccountCardColor, WalletCardPalette> =
     chipTone: 'gold',
     defaultPattern: 'ribbon',
   },
+  cerise: {
+    label: 'Cerise',
+    bg: ['#D20C3E', '#A90A39', '#690A32'] as const,
+    text: '#FFFFFF',
+    muted: 'rgba(255,255,255,0.86)',
+    border: 'rgba(255,225,236,0.28)',
+    accent: '#FFB4C9',
+    isLight: false,
+    chipTone: 'silver',
+    defaultPattern: 'ribbon',
+  },
   rose: {
     label: 'Rose',
     bg: ['#A6546C', '#6D3044', '#33121E'] as const,
@@ -190,6 +203,18 @@ export const WALLET_CARD_PATTERNS: readonly { pattern: AccountCardPattern; label
   { pattern: 'emblem', label: 'Compass' },
 ] as const;
 
+export const WALLET_CARD_ISSUERS = {
+  whish: { label: 'Whish Money', color: 'cerise', pattern: 'ribbon' },
+  omt: { label: 'OMT', color: 'obsidian', pattern: 'contour' },
+  'bank-audi': { label: 'Bank Audi', color: 'royal', pattern: 'monolith' },
+  blom: { label: 'BLOM Bank', color: 'slate', pattern: 'geometric' },
+  byblos: { label: 'Byblos Bank', color: 'amethyst', pattern: 'emblem' },
+} as const satisfies Record<AccountCardIssuer, {
+  label: string;
+  color: AccountCardColor;
+  pattern: AccountCardPattern;
+}>;
+
 const VALID_CARD_PATTERNS = new Set<AccountCardPattern>(
   WALLET_CARD_PATTERNS.map((item) => item.pattern),
 );
@@ -198,11 +223,12 @@ export function parseWalletCardStyle(style?: string | null): {
   color: AccountCardColor;
   pattern: AccountCardPattern;
   palette: WalletCardPalette;
+  issuer: AccountCardIssuer | null;
 } {
   const raw = typeof style === 'string' ? style.trim() : '';
-  const [rawColor, rawPattern] = raw.split(':');
+  const [rawColor, rawPattern, rawIssuer] = raw.split(':');
   const color: AccountCardColor =
-    rawColor && rawColor in WALLET_CARD_PALETTES
+    rawColor && Object.prototype.hasOwnProperty.call(WALLET_CARD_PALETTES, rawColor)
       ? (rawColor as AccountCardColor)
       : 'obsidian';
   const palette = WALLET_CARD_PALETTES[color];
@@ -210,16 +236,33 @@ export function parseWalletCardStyle(style?: string | null): {
     rawPattern && VALID_CARD_PATTERNS.has(rawPattern as AccountCardPattern)
       ? (rawPattern as AccountCardPattern)
       : palette.defaultPattern;
-  return { color, pattern, palette };
+  const issuer = rawIssuer && Object.prototype.hasOwnProperty.call(WALLET_CARD_ISSUERS, rawIssuer)
+    ? rawIssuer as AccountCardIssuer
+    : null;
+  return { color, pattern, palette, issuer };
 }
 
 export function formatWalletCardStyle(
   color: AccountCardColor,
   pattern?: AccountCardPattern,
+  issuer?: AccountCardIssuer | null,
 ): AccountCardStyle {
   const palette = WALLET_CARD_PALETTES[color] ?? WALLET_CARD_PALETTES.obsidian;
+  // Keep the color and pattern in their original positions for older clients.
+  if (issuer) return `${color}:${pattern ?? palette.defaultPattern}:${issuer}`;
   if (!pattern || pattern === palette.defaultPattern) {
     return color;
   }
   return `${color}:${pattern}`;
+}
+
+export function selectWalletCardIssuer(style: AccountCardStyle, issuer: AccountCardIssuer | null): AccountCardStyle {
+  const current = parseWalletCardStyle(style);
+  if (!issuer) return current.issuer ? formatWalletCardStyle(current.color, current.pattern) : style;
+  const preset = WALLET_CARD_ISSUERS[issuer];
+  return formatWalletCardStyle(preset.color, preset.pattern, issuer);
+}
+
+export function isWalletIssuerPreset({ color, pattern, issuer }: ReturnType<typeof parseWalletCardStyle>): boolean {
+  return !!issuer && color === WALLET_CARD_ISSUERS[issuer].color && pattern === WALLET_CARD_ISSUERS[issuer].pattern;
 }

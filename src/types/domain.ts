@@ -57,6 +57,7 @@ export type AccountCardColor =
   | 'royal'
   | 'amethyst'
   | 'crimson'
+  | 'cerise'
   | 'rose'
   | 'bronze'
   | 'sunset';
@@ -71,9 +72,12 @@ export type AccountCardPattern =
   | 'ribbon'
   | 'emblem';
 
+export type AccountCardIssuer = 'whish' | 'omt' | 'bank-audi' | 'blom' | 'byblos';
+
 export type AccountCardStyle =
   | AccountCardColor
-  | `${AccountCardColor}:${AccountCardPattern}`;
+  | `${AccountCardColor}:${AccountCardPattern}`
+  | `${AccountCardColor}:${AccountCardPattern}:${AccountCardIssuer}`;
 
 export interface Account {
   id: string;

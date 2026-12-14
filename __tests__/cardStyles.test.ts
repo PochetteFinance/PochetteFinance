@@ -1,15 +1,19 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, test } from '@jest/globals';
 import {
+  WALLET_CARD_ISSUERS,
   WALLET_CARD_COLORS,
   WALLET_CARD_PALETTES,
   WALLET_CARD_PATTERNS,
   formatWalletCardStyle,
+  isWalletIssuerPreset,
   parseWalletCardStyle,
+  selectWalletCardIssuer,
 } from '@/theme/cardStyles';
+import type { AccountCardIssuer } from '@/types/domain';
 
 describe('wallet card styles', () => {
-  it('exposes all 14 professional palettes and 8 card design patterns', () => {
-    expect(WALLET_CARD_COLORS).toHaveLength(14);
+  it('exposes all 15 palettes and 8 card design patterns', () => {
+    expect(WALLET_CARD_COLORS).toHaveLength(15);
     expect(WALLET_CARD_PATTERNS).toHaveLength(8);
 
     const patternSet = new Set(WALLET_CARD_PATTERNS.map((p) => p.pattern));
@@ -57,4 +61,29 @@ describe('wallet card styles', () => {
     const empty = parseWalletCardStyle(undefined);
     expect(empty.color).toBe('obsidian');
   });
+});
+
+test('preserves styles saved before issuer presets and falls back for unknown values', () => {
+  expect(parseWalletCardStyle('royal')).toMatchObject({ color: 'royal', pattern: 'geometric', issuer: null });
+  expect(parseWalletCardStyle('ocean:grid')).toMatchObject({ color: 'ocean', pattern: 'grid', issuer: null });
+  expect(parseWalletCardStyle('ocean:grid:unknown')).toMatchObject({ color: 'ocean', pattern: 'grid', issuer: null });
+  expect(parseWalletCardStyle('constructor:unknown:constructor')).toMatchObject({
+    color: 'obsidian', pattern: 'guilloche', issuer: null,
+  });
+});
+
+test.each(Object.keys(WALLET_CARD_ISSUERS) as AccountCardIssuer[])('applies and restores the %s preset', issuer => {
+  const preset = WALLET_CARD_ISSUERS[issuer];
+  const saved = selectWalletCardIssuer('porcelain', issuer);
+  expect(parseWalletCardStyle(saved)).toMatchObject({ color: preset.color, pattern: preset.pattern, issuer });
+  expect(isWalletIssuerPreset(parseWalletCardStyle(saved))).toBe(true);
+  expect(saved.split(':').slice(0, 2)).toEqual([preset.color, preset.pattern]);
+});
+
+test('can customize and clear an issuer without losing the current finish', () => {
+  const custom = formatWalletCardStyle('champagne', 'ribbon', 'omt');
+  expect(isWalletIssuerPreset(parseWalletCardStyle(custom))).toBe(false);
+  expect(isWalletIssuerPreset(parseWalletCardStyle(selectWalletCardIssuer(custom, 'omt')))).toBe(true);
+  expect(parseWalletCardStyle(custom)).toMatchObject({ color: 'champagne', pattern: 'ribbon', issuer: 'omt' });
+  expect(selectWalletCardIssuer(custom, null)).toBe('champagne:ribbon');
 });

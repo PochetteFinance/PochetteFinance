@@ -174,6 +174,7 @@ export interface FinanceStoreState {
   // Accounts
   addAccount: (input: CreateAccountInput) => Promise<Account>;
   updateAccount: (id: string, patch: Partial<Account>) => Promise<void>;
+  reorderAccounts: (orderedIds: readonly string[]) => Promise<void>;
   archiveAccount: (id: string, archived: boolean) => Promise<void>;
   deleteAccount: (id: string) => Promise<void>;
   reconcileAccountBalance: (accountId: string, targetBalanceMinor: number, note?: string) => Promise<Transaction | null>;

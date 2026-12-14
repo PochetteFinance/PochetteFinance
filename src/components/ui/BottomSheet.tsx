@@ -34,6 +34,7 @@ export interface BottomSheetProps {
   subtitle?: string;
   children: React.ReactNode;
   scrollable?: boolean;
+  dismissible?: boolean;
   maxHeightPct?: number;
   footer?: React.ReactNode;
   contentStyle?: StyleProp<ViewStyle>;
@@ -46,6 +47,7 @@ export function BottomSheet({
   subtitle,
   children,
   scrollable = true,
+  dismissible = true,
   maxHeightPct = 0.88,
   footer,
   contentStyle,
@@ -124,7 +126,7 @@ export function BottomSheet({
   }, [onClose]);
 
   useEffect(() => {
-    if (Platform.OS !== 'web' || !visible || typeof window === 'undefined') return;
+    if (Platform.OS !== 'web' || !visible || !dismissible || typeof window === 'undefined') return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -133,12 +135,12 @@ export function BottomSheet({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [visible, onClose]);
+  }, [visible, dismissible, onClose]);
 
   const dismissPan = useMemo(
     () =>
       Gesture.Pan()
-        .enabled(visible)
+        .enabled(visible && dismissible)
         .activeOffsetY(8)
         .failOffsetX([-20, 20])
         .onUpdate((e) => {
@@ -172,7 +174,7 @@ export function BottomSheet({
             scrimOpacity.set(withTiming(1, { duration: 140 }));
           }
         }),
-    [finishUnmount, isSwipeDismissing, scrimOpacity, sheetHeightSV, translateY, triggerDismiss, visible],
+    [dismissible, finishUnmount, isSwipeDismissing, scrimOpacity, sheetHeightSV, translateY, triggerDismiss, visible],
   );
 
   const sheetAnim = useAnimatedStyle(() => ({
@@ -191,7 +193,7 @@ export function BottomSheet({
       transparent
       animationType="none"
       statusBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={() => { if (dismissible) onClose(); }}
     >
       <GestureHandlerRootView
         style={styles.root}
@@ -204,6 +206,7 @@ export function BottomSheet({
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={onClose}
+            disabled={!dismissible}
             accessibilityRole="button"
             accessibilityLabel="Close sheet"
           />
@@ -282,6 +285,7 @@ export function BottomSheet({
                       ) : null}
                     </View>
                     <Pressable
+                      disabled={!dismissible}
                       onPress={() => {
                         haptics.selection();
                         onClose();
@@ -289,6 +293,7 @@ export function BottomSheet({
                       hitSlop={10}
                       accessibilityRole="button"
                       accessibilityLabel="Close"
+                      accessibilityState={{ disabled: !dismissible }}
                       style={[styles.closeBtn, { backgroundColor: colors.surfaceSubtle }]}
                     >
                       <X size={18} color={colors.textSecondary} strokeWidth={2} />

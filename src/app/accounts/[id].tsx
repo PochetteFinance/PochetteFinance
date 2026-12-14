@@ -429,6 +429,7 @@ export default function AccountDetailScreen() {
         onClose={() => setEditOpen(false)}
         account={account}
         baseCurrency={baseCurrency}
+        masked={masked}
         transactionCount={accountTransactions.length}
         onArchiveToggle={async (acc) => {
           await archiveAccount(acc.id, !acc.isArchived);

@@ -25,7 +25,10 @@ import {
   RADII,
   SPACING,
   TYPOGRAPHY,
+  WALLET_CARD_ASPECT_RATIO,
+  WALLET_CARD_ISSUERS,
   getElevation,
+  isWalletIssuerPreset,
   parseWalletCardStyle,
   type WalletCardPalette,
   type WalletChipTone,
@@ -33,6 +36,8 @@ import {
 import { formatMoney } from '@/utils/money';
 import { AppIcon } from '@/utils/icons';
 import { haptics } from '@/utils/haptics';
+import { WalletIssuerMark } from './WalletIssuerMark';
+import { WalletIssuerArt } from './WalletIssuerArt';
 
 // Precomputed vector paths keep card patterns lightweight in scrolling lists.
 const GUILLOCHE_PATH = Array.from({ length: 30 }, (_, i) =>
@@ -421,11 +426,13 @@ export function WalletCard({
   fullWidth = false,
   style,
 }: WalletCardProps) {
-  const { isDark, reducedMotion } = useTheme();
+  const { colors, isDark, reducedMotion } = useTheme();
   const scale = useSharedValue(1);
   const chipGradId = `chip-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
-  const { palette, pattern } = parseWalletCardStyle(account.cardStyle);
+  const selection = parseWalletCardStyle(account.cardStyle);
+  const { palette, pattern, issuer } = selection;
+  const artworkIssuer = isWalletIssuerPreset(selection) ? issuer : null;
   const chipPalette = CHIP_STYLES[palette.chipTone];
 
   const animStyle = useAnimatedStyle(() => ({
@@ -438,41 +445,90 @@ export function WalletCard({
   const utilizationPct =
     isCreditCard && creditLimit > 0 ? Math.min(100, Math.round((usedMinor / creditLimit) * 100)) : null;
 
+  const cardWidth = fullWidth ? styles.fullWidth : compact ? styles.compactWidth : styles.standardWidth;
   const showHardwareRow = !compact && ['credit_card', 'bank', 'debit'].includes(account.type);
 
-  const cardBody = (
+  const nameColor = artworkIssuer ? '#FAFAFA' : palette.muted;
+  const balanceColor = artworkIssuer ? '#FFFFFF' : palette.text;
+  const artTextShadow = artworkIssuer && styles.artTextShadow;
+  const accountDetails = (
+    <View style={[styles.accountDetails, compact && styles.accountDetailsCompact]} pointerEvents="none">
+      <Text style={[styles.name, { color: nameColor }, artTextShadow]} numberOfLines={1}>
+        {account.name}
+      </Text>
+      <Text
+        style={[
+          compact ? TYPOGRAPHY.amountLg : styles.balanceText,
+          { color: balanceColor, fontVariant: ['tabular-nums'] },
+          artTextShadow,
+        ]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.72}
+      >
+        {formatMoney(account.currentBalanceMinor, account.currencyCode, { masked })}
+      </Text>
+    </View>
+  );
+
+  const creditDetails = utilizationPct !== null ? (
+    <View style={styles.creditBarWrap}>
+      <View style={styles.creditLabels}>
+        <Text style={[styles.creditCaption, { color: colors.textSecondary }]}>Credit used</Text>
+        <Text style={[styles.creditCaption, { color: colors.textPrimary, fontVariant: ['tabular-nums'] }]}>
+          {masked ? '••%' : `${utilizationPct}%`}
+        </Text>
+      </View>
+      <View style={[styles.creditTrack, { backgroundColor: colors.border }]}>
+        {!masked && (
+          <View
+            style={[
+              styles.creditFill,
+              {
+                width: `${utilizationPct}%`,
+                backgroundColor: utilizationPct >= 80 ? '#F06464' : utilizationPct >= 50 ? '#E8AD38' : '#34C796',
+              },
+            ]}
+          />
+        )}
+      </View>
+    </View>
+  ) : null;
+
+  const customArtwork = !artworkIssuer && (
     <LinearGradient
       colors={[palette.bg[0], palette.bg[1], palette.bg[2]]}
       locations={[0, 0.52, 1]}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 1 }}
       style={[
-        styles.card,
-        compact ? styles.cardCompact : styles.cardStandard,
-        fullWidth && styles.cardFullWidth,
+        StyleSheet.absoluteFill,
+        styles.customSurface,
+        !compact && styles.standardPadding,
         { borderColor: palette.border },
-        getElevation(2, isDark),
       ]}
     >
       <WalletCardPatternLayer pattern={pattern} palette={palette} />
-
-      {/* Top Row: Icon + Type badge + Currency */}
       <View style={styles.topRow}>
-        <View
-          style={[
-            styles.iconCircle,
-            {
-              backgroundColor: palette.isLight
-                ? 'rgba(9,9,11,0.065)'
-                : 'rgba(255,255,255,0.11)',
-              borderColor: palette.isLight
-                ? 'rgba(9,9,11,0.08)'
-                : 'rgba(255,255,255,0.12)',
-            },
-          ]}
-        >
-          <AppIcon name={account.icon} size={17} color={palette.text} />
-        </View>
+        {issuer ? (
+          <WalletIssuerMark issuer={issuer} small={compact} />
+        ) : (
+          <View
+            style={[
+              styles.iconCircle,
+              {
+                backgroundColor: palette.isLight
+                  ? 'rgba(9,9,11,0.065)'
+                  : 'rgba(255,255,255,0.11)',
+                borderColor: palette.isLight
+                  ? 'rgba(9,9,11,0.08)'
+                  : 'rgba(255,255,255,0.12)',
+              },
+            ]}
+          >
+            <AppIcon name={account.icon} size={17} color={palette.text} />
+          </View>
+        )}
 
         <View style={styles.topMeta}>
           <Text style={[styles.typeLabel, { color: palette.muted }]} numberOfLines={1}>
@@ -497,8 +553,8 @@ export function WalletCard({
       </View>
 
       {showHardwareRow ? (
-        <View style={styles.hardwareRow}>
-          <Svg width={40} height={30} viewBox="0 0 40 30">
+        <View style={[styles.hardwareRow, utilizationPct !== null && styles.creditHardwareRow]}>
+          <Svg width={utilizationPct === null ? 40 : 32} height={utilizationPct === null ? 30 : 24} viewBox="0 0 40 30">
             <Defs>
               <SvgLinearGradient id={chipGradId} x1="0" y1="0" x2="1" y2="1">
                 <Stop offset="0" stopColor={chipPalette.fillStart} />
@@ -527,67 +583,17 @@ export function WalletCard({
         </View>
       ) : null}
 
-      {/* Middle / Bottom: Account Name + Tabular Balance */}
-      <View style={styles.bottomSection}>
-        <Text style={[styles.name, { color: palette.muted }]} numberOfLines={1}>
-          {account.name}
-        </Text>
-        <Text
-          style={[
-            compact ? TYPOGRAPHY.amountLg : styles.balanceText,
-            { color: palette.text, fontVariant: ['tabular-nums'] },
-          ]}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.72}
-        >
-          {formatMoney(account.currentBalanceMinor, account.currencyCode, { masked })}
-        </Text>
-
-        {utilizationPct !== null ? (
-          <View style={styles.creditBarWrap}>
-            <View style={styles.creditLabels}>
-              <Text style={[styles.creditCaption, { color: palette.muted }]}>
-                Credit used
-              </Text>
-              <Text
-                style={[
-                  styles.creditCaption,
-                  { color: palette.text, fontVariant: ['tabular-nums'] },
-                ]}
-              >
-                {masked ? '••%' : `${utilizationPct}%`}
-              </Text>
-            </View>
-            <View
-              style={[
-                styles.creditTrack,
-                {
-                  backgroundColor: palette.isLight
-                    ? 'rgba(9,9,11,0.11)'
-                    : 'rgba(255,255,255,0.18)',
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.creditFill,
-                  {
-                    width: `${utilizationPct}%`,
-                    backgroundColor:
-                      utilizationPct >= 80
-                        ? '#F06464'
-                        : utilizationPct >= 50
-                          ? '#E8AD38'
-                          : '#34C796',
-                  },
-                ]}
-              />
-            </View>
-          </View>
-        ) : null}
-      </View>
     </LinearGradient>
+  );
+
+  const cardBody = (
+    <View style={cardWidth}>
+      <View style={[styles.cardFrame, getElevation(2, isDark)]}>
+        {artworkIssuer ? <WalletIssuerArt issuer={artworkIssuer} rounded /> : customArtwork}
+        {accountDetails}
+      </View>
+      {creditDetails}
+    </View>
   );
 
   if (!onPress && !onLongPress) {
@@ -618,7 +624,7 @@ export function WalletCard({
           }
         }}
         accessibilityRole="button"
-        accessibilityLabel={`${account.name} ${ACCOUNT_TYPE_LABELS[account.type]} account`}
+        accessibilityLabel={`${account.name}, ${issuer ? WALLET_CARD_ISSUERS[issuer].label + ', ' : ''}${ACCOUNT_TYPE_LABELS[account.type]} account`}
       >
         {cardBody}
       </Pressable>
@@ -627,31 +633,53 @@ export function WalletCard({
 }
 
 const styles = StyleSheet.create({
-  card: {
+  cardFrame: {
+    aspectRatio: WALLET_CARD_ASPECT_RATIO,
     borderRadius: RADII.lg,
-    borderWidth: 1,
-    padding: SPACING.md,
-    justifyContent: 'space-between',
     overflow: 'hidden',
     position: 'relative',
   },
-  cardStandard: {
+  customSurface: {
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    padding: SPACING.md,
+    overflow: 'hidden',
+  },
+  standardWidth: {
     width: 314,
-    height: 214,
+  },
+  compactWidth: {
+    width: 212,
+  },
+  fullWidth: {
+    width: '100%',
+    maxWidth: 440,
+    alignSelf: 'center',
+  },
+  standardPadding: {
     padding: SPACING.lg,
   },
-  cardCompact: {
-    width: 212,
-    height: 138,
+  accountDetails: {
+    position: 'absolute',
+    left: SPACING.lg,
+    right: '37%',
+    bottom: SPACING.lg,
+    gap: 3,
   },
-  cardFullWidth: {
-    width: '100%',
-    height: 224,
+  accountDetailsCompact: {
+    left: SPACING.md,
+    bottom: SPACING.md,
+  },
+  artTextShadow: {
+    textShadowColor: '#000000',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: SPACING.xs,
   },
   iconCircle: {
     width: 36,
@@ -665,12 +693,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flexShrink: 1,
   },
   typeLabel: {
     fontSize: 11.5,
     fontWeight: '600',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
+    flexShrink: 1,
   },
   currencyTag: {
     paddingHorizontal: 7,
@@ -689,13 +719,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  bottomSection: {
-    marginTop: 'auto',
-    gap: 3,
+  creditHardwareRow: {
+    marginTop: SPACING.xs,
   },
   name: {
     fontSize: 13.5,
     fontWeight: '500',
+    flexShrink: 1,
   },
   balanceText: {
     fontFamily: 'DMSansBold',
@@ -705,6 +735,7 @@ const styles = StyleSheet.create({
   },
   creditBarWrap: {
     marginTop: 8,
+    paddingHorizontal: SPACING.xs,
     gap: 4,
   },
   creditLabels: {

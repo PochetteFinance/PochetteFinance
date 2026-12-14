@@ -58,6 +58,7 @@ export interface DatabaseRepository {
 
   upsertAccount(account: Account, outboxItems?: SyncOutboxItem[]): Promise<void>;
   upsertAccounts(accounts: Account[]): Promise<void>;
+  saveAccountOrder(accounts: Account[], outboxItems?: SyncOutboxItem[]): Promise<void>;
   upsertCategory(category: Category): Promise<void>;
   upsertCategories(categories: Category[]): Promise<void>;
 
@@ -519,6 +520,25 @@ class LocalStoreRepository implements DatabaseRepository {
     for (const acc of accounts) {
       this.upsertById(s.accounts, { ...acc });
     }
+    this.persist();
+  }
+
+  async saveAccountOrder(accounts: Account[], outboxItems: SyncOutboxItem[] = []): Promise<void> {
+    await this.init();
+    const state = this.ensureState();
+    const changes = new Map(accounts.map((account) => [account.id, account]));
+    const updated = state.accounts.map((account) => {
+      const change = changes.get(account.id);
+      if (!change) return account;
+      if (account.isArchived || account.deletedAt || account.version !== change.version - 1) {
+        throw new Error('Accounts changed while reordering. Reopen the list and try again.');
+      }
+      changes.delete(account.id);
+      return { ...account, sortOrder: change.sortOrder, updatedAt: change.updatedAt, version: change.version };
+    });
+    if (changes.size) throw new Error('Accounts changed while reordering. Reopen the list and try again.');
+    state.accounts = updated;
+    for (const item of outboxItems) this.upsertById(state.syncOutbox, { ...item });
     this.persist();
   }
 
@@ -2092,6 +2112,23 @@ export class SqliteRepository implements DatabaseRepository {
       for (const acc of accounts) {
         await this.runUpsertAccount(db, acc);
       }
+    });
+  }
+
+  async saveAccountOrder(accounts: Account[], outboxItems: SyncOutboxItem[] = []): Promise<void> {
+    const db = await this.getDb();
+    await db.withExclusiveTransactionAsync(async (transaction) => {
+      for (const account of accounts) {
+        const result = await transaction.runAsync(
+          `UPDATE accounts SET sort_order = ?, updated_at = ?, version = ?
+           WHERE id = ? AND version = ? AND is_archived = 0 AND deleted_at IS NULL`,
+          [account.sortOrder, account.updatedAt, account.version, account.id, account.version - 1],
+        );
+        if (result.changes !== 1) {
+          throw new Error('Accounts changed while reordering. Reopen the list and try again.');
+        }
+      }
+      for (const item of outboxItems) await this.runUpsertOutbox(transaction, item);
     });
   }
 

@@ -55,6 +55,7 @@ export interface AccountFormSheetProps {
   onClose: () => void;
   account?: Account | null;
   baseCurrency: string;
+  masked?: boolean;
   transactionCount?: number;
   onSubmit: (payload: AccountFormSubmitPayload) => Promise<void>;
   onArchiveToggle?: (account: Account) => Promise<void>;
@@ -66,6 +67,7 @@ export function AccountFormSheet({
   onClose,
   account = null,
   baseCurrency,
+  masked = false,
   transactionCount = 0,
   onSubmit,
   onArchiveToggle,
@@ -234,7 +236,7 @@ export function AccountFormSheet({
       title={isEditing ? 'Edit Account' : 'New Account'}
       subtitle={
         activeTab === 'design'
-          ? 'Customize card finish and engraved pattern'
+          ? 'Choose an issuer, color, and pattern'
           : 'Configure wallet details, balance, and preferences'
       }
       footer={
@@ -263,7 +265,7 @@ export function AccountFormSheet({
     >
       <View style={styles.body}>
         {/* Live Card Preview */}
-        <WalletCard account={previewAccount} fullWidth />
+        <WalletCard account={previewAccount} masked={masked} fullWidth />
 
         {/* Section Switcher: Details | Card Design */}
         <SegmentedControl
