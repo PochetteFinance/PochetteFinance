@@ -8,6 +8,7 @@ export type Reply = {
   canUndo?: boolean;
   spokenConfirmation?: 'expense';
   retryNotice?: string;
+  field?: Field;
 };
 
 export interface SessionOptions {
@@ -18,6 +19,7 @@ export interface SessionOptions {
   allowedIntents?: ReadonlySet<string>;
   requireTapToConfirm?: boolean;
   allowSpokenExpenseConfirmation?: boolean;
+  structuredFields?: boolean;
   preferences: () => {
     expenseAccount?: string;
     incomeAccount?: string;
@@ -27,7 +29,7 @@ export interface SessionOptions {
   now?: () => Date;
 }
 
-export type Field = 'account' | 'destination' | 'amount' | 'category' | 'goal' | 'vehicle' | 'date' | 'note' | 'frequency' | 'name' | 'transaction' | 'budget';
+export type Field = 'account' | 'destination' | 'amount' | 'currency' | 'category' | 'goal' | 'vehicle' | 'date' | 'note' | 'frequency' | 'name' | 'transaction' | 'budget';
 export type Context = {
   text: string;
   state: FinanceStoreState;

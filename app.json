@@ -66,6 +66,7 @@
       ],
       "expo-sharing",
       "./plugins/withWidgetLogo",
+      "./plugins/withAssistantShortcuts",
       [
         "expo-widgets",
         {
@@ -175,6 +176,7 @@
       ]
     ],
     "experiments": {
+      "inlineModules": { "watchedDirectories": ["app-intents"] },
       "typedRoutes": true
     },
     "runtimeVersion": {

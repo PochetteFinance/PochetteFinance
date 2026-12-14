@@ -20,6 +20,7 @@ import { AppLoadingScreen } from '@/components/AppLoadingScreen';
 import { AppLockGate } from '@/components/AppLockGate';
 import { EndOfMonthReportPopup } from '@/components/reports/EndOfMonthReportPopup';
 import { VoiceDockProvider } from '@/components/voice/VoiceDock';
+import { NativeAssistantListener } from '@/components/voice/NativeAssistantListener';
 import { DesktopShell } from '@/components/web/DesktopShell';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -71,6 +72,7 @@ function RootNavigator() {
     <ThemeProvider value={navigationTheme}>
       <AppLockGate>
         <VoiceDockProvider>
+        {hasCompletedOnboarding && <NativeAssistantListener />}
         <StatusBar style={isDark ? 'light' : 'dark'} />
         {Platform.OS === 'android' ? (
           <AndroidStack

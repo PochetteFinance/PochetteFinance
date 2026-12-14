@@ -172,7 +172,7 @@ export function createSession(options: SessionOptions) {
     } catch (error) {
       if (!(error instanceof Missing) || confirming || review) throw error;
       pending = { ...draft, question: error.field, preview: undefined, manual: true };
-      return { kind: 'question', message: error.message, details: error.choices };
+      return { kind: 'question', message: error.message, details: error.choices, ...(options.structuredFields ? { field: error.field } : {}) };
     }
     if (response.kind !== 'plan') {
       if (draft.entry.risk === 'read') previous = draft;
@@ -215,13 +215,26 @@ export function createSession(options: SessionOptions) {
     return failure('No command to process.');
   }
 
-  async function dispatch(action: 'submit' | 'confirm' | 'undo', raw = '', spokenExpenseReview = false): Promise<Reply> {
+  async function dispatch(action: 'submit' | 'confirm' | 'undo', raw = '', spokenExpenseReview = false,
+    structured?: { id: string; text: string; fields: Context['fields'] }): Promise<Reply> {
     if (running) return failure('Please wait for the current command.');
     running = true;
     try {
       const instant = now().getTime();
       if (instant - touched >= expiry || instant < touched) cancel();
       touched = instant;
+      if (structured) {
+        const entry = registry.find(item => item.id === structured.id);
+        if (!entry || !options.allowedIntents?.has(entry.id)) throw new VoiceError('This shortcut is unavailable.');
+        const edit = pending?.entry === entry && pending.text === structured.text;
+        const priorFields = edit ? pending?.fields : undefined;
+        pending = previous = undefined;
+        remaining = [];
+        appearanceChoices = [];
+        return await runSequence({
+          entry, text: structured.text, fields: { ...priorFields, ...structured.fields }, manual: true,
+        });
+      }
       const reviewingExpense = spokenExpenseReview && options.allowSpokenExpenseConfirmation && pending?.preview &&
         (pending.entry.id === 'expense' || pending.entry.id === 'vehicle.expense') ? pending : undefined;
       if (raw.length > 500 && !reviewingExpense) throw new VoiceError('Try a shorter command.');
@@ -322,6 +335,8 @@ export function createSession(options: SessionOptions) {
 
   return {
     submit: (text: string) => dispatch('submit', text),
+    prepareAction: (id: string, text: string, fields: Context['fields']) =>
+      dispatch('submit', '', false, { id, text, fields }),
     submitExpenseReview: (text: string) => dispatch('submit', text, true),
     confirm: () => dispatch('confirm'),
     undo: () => dispatch('undo'),

@@ -24,8 +24,8 @@ const micSize = 48;
 
 export function VoiceDockProvider({ children }: { children: ReactNode }) {
   const profile = useVoicePreferences();
-  const [segment, subpage] = useSegments();
-  const blocked = segment === 'voice' || segment === 'assistant' || segment === 'onboarding' ||
+  const [segment, subpage]: readonly string[] = useSegments();
+  const blocked = segment === 'voice' || segment === 'assistant' || segment === 'assistant-action' || segment === 'onboarding' ||
     segment === 'reset-password' || segment === 'auth' || (segment === 'settings' && subpage === 'voice-practice') ||
     (segment === 'transaction' && subpage === 'new');
   const [request, setRequest] = useState<(VoiceRequest & { scope: string | null })>();

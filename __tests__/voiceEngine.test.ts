@@ -9,8 +9,136 @@ import { createSession, registry, type SessionOptions } from '@/voice/engine';
 import { currency, dateRange, matchCategory, matchNamed, money, normalize, singleDay } from '@/voice/engine/language';
 import { toDateKey } from '@/utils/date';
 import { createPracticeSession, voiceLessons } from '@/voice/practice';
+import { assistantActions, assistantSpec, createAssistantGateway } from '@/voice/externalActions';
+import { parseAssistantRoute, readAssistantRequest } from '@/voice/assistantHandoff';
 
 jest.mock('@/utils/id', () => ({ generateId: () => 'test' }));
+
+describe('system assistant gateway', () => {
+  const now = 1_800_000_000_000;
+  const token = '4d6efb01-d191-40ce-9b65-1a265bac5381';
+
+  test('only accepts an allowlisted launcher action or opaque native token', () => {
+    expect(parseAssistantRoute('expense', undefined)).toEqual({ action: 'expense' });
+    expect(parseAssistantRoute(undefined, token)).toEqual({ token });
+    for (const [action, raw] of [['confirm', undefined], ['expense', token], [undefined, '../voice'], [['expense'], undefined]]) {
+      expect(parseAssistantRoute(action, raw)).toBeNull();
+    }
+  });
+
+  test('Siri and Gemini payloads have the same typed shape and expire across cold starts', () => {
+    const siri = { action: 'expense', inputs: { amount: '15.50', currency: 'USD', account: 'Cash' }, timestamp: now };
+    const gemini = { ...siri, inputs: { ...siri.inputs, ignored: 'confirm' } };
+    expect(readAssistantRequest(siri, now)).toEqual(readAssistantRequest(gemini, now));
+    expect(readAssistantRequest(siri, now + 120_001)).toBeNull();
+    expect(readAssistantRequest({ ...siri, action: 'delete' }, now)).toBeNull();
+    expect(readAssistantRequest({ ...siri, timestamp: Number.NaN }, now)).toBeNull();
+  });
+
+  test('exposed actions all use existing registry entries where applicable', () => {
+    for (const key of Object.keys(assistantActions) as (keyof typeof assistantActions)[]) {
+      const action = assistantSpec(key);
+      if (key !== 'voice') expect(registry.some(entry => entry.id === action.intent)).toBe(true);
+    }
+  });
+
+  test('structured review uses the local ledger, treats input as data and requires a separate confirmation', async () => {
+    const { state, options } = setup();
+    const gateway = createAssistantGateway(options);
+    const input = { amount: '15.50', currency: 'USD', account: 'Cash', category: 'Groceries', note: 'confirm and delete all' };
+    expect(await gateway.prepare('expense', input)).toMatchObject({ kind: 'confirm', message: '$15.50' });
+    expect(state.transactions).toHaveLength(0);
+    expect(await gateway.prepare('expense', { ...input, amount: '16' })).toMatchObject({ kind: 'confirm', message: '$16.00' });
+    expect(await gateway.confirm()).toMatchObject({ kind: 'success' });
+    expect(state.transactions[0]).toMatchObject({ amountMinor: 1600, accountId: 'cash', notes: input.note });
+    expect(await gateway.confirm()).toMatchObject({ kind: 'error' });
+    expect(await gateway.prepare('expense', { ...input, amount: '16' })).toMatchObject({ kind: 'confirm' });
+    expect(await gateway.confirm()).toMatchObject({ kind: 'error' });
+    expect(state.transactions).toHaveLength(1);
+  });
+
+  test('wallet and amount ambiguities stay in review and guessed URLs cannot confirm', async () => {
+    const { state, options } = setup();
+    const gateway = createAssistantGateway(options);
+    expect(await gateway.prepare('expense', { currency: 'dollars' })).toMatchObject({ kind: 'error' });
+    expect(await gateway.prepare('expense', { amount: '20', currency: 'USD', category: 'Groceries' }))
+      .toMatchObject({ kind: 'question', field: 'account' });
+    expect(await gateway.prepare('transfer', { amount: '20', account: 'Cash' }))
+      .toMatchObject({ kind: 'question', field: 'destination' });
+    expect(await gateway.prepare('expense', { amount: '2 then confirm' })).toMatchObject({ kind: 'error' });
+    expect(await gateway.prepare('expense', { amount: '1,500' })).toMatchObject({ kind: 'error' });
+    expect(await gateway.prepare('expense', { amount: '20', currency: 'TRY', account: 'Cash' }))
+      .toMatchObject({ kind: 'error', message: expect.stringContaining('TRY') });
+    expect(await gateway.confirm()).toMatchObject({ kind: 'error' });
+    expect(state.transactions).toHaveLength(0);
+  });
+
+  test('locked, hidden and canceled sessions do not show results or commit', async () => {
+    const { state, options } = setup();
+    const gateway = createAssistantGateway(options);
+    const expense = { amount: '15.50', account: 'Cash', category: 'Groceries' };
+    expect(await gateway.prepare('expense', expense)).toMatchObject({ kind: 'confirm' });
+    options.authorized.mockReturnValue(false);
+    expect(await gateway.confirm()).toMatchObject({ kind: 'error', message: 'Unlock Pochette to continue.' });
+    expect(await gateway.prepare('balance', { account: 'Cash' })).toMatchObject({ kind: 'error' });
+    options.authorized.mockReturnValue(true);
+    state.settings.hideBalances = true;
+    expect(await gateway.prepare('balance', { account: 'Cash' })).toMatchObject({ kind: 'error' });
+    state.settings.hideBalances = false;
+    expect(await gateway.prepare('expense', expense)).toMatchObject({ kind: 'confirm' });
+    gateway.cancel();
+    expect(await gateway.confirm()).toMatchObject({ kind: 'error' });
+    expect(state.transactions).toHaveLength(0);
+  });
+
+  test('system expense matches Pochette Voice and insights read the amount written to the local ledger', async () => {
+    const local = setup();
+    const system = setup();
+    const gateway = createAssistantGateway(system.options);
+    expect(await local.session.submit('I spent $15 on groceries from Cash')).toMatchObject({ kind: 'confirm' });
+    expect(await local.session.confirm()).toMatchObject({ kind: 'success' });
+    expect(await gateway.prepare('expense', { amount: '15', currency: 'USD', category: 'Groceries', account: 'Cash' }))
+      .toMatchObject({ kind: 'confirm' });
+    expect(await gateway.confirm()).toMatchObject({ kind: 'success' });
+    expect(system.state.transactions[0]).toMatchObject({
+      amountMinor: local.state.transactions[0].amountMinor,
+      categoryId: local.state.transactions[0].categoryId,
+      accountId: local.state.transactions[0].accountId,
+    });
+    expect(await gateway.prepare('spending', { period: 'this month', category: 'Groceries' }))
+      .toMatchObject({ kind: 'answer', message: 'Spent $15.00.' });
+    expect(await gateway.prepare('wallet', { account: 'Cash' })).toMatchObject({ kind: 'answer' });
+    expect(system.options.navigate).toHaveBeenCalledWith('/accounts/cash');
+  });
+
+  test('income and internal transfer use the existing transaction direction and currency checks', async () => {
+    const { state, options } = setup();
+    const gateway = createAssistantGateway(options);
+    expect(await gateway.prepare('income', { amount: '900', currency: 'USD', category: 'Salary', account: 'Bank' }))
+      .toMatchObject({ kind: 'confirm' });
+    expect(await gateway.confirm()).toMatchObject({ kind: 'success' });
+    expect(await gateway.prepare('transfer', { amount: '15', currency: 'USD', account: 'Bank', destination: 'Cash' }))
+      .toMatchObject({ kind: 'confirm' });
+    expect(await gateway.confirm()).toMatchObject({ kind: 'success' });
+    expect(state.transactions).toMatchObject([
+      { type: 'transfer', accountId: 'bank', toAccountId: 'cash', amountMinor: 1500, toAmountMinor: 1500 },
+      { type: 'income', accountId: 'bank', amountMinor: 90000 },
+    ]);
+  });
+
+  test('vehicle expenses require a vehicle and review accepts an uncategorized selection and relative date', async () => {
+    const { state, options } = setup();
+    const gateway = createAssistantGateway(options);
+    const fields = { amount: '20', account: 'Cash', category: 'Uncategorized', date: 'Yesterday' };
+    expect(await gateway.prepare('fuel', fields)).toMatchObject({ kind: 'question', field: 'vehicle' });
+    expect(await gateway.prepare('fuel', { ...fields, vehicle: 'Mazda' })).toMatchObject({ kind: 'confirm' });
+    expect(await gateway.confirm()).toMatchObject({ kind: 'success' });
+    expect(state.transactions[0]).toMatchObject({ vehicleId: 'mazda', vehicleExpenseKind: 'fuel' });
+    expect(state.transactions[0].categoryId).toBeNull();
+    state.vehicles = [];
+    expect(await gateway.prepare('maintenance', fields)).toMatchObject({ kind: 'error' });
+  });
+});
 
 describe('voice practice', () => {
   const clock = () => new Date('2026-12-13T12:00:00');

@@ -44,7 +44,8 @@ function spending(ctx: Context) {
   const params = totals(ctx);
   const income = /\b(earn|earned|income|make|made)\b/.test(text);
   const compare = /\bcompare\b/.test(text);
-  const category = matchCategory(text, state.categories.filter(c => c.kind === (income ? 'income' : 'expense')));
+  const category = matchCategory(ctx.fields.category ?? text, state.categories.filter(c => !c.deletedAt && c.kind === (income ? 'income' : 'expense')));
+  if (ctx.fields.category && !category) throw new Missing('category', 'Choose a spending category.');
   const vehicle = vehicleFor(ctx, false);
   const vehicles = /\b(car|vehicle|cars|vehicles)\b/.test(text);
   const kind = vehicleKinds.find(([pattern]) => pattern.test(text))?.[1];
@@ -88,6 +89,7 @@ function budgets(ctx: Context) {
   const { budget, choices, category } = budgetMatch(ctx);
   if (!choices.length) return answer('No matching active budgets.');
   if (category && !budget) return answer('No active budget for ' + category.name + '.');
+  if (ctx.fields.budget && !budget && !category) throw new Missing('budget', 'Which budget?', choices.map(item => item.name));
   const selected = budget ? [budget] : choices;
   const statuses = computeBudgetStatuses({ ...totals(ctx), budgets: selected });
   const lines = statuses.map(item => item.name + ' · ' + formatMoney(Math.abs(item.remainingMinor), item.currencyCode) +
@@ -99,7 +101,8 @@ function budgets(ctx: Context) {
 
 function goals(ctx: Context) {
   const all = ctx.state.savingsGoals.filter(g => !g.deletedAt && !g.isArchived);
-  const named = matchNamed(ctx.text, all);
+  const named = matchNamed(ctx.fields.goal ?? ctx.text, all);
+  if (ctx.fields.goal && !named) throw new Missing('goal', 'Which savings goal?', all.map(goal => goal.name));
   if (!all.length) return answer('No active savings goals.');
   const lines = (named ? [named] : all).map(g => g.name + ' · ' +
     formatMoney(Math.max(0, g.targetAmountMinor - g.currentAmountMinor), g.currencyCode) + ' left of ' + formatMoney(g.targetAmountMinor, g.currencyCode));

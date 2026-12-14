@@ -1,6 +1,7 @@
 package com.pochette.voice
 
 import android.content.Context
+import android.content.ComponentName
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -42,6 +43,17 @@ class PochetteVoiceModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("PochetteVoice")
+
+    Function("takeAssistantRequest") { token: String -> AssistantHandoff.take(token) }
+
+    Function("appFunctionsAvailable") {
+      val context = appContext.reactContext
+      Build.VERSION.SDK_INT >= 36 && context != null && runCatching {
+        context.packageManager.getServiceInfo(
+          ComponentName(context.packageName, "com.pochette.assistants.PochetteAppFunctionService"), 0
+        ).enabled
+      }.getOrDefault(false)
+    }
 
     AsyncFunction("recognitionLocale") { promise: Promise ->
       val context = appContext.reactContext?.applicationContext

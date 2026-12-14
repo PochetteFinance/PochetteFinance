@@ -301,6 +301,7 @@ export interface NotificationSettings {
 }
 
 export interface AppSettings {
+  systemAssistantEnabled?: boolean;
   hasCompletedOnboarding: boolean;
   baseCurrency: string;
   appearanceMode: AppearanceMode;

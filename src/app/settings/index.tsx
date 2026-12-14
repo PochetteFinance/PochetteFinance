@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { Text, TextInput } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import Constants from 'expo-constants';
 import {
   AlertTriangle,
@@ -314,6 +314,17 @@ export default function AppSettingsScreen() {
             <View style={styles.rowCopy}>
               <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Pochette Voice</Text>
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>Offline commands and speech settings</Text>
+            </View>
+            <ChevronRight size={18} color={colors.textTertiary} />
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/settings/assistant-integrations' as Href)}
+            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}>
+            <View style={[styles.iconBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+              <Mic size={18} color={colors.textPrimary} strokeWidth={1.85} />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Assistant Integrations</Text>
+              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>Siri, Gemini, and shortcuts</Text>
             </View>
             <ChevronRight size={18} color={colors.textTertiary} />
           </Pressable>

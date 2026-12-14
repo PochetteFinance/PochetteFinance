@@ -52,7 +52,7 @@ export function accountFor(ctx: Context, type: 'income' | 'expense' | 'transfer'
 export function categoryFor(ctx: Context, type: 'income' | 'expense', text: string) {
   const list = ctx.state.categories.filter(c => active(c) && c.kind === type);
   const name = ctx.fields.category ?? text;
-  if (ctx.fields.category === 'uncategorized') return undefined;
+  if (ctx.fields.category && normalize(ctx.fields.category) === 'uncategorized') return undefined;
   let found: Category | undefined;
   try { found = matchCategory(name, list); } catch { /* ask for a unique choice */ }
   if (found || !list.length) return found;
@@ -116,7 +116,7 @@ function prepareEntry(ctx: Context, type: 'expense' | 'income' | 'transfer') {
     accountBeforePurpose ? [accountBeforePurpose[1], accountBeforePurpose[4], accountBeforePurpose[5]].join(' ') :
       dated.replace(accountPart, '')).trim();
   const amountText = fields.amount ?? description;
-  const explicitCode = currency(amountText) ?? currency(description);
+  const explicitCode = fields.currency ?? currency(amountText) ?? currency(description);
   const code = explicitCode ?? (!source && !fields.account ? prefs.currency : undefined);
   if (!/\bcents?\b/.test(amountText) && !numberValue(amountText)) {
     throw new Missing('amount', type === 'expense' ? 'How much did you spend?' : type === 'transfer' ? 'How much should I transfer?' : 'How much did you receive?');
@@ -240,6 +240,13 @@ function changeTransaction(ctx: Context, operation: 'delete' | 'amount' | 'note'
 }
 
 export const transactions = [
+  navigation({ id: 'open.wallet', category: 'Accounts and wallets', description: 'Open a wallet by name.',
+    examples: ['Open my Cash wallet'], patterns: [/^open (?:my )?(.+) wallet$/], required: ['account'],
+    run: (ctx) => {
+      const account = accountFor(ctx, 'transfer', undefined, ctx.text.match(/^open (?:my )?(.+) wallet$/)?.[1]);
+      ctx.navigate('/accounts/' + encodeURIComponent(account.id));
+      return { kind: 'answer', message: 'Opening your wallet.' };
+    } }),
   navigation({ id: 'transaction.open.edit', category: 'Expenses', description: 'Open the edit form for your latest matching transaction.',
     examples: ['Edit my last expense', 'Edit my latest transaction'],
     patterns: [/^(?:edit|open (?:the )?edit form for) (?:my |the )?(?:last|latest) (?:expense|income|transfer|transaction)$/],
