@@ -23,6 +23,13 @@ const everydayExamples = [
   ['Open a page', 'Pull up my budgets'],
 ] as const;
 
+const speakingTips = [
+  ['Wait for Listening', 'Say "Hey Pochette" with the app open and unlocked, or tap the mic. Wait for Listening before speaking. You can answer follow-up questions without saying the wake phrase again.'],
+  ['Speak in a normal voice', 'Keep the phone near you with the microphone clear. If music, a fan, or other voices are louder than you, move closer or tap the mic to skip the wake phrase.'],
+  ['Say one transaction at a time', 'Try "I spent twelve dollars on lunch from Cash." Say the currency out loud and use the wallet or category name shown in Pochette. If a name keeps getting misheard, leave it out and choose from the options when Pochette asks.'],
+  ['Check what Pochette heard', 'Review the amount, currency, and wallet before confirming. Say "Make that fifteen dollars" to correct a draft, or use the keyboard to edit the command.'],
+] as const;
+
 const troubleshooting = [
   ['Why does Voice need the microphone?', 'The microphone lets this device transcribe your speech while Voice is open. Allow it in Voice settings, or type commands without granting access. Pochette doesn’t save the audio.'],
   ['How do I use Voice offline?', Platform.OS === 'android'
@@ -33,6 +40,7 @@ const troubleshooting = [
   ['Why can’t I hear responses?', 'Check your media volume and turn on Spoken responses in Voice settings. You need an installed English voice. Hiding balances also silences replies and prevents financial commands.'],
   ['How do I keep talking?', 'Say “Hey Pochette” once with the app open and unlocked, or tap the mic. Wait for Listening, then speak. Answer follow-ups directly. After a pause, say “Hey Pochette” to resume or tap the mic. Say “Close Voice” to finish.'],
   ['What if my phone mishears the name?', 'Use Test wake phrase in Voice settings to see what your phone hears. If it misses the name, try saying “Hey” twice, about a second apart. Wait for the panel to open before giving the command.'],
+  ['Can I wake Voice with just Hey?', 'In Voice settings, enable the wake phrase and turn on Wake on just Hey. Say Hey on its own, wait for Listening, then give your command. Nearby conversations can also open Voice with this setting.'],
   ['How can I correct a command?', 'While reviewing an expense, say “Make that fifteen dollars”, “Charge it to Cash”, “Put it under groceries”, or “That was yesterday”. Check the updated preview. Say “Start over” to discard it, or “Undo” after saving when offered.'],
   ['How do I confirm by voice?', 'Review the amount, account and date, then say “Confirm expense,” “Confirm income,” or “Confirm transfer” when the preview asks for it. Say “Cancel” to discard the draft. Deletions still require the Confirm button.'],
   ...(Platform.OS === 'web' ? [] : [['How do I add the widget?', Platform.OS === 'ios'
@@ -102,6 +110,7 @@ function Guide({ profile }: { profile: ReturnType<typeof useVoicePreferences> })
   }).filter(action => [action.category, action.description, ...action.examples, ...action.required, ...(action.optional ?? [])]
     .some(part => part.toLowerCase().includes(term)));
   const categories = Array.from(new Set(entries.map(entry => entry.category)));
+  const tips = speakingTips.filter(parts => parts.join(' ').toLowerCase().includes(term));
   const help = troubleshooting.filter(parts => parts.join(' ').toLowerCase().includes(term));
   const settings = () => openScreen('/settings/voice' as Href);
   const enabled = profile.preferences.enabled;
@@ -143,6 +152,20 @@ function Guide({ profile }: { profile: ReturnType<typeof useVoicePreferences> })
             <Mic color={colors.accent} size={18} />
             <Text style={[TYPOGRAPHY.headline, { color: colors.accent }]}>Voice settings</Text>
           </Pressable>
+        </View>}
+        {!!tips.length && <View style={styles.intro}>
+          <Text accessibilityRole="header" style={[TYPOGRAPHY.title2, { color: colors.textPrimary }]}>Get better recognition</Text>
+          <Card style={styles.card}>
+            {tips.map(([title, body], index) => (
+              <React.Fragment key={title}>
+                {index > 0 && <Divider />}
+                <View style={styles.tip}>
+                  <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{title}</Text>
+                  <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>{body}</Text>
+                </View>
+              </React.Fragment>
+            ))}
+          </Card>
         </View>}
         {!term && <Card style={styles.card}>
           {everydayExamples.map(([label, example], index) => (
@@ -207,7 +230,7 @@ function Guide({ profile }: { profile: ReturnType<typeof useVoicePreferences> })
             ))}
           </Card>
         </View>}
-        {!help.length && !categories.length && <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>
+        {!tips.length && !help.length && !categories.length && <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>
           No matches. Try “expense”, “savings” or “offline”.
         </Text>}
       </KeyboardAwareScrollView>
@@ -227,6 +250,7 @@ const styles = StyleSheet.create({
   fold: { gap: 20, paddingBottom: 16 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 50, paddingVertical: 4 },
   definition: { gap: 4 },
+  tip: { gap: 4, paddingVertical: 12 },
   try: { minHeight: 44, minWidth: 48, justifyContent: 'center', alignItems: 'center' },
   pressed: { opacity: 0.6 },
 });

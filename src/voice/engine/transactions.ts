@@ -23,7 +23,8 @@ export function accountFor(ctx: Context, type: 'income' | 'expense' | 'transfer'
   const requested = fields[key] ?? request;
   if (requested) {
     const value = normalize(requested).replace(/^(?:(?:my|the) )+/, '');
-    const name = value.replace(/\s+(?:account|wallet)$/, '');
+    const rawName = value.replace(/\s+(?:account|wallet)$/, '');
+    const name = /^[a-z](?: [a-z]){2,4}$/.test(rawName) ? rawName.replace(/\s+/g, '') : rawName;
     let found: Account | undefined;
     try {
       // Resolve the full name before treating "wallet" or "account" as a descriptor.

@@ -12,7 +12,7 @@ import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { RADII, TYPOGRAPHY, useTheme } from '@/theme';
 import { useVoicePreferences } from '@/voice/preferences';
-import { getCapabilities, requestPermission } from '@/voice/speech';
+import { downloadOfflineEnglishModel, getCapabilities, requestPermission } from '@/voice/speech';
 import { clearWakeCheck, startWakeCheck, useWakeCheck } from '@/voice/wakeCheck';
 
 type Capabilities = Awaited<ReturnType<typeof getCapabilities>>;
@@ -21,6 +21,7 @@ type Sheet = { title: string; options: Choice[]; selected?: string; choose: (id?
 const native = Platform.OS === 'ios' || Platform.OS === 'android';
 const unavailable: Capabilities = {
   permission: false, available: false, voices: [], reason: 'Couldn’t check this device. Typed commands still work.',
+  locale: null, canDownloadEnUs: false,
 };
 
 function WakeCheckRow() {
@@ -96,6 +97,8 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
   const [history, setHistory] = useState(false);
   const [permissionHint, setPermissionHint] = useState('');
   const [requesting, setRequesting] = useState(false);
+  const [modelHint, setModelHint] = useState('');
+  const [downloadingModel, setDownloadingModel] = useState(false);
 
   useFocusEffect(useCallback(() => {
     if (!ready) return;
@@ -141,6 +144,22 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
     }
   }
 
+  async function installUsEnglish() {
+    if (downloadingModel) return;
+    setDownloadingModel(true);
+    setModelHint('Installing US English offline speech model…');
+    try {
+      const outcome = await downloadOfflineEnglishModel();
+      if (outcome === 'downloaded') setModelHint('US English offline model installed.');
+      else if (outcome === 'scheduled') setModelHint('Download scheduled. Android will finish installing it in the background.');
+      else if (outcome === 'opened') setModelHint('Follow the system prompt to install US English.');
+      else setModelHint('Open Android Settings → System → Languages → Speech to install English (US).');
+      setDevice(await getCapabilities().catch(() => unavailable));
+    } finally {
+      setDownloadingModel(false);
+    }
+  }
+
   const active = accounts.filter(a => !a.deletedAt && !a.isArchived);
   const wallets = [{ name: 'Ask when needed' }, ...active.map(a => ({ id: a.id, name: a.name + ' · ' + a.currencyCode }))];
   const currencies = [{ name: 'Use account currency' }, ...Array.from(new Set(active.map(a => a.currencyCode)), id => ({ id, name: id }))];
@@ -148,6 +167,9 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
   const speeds = [0.75, 0.9, 1, 1.1, 1.25, 1.5].map(rate => ({ name: rate + '×', id: String(rate) }));
   const status = !device ? 'Checking offline speech…' : !device.available ? 'Typed commands only'
     : !device.permission ? 'Microphone access needed' : device.reason ? 'Offline speech check' : 'Offline speech ready';
+  const engineSubtitle = device?.reason ?? (device?.available
+    ? `On-device recognition · ${device.locale ?? 'English'}`
+    : undefined);
 
   function picker(title: string, options: Choice[], selected: string | undefined, choose: Sheet['choose']) {
     const subtitle = options.find(item => item.id === selected)?.name ?? 'Unavailable · choose another';
@@ -164,8 +186,17 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
               onToggle={enabled => update({ enabled })} subtitle="Speak or type commands on this device." />
             {prefs.enabled && <>
               <Divider />
-              <Row icon={device?.available ? Mic : MicOff} title={status}
-                subtitle={device?.reason ?? (device?.available ? 'English · on-device recognition' : undefined)} />
+              <Row icon={device?.available ? Mic : MicOff} title={status} subtitle={engineSubtitle} />
+              {device?.canDownloadEnUs && (
+                <>
+                  <Divider />
+                  <Row
+                    title={downloadingModel ? 'Installing US English model…' : 'Install US English model'}
+                    subtitle={modelHint || `Currently using ${device.locale ?? 'system English'}. Try US English if your current model often mishears amounts or wallet names.`}
+                    onPress={installUsEnglish}
+                  />
+                </>
+              )}
               <Pressable accessibilityRole="button" onPress={() => openVoice({ listen: prefs.autoListen })}
                 style={({ pressed }) => [styles.action, { backgroundColor: colors.accent }, pressed && styles.pressed]}>
                 <Text style={[TYPOGRAPHY.headline, { color: colors.onAccent }]}>Open Quick Voice</Text>
@@ -176,7 +207,7 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
             <Group title="Wake phrase"><WakeCheckRow /></Group>
           )}
           <Group title="Getting started">
-            <Row icon={BookOpen} title="How to use" subtitle="Browse commands and try examples."
+            <Row icon={BookOpen} title="How to use" subtitle="Get better recognition, browse commands, and try examples."
               onPress={() => openScreen('/settings/voice-guide' as Href)} />
             <Row icon={Mic} title="Voice practice" subtitle="Try three short lessons using sample data."
               onPress={() => openScreen('/settings/voice-practice')} />
@@ -200,6 +231,9 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
                     if (wakePhrase && !device?.permission) setDevice(await getCapabilities().catch(() => unavailable));
                   } else setPermissionHint('Allow the microphone in device settings to use “Hey Pochette.”');
                 }} />}
+              {prefs.wakePhrase && device?.available && <Row title="Wake on just Hey"
+                subtitle="A standalone Hey opens Voice while Pochette is open and unlocked. Nearby conversations may trigger it."
+                value={prefs.wakeOnHey} onToggle={wakeOnHey => update({ wakeOnHey })} />}
               <Row title="Haptic feedback" value={prefs.haptics} onToggle={haptics => update({ haptics })} />
               {!!device?.voices.length && <Row title="Spoken responses" subtitle="Reads replies aloud, including amounts when visible."
                 value={prefs.spoken} onToggle={spoken => update({ spoken })} />}

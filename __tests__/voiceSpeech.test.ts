@@ -128,7 +128,7 @@ test('wake mode accepts multiple offline segments, then releases the microphone 
     requiresOnDeviceRecognition: true,
     recordingOptions: { persist: false },
     androidAudioFocus: false,
-    maxAlternatives: 3,
+    maxAlternatives: 5,
   }));
   mockEvents.get('result')?.({ results: [{ transcript: 'background conversation' }], isFinal: true });
   mockEvents.get('result')?.({ results: [{ transcript: 'Hey Pochette' }], isFinal: true });
@@ -242,4 +242,23 @@ test('web does not use browser speech services', async () => {
   await expect(web.listen(callbacks)).rejects.toThrow('Offline');
   expect(mockSpeech.start).not.toHaveBeenCalled();
   expect(mockVoice.voices).not.toHaveBeenCalled();
+});
+
+test('Android keeps the dedicated on-device recognizer and forwards command alternatives', async () => {
+  mockVoice.recognitionLocale.mockResolvedValue('en-GB');
+  await bridge.listen(callbacks, false, ['Whish', 'OMT']);
+  expect(mockSpeech.start).toHaveBeenCalledWith(expect.objectContaining({
+    lang: 'en-GB',
+    requiresOnDeviceRecognition: true,
+    maxAlternatives: 5,
+    contextualStrings: ['Whish', 'OMT'],
+  }));
+  const options = (mockSpeech.start.mock.calls[0] as unknown[])[0];
+  expect(options).not.toHaveProperty('androidRecognitionServicePackage');
+  expect(options).not.toHaveProperty('androidIntentOptions');
+  mockEvents.get('result')?.({
+    results: [{ transcript: 'spent 15 on few' }, { transcript: 'spent 15 on fuel' }],
+    isFinal: true,
+  });
+  expect(callbacks.onText).toHaveBeenCalledWith('spent 15 on few', true, ['spent 15 on fuel']);
 });

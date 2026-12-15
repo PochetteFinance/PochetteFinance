@@ -172,29 +172,60 @@ export function dateRange(text: string, now: Date): DateRange {
 
 export const contains = (text: string, name: string) => Boolean(name) && (' ' + text + ' ').includes(' ' + name + ' ');
 
-function similar(left: string, right: string) {
-  if (left.length < 4 || right.length < 4 || Math.abs(left.length - right.length) > 1) return false;
-  let a = 0;
-  let b = 0;
-  let edits = 0;
-  while (a < left.length && b < right.length) {
-    if (left[a] === right[b]) { a++; b++; continue; }
-    if (++edits > 1) return false;
-    if (left.length === right.length && left[a] === right[b + 1] && left[a + 1] === right[b]) {
-      a += 2;
-      b += 2;
-      continue;
+function editDistance(left: string, right: string, maxEdits: number) {
+  if (Math.abs(left.length - right.length) > maxEdits) return maxEdits + 1;
+  const rows = left.length + 1;
+  const cols = right.length + 1;
+  const dp: number[][] = Array.from({ length: rows }, () => new Array<number>(cols).fill(0));
+  for (let i = 0; i < rows; i++) dp[i][0] = i;
+  for (let j = 0; j < cols; j++) dp[0][j] = j;
+  for (let i = 1; i < rows; i++) {
+    let rowMin = maxEdits + 1;
+    for (let j = 1; j < cols; j++) {
+      const cost = left[i - 1] === right[j - 1] ? 0 : 1;
+      let best = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && left[i - 1] === right[j - 2] && left[i - 2] === right[j - 1]) {
+        best = Math.min(best, dp[i - 2][j - 2] + 1);
+      }
+      dp[i][j] = best;
+      if (best < rowMin) rowMin = best;
     }
-    if (left.length >= right.length) a++;
-    if (left.length <= right.length) b++;
+    if (rowMin > maxEdits) return maxEdits + 1;
   }
-  return edits + left.length - a + right.length - b <= 1;
+  return dp[left.length][right.length];
+}
+
+function similar(left: string, right: string) {
+  if (left.length < 4 || right.length < 4) return false;
+  const limit = left.length >= 6 && right.length >= 6 ? 2 : 1;
+  return editDistance(left, right, limit) <= limit;
+}
+
+function phoneticKey(value: string) {
+  const cleaned = value.replace(/[^a-z0-9]/g, '');
+  if (cleaned.length < 4) return '';
+  const mapped = cleaned
+    .replace(/ph/g, 'f')
+    .replace(/wh/g, 'w')
+    .replace(/ck|q|c(?=[aou]|$)/g, 'k')
+    .replace(/c(?=[eiy])/g, 's')
+    .replace(/y/g, 'i')
+    .replace(/([a-z])\1+/g, '$1');
+  return mapped[0] + mapped.slice(1).replace(/[aeiouh]/g, '');
 }
 
 export function matchNamed<T extends { name: string }>(text: string, items: readonly T[], fuzzy = true): T | undefined {
   const normalized = normalize(text);
+  const compactText = normalized.replace(/\s+/g, '');
   const named = items.map(item => ({ item, name: normalize(item.name) })).filter(entry => entry.name);
-  const exact = named.filter(entry => contains(normalized, entry.name));
+  const exact = named.filter(entry => {
+    if (contains(normalized, entry.name)) return true;
+    // Match spaced-out acronyms like "o m t" -> "omt" or "b l o m" -> "blom".
+    const compactName = entry.name.replace(/\s+/g, '');
+    return compactName.length >= 3 && compactName.length <= 5 &&
+      !entry.name.includes(' ') &&
+      compactText === compactName;
+  });
   let candidates = exact.filter(entry => !exact.some(other => other.name !== entry.name && contains(other.name, entry.name)));
   if (!candidates.length && fuzzy) {
     const words = normalized.split(' ');
@@ -205,6 +236,18 @@ export function matchNamed<T extends { name: string }>(text: string, items: read
       }
       return false;
     });
+    if (!candidates.length) {
+      candidates = named.filter(({ name }) => {
+        const targetKey = phoneticKey(name);
+        if (targetKey.length < 3) return false;
+        const width = name.split(' ').length;
+        for (let i = 0; i <= words.length - width; i++) {
+          const sliceKey = phoneticKey(words.slice(i, i + width).join(' '));
+          if (sliceKey && sliceKey === targetKey) return true;
+        }
+        return false;
+      });
+    }
   }
   if (candidates.length > 1) throw new VoiceError('I found several matches. Give the full name of just one.');
   return candidates[0]?.item;

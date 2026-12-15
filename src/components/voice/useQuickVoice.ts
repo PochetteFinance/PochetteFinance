@@ -126,7 +126,7 @@ export function useVoiceSession(
     setCaptureQuiet(false);
   }, [interrupt]);
 
-  const run = useCallback(async (action: Action, raw = '', spokenReview = false) => {
+  const run = useCallback(async (action: Action, raw = '', spokenReview = false, alternatives?: readonly string[]) => {
     const command = raw.trim();
     if (!authorized() || (action === 'submit' && !command) || busy.current === 'processing') return;
     if (action === 'submit' && onClose && isCloseVoiceCommand(command)) {
@@ -149,7 +149,7 @@ export function useVoiceSession(
     const session = getSession();
     try {
       response = await (action === 'submit'
-        ? spokenReview ? session.submitSpokenReview(command) : session.submit(command)
+        ? spokenReview ? session.submitSpokenReview(command) : session.submit(command, alternatives)
         : session[action]());
     } catch {
       response = { kind: 'error', message: lesson ? 'Try the example again.' : 'I couldn’t finish that. Check your ledger before trying again.' };
@@ -249,21 +249,34 @@ export function useVoiceSession(
       captureTimer.current = setTimeout(onSilence, timeout);
       const markListening = () => {
         if (!valid() || busy.current !== 'starting') return;
+        if (__DEV__) console.info('[Pochette voice] Command microphone ready.');
         transition('listening');
         if (current.current.preferences.haptics) haptics.light();
       };
+      const ledgerState = useFinanceStore.getState();
+      const hints = recognitionHints(
+        review,
+        ledgerState.settings.hideBalances
+          ? undefined
+          : {
+              accounts: ledgerState.accounts,
+              categories: ledgerState.categories,
+              vehicles: ledgerState.vehicles,
+            },
+      );
       await listen({
         onStart: markListening,
         onLevel: (value) => {
           if (valid()) level.set(Math.min(1, Math.max(0, value)));
         },
-        onText: (text, final) => {
+        onText: (text, final, alternatives) => {
           if (!valid()) return;
           markListening();
           hasTranscript = Boolean(text.trim());
           setInput(text);
           // Only an explicit final result can trigger a submission. Partial speech stays editable.
           if (final && text.trim()) {
+            if (__DEV__) console.info('[Pochette voice] Received a final command transcript.');
             const wake = current.current.preferences.wakePhrase ? wakeRequest(text) : undefined;
             const reviewingPayment = !!review?.spokenConfirmation && review === currentReply.current;
             if (onRepeatWake && wake !== undefined && (!reviewingPayment || !wake)) {
@@ -271,14 +284,17 @@ export function useVoiceSession(
               setInput('');
               onRepeatWake(wake);
             } else {
-              void run('submit', reviewingPayment && wake ? wake : text, reviewingPayment);
+              void run('submit', reviewingPayment && wake ? wake : text, reviewingPayment, reviewingPayment ? undefined : alternatives);
             }
           }
         },
         onSilence,
         onEnd: () => fail('Listening stopped. Review the text or try again.'),
-        onError: fail,
-      }, false, recognitionHints(review));
+        onError: (message) => {
+          if (valid() && __DEV__) console.info('[Pochette voice] Command recognition failed.');
+          fail(message);
+        },
+      }, false, hints);
     } catch (error) {
       fail(error instanceof Error ? error.message : 'Couldn’t start the microphone. You can still type.');
     }

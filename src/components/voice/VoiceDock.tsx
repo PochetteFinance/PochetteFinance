@@ -135,7 +135,8 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
   // should be available for the wake phrase again unless there is work to review.
   const standby = phase === 'idle' && !typing && !activation && shouldWaitForWake(voice.captureQuiet, reply, handledReply);
   const wake = useWakePhrase(available && (!open || standby) && !keyboard && profile.preferences.wakePhrase,
-    profile.authorized, command => showPanel(true, reply?.kind === 'confirm' ? '' : command));
+    profile.authorized, command => showPanel(true, reply?.kind === 'confirm' ? '' : command),
+    profile.preferences.wakeOnHey);
 
   const close = useCallback(() => {
     reset();

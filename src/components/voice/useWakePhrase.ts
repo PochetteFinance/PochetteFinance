@@ -4,7 +4,7 @@ import { cancelListening, getCapabilities, listen } from '@/voice/speech';
 import { reportWakeMatch, reportWakeTranscript } from '@/voice/wakeCheck';
 import { createWakePhraseDetector } from '@/voice/wakePhrase';
 
-export function useWakePhrase(enabled: boolean, authorized: () => boolean, activate: (command: string) => void) {
+export function useWakePhrase(enabled: boolean, authorized: () => boolean, activate: (command: string) => void, wakeOnHey = false) {
   const latest = useRef({ authorized, activate });
   const [waiting, setWaiting] = useState(false);
   const [notice, setNotice] = useState('');
@@ -64,7 +64,7 @@ export function useWakePhrase(enabled: boolean, authorized: () => boolean, activ
           const testing = reportWakeMatch();
           stop();
           latest.current.activate(testing ? '' : command);
-        }, undefined, retries);
+        }, undefined, retries, { wakeOnHey });
         detector = phrase;
         await listen({
           onStart: () => {
@@ -134,7 +134,7 @@ export function useWakePhrase(enabled: boolean, authorized: () => boolean, activ
       blur.remove();
       focus.remove();
     };
-  }, [enabled]);
+  }, [enabled, wakeOnHey]);
 
   return { waiting: enabled && waiting, notice: enabled ? notice : '' };
 }

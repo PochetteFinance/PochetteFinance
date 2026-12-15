@@ -43,6 +43,7 @@ import {
   RADII,
   SPACING,
   TYPOGRAPHY,
+  WALLET_CARD_ASPECT_RATIO,
   WALLET_CARD_ISSUERS,
   isWalletIssuerPreset,
   parseWalletCardStyle,
@@ -54,7 +55,7 @@ import { formatMoney, minorToMajorNumber, parseAmountToMinor } from '@/utils/mon
 import { getPeriodRange } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { ChartCard, ScrubLineChart } from '@/components/charts';
-import { WalletCardPatternLayer } from '@/components/ui/WalletCard';
+import { getWalletCard3DTokens, WalletCard, WalletCardPatternLayer } from '@/components/ui/WalletCard';
 import { WALLET_ISSUER_BASE_COLORS, WalletIssuerArt } from '@/components/ui/WalletIssuerArt';
 import { WalletIssuerMark } from '@/components/ui/WalletIssuerMark';
 import {
@@ -102,7 +103,7 @@ function splitFormattedAmount(formatted: string): { whole: string; decimals: str
 const INITIAL_TX_BATCH = 12;
 
 export default function AccountDetailScreen() {
-  const { colors, reducedMotion } = useTheme();
+  const { colors, isDark, reducedMotion } = useTheme();
   const { isDesktop, sidebarWidth, contentWidth } = useResponsive();
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
@@ -182,9 +183,21 @@ export default function AccountDetailScreen() {
   const flipSy = useSharedValue(
     shouldMorph ? Math.max(0.2, Math.min(1, originRect.h / defaultHeroHeight)) : 1,
   );
+  // Fixed dimensions for the unclipped full-screen GPU overlay (set once on layout, never animated)
+  const overlayW = useSharedValue(targetW);
+  const overlayH = useSharedValue(defaultHeroHeight);
+  const initialArtH = Math.max(defaultHeroHeight, targetW / WALLET_CARD_ASPECT_RATIO);
+  const initialArtW = initialArtH * WALLET_CARD_ASPECT_RATIO;
+  const artW = useSharedValue(initialArtW);
+  const artH = useSharedValue(initialArtH);
+  const startArtScale = useSharedValue(
+    shouldMorph ? Math.max(originRect.w / initialArtW, originRect.h / initialArtH) : 1,
+  );
   const progress = useSharedValue(shouldMorph ? 0 : 1);
   // Keep morph surface hidden until exact measureInWindow geometry is locked in on Frame 0
   const morphReady = useSharedValue(shouldMorph ? 0 : 1);
+  // 1 while the unclipped GPU overlay owns the card; 0 once settled inside ScrollView
+  const morphOverlayActive = useSharedValue(shouldMorph ? 1 : 0);
   const isClosing = useSharedValue(0);
 
   const onOpenMorphSettled = useCallback(() => {
@@ -197,24 +210,26 @@ export default function AccountDetailScreen() {
   const startOpenMorph = useCallback(() => {
     if (!shouldMorph || openStartedRef.current || closingRef.current) return;
     openStartedRef.current = true;
+    morphOverlayActive.set(1);
     morphReady.set(1);
     activateLiftedAccountCard();
     progress.set(
       withTiming(
         1,
         {
-          duration: 240,
+          duration: 260,
           easing: Easing.bezier(0.22, 1, 0.36, 1),
         },
         (finished) => {
           'worklet';
           if (finished) {
+            morphOverlayActive.set(0);
             scheduleOnRN(onOpenMorphSettled);
           }
         },
       ),
     );
-  }, [shouldMorph, morphReady, progress, onOpenMorphSettled]);
+  }, [shouldMorph, morphOverlayActive, morphReady, progress, onOpenMorphSettled]);
 
   const handleHeroLayout = useCallback(
     (e: LayoutChangeEvent) => {
@@ -224,6 +239,13 @@ export default function AccountDetailScreen() {
 
       const applyHeroRect = (hx: number, hy: number, hw: number, hh: number) => {
         if (hw <= 100 || hh <= 100) return;
+        const nextArtH = Math.max(hh, hw / WALLET_CARD_ASPECT_RATIO);
+        const nextArtW = nextArtH * WALLET_CARD_ASPECT_RATIO;
+        overlayW.set(hw);
+        overlayH.set(hh);
+        artW.set(nextArtW);
+        artH.set(nextArtH);
+        startArtScale.set(Math.max(originRect.w / nextArtW, originRect.h / nextArtH));
         flipDx.set(originRect.x + originRect.w / 2 - (hx + hw / 2));
         flipDy.set(originRect.y + originRect.h / 2 - (hy + hh / 2));
         flipSx.set(Math.max(0.2, Math.min(1, originRect.w / hw)));
@@ -246,6 +268,11 @@ export default function AccountDetailScreen() {
     },
     [
       shouldMorph,
+      overlayW,
+      overlayH,
+      artW,
+      artH,
+      startArtScale,
       flipDx,
       flipDy,
       flipSx,
@@ -263,6 +290,7 @@ export default function AccountDetailScreen() {
     if (!shouldMorph) {
       progress.set(1);
       morphReady.set(1);
+      morphOverlayActive.set(0);
       return;
     }
 
@@ -279,15 +307,21 @@ export default function AccountDetailScreen() {
       }
       restoreLiftedAccountCard();
     };
-  }, [shouldMorph, progress, morphReady, startOpenMorph]);
+  }, [shouldMorph, progress, morphReady, morphOverlayActive, startOpenMorph]);
 
   const finishCloseNavigation = useCallback(() => {
     if (restoreTimerRef.current) {
       clearTimeout(restoreTimerRef.current);
       restoreTimerRef.current = null;
     }
+    // Restore the real WalletCard underneath right as the overlay lands on its exact rect,
+    // wait 2 frames so it paints underneath, then dismiss with zero blink or double-card.
     restoreLiftedAccountCard();
-    safeGoBack('/accounts');
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        safeGoBack('/accounts');
+      });
+    });
   }, []);
 
   const handleGoBack = useCallback(() => {
@@ -300,18 +334,15 @@ export default function AccountDetailScreen() {
     closingRef.current = true;
     isClosing.set(1);
     scrollViewRef.current?.scrollTo({ y: 0, animated: false });
-    // Reveal the real WalletCard underneath right as the close crossfade begins (~115ms into 190ms)
-    // so the morph dissolves directly into the exact card before router.back() unmounts this screen.
-    restoreTimerRef.current = setTimeout(() => {
-      restoreTimerRef.current = null;
-      restoreLiftedAccountCard();
-    }, 115);
+    // Hand off atomically to the unclipped GPU overlay so the card flies all the way
+    // back to its exact origin slot without ever being clipped by ScrollView/heroOuter.
+    morphOverlayActive.set(1);
     progress.set(
       withTiming(
         0,
         {
-          duration: 190,
-          easing: Easing.bezier(0.4, 0, 0.2, 1),
+          duration: 220,
+          easing: Easing.bezier(0.25, 0.8, 0.25, 1),
         },
         (finished) => {
           'worklet';
@@ -321,7 +352,7 @@ export default function AccountDetailScreen() {
         },
       ),
     );
-  }, [shouldMorph, isClosing, progress, finishCloseNavigation]);
+  }, [shouldMorph, isClosing, morphOverlayActive, progress, finishCloseNavigation]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -335,8 +366,8 @@ export default function AccountDetailScreen() {
     opacity: morphReady.value * interpolate(progress.value, [0.1, 0.65], [0, 1], Extrapolation.CLAMP),
   }));
 
-  // Pure GPU-composited card-design surface morph with scale-compensated rounded corners
-  // and a seamless final crossfade into the real WalletCard on close.
+  // Pure GPU-composited unclipped card morph: fixed size (zero layout thrash), pure transform FLIP
+  // landing pixel-for-pixel onto the original WalletCard rect on back.
   const heroSurfaceFlipStyle = useAnimatedStyle(() => {
     const t = progress.value;
     const tx = interpolate(t, [0, 1], [flipDx.value, 0], Extrapolation.CLAMP);
@@ -346,13 +377,11 @@ export default function AccountDetailScreen() {
     const avgScale = (flipSx.value + flipSy.value) * 0.5;
     const startRadius = RADII.lg / Math.max(0.35, avgScale);
     const borderRadius = interpolate(t, [0, 0.72, 1], [startRadius, startRadius * 0.3, 0], Extrapolation.CLAMP);
-    const closeFade =
-      isClosing.value === 1
-        ? interpolate(t, [0, 0.24], [0, 1], Extrapolation.CLAMP)
-        : 1;
 
     return {
-      opacity: morphReady.value * closeFade,
+      width: overlayW.value,
+      height: overlayH.value,
+      opacity: morphReady.value * morphOverlayActive.value,
       borderRadius,
       transform: [
         { translateX: tx },
@@ -362,6 +391,66 @@ export default function AccountDetailScreen() {
       ],
     };
   });
+
+  // Counter-scales the inner artwork uniformly on the GPU so the card image actively
+  // shrinks/grows with true 1.586:1 proportions and zero stretching or zoom jump on landing.
+  const morphArtCounterScaleStyle = useAnimatedStyle(() => {
+    const t = progress.value;
+    const sx = Math.max(0.05, interpolate(t, [0, 1], [flipSx.value, 1], Extrapolation.CLAMP));
+    const sy = Math.max(0.05, interpolate(t, [0, 1], [flipSy.value, 1], Extrapolation.CLAMP));
+    const minCoverX = (overlayW.value * sx) / Math.max(1, artW.value);
+    const minCoverY = (overlayH.value * sy) / Math.max(1, artH.value);
+    const desiredScale = interpolate(t, [0, 1], [startArtScale.value, 1], Extrapolation.CLAMP);
+    const uniformScale = Math.max(desiredScale, minCoverX, minCoverY);
+
+    return {
+      width: artW.value,
+      height: artH.value,
+      transform: [
+        { scaleX: uniformScale / sx },
+        { scaleY: uniformScale / sy },
+      ],
+    };
+  });
+
+  const issuerScrimStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0.12, 0.72], [0, 1], Extrapolation.CLAMP),
+  }));
+
+  // Exact 1:1 WalletCard face (title, amount, chip, border, sheen) locked to the card's
+  // uniform zoom so lift-off and landing are pixel-identical with zero snap.
+  const morphCardFaceStyle = useAnimatedStyle(() => {
+    const t = progress.value;
+    const sx = Math.max(0.05, interpolate(t, [0, 1], [flipSx.value, 1], Extrapolation.CLAMP));
+    const sy = Math.max(0.05, interpolate(t, [0, 1], [flipSy.value, 1], Extrapolation.CLAMP));
+    const minCoverX = (overlayW.value * sx) / Math.max(1, artW.value);
+    const minCoverY = (overlayH.value * sy) / Math.max(1, artH.value);
+    const desiredScale = interpolate(t, [0, 1], [startArtScale.value, 1], Extrapolation.CLAMP);
+    const uniformScale = Math.max(desiredScale, minCoverX, minCoverY);
+    const faceScale = uniformScale / Math.max(0.05, startArtScale.value);
+
+    return {
+      opacity: interpolate(t, [0, 0.36], [1, 0], Extrapolation.CLAMP),
+      transform: [
+        { scaleX: faceScale / sx },
+        { scaleY: faceScale / sy },
+      ],
+    };
+  });
+
+  const morphCardRimStyle = useAnimatedStyle(() => {
+    const t = progress.value;
+    const avgScale = (flipSx.value + flipSy.value) * 0.5;
+    const startRadius = RADII.lg / Math.max(0.35, avgScale);
+    return {
+      opacity: interpolate(t, [0, 0.6], [1, 0], Extrapolation.CLAMP),
+      borderRadius: interpolate(t, [0, 0.72, 1], [startRadius, startRadius * 0.3, 0], Extrapolation.CLAMP),
+    };
+  });
+
+  const settledHeroSurfaceStyle = useAnimatedStyle(() => ({
+    opacity: morphOverlayActive.value === 0 ? 1 : 0,
+  }));
 
   // Hero text/buttons glide in cleanly without ever being non-uniformly stretched
   const heroForegroundStyle = useAnimatedStyle(() => ({
@@ -453,6 +542,7 @@ export default function AccountDetailScreen() {
   const cardSelection = parseWalletCardStyle(account.cardStyle);
   const { palette, pattern, issuer } = cardSelection;
   const artworkIssuer = isWalletIssuerPreset(cardSelection) ? issuer : null;
+  const surface3D = getWalletCard3DTokens(palette, artworkIssuer, isDark);
   const heroBaseBg = artworkIssuer ? WALLET_ISSUER_BASE_COLORS[artworkIssuer] : palette.bg[1];
   const isLightHero = !artworkIssuer && palette.isLight;
   const heroPrimaryText = isLightHero ? palette.text : '#FFFFFF';
@@ -558,6 +648,47 @@ export default function AccountDetailScreen() {
 
   const heroPaddingTop = isDesktop ? SPACING.lg : insets.top + SPACING.sm;
 
+  const renderArtworkFace = (animateScrim: boolean) => (
+    <>
+      {artworkIssuer ? (
+        <>
+          <WalletIssuerArt issuer={artworkIssuer} fill />
+          <Animated.View style={[StyleSheet.absoluteFill, animateScrim ? issuerScrimStyle : undefined]}>
+            <LinearGradient
+              colors={['rgba(0,0,0,0.34)', 'rgba(0,0,0,0.22)', 'rgba(0,0,0,0.52)']}
+              locations={[0, 0.48, 1]}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+          </Animated.View>
+        </>
+      ) : (
+        <>
+          <LinearGradient
+            colors={[palette.bg[0], palette.bg[1], palette.bg[2]]}
+            start={{ x: 0.08, y: 0 }}
+            end={{ x: 0.92, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <WalletCardPatternLayer pattern={pattern} palette={palette} />
+        </>
+      )}
+    </>
+  );
+
+  const renderBottomFade = () => (
+    <Animated.View style={[StyleSheet.absoluteFill, bottomFadeStyle]}>
+      <LinearGradient
+        colors={['transparent', 'transparent', colors.background]}
+        locations={[0, 0.56, 1]}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+    </Animated.View>
+  );
+
   return (
     <View style={styles.screen}>
       {/* Animated screen background so the previous screen stays visible while the card lifts off */}
@@ -570,6 +701,47 @@ export default function AccountDetailScreen() {
         ]}
       />
 
+      {/* Unclipped GPU FLIP overlay: counter-scaled artwork + 1:1 WalletCard face (title, amount, border, sheen) */}
+      {shouldMorph ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.morphOverlay,
+            { backgroundColor: heroBaseBg },
+            heroSurfaceFlipStyle,
+          ]}
+        >
+          <Animated.View style={morphArtCounterScaleStyle}>
+            {renderArtworkFace(true)}
+          </Animated.View>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.morphCardFaceWrap,
+              { width: originRect.w, height: originRect.h },
+              morphCardFaceStyle,
+            ]}
+          >
+            <WalletCard account={account} masked={masked} fullWidth />
+          </Animated.View>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              styles.morphCardRim,
+              {
+                borderTopColor: surface3D.outerBorderTop,
+                borderLeftColor: surface3D.outerBorderSide,
+                borderRightColor: surface3D.outerBorderSide,
+                borderBottomColor: surface3D.outerBorderBottom,
+              },
+              morphCardRimStyle,
+            ]}
+          />
+          {renderBottomFade()}
+        </Animated.View>
+      ) : null}
+
       <ScrollView
         ref={scrollViewRef}
         style={styles.scrollView}
@@ -580,54 +752,23 @@ export default function AccountDetailScreen() {
           paddingBottom: Math.max(insets.bottom, SPACING.lg) + SPACING.xl,
         }}
       >
-        {/* Single GPU-Composited Card-Design Hero Header (no duplicate overlays, zero layout thrash) */}
+        {/* Settled Card-Design Hero Header (atomic handoff from morphOverlay once open settles) */}
         <View
           ref={heroOuterRef}
           collapsable={false}
           style={styles.heroOuter}
           onLayout={handleHeroLayout}
         >
-          {/* Card Artwork Layer: morphs via pure GPU FLIP transform from the tapped card's exact rect */}
           <Animated.View
             pointerEvents="none"
             style={[
               styles.heroSurface,
               { backgroundColor: heroBaseBg },
-              heroSurfaceFlipStyle,
+              settledHeroSurfaceStyle,
             ]}
           >
-            {artworkIssuer ? (
-              <>
-                <WalletIssuerArt issuer={artworkIssuer} fill />
-                <LinearGradient
-                  colors={['rgba(0,0,0,0.34)', 'rgba(0,0,0,0.22)', 'rgba(0,0,0,0.52)']}
-                  locations={[0, 0.48, 1]}
-                  start={{ x: 0.5, y: 0 }}
-                  end={{ x: 0.5, y: 1 }}
-                  style={StyleSheet.absoluteFill}
-                />
-              </>
-            ) : (
-              <>
-                <LinearGradient
-                  colors={[palette.bg[0], palette.bg[1], palette.bg[2]]}
-                  start={{ x: 0.08, y: 0 }}
-                  end={{ x: 0.92, y: 1 }}
-                  style={StyleSheet.absoluteFill}
-                />
-                <WalletCardPatternLayer pattern={pattern} palette={palette} />
-              </>
-            )}
-
-            <Animated.View style={[StyleSheet.absoluteFill, bottomFadeStyle]}>
-              <LinearGradient
-                colors={['transparent', 'transparent', colors.background]}
-                locations={[0, 0.56, 1]}
-                start={{ x: 0.5, y: 0 }}
-                end={{ x: 0.5, y: 1 }}
-                style={StyleSheet.absoluteFill}
-              />
-            </Animated.View>
+            {renderArtworkFace(false)}
+            {renderBottomFade()}
           </Animated.View>
 
           {/* Hero Foreground (Nav, Balance, Pill, 4 Circular Actions) */}
@@ -1010,9 +1151,23 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'transparent',
   },
+  morphOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  morphCardFaceWrap: {
+    position: 'absolute',
+    overflow: 'hidden',
+  },
+  morphCardRim: {
+    borderWidth: 1.5,
+  },
   scrollView: {
     flex: 1,
-    overflow: 'visible',
   },
   heroOuter: {
     paddingBottom: SPACING.lg,

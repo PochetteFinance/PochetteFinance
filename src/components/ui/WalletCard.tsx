@@ -477,11 +477,11 @@ const ISSUER_3D_TOKENS: Record<
   },
   byblos: {
     chassisBg: '#565654',
-    outerBorderTop: 'rgba(255, 255, 255, 0.64)',
-    outerBorderSide: 'rgba(255, 255, 255, 0.30)',
+    outerBorderTop: 'rgba(255, 255, 255, 0.24)',
+    outerBorderSide: 'rgba(255, 255, 255, 0.12)',
     outerBorderBottom: '#343432',
-    bevelTop: 'rgba(255, 255, 255, 0.68)',
-    bevelSide: 'rgba(255, 255, 255, 0.28)',
+    bevelTop: 'rgba(255, 255, 255, 0.22)',
+    bevelSide: 'rgba(255, 255, 255, 0.09)',
     bevelBottom: 'rgba(28, 28, 26, 0.34)',
     isLight: true,
   },
@@ -557,12 +557,12 @@ export function getWalletCard3DTokens(
   if (palette.isLight) {
     return {
       chassisBg: chassis.chassisBg,
-      outerBorderTop: isDark ? 'rgba(255, 255, 255, 0.65)' : 'rgba(255, 255, 255, 0.90)',
-      outerBorderSide: isDark ? 'rgba(255, 255, 255, 0.30)' : 'rgba(15, 23, 42, 0.18)',
+      outerBorderTop: isDark ? 'rgba(255, 255, 255, 0.24)' : 'rgba(15, 23, 42, 0.14)',
+      outerBorderSide: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.12)',
       outerBorderBottom: chassis.borderBottom,
-      bevelTop: 'rgba(255, 255, 255, 0.88)',
-      bevelSide: 'rgba(255, 255, 255, 0.42)',
-      bevelBottom: 'rgba(15, 23, 42, 0.24)',
+      bevelTop: 'rgba(255, 255, 255, 0.34)',
+      bevelSide: 'rgba(255, 255, 255, 0.16)',
+      bevelBottom: 'rgba(15, 23, 42, 0.20)',
       sheenColors: [
         'rgba(255, 255, 255, 0.34)',
         'rgba(255, 255, 255, 0.03)',
@@ -576,11 +576,11 @@ export function getWalletCard3DTokens(
 
   return {
     chassisBg: chassis.chassisBg,
-    outerBorderTop: isDark ? 'rgba(255, 255, 255, 0.32)' : 'rgba(255, 255, 255, 0.26)',
-    outerBorderSide: isDark ? palette.border : 'rgba(15, 23, 42, 0.28)',
+    outerBorderTop: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.18)',
+    outerBorderSide: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.20)',
     outerBorderBottom: chassis.borderBottom,
-    bevelTop: 'rgba(255, 255, 255, 0.32)',
-    bevelSide: 'rgba(255, 255, 255, 0.12)',
+    bevelTop: 'rgba(255, 255, 255, 0.13)',
+    bevelSide: 'rgba(255, 255, 255, 0.05)',
     bevelBottom: 'rgba(0, 0, 0, 0.34)',
     sheenColors: [
       'rgba(255, 255, 255, 0.14)',
@@ -932,9 +932,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   innerBevel: {
-    borderTopWidth: 1.25,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderRightWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: 1,
   },
   standardWidth: {

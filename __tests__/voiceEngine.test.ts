@@ -843,4 +843,56 @@ describe('read-only commands, context and security', () => {
     expect(result.kind).toBe('error');
     expect(result.message).not.toContain('INTERNAL');
   });
+  test('repairs common financial ASR artifacts and accented homophones', async () => {
+    const { session } = setup();
+    expect(await session.submit('I sent 15 box on lunch from cache')).toMatchObject({
+      kind: 'confirm',
+      message: '$15.00',
+      details: expect.arrayContaining(['From wallet: Cash · USD']),
+    });
+    session.cancel();
+    expect(await session.submit('Paid for dollars on coffee from cash')).toMatchObject({
+      kind: 'confirm',
+      message: '$4.00',
+      details: expect.arrayContaining(['From wallet: Cash · USD']),
+    });
+    session.cancel();
+    expect(await session.submit('How much i spent on fuel')).toMatchObject({ kind: 'answer' });
+  });
+  test('matches spaced acronyms and phonetic wallet names without ambiguity', async () => {
+    const { session, state } = setup();
+    state.accounts.push(
+      { ...state.accounts[0], id: 'omt', name: 'OMT', currencyCode: 'USD' },
+      { ...state.accounts[0], id: 'byblos', name: 'Byblos', currencyCode: 'USD' },
+      { ...state.accounts[0], id: 'whish', name: 'Whish', currencyCode: 'USD' },
+    );
+    expect(await session.submit('I spent 12 dollars on fuel from o m t')).toMatchObject({
+      kind: 'confirm',
+      details: expect.arrayContaining(['From wallet: OMT · USD']),
+    });
+    session.cancel();
+    expect(await session.submit('I spent 18 dollars on fuel from bibles')).toMatchObject({
+      kind: 'confirm',
+      details: expect.arrayContaining(['From wallet: Byblos · USD']),
+    });
+    session.cancel();
+    expect(await session.submit('I spent 25 dollars on fuel from wish')).toMatchObject({
+      kind: 'confirm',
+      details: expect.arrayContaining(['From wallet: Whish · USD']),
+    });
+  });
+  test('rescues a misheard primary transcript using N-best alternatives while requiring review for writes', async () => {
+    const { session, state, preferences } = setup();
+    Object.assign(preferences, { autoSave: true, expenseAccount: 'cash' });
+    const reply = await session.submit('I spent 15 dollars on few', [
+      'I spent 15 dollars on fuel',
+    ]);
+    expect(reply).toMatchObject({
+      kind: 'confirm',
+      message: '$15.00',
+      details: expect.arrayContaining(['Fuel', 'From wallet: Cash · USD']),
+    });
+    // Must never auto-save when a secondary hypothesis was chosen.
+    expect(state.addTransaction).not.toHaveBeenCalled();
+  });
 });

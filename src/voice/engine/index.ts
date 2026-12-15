@@ -1,3 +1,4 @@
+import { repairAsrTranscript } from './asrNormalize';
 import { datePattern, isExpenseLabel, normalize, numberValue, periodPattern, stripMoney } from './language';
 import { interpretPhrasing, uncertainWrite } from './intent';
 import { destinations, operations } from './operations';
@@ -240,8 +241,40 @@ export function createSession(options: SessionOptions) {
     return failure('No command to process.');
   }
 
+  function scoreAlternative(rawCandidate: string, state: Context['state'] | undefined): { score: number; intent?: string } {
+    const repaired = normalize(repairAsrTranscript(rawCandidate, state?.accounts));
+    if (!repaired) return { score: 0 };
+    try {
+      const draft = classify(repaired, state?.settings.hideBalances ? undefined : state?.categories);
+      const intent = spokenConfirmationFor(draft.entry.id) ?? draft.entry.id;
+      if (!state || !options.authorized()) return { score: 2, intent };
+      if (state.settings.hideBalances && draft.entry.risk !== 'navigation' && draft.entry.id !== 'theme') return { score: 1, intent };
+      if (options.allowedIntents && !options.allowedIntents.has(draft.entry.id)) return { score: 1, intent };
+      try {
+        draft.entry.validate({
+          ...draft,
+          state,
+          prefs: options.preferences(),
+          now: now(),
+          // Dry-run validation must never trigger navigation side effects.
+          navigate: () => {},
+          goBack: () => false,
+        });
+        // Complete, unambiguous parse with all required entities resolved.
+        return { score: 4, intent };
+      } catch (error) {
+        if (error instanceof Missing) return { score: 2, intent };
+        return { score: 1, intent };
+      }
+    } catch (error) {
+      if (error instanceof CommandChoice) return { score: 2 };
+      return { score: 0 };
+    }
+  }
+
   async function dispatch(action: 'submit' | 'confirm' | 'undo', raw = '', spokenReview = false,
-    structured?: { id: string; text: string; fields: Context['fields'] }): Promise<Reply> {
+    structured?: { id: string; text: string; fields: Context['fields'] },
+    alternatives?: readonly string[]): Promise<Reply> {
     if (running) return failure('Please wait for the current command.');
     running = true;
     try {
@@ -264,7 +297,29 @@ export function createSession(options: SessionOptions) {
         ? spokenConfirmationFor(pending.entry.id) : undefined;
       const reviewingPayment = reviewKind ? pending : undefined;
       if (raw.length > 500 && !reviewingPayment) throw new VoiceError('Try a shorter command.');
-      const text = raw.length > 500 ? '' : normalize(raw);
+      const liveState = options.authorized() ? options.getState() : undefined;
+      let chosenRaw = raw;
+      let usedAlternative = false;
+      // N-best hypothesis rescoring: only for regular commands, NEVER for spoken payment confirmations.
+      const primaryText = normalize(raw);
+      const control = /^(?:cancel|stop|never ?mind|forget|discard|start over|no|undo|confirm|yes|save it)\b/.test(primaryText);
+      if (action === 'submit' && !spokenReview && !pending && !control && alternatives?.length) {
+        const primary = scoreAlternative(raw, liveState);
+        let bestScore = primary.score;
+        for (const candidate of alternatives.slice(0, 4)) {
+          if (bestScore >= 4) break;
+          if (!candidate.trim() || candidate.length > 500) continue;
+          const result = scoreAlternative(candidate, liveState);
+          if (primary.intent && result.intent !== primary.intent) continue;
+          if (result.score > bestScore) {
+            bestScore = result.score;
+            chosenRaw = candidate;
+            usedAlternative = true;
+          }
+        }
+      }
+      const preparedRaw = reviewingPayment ? chosenRaw : repairAsrTranscript(chosenRaw, liveState?.accounts);
+      const text = preparedRaw.length > 500 ? '' : normalize(preparedRaw);
       if (action === 'submit' && (/^(?:cancel(?: it| that| this)?|stop|never ?mind|forget it|discard (?:it|that)|start over)$/.test(text) || text === 'no' && !reviewingPayment)) {
         cancel();
         return { kind: 'answer', message: 'Canceled.' };
@@ -380,7 +435,14 @@ export function createSession(options: SessionOptions) {
       const commands = text.split(/\s+(?:and then|and|then) (?=(?:i )?(?:spent|paid|received|earned|add|put|record|log|transfer|create|change|increase|show|find|open|what|how|set|delete|remove|go)\b)/);
       if (commands.length > 4) throw new VoiceError('Try up to four commands at a time.');
       const state = options.authorized() ? options.getState() : undefined;
-      const drafts = commands.map(item => classify(item, state?.settings.hideBalances ? undefined : state?.categories));
+      const drafts = commands.map(item => {
+        const draft = classify(item, state?.settings.hideBalances ? undefined : state?.categories);
+        // Any write picked from a secondary ASR hypothesis must always be reviewed before saving.
+        if ((usedAlternative || preparedRaw !== chosenRaw.trim()) && draft.entry.confirmation !== 'never') {
+          draft.manual = true;
+        }
+        return draft;
+      });
       if (drafts.length > 1) {
         if (drafts.some(d => d.entry.risk === 'navigation' || d.entry.risk === 'destructive')) throw new VoiceError('Give navigation or deletion commands separately.');
         drafts.forEach(d => { d.manual = true; });
@@ -403,7 +465,7 @@ export function createSession(options: SessionOptions) {
   }
 
   return {
-    submit: (text: string) => dispatch('submit', text),
+    submit: (text: string, alternatives?: readonly string[]) => dispatch('submit', text, false, undefined, alternatives),
     prepareAction: (id: string, text: string, fields: Context['fields']) =>
       dispatch('submit', '', false, { id, text, fields }),
     submitSpokenReview: (text: string) => dispatch('submit', text, true),

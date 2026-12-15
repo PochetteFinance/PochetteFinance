@@ -24,6 +24,17 @@ const missingModel = 'Offline English recognition is unavailable. Check your ins
 const denied = 'Allow microphone access in Settings or type a command.';
 const noSpeech = 'No clear speech detected. Please try again or type a command.';
 
+const WAKE_CONTEXTUAL_STRINGS = [
+  'Hey Pochette',
+  'Pochette',
+  'Hey Poshette',
+  'Hey Poshet',
+  'Hey Po Shet',
+  'Hey Pocket',
+  'Hey Poshat',
+  'Hey Push Chat',
+];
+
 function supportsOffline() {
   // expo-speech-recognition 58 uses the generic SpeechRecognizer below API 33.
   return !!recognition && (Platform.OS === 'ios' || (Platform.OS === 'android' && Number(Platform.Version) >= 33));
@@ -43,17 +54,21 @@ async function microphone(request: boolean) {
 }
 
 let probe: { expires: number; value: Promise<string | null> } | undefined;
-function locale() {
+
+function resolveRecognizer(): Promise<string | null> {
   if (!native || !supportsOffline()) return Promise.resolve(null);
   if (!probe || probe.expires < Date.now()) {
-    probe = { expires: Date.now() + 15000, value: native.recognitionLocale().catch(() => null) };
+    probe = {
+      expires: Date.now() + 15_000,
+      value: native.recognitionLocale().catch(() => null),
+    };
   }
   return probe.value;
 }
 
 export async function getCapabilities(includeVoices = true) {
   const [language, permission, voices] = await Promise.all([
-    locale(), microphone(false), includeVoices && native ? native.voices().catch(() => []) : [],
+    resolveRecognizer(), microphone(false), includeVoices && native ? native.voices().catch(() => []) : [],
   ]);
   const reason = !native || !recognition ? 'Install the native Pochette app to use voice. You can still type.'
     : !supportsOffline() ? 'Offline dictation requires Android 13 or newer. You can still type.'
@@ -61,11 +76,39 @@ export async function getCapabilities(includeVoices = true) {
         : language === 'unknown' ? 'Your device will check the English speech model when you start listening.'
           : undefined;
   if (!language) probe = undefined;
-  return { available: !!language, permission, voices, reason };
+  const canDownloadEnUs = Platform.OS === 'android'
+    && supportsOffline()
+    && typeof recognition?.androidTriggerOfflineModelDownload === 'function'
+    && language !== 'en-US';
+  return {
+    available: !!language,
+    permission,
+    voices,
+    reason,
+    locale: language && language !== 'unknown' ? language : null,
+    canDownloadEnUs,
+  };
+}
+
+export async function downloadOfflineEnglishModel(): Promise<'downloaded' | 'scheduled' | 'opened' | 'unavailable'> {
+  if (Platform.OS !== 'android' || !recognition || !supportsOffline() ||
+      typeof recognition.androidTriggerOfflineModelDownload !== 'function') {
+    return 'unavailable';
+  }
+  try {
+    const res = await recognition.androidTriggerOfflineModelDownload({ locale: 'en-US' });
+    probe = undefined;
+    if (res.status === 'download_success') return 'downloaded';
+    if (res.status === 'download_scheduled') return 'scheduled';
+    if (res.status === 'opened_dialog') return 'opened';
+    return 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
 }
 
 export async function requestPermission() {
-  return (await locale()) ? microphone(true) : false;
+  return (await resolveRecognizer()) ? microphone(true) : false;
 }
 
 let generation = 0;
@@ -115,7 +158,7 @@ export async function listen(callbacks: Callbacks, wakePhrase = false, hints?: s
   stopSpeaking();
   const id = generation;
   const speech = recognition;
-  const [language, granted] = await Promise.all([locale(), microphone(false), draining]);
+  const [language, granted] = await Promise.all([resolveRecognizer(), microphone(false), draining]);
   if (id !== generation) return;
   if (!speech || !language) throw new Error(missingModel);
   if (!granted) throw new Error(denied);
@@ -161,7 +204,10 @@ export async function listen(callbacks: Callbacks, wakePhrase = false, hints?: s
     subscriptions.push(speech.addListener('result', event => {
       if (final || finished || AppState.currentState !== 'active') return;
       const text = event.results[0]?.transcript.trim() ?? '';
-      const alternatives = wakePhrase ? event.results.slice(1).map(result => result.transcript.trim()).filter(Boolean) : [];
+      const alternatives = event.results
+        .slice(1)
+        .map(result => result.transcript.trim())
+        .filter((value, index, list) => Boolean(value) && value !== text && list.indexOf(value) === index);
       if (!text && !alternatives.length) return;
       final = !wakePhrase && event.isFinal;
       // Wake mode can receive several final segments before the session ends.
@@ -175,7 +221,7 @@ export async function listen(callbacks: Callbacks, wakePhrase = false, hints?: s
       if (!finished) callbacks.onLevel(Math.max(0, Math.min(1, event.value / 10)));
     }));
     subscriptions.push(speech.addListener('error', event => {
-      probe = undefined;
+      if (event.error === 'language-not-supported') probe = undefined;
       const interrupted = ['audio-capture', 'busy', 'interrupted'].includes(event.error);
       finish(false, true, failure(event.error), interrupted);
     }));
@@ -186,13 +232,17 @@ export async function listen(callbacks: Callbacks, wakePhrase = false, hints?: s
     timer = wakePhrase
       ? setTimeout(() => finish(true, true), 45_000)
       : setTimeout(stop, 30_000);
+
     speech.start({
       lang: language === 'unknown' ? 'en-US' : language,
       requiresOnDeviceRecognition: true,
+      ...(Platform.OS === 'android' && wakePhrase
+        ? { androidIntentOptions: { EXTRA_MASK_OFFENSIVE_WORDS: false } }
+        : {}),
       interimResults: true,
       continuous: wakePhrase,
-      maxAlternatives: wakePhrase ? 3 : 1,
-      contextualStrings: wakePhrase ? ['Hey Pochette', 'Pochette', 'Hey Po Shet', 'Hey Poshette'] : hints,
+      maxAlternatives: 5,
+      contextualStrings: wakePhrase ? WAKE_CONTEXTUAL_STRINGS : hints,
       androidAudioFocus: !wakePhrase,
       recordingOptions: { persist: false },
       volumeChangeEventOptions: { enabled: !wakePhrase, intervalMillis: 85 },

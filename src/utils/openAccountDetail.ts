@@ -1,3 +1,4 @@
+import { WALLET_CARD_ASPECT_RATIO } from '@/theme';
 import type React from 'react';
 import type { View } from 'react-native';
 import { router } from 'expo-router';
@@ -5,6 +6,7 @@ import { router } from 'expo-router';
 let accountDetailPreloaded = false;
 let activeLiftSetter: ((id: string | null) => void) | null = null;
 let pendingLift: { accountId: string; onLift: (id: string | null) => void } | null = null;
+let lastOpenAt = 0;
 
 /**
  * Pre-evaluates the Account Detail route module on idle so the very first tap
@@ -46,18 +48,43 @@ export function openAccountDetailFromNode(
   node: React.ComponentRef<typeof View> | null | undefined,
   onLift?: (id: string | null) => void,
 ): void {
+  const now = Date.now();
+  if (now - lastOpenAt < 320) return;
+  lastOpenAt = now;
+
   if (node && typeof node.measureInWindow === 'function') {
     node.measureInWindow((x: number, y: number, width: number, height: number) => {
-      pendingLift = onLift ? { accountId, onLift } : null;
+      if (
+        Number.isFinite(x) &&
+        Number.isFinite(y) &&
+        Number.isFinite(width) &&
+        Number.isFinite(height) &&
+        width > 40 &&
+        height > 40
+      ) {
+        // Match the exact visual WalletCard face (fullWidth clamps at 440, creditDetails sits below the card).
+        const cardW = Math.min(width, 440);
+        const cardX = width > 440 ? x + (width - cardW) / 2 : x;
+        const cardH = Math.min(height, cardW / WALLET_CARD_ASPECT_RATIO + 3);
+        pendingLift = onLift ? { accountId, onLift } : null;
+        router.push({
+          pathname: '/accounts/[id]',
+          params: {
+            id: accountId,
+            originX: cardX.toFixed(1),
+            originY: y.toFixed(1),
+            originW: cardW.toFixed(1),
+            originH: cardH.toFixed(1),
+          },
+        });
+        return;
+      }
+
+      pendingLift = null;
+      activeLiftSetter = null;
       router.push({
         pathname: '/accounts/[id]',
-        params: {
-          id: accountId,
-          originX: x.toFixed(1),
-          originY: y.toFixed(1),
-          originW: width.toFixed(1),
-          originH: height.toFixed(1),
-        },
+        params: { id: accountId },
       });
     });
     return;

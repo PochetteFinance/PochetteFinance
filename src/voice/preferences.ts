@@ -12,6 +12,7 @@ export interface VoicePreferences {
   spoken: boolean;
   autoListen: boolean;
   wakePhrase: boolean;
+  wakeOnHey: boolean;
   haptics: boolean;
   voiceId?: string;
   speed: number;
@@ -23,7 +24,7 @@ export interface VoicePreferences {
 }
 
 const defaults: VoicePreferences = {
-  enabled: true, spoken: false, autoListen: true, wakePhrase: false, haptics: true, speed: 1, autoSave: false, history: false,
+  enabled: true, spoken: false, autoListen: true, wakePhrase: false, wakeOnHey: false, haptics: true, speed: 1, autoSave: false, history: false,
 };
 type Profile = { preferences: VoicePreferences; entries: string[] };
 const profiles = create<Record<string, Profile>>(() => ({}));

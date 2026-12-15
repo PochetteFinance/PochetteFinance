@@ -1,13 +1,15 @@
 const wakePrefix = /^hey[\s,]+(?:poch[eé]t(?:tes?)?|pocket|poshet(?:te)?|post[\s-]*chat|po[\s-]+(?:chat|chette|shet))\b[\s.,!?;:–—-]*/i;
 // The offline English recognizer can render the French name this way.
 // A weaker match may open the panel, but cannot supply a command.
-const wakeOnlyPrefix = /^(?:hey+|hay|ay|eh)[\s,.-]+(?:(?:uh|um)[\s,]+)?(?:porset|posit|push[\s-]*chat|po(?:h)?[\s-]*(?:shet|chette|chat|sheet|set|shat)|pochet(?:te)?|pocket|posh[\s-]*(?:yet|et|ette|at)|pachette|pouchette|porschette|posette)\b/i;
-// Common English words and a clipped "A" are too broad for a prefix match.
+const wakeOnlyPrefix = /^(?:hey+|hay|ay|eh)[\s,.-]+(?:(?:uh|um)[\s,]+)?(?:porset|posit|push[\s-]*chat|po(?:h)?[\s-]*(?:shet|chette|chat|sheet|set|shat)|pochet(?:te)?|pocket|posh[\s-]*(?:yet|et|ette|at)|pachette|poachette|pouchette|porschette|posette|porshet(?:te)?|po[\s-]+chet)\b/i;
+// Common English words are too broad for a prefix match.
 // Accept only a whole utterance, never "a pocket of change" or "hey post office".
-const clippedWake = /^(?:(?:hey+|hay|ay|eh)[\s,]+(?:p{1,2}ost|poche|poach(?:ette| if| f)|p(?:o|u)sh[\s-]*it)|a[\s,]+(?:pochet(?:te)?|po[\s-]*(?:shet|shat|chette)|(?:post|push)[\s-]*chat|poshette))[\s,.!?]*$/i;
+const clippedWake = /^(?:(?:hey+|hay|ay|eh)[\s,]+(?:p{1,2}ost|poche|poach(?:ette| if| f)|p(?:o|u)sh[\s-]*it))[\s,.!?]*$/i;
+// Android sometimes transcribes the name as "poach it". Limit the alias
+// to a short wake or a command-shaped continuation and only open the panel.
+const poachItWake = /^(?:hey|hay)[\s,]+poach[\s-]+it(?:[\s,]+(?:open|show|record|log|add|go back|how much|i spent|i paid)\b.*)?[\s,.!?]*$/i;
 const greeting = /^(?:hey+|hay)[\s,.!?]*$/i;
 const repeatedGreeting = /^(?:hey+|hay)[\s,.!?]+(?:hey+|hay)[\s,.!?]*$/i;
-const shortWakeAttempt = /^(?:hey+|hay)[\s,]+[a-z]{2,12}(?:[\s-]+[a-z]{2,8})?[\s,.!?]*$/i;
 const repeatWindowMs = 4000;
 // Some recognizers attach surrounding speech before a pause. Only the exact
 // phrase can wake from inside the transcript, and it cannot supply a command.
@@ -22,7 +24,7 @@ export function commandAfterWakePhrase(transcript: string): string | undefined {
 
 export function wakeRequest(transcript: string): string | undefined {
   const text = transcript.trim();
-  return commandAfterWakePhrase(text) ?? (wakeOnlyPrefix.test(text) || clippedWake.test(text) || repeatedGreeting.test(text) ? '' : undefined);
+  return commandAfterWakePhrase(text) ?? (wakeOnlyPrefix.test(text) || clippedWake.test(text) || poachItWake.test(text) || repeatedGreeting.test(text) ? '' : undefined);
 }
 
 // Some on-device recognizers send an interim result without finalizing it.
@@ -31,6 +33,7 @@ export function createWakePhraseDetector(
   activate: (command: string) => void,
   delay = 950,
   retries: { lastHey: number | null; greetingUntil?: number } = { lastHey: null },
+  { wakeOnHey = false } = {},
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let provisional = false;
@@ -73,9 +76,10 @@ export function createWakePhraseDetector(
         (afterGreeting && matches('hey ' + value)));
       if (final) {
         clearProvisional();
-        if (command !== undefined) wake(command);
+        if (wakeOnHey && greeting.test(text.trim())) wake('');
+        else if (command !== undefined) wake(command);
         else if (noisyPhrase || splitPhrase || alternativePhrase) wake('');
-        else if (greeting.test(text.trim()) || shortWakeAttempt.test(text.trim()) ||
+        else if (greeting.test(text.trim()) ||
           alternatives.some(value => greeting.test(value.trim()))) {
           const elapsed = retries.lastHey === null ? Infinity : now - retries.lastHey;
           // Two short greetings also cover cases where the name is repeatedly

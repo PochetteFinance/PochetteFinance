@@ -55,3 +55,25 @@ test('only prompt with relevant choices and never bias speech towards approving 
     .not.toMatch(/confirm|yes|15/);
   expect(recognitionHints({ kind: 'answer', message: 'Balance', details: ['$123'] })).not.toContain('$123');
 });
+
+test('dynamically biases recognizer with active user wallets, categories, and vehicles while excluding unsafe strings', () => {
+  const hints = recognitionHints(undefined, {
+    accounts: [
+      { name: 'Whish', currencyCode: 'USD', isArchived: false, deletedAt: null },
+      { name: 'Byblos Bank', currencyCode: 'LBP', isArchived: false, deletedAt: null },
+      { name: 'Old Wallet', currencyCode: 'USD', isArchived: true, deletedAt: null },
+      { name: 'Card 4242', currencyCode: 'USD', isArchived: false, deletedAt: null },
+    ],
+    categories: [
+      { name: 'Subscriptions', isArchived: false, deletedAt: null },
+      { name: 'Confirm Bills', isArchived: false, deletedAt: null },
+    ],
+    vehicles: [
+      { name: 'Mazda', make: 'Mazda', model: 'CX', isArchived: false, deletedAt: null },
+    ],
+  });
+  expect(hints).toEqual(expect.arrayContaining(['Whish', 'Byblos Bank', 'LBP', 'Subscriptions', 'Mazda', 'Pochette']));
+  expect(hints).not.toContain('Old Wallet');
+  expect(hints).not.toContain('Card 4242');
+  expect(hints).not.toContain('Confirm Bills');
+});

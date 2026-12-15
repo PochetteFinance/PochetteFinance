@@ -5,7 +5,9 @@ import {
   type GestureResponderEvent,
   type LayoutChangeEvent,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { Text } from '@/components/Typography';
+import { useTabSwipeGesture } from '@/components/ui/NativeTabSwipeWrapper';
 import Animated, {
   Easing,
   interpolate,
@@ -105,6 +107,18 @@ export function ScrubLineChart({
   onActivePointChange,
 }: ScrubLineChartProps) {
   const { colors, isDark, reducedMotion } = useTheme();
+  const tabSwipeGesture = useTabSwipeGesture();
+  const scrubBlockGesture = useMemo(() => {
+    const horizontalLock = Gesture.Pan()
+      .enabled(data.length > 0 && Boolean(tabSwipeGesture))
+      .activeOffsetX([-3, 3])
+      .failOffsetY([-24, 24])
+      .cancelsTouchesInView(false);
+    if (tabSwipeGesture) {
+      horizontalLock.blocksExternalGesture(tabSwipeGesture);
+    }
+    return horizontalLock;
+  }, [data.length, tabSwipeGesture]);
   const gradientId = useId().replace(/:/g, '');
   const strokeColor = lineColor ?? colors.chartPrimary;
 
@@ -385,17 +399,18 @@ export function ScrubLineChart({
         </Animated.View>
       ) : null}
 
-      <View
-        ref={containerRef}
-        style={[styles.svgContainer, { height }]}
-        onLayout={handleLayout}
-        onStartShouldSetResponder={() => data.length > 0}
-        onMoveShouldSetResponder={() => data.length > 0}
-        onResponderGrant={handleResponderGrant}
-        onResponderMove={handleResponderMove}
-        onResponderRelease={clearActive}
-        onResponderTerminate={clearActive}
-      >
+      <GestureDetector gesture={scrubBlockGesture}>
+        <View
+          ref={containerRef}
+          style={[styles.svgContainer, { height }]}
+          onLayout={handleLayout}
+          onStartShouldSetResponder={() => data.length > 0}
+          onMoveShouldSetResponder={() => data.length > 0}
+          onResponderGrant={handleResponderGrant}
+          onResponderMove={handleResponderMove}
+          onResponderRelease={clearActive}
+          onResponderTerminate={clearActive}
+        >
         <Animated.View style={clipRevealStyle}>
           <Svg width={chartWidth} height={height}>
           <Defs>
@@ -557,7 +572,8 @@ export function ScrubLineChart({
           ) : null}
           </Svg>
         </Animated.View>
-      </View>
+        </View>
+      </GestureDetector>
 
       {!compact ? (
         <View style={styles.axisRow}>

@@ -37,12 +37,12 @@ describe('Pochette wake phrase', () => {
 describe('on-device wake recognition', () => {
   afterEach(() => { jest.useRealTimers(); });
 
-  it.each(['Hey Poshat', 'A Pochette', 'A push chat', 'hey, um, Pochette', 'hey posh it', 'Hey posette',
-    'Hey poach if', 'Hey Poach f', 'Hey poachette'])(
+  it.each(['Hey Poshat', 'Hey porshet', 'hey, um, Pochette', 'hey posh it', 'Hey posette',
+    'Hey poach if', 'Hey Poach f', 'Hey poachette', 'Hey poach it', 'Hey poach it open budgets', 'Hey poachette log five dollars'])(
     'only opens the panel for a familiar mishearing: %s', phrase => {
       expect(wakeRequest(phrase)).toBe('');
     });
-  it.each(['A pocket of change', 'Hey push it to me', 'Hey post office', 'I said hey Poshat', 'Hey', 'A'])(
+  it.each(['A Pochette', 'A push chat', 'A pocket of change', 'Hey push it to me', 'Hey poach it in water', 'Hey post office', 'I said hey Poshat', 'Hey', 'A'])(
     'ignores everyday speech: %s', phrase => expect(wakeRequest(phrase)).toBeUndefined());
 
   it('keeps a split greeting across a natural recognizer restart, but never after cancellation', () => {
@@ -79,6 +79,17 @@ describe('on-device wake recognition', () => {
     expect(activate.mock.calls).toEqual([['']]);
   });
 
+  it('opens on one finalized standalone Hey only when enabled', () => {
+    const activate = jest.fn();
+    const detector = createWakePhraseDetector(activate, undefined, undefined, { wakeOnHey: true });
+    detector.accept('Hey', false);
+    detector.accept('Hey Sam', true);
+    detector.accept('Background noise', true, ['Hey']);
+    expect(activate).not.toHaveBeenCalled();
+    detector.accept('Hey!', true);
+    expect(activate.mock.calls).toEqual([['']]);
+  });
+
   it('requires two separate greetings when noise hides the name in the primary result', () => {
     jest.useFakeTimers();
     const activate = jest.fn();
@@ -106,7 +117,7 @@ describe('on-device wake recognition', () => {
     expect(activate.mock.calls).toEqual([['']]);
   });
 
-  it('wakes on a second short greeting even if both names were mistranscribed', () => {
+  it('opens on a known alias after an unknown greeting', () => {
     jest.useFakeTimers();
     const activate = jest.fn();
     const detector = createWakePhraseDetector(activate);
@@ -115,6 +126,16 @@ describe('on-device wake recognition', () => {
     jest.advanceTimersByTime(1050);
     detector.accept('Hey posette', true);
     expect(activate.mock.calls).toEqual([['']]);
+  });
+
+  it('ignores back-to-back greetings addressed to other people', () => {
+    jest.useFakeTimers();
+    const activate = jest.fn();
+    const detector = createWakePhraseDetector(activate);
+    detector.accept('Hey Alex', true);
+    jest.advanceTimersByTime(900);
+    detector.accept('Hey Sam', true);
+    expect(activate).not.toHaveBeenCalled();
   });
 
   it('never interprets ordinary long greetings as a repeated wake attempt', () => {
