@@ -544,18 +544,21 @@ export default function ActivityScreen() {
         <View
           style={[
             styles.searchBox,
-            { backgroundColor: colors.surface, borderColor: colors.border },
+            {
+              backgroundColor: isDark ? colors.surface : 'rgba(9, 9, 11, 0.038)',
+              borderColor: colors.border,
+            },
           ]}
         >
-          <Search size={17} color={colors.textTertiary} strokeWidth={2} />
+          <Search size={16} color={colors.textTertiary} strokeWidth={2} />
           <TextInput
             ref={searchInputRef}
             value={search}
             onChangeText={setSearch}
-            placeholder={isDesktop ? 'Search transactions (press /)' : 'Search transactions'}
+            placeholder={isDesktop ? 'Search transactions (/)' : 'Search'}
             placeholderTextColor={colors.textTertiary}
             selectionColor={colors.accent}
-            style={[styles.searchInput, TYPOGRAPHY.body, { color: colors.textPrimary }]}
+            style={[styles.searchInput, TYPOGRAPHY.callout, { color: colors.textPrimary }]}
             returnKeyType="search"
           />
           {search.length > 0 ? (
@@ -565,7 +568,7 @@ export default function ActivityScreen() {
               accessibilityRole="button"
               accessibilityLabel="Clear search"
             >
-              <X size={16} color={colors.textTertiary} />
+              <X size={15} color={colors.textTertiary} />
             </Pressable>
           ) : null}
         </View>
@@ -578,16 +581,21 @@ export default function ActivityScreen() {
           }}
           accessibilityRole="button"
           accessibilityLabel="Open filters"
-          style={[
+          style={({ pressed }) => [
             styles.filterBtn,
             {
-              backgroundColor: activeFilterCount > 0 ? colors.accentSoft : colors.surface,
+              backgroundColor: activeFilterCount > 0
+                ? colors.accentSoft
+                : isDark
+                  ? colors.surface
+                  : 'rgba(9, 9, 11, 0.038)',
               borderColor: activeFilterCount > 0 ? colors.accent : colors.border,
+              opacity: pressed ? 0.72 : 1,
             },
           ]}
         >
           <SlidersHorizontal
-            size={18}
+            size={17}
             color={activeFilterCount > 0 ? colors.accent : colors.textPrimary}
             strokeWidth={2}
           />
@@ -608,12 +616,16 @@ export default function ActivityScreen() {
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Select transactions"
-            style={[
+            style={({ pressed }) => [
               styles.iconAction,
-              { backgroundColor: colors.surface, borderColor: colors.border },
+              {
+                backgroundColor: isDark ? colors.surface : 'rgba(9, 9, 11, 0.038)',
+                borderColor: colors.border,
+                opacity: pressed ? 0.72 : 1,
+              },
             ]}
           >
-            <CheckSquare size={18} color={colors.textSecondary} strokeWidth={1.9} />
+            <CheckSquare size={17} color={colors.textSecondary} strokeWidth={1.9} />
           </Pressable>
         ) : null}
       </View>
@@ -639,24 +651,28 @@ export default function ActivityScreen() {
             removeClippedSubviews={Platform.OS !== 'web'}
             {...scrollProps}
         ListHeaderComponent={
-          <View style={styles.listFilters}>
-              {/* Quick Type Filter Strip */}
+          <View style={[styles.listFilters, isDesktop && { marginHorizontal: -SPACING.xl }]}>
+              {/* Modern Minimal Type Filter Scroll Bar */}
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.quickFilterRow}
-                style={styles.quickFilterScroll}
+                contentContainerStyle={[
+                  styles.quickFilterRow,
+                  isDesktop && { paddingHorizontal: SPACING.xl },
+                ]}
+                style={[styles.quickFilterScroll, { borderBottomColor: colors.hairline }]}
               >
                 <Pressable
                   onPress={() => {
                     haptics.selection();
                     setSelectedTypes([]);
                   }}
-                  style={[
+                  style={({ pressed }) => [
                     styles.quickPill,
                     {
-                      backgroundColor: selectedTypes.length === 0 ? colors.accent : colors.surface,
-                      borderColor: selectedTypes.length === 0 ? colors.accent : colors.border,
+                      backgroundColor:
+                        selectedTypes.length === 0 ? colors.textPrimary : 'transparent',
+                      opacity: pressed ? 0.72 : 1,
                     },
                   ]}
                 >
@@ -664,8 +680,9 @@ export default function ActivityScreen() {
                     style={[
                       TYPOGRAPHY.caption,
                       {
-                        color: selectedTypes.length === 0 ? colors.onAccent : colors.textSecondary,
-                        fontWeight: '600',
+                        color:
+                          selectedTypes.length === 0 ? colors.textInverse : colors.textSecondary,
+                        fontWeight: selectedTypes.length === 0 ? '600' : '500',
                       },
                     ]}
                   >
@@ -696,14 +713,17 @@ export default function ActivityScreen() {
                     <Pressable
                       key={opt.value}
                       onPress={() => toggleItem(selectedTypes, opt.value, setSelectedTypes)}
-                      style={[
+                      style={({ pressed }) => [
                         styles.quickPill,
                         {
-                          backgroundColor: active ? activeBg : colors.surface,
-                          borderColor: active ? activeColor : colors.border,
+                          backgroundColor: active ? activeBg : 'transparent',
+                          opacity: pressed ? 0.72 : 1,
                         },
                       ]}
                     >
+                      {active ? (
+                        <View style={[styles.quickPillDot, { backgroundColor: activeColor }]} />
+                      ) : null}
                       <SelectionLabel
                         selected={active}
                         style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '500' }]}
@@ -721,7 +741,10 @@ export default function ActivityScreen() {
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.activeChipsRow}
+                  contentContainerStyle={[
+                    styles.activeChipsRow,
+                    isDesktop && { paddingHorizontal: SPACING.xl },
+                  ]}
                   style={styles.activeChipsScroll}
                 >
                   {sortBy !== 'date_desc' ? (
@@ -1365,8 +1388,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   iconAction: {
-    width: 40,
-    height: 40,
+    width: 42,
+    height: 42,
     borderRadius: RADII.pill,
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
@@ -1376,40 +1399,40 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.xs,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     paddingHorizontal: SPACING.md,
-    marginBottom: SPACING.sm,
+    marginBottom: SPACING.xs,
   },
   searchBox: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    height: 46,
+    height: 42,
     borderRadius: RADII.pill,
-    borderWidth: 1,
-    paddingHorizontal: SPACING.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
   },
   searchInput: {
     flex: 1,
-    paddingVertical: 8,
+    paddingVertical: 6,
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
   },
   filterBtn: {
-    width: 46,
-    height: 46,
+    width: 42,
+    height: 42,
     borderRadius: RADII.pill,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
   },
   filterCountBadge: {
     position: 'absolute',
-    top: -4,
-    right: -4,
-    minWidth: 18,
-    height: 18,
+    top: -3,
+    right: -3,
+    minWidth: 17,
+    height: 17,
     borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1423,39 +1446,49 @@ const styles = StyleSheet.create({
   quickFilterScroll: {
     flexGrow: 0,
     flexShrink: 0,
-    marginBottom: SPACING.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    marginBottom: 4,
   },
   quickFilterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: SPACING.md,
-    paddingVertical: 4,
-    gap: 8,
+    paddingTop: 4,
+    paddingBottom: 10,
+    gap: 6,
   },
   quickPill: {
-    paddingHorizontal: 15,
-    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 6,
     borderRadius: RADII.pill,
-    borderWidth: 1,
+  },
+  quickPillDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   activeChipsScroll: {
     flexGrow: 0,
     flexShrink: 0,
-    marginBottom: SPACING.xs,
+    marginTop: 2,
+    marginBottom: 4,
   },
   activeChipsRow: {
     flexDirection: 'row',
     paddingHorizontal: SPACING.md,
     paddingVertical: 4,
-    gap: 8,
+    gap: 6,
     alignItems: 'center',
   },
   activeChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: RADII.pill,
     borderWidth: StyleSheet.hairlineWidth,
   },
