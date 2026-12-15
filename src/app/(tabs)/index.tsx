@@ -1,4 +1,7 @@
-import { openAccountDetailFromNode } from '@/utils/openAccountDetail';
+import {
+  openAccountDetailFromNode,
+  preloadAccountDetailRoute,
+} from '@/utils/openAccountDetail';
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -300,6 +303,13 @@ export default function HomeDashboardScreen() {
       setLiftedAccountId(null);
     }, []),
   );
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      preloadAccountDetailRoute();
+    }, 300);
+    return () => clearTimeout(timer);
+  }, []);
 
   const openAccountCard = (accountId: string) => {
     openAccountDetailFromNode(accountId, accountCardRefs.current[accountId], setLiftedAccountId);

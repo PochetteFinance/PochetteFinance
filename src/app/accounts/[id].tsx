@@ -95,7 +95,7 @@ function splitFormattedAmount(formatted: string): { whole: string; decimals: str
 
 export default function AccountDetailScreen() {
   const { colors, reducedMotion } = useTheme();
-  const { isDesktop } = useResponsive();
+  const { isDesktop, sidebarWidth, contentWidth } = useResponsive();
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
   const { id, originX, originY, originW, originH } = useLocalSearchParams<{
@@ -152,15 +152,24 @@ export default function AccountDetailScreen() {
   const [contentReady, setContentReady] = useState(!shouldMorph);
   const [closing, setClosing] = useState(false);
 
-  const rootRef = useRef<React.ComponentRef<typeof View> | null>(null);
   const defaultHeroHeight = (isDesktop ? SPACING.lg : insets.top + SPACING.sm) + 360;
+  const targetW = contentWidth > 100 ? contentWidth : screenWidth;
+  const localStartX = originRect.x - sidebarWidth;
+  const localStartY = originRect.y;
 
-  // Pure GPU FLIP shared values: zero width/height/left/top layout reflow during animation
-  const flipDx = useSharedValue(0);
-  const flipDy = useSharedValue(shouldMorph ? 120 : 0);
-  const flipSx = useSharedValue(shouldMorph ? 0.85 : 1);
-  const flipSy = useSharedValue(shouldMorph ? 0.62 : 1);
-  const heroMeasuredH = useSharedValue(defaultHeroHeight);
+  // Synchronous Frame-0 GPU FLIP values (zero async measureInWindow wait -> instant liftoff!)
+  const flipDx = useSharedValue(
+    shouldMorph ? localStartX + originRect.w / 2 - targetW / 2 : 0,
+  );
+  const flipDy = useSharedValue(
+    shouldMorph ? localStartY + originRect.h / 2 - defaultHeroHeight / 2 : 0,
+  );
+  const flipSx = useSharedValue(
+    shouldMorph ? Math.max(0.2, Math.min(1, originRect.w / targetW)) : 1,
+  );
+  const flipSy = useSharedValue(
+    shouldMorph ? Math.max(0.2, Math.min(1, originRect.h / defaultHeroHeight)) : 1,
+  );
   const progress = useSharedValue(shouldMorph ? 0 : 1);
 
   useEffect(() => {
@@ -169,16 +178,12 @@ export default function AccountDetailScreen() {
       return;
     }
 
-    let cancelled = false;
-    let raf2 = 0;
-
-    const launchMorph = () => {
-      if (cancelled) return;
+    const raf = requestAnimationFrame(() => {
       progress.set(
         withTiming(
           1,
           {
-            duration: 420,
+            duration: 400,
             easing: Easing.bezier(0.22, 1, 0.36, 1),
           },
           (finished) => {
@@ -188,54 +193,12 @@ export default function AccountDetailScreen() {
           },
         ),
       );
-    };
-
-    const raf1 = requestAnimationFrame(() => {
-      const node = rootRef.current;
-      if (node && typeof node.measureInWindow === 'function') {
-        node.measureInWindow((rx: number, ry: number, rw: number) => {
-          if (cancelled) return;
-          const targetW = Number.isFinite(rw) && rw > 100 ? rw : screenWidth;
-          const targetH = heroMeasuredH.get();
-          const localX = Number.isFinite(rx) ? originRect.x - rx : originRect.x;
-          const localY = Number.isFinite(ry) ? originRect.y - ry : originRect.y;
-
-          const originCenterX = localX + originRect.w / 2;
-          const originCenterY = localY + originRect.h / 2;
-          const targetCenterX = targetW / 2;
-          const targetCenterY = targetH / 2;
-
-          flipDx.set(originCenterX - targetCenterX);
-          flipDy.set(originCenterY - targetCenterY);
-          flipSx.set(Math.max(0.2, Math.min(1, originRect.w / targetW)));
-          flipSy.set(Math.max(0.2, Math.min(1, originRect.h / targetH)));
-
-          raf2 = requestAnimationFrame(launchMorph);
-        });
-      } else {
-        raf2 = requestAnimationFrame(launchMorph);
-      }
     });
 
     return () => {
-      cancelled = true;
-      cancelAnimationFrame(raf1);
-      if (raf2) cancelAnimationFrame(raf2);
+      cancelAnimationFrame(raf);
     };
-  }, [
-    shouldMorph,
-    progress,
-    originRect.x,
-    originRect.y,
-    originRect.w,
-    originRect.h,
-    screenWidth,
-    flipDx,
-    flipDy,
-    flipSx,
-    flipSy,
-    heroMeasuredH,
-  ]);
+  }, [shouldMorph, progress]);
 
   const handleGoBack = useCallback(() => {
     if (!shouldMorph || closing) {
@@ -471,7 +434,7 @@ export default function AccountDetailScreen() {
   const heroPaddingTop = isDesktop ? SPACING.lg : insets.top + SPACING.sm;
 
   return (
-    <View ref={rootRef} collapsable={false} style={styles.screen}>
+    <View style={styles.screen}>
       {/* Animated screen background so the previous screen stays visible while the card lifts off */}
       <Animated.View
         pointerEvents="none"
@@ -490,15 +453,7 @@ export default function AccountDetailScreen() {
         }}
       >
         {/* Single GPU-Composited Card-Design Hero Header (no duplicate overlays, zero layout thrash) */}
-        <View
-          onLayout={(e) => {
-            const h = Math.round(e.nativeEvent.layout.height);
-            if (h > 100) {
-              heroMeasuredH.set(h);
-            }
-          }}
-          style={styles.heroOuter}
-        >
+        <View style={styles.heroOuter}>
           {/* Card Artwork Layer: morphs via pure GPU FLIP transform from the tapped card's exact rect */}
           <Animated.View
             pointerEvents="none"

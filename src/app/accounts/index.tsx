@@ -1,11 +1,14 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
-import { openAccountDetailFromNode } from '@/utils/openAccountDetail';
+import {
+  openAccountDetailFromNode,
+  preloadAccountDetailRoute,
+} from '@/utils/openAccountDetail';
 import { useFocusEffect } from 'expo-router';
 import { ArrowDownUp, ArrowLeft, Plus } from 'lucide-react-native';
 import {
@@ -62,6 +65,13 @@ export default function AccountsIndexScreen() {
       setLiftedAccountId(null);
     }, []),
   );
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      preloadAccountDetailRoute();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, []);
 
   const openAccountDetail = (accountId: string) => {
     openAccountDetailFromNode(accountId, cardRefs.current[accountId], setLiftedAccountId);

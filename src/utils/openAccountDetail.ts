@@ -2,6 +2,20 @@ import type React from 'react';
 import type { View } from 'react-native';
 import { router } from 'expo-router';
 
+let accountDetailPreloaded = false;
+
+/**
+ * Pre-evaluates the Account Detail route module on idle so the very first tap
+ * on any account card after app launch starts its morph transition immediately.
+ */
+export function preloadAccountDetailRoute(): void {
+  if (accountDetailPreloaded) return;
+  accountDetailPreloaded = true;
+  void import('@/app/accounts/[id]').catch(() => {
+    accountDetailPreloaded = false;
+  });
+}
+
 export function openAccountDetailFromNode(
   accountId: string,
   node: React.ComponentRef<typeof View> | null | undefined,
