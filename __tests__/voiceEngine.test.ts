@@ -665,6 +665,84 @@ describe('read-only commands, context and security', () => {
     expect(await session.submit('Pull up my budgets')).toMatchObject({ kind: 'answer' });
     expect(options.navigate).toHaveBeenCalledWith('/budgets');
   });
+  test('hands-free expense accepts several details, corrections, retry, confirmation and undo', async () => {
+    const { options, state, preferences } = setup();
+    Object.assign(preferences, { expenseAccount: 'cash', autoSave: true });
+    const voice = createSession({ ...options, allowSpokenConfirmation: true, requireTapToConfirm: true, structuredFields: true });
+    expect(await voice.submit('Add a lunch expense')).toMatchObject({ field: 'amount' });
+    expect(await voice.submit('background chatter')).toMatchObject({ kind: 'question' });
+    expect(await voice.submit('It was twelve dollars from Bank yesterday')).toMatchObject({
+      kind: 'confirm', details: expect.arrayContaining(['From wallet: Bank · USD', '2026-12-12']),
+    });
+    for (const command of ['No, I meant fifteen dollars', 'Charge it to Cash', 'Put it under groceries', 'Add a note team lunch']) {
+      expect(await voice.submitSpokenReview(command)).toMatchObject({ kind: 'confirm', spokenConfirmation: 'expense' });
+    }
+    expect(await voice.submitSpokenReview('come firm')).toMatchObject({ kind: 'confirm', retryNotice: expect.any(String) });
+    expect(state.addTransaction).not.toHaveBeenCalled();
+    expect(await voice.submitSpokenReview('Yes, confirm the expense')).toMatchObject({ kind: 'success' });
+    expect(state.transactions[0]).toMatchObject({ amountMinor: 1500, accountId: 'cash', categoryId: 'cat_groceries', notes: 'team lunch' });
+    expect(await voice.submit('Undo')).toMatchObject({ kind: 'success' });
+    expect(state.deleteTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  test('keeps the named wallet when a missing amount arrives after the original command', async () => {
+    const { session, state } = setup();
+    expect(await session.submit('Add a lunch expense from Bank')).toMatchObject({ kind: 'question' });
+    expect(await session.submit('twelve dollars')).toMatchObject({ kind: 'confirm' });
+    await session.confirm();
+    expect(state.transactions[0]).toMatchObject({ amountMinor: 1200, accountId: 'bank' });
+  });
+
+  test('an incomplete wallet name never falls through to the default account', async () => {
+    const { session, state, preferences } = setup();
+    preferences.expenseAccount = 'cash';
+    expect(await session.submit('I spent 12 dollars on lunch from')).toMatchObject({ kind: 'question', details: ['Cash', 'Bank'] });
+    expect(await session.submit('Make that fifteen')).toMatchObject({ kind: 'question' });
+    expect(await session.submit('Confirm expense')).toMatchObject({ kind: 'question', details: ['Cash', 'Bank'] });
+    expect(state.addTransaction).not.toHaveBeenCalled();
+    expect(await session.submit('use the second one')).toMatchObject({ kind: 'confirm' });
+    await session.confirm();
+    expect(state.transactions[0]).toMatchObject({ amountMinor: 1500, merchant: 'lunch', accountId: 'bank' });
+  });
+
+  test('an ambiguous amount keeps the draft and a combined correction updates both fields', async () => {
+    const { options, state } = setup();
+    const voice = createSession({ ...options, allowSpokenConfirmation: true, requireTapToConfirm: true });
+    expect(await voice.submit('Add a fuel expense')).toMatchObject({ kind: 'question' });
+    expect(await voice.submit('12 or 15')).toMatchObject({ kind: 'question', retryNotice: expect.any(String) });
+    expect(await voice.submit('12 from Cash')).toMatchObject({ kind: 'confirm' });
+    expect(await voice.submitSpokenReview('Make that 15 dollars from Bank')).toMatchObject({
+      kind: 'confirm', message: '$15.00', details: expect.arrayContaining(['From wallet: Bank · USD']),
+    });
+    expect(state.addTransaction).not.toHaveBeenCalled();
+    expect(await voice.submitSpokenReview('Confirm expense')).toMatchObject({ kind: 'success' });
+    expect(state.transactions[0]).toMatchObject({ amountMinor: 1500, accountId: 'bank', categoryId: 'cat_fuel' });
+  });
+
+  test('short spending questions retain the time period when switching category', async () => {
+    const { session, approve } = setup();
+    await approve('I spent $15 on coffee from Cash');
+    await approve('I spent $10 on fuel from Cash');
+    expect((await session.submit('Spending this week')).message).toContain('$25.00');
+    expect((await session.submit('How much on coffee today?')).message).toContain('$15.00');
+    expect((await session.submit('What about fuel?')).message).toContain('$10.00');
+    expect((await session.submit('And groceries last month?')).message).toContain('$0.00');
+  });
+
+  test.each(['Coffee five dollars', 'Five dollars coffee', 'I had a coffee for five dollars', 'I just spent $5 on takeout'])(
+    'recognizes informal expenses only for review: %s', async command => {
+      const { state, preferences, approve } = setup();
+      Object.assign(preferences, { expenseAccount: 'cash', autoSave: true });
+      await approve(command);
+      expect(state.transactions[0]).toMatchObject({ amountMinor: 500, accountId: 'cash', categoryId: 'cat_restaurants' });
+    });
+  test.each(['Fifteen dollars', 'Should I get coffee for $5', 'I might buy coffee for $5', 'My coffee budget $5', 'Chapter five dollars'])(
+    'does not infer a purchase from %s', async command => {
+      const { session, state } = setup();
+      expect((await session.submit(command)).kind).not.toBe('confirm');
+      expect(state.addTransaction).not.toHaveBeenCalled();
+    });
+
   test('a continuous voice session requires the Confirm button for a reviewed expense', async () => {
     const { state, options } = setup();
     const conversation = createSession({ ...options, requireTapToConfirm: true });

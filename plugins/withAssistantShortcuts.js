@@ -72,6 +72,10 @@ ${items.map(([id, title]) => `  <string name="pochette_shortcut_${id}">${title}<
   });
   return withAppBuildGradle(config, (mod) => {
     let contents = mod.modResults.contents.split(marker)[0].trimEnd();
+    const localRelease = "if (project.hasProperty('pochetteLocalRelease')) { applicationIdSuffix '.localrelease' }";
+    if (!contents.includes(localRelease)) {
+      contents = contents.replace(/(buildTypes\s*\{[\s\S]*?\brelease\s*\{)/, `$1\n            ${localRelease}`);
+    }
     if (process.env.POCHETTE_ANDROID_SIDE_BY_SIDE === '1') {
       const defaultConfig = /defaultConfig\s*\{/;
       if (!defaultConfig.test(contents)) throw new Error('Could not configure the Pochette side-by-side Android ID');

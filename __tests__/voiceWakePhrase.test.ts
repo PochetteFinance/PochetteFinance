@@ -37,6 +37,42 @@ describe('Pochette wake phrase', () => {
 describe('on-device wake recognition', () => {
   afterEach(() => { jest.useRealTimers(); });
 
+  it.each(['Hey Poshat', 'A Pochette', 'A push chat', 'hey, um, Pochette', 'hey posh it', 'Hey posette',
+    'Hey poach if', 'Hey Poach f', 'Hey poachette'])(
+    'only opens the panel for a familiar mishearing: %s', phrase => {
+      expect(wakeRequest(phrase)).toBe('');
+    });
+  it.each(['A pocket of change', 'Hey push it to me', 'Hey post office', 'I said hey Poshat', 'Hey', 'A'])(
+    'ignores everyday speech: %s', phrase => expect(wakeRequest(phrase)).toBeUndefined());
+
+  it('keeps a split greeting across a natural recognizer restart, but never after cancellation', () => {
+    jest.useFakeTimers();
+    const activate = jest.fn();
+    const attempts = { lastHey: null };
+    const first = createWakePhraseDetector(activate, undefined, attempts);
+    first.accept('hey', true);
+    first.finish();
+    jest.advanceTimersByTime(700);
+    createWakePhraseDetector(activate, undefined, attempts).accept('Poshat, confirm', true);
+    expect(activate.mock.calls).toEqual([['']]);
+    const next = createWakePhraseDetector(activate, undefined, attempts);
+    next.accept('hey', false);
+    next.cancel();
+    createWakePhraseDetector(activate, undefined, attempts).accept('Pochette', true);
+    expect(activate).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not let repeated interim names starve the activation timer', () => {
+    jest.useFakeTimers();
+    const activate = jest.fn();
+    const detector = createWakePhraseDetector(activate);
+    for (let i = 0; i < 5; i++) {
+      detector.accept('Hey Poshat', false);
+      jest.advanceTimersByTime(200);
+    }
+    expect(activate.mock.calls).toEqual([['']]);
+  });
+
   it('opens for a plausible mishearing without running the trailing command', () => {
     const activate = jest.fn();
     createWakePhraseDetector(activate).accept('Hay posh yet, add an expense', true);

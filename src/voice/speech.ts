@@ -110,7 +110,7 @@ function failure(code: string) {
   }
 }
 
-export async function listen(callbacks: Callbacks, wakePhrase = false) {
+export async function listen(callbacks: Callbacks, wakePhrase = false, hints?: string[]) {
   cancelListening();
   stopSpeaking();
   const id = generation;
@@ -192,7 +192,7 @@ export async function listen(callbacks: Callbacks, wakePhrase = false) {
       interimResults: true,
       continuous: wakePhrase,
       maxAlternatives: wakePhrase ? 3 : 1,
-      contextualStrings: wakePhrase ? ['Hey Pochette', 'Pochette'] : undefined,
+      contextualStrings: wakePhrase ? ['Hey Pochette', 'Pochette', 'Hey Po Shet', 'Hey Poshette'] : hints,
       androidAudioFocus: !wakePhrase,
       recordingOptions: { persist: false },
       volumeChangeEventOptions: { enabled: !wakePhrase, intervalMillis: 85 },

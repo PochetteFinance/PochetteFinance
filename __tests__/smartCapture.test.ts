@@ -2,10 +2,61 @@
 import { describe, expect, test } from '@jest/globals';
 import { performance } from 'node:perf_hooks';
 import { runInNewContext } from 'node:vm';
-import { detectApplePayment, detectPayment, detectPaymentDraft, hasCaptureCurrency, possibleCrossSourceDuplicate, readAppleCapture, resolveCaptureDollar, sameCaptureReference, suggestFields } from '@/capture/detect';
+import { detectApplePayment, detectPayment, detectPaymentDraft, hasCaptureCurrency, paymentReferenceKey, possibleCrossSourceDuplicate, readAppleCapture, resolveCaptureDollar, sameCaptureReference, suggestFields } from '@/capture/detect';
 import type { Account, Category, Transaction } from '@/types/domain';
 
 describe('Smart Capture extraction', () => {
+  const receipt = [
+    'Subject: Welcome to Gemini Pro — Your subscription is active',
+    'Preview Text: Your account is upgraded and AI research tools are unlocked.',
+    'Body:', 'Hi Alex,', 'Your Gemini Pro subscription is now active on your account (alex.mercer@example.com).',
+    'Billing Summary', 'Plan: Gemini Pro (Monthly)', 'Amount Paid: $19.99', 'Next Billing Date: January 15, 2027',
+    'Order ID: #GP-849201', 'What’s Unlocked', 'AI Price Researcher: Scan live listings and verify lower prices automatically.',
+    'Priority Speed: Faster processing and expanded daily limits.', 'Saved History: Access past searches and price-drop alerts anytime.',
+    'Open App: https://app.pricescout-demo.com',
+    'Need to update your payment method or cancel? Manage your plan anytime here: https://app.pricescout-demo.com/billing',
+    '— PriceScout Team',
+  ].join('\n\n');
+
+  test('captures the paid Gemini receipt and masks the debit card digits', () => {
+    const draft = detectPaymentDraft(receipt, 'paste')!;
+    expect(draft).toMatchObject({ direction: 'expense', kind: 'payment', merchant: 'Gemini Pro', currency: '$', amount: '19.99' });
+    expect(resolveCaptureDollar(draft, 'USD')).toMatchObject({ amountMinor: 1999 });
+    expect(paymentReferenceKey(receipt)).toBe('receipt-v1\ngemini pro\nGP-849201');
+    expect(JSON.stringify(draft)).not.toMatch(/example\.com|GP-849201|2027|https/);
+    expect(detectPayment('Your Platinum Debit USD 5277****4733 has been accepted for USD 4.99 at GOOGLE *GOOGLE ONE MO UNTAIN VIEW US on 15/12/26 06:29:11', 'paste'))
+      .toMatchObject({ currency: 'USD', amountMinor: 499, merchant: 'GOOGLE *GOOGLE ONE MO UNTAIN VIEW US' });
+  });
+
+  test.each([
+    'Welcome to Gemini Pro! ✅\nYour subscription is now active.\nPlan: Gemini Pro (Monthly)\nAmount: $15\nNext Billing: January 15, 2027',
+    'Welcome to Gemini Pro — Your subscription is active',
+    'Billing Summary\nPlan: Gemini Pro (Monthly)\nAmount Paid: $19.99\nAmount: $15',
+    'Billing Summary\nPlan: Gemini Pro (Monthly)\nAmount Paid: $19.99\nTotal Paid: CAD 19.99',
+    'Billing Summary\nPlan: Gemini Pro (Monthly)\nAmount Paid: $19.99\nStatus: Refunded',
+    'Billing Summary\nPlan: Gemini Pro (Monthly)\nAmount Paid: $19.99\nYou will be charged on January 15',
+    'Billing Summary\nPlan: Gemini Pro (Monthly)\nAmount Paid: USD 0.00',
+    'Billing Summary\nPlan: Gemini Pro (Monthly)\nAmount Paid: $19.99 to $29.99',
+    'Billing Summary\nPlan: Gemini Pro (Monthly)\nAmount Paid: USD\n19.99',
+    'Platinum debit USD 5277****4733 has been accepted for USD 4.99 but payment failed',
+  ])('does not draft an unpaid, ambiguous or truncated message: %s', input => {
+    expect(detectPaymentDraft(input, 'shared')).toBeNull();
+  });
+
+  test('works across CRLF and repeated fields, including iOS dollar review', () => {
+    const instant = 1797242400000;
+    const message = receipt.replace(/\n/g, '\r\n') + '\r\nTotal Paid: $19.99';
+    const draft = detectApplePayment({ origin: 'ios-email', message }, instant)!;
+    expect(draft).toMatchObject({ merchant: 'Gemini Pro', amount: '19.99', currency: '$' });
+    expect(readAppleCapture(JSON.stringify(draft), instant)).toMatchObject(draft);
+    expect(readAppleCapture(JSON.stringify({ ...draft, amountMinor: 1999 }), instant)).toBeNull();
+    const referenceHash = 'b'.repeat(64);
+    expect(sameCaptureReference({ ...draft, referenceHash }, {
+      ...resolveCaptureDollar(draft, 'USD')!, referenceHash, source: 'paste',
+    })).toBe(true);
+    expect(sameCaptureReference({ ...draft, referenceHash }, { ...draft, referenceHash, amount: '15' })).toBe(false);
+  });
+
   test('bare dollars require a currency choice and a payment cue', () => {
     const input = 'I paid for a Mazda3 18,500$';
     const draft = detectPaymentDraft(input, 'notification')!;

@@ -1,6 +1,7 @@
+import { openScreen } from '@/utils/openScreen';
 import React, { useContext } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
-import { router, type Href } from 'expo-router';
+import { type Href } from 'expo-router';
 import { LockKeyhole } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import { useFinanceStore } from '@/store/useFinanceStore';
@@ -22,7 +23,7 @@ export function VoiceAccessNotice({ scope }: { scope: string | null }) {
       <Text style={[TYPOGRAPHY.body, styles.text, { color: colors.textSecondary }]}>
         {onboarded ? 'Voice needs the account that owns this device’s ledger.' : 'Complete setup before using Quick Voice.'}
       </Text>
-      <Pressable accessibilityRole="button" onPress={() => router.push((onboarded ? '/settings/sync' : '/onboarding') as Href)}
+      <Pressable accessibilityRole="button" onPress={() => openScreen((onboarded ? '/settings/sync' : '/onboarding') as Href)}
         style={({ pressed }) => [styles.button, { backgroundColor: colors.accent, opacity: pressed ? 0.65 : 1 }]}>
         <Text style={[TYPOGRAPHY.headline, { color: colors.onAccent }]}>{onboarded ? 'Open account settings' : 'Get started'}</Text>
       </Pressable>

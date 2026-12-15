@@ -1,6 +1,6 @@
+import { openScreen } from '@/utils/openScreen';
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { router } from 'expo-router';
 import { ChevronRight, Repeat, ShoppingBag } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import { Card, Divider, EmptyState, StackedAllocationBar } from '@/components/ui';
@@ -165,7 +165,7 @@ export function BreakdownView({
               <Pressable
                 onPress={() => {
                   haptics.selection();
-                  router.push('/budgets');
+                  openScreen('/budgets');
                 }}
                 hitSlop={8}
               >
@@ -181,7 +181,7 @@ export function BreakdownView({
                 title="No active budgets"
                 description="Create a monthly or weekly cap to track how close you are to your limits."
                 actionLabel="Create Budget"
-                onAction={() => router.push('/budgets')}
+                onAction={() => openScreen('/budgets')}
                 style={{ paddingVertical: SPACING.sm }}
               />
             ) : (
@@ -199,7 +199,7 @@ export function BreakdownView({
                       key={b.budgetId}
                       onPress={() => {
                         haptics.selection();
-                        router.push('/budgets');
+                        openScreen('/budgets');
                       }}
                       style={[
                         styles.budgetTile,
@@ -257,7 +257,7 @@ export function BreakdownView({
           <Pressable
             onPress={() => {
               haptics.selection();
-              router.push('/budgets');
+              openScreen('/budgets');
             }}
             hitSlop={8}
           >
@@ -274,7 +274,7 @@ export function BreakdownView({
               title="No active budgets"
               description="Create a monthly or weekly cap to track how close you are to your limits."
               actionLabel="Create Budget"
-              onAction={() => router.push('/budgets')}
+              onAction={() => openScreen('/budgets')}
               style={{ paddingVertical: SPACING.md }}
             />
           </Card>
@@ -293,7 +293,7 @@ export function BreakdownView({
                   key={b.budgetId}
                   onPress={() => {
                     haptics.selection();
-                    router.push('/budgets');
+                    openScreen('/budgets');
                   }}
                   style={[
                     styles.budgetTile,

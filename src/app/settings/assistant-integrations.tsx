@@ -1,6 +1,6 @@
+import { openScreen } from '@/utils/openScreen';
 import { useState } from 'react';
 import { Platform, StyleSheet, Switch, View } from 'react-native';
-import { router } from 'expo-router';
 import { Button, Card, ScreenContainer } from '@/components/ui';
 import { Text } from '@/components/Typography';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
@@ -26,7 +26,7 @@ export default function AssistantIntegrations() {
         <Card style={styles.section}>
           <Text style={title}>Pochette Voice</Text>
           <Text style={body}>Use private commands and on-device speech on supported devices.</Text>
-          <Button title="Voice settings" variant="secondary" onPress={() => router.push('/settings/voice')} />
+          <Button title="Voice settings" variant="secondary" onPress={() => openScreen('/settings/voice')} />
         </Card>
         {mobile && (
           <Card style={styles.section}>

@@ -1,4 +1,5 @@
 import AppIntents
+import CryptoKit
 import Foundation
 import JavaScriptCore
 import UserNotifications
@@ -83,7 +84,13 @@ struct CapturePochettePaymentNotification: AppIntent {
     let result = function.call(withArguments: [input, Date().timeIntervalSince1970 * 1000])
     guard context.exception == nil else { throw CocoaError(.fileReadCorruptFile) }
     guard let result, !result.isNull, !result.isUndefined else { return nil }
-    return result.toDictionary() as? [String: Any]
+    guard var candidate = result.toDictionary() as? [String: Any] else { return nil }
+    let receipt = ["title", "subtitle", "message"].compactMap { input[$0] }.joined(separator: "\n")
+    if let key = context.objectForKeyedSubscript("pochettePaymentReferenceKey")?.call(withArguments: [receipt]),
+       key.isString, let value = key.toString() {
+      candidate["referenceHash"] = SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+    return candidate
   }
 
   static let reviewNotification = "pochette.smart-capture.review"

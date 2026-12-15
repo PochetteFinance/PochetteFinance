@@ -1,3 +1,4 @@
+import { openScreen } from '@/utils/openScreen';
 import { dockClearance } from '@/components/ui/dockGeometry';
 import { NativeTabSwipeWrapper } from '@/components/ui/NativeTabSwipeWrapper';
 import React from 'react';
@@ -9,7 +10,6 @@ import {
 } from 'react-native';
 import { Text } from '@/components/Typography';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
 import {
   Bell,
   BookOpen,
@@ -49,7 +49,6 @@ export default function MoreHubScreen() {
   const bottomInset = useSafeAreaInsets().bottom;
   const { colors, isDark } = useTheme();
   const { isDesktop, pageMaxWidth } = useResponsive();
-  const router = useRouter();
   const settings = useFinanceStore((s) => s.settings);
   const syncStatus = useFinanceStore((s) => s.syncStatus);
   const monthlyReports = useFinanceStore((s) => s.monthlyReports);
@@ -93,7 +92,7 @@ export default function MoreHubScreen() {
 
   const navigate = (route: string) => {
     haptics.selection();
-    router.push(route as never);
+    openScreen(route as never);
   };
 
   const renderGroup = (title: string, items: HubRowItem[]) => (

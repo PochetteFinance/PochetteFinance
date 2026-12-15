@@ -34,6 +34,7 @@ function buildDetector(root) {
     return cache[id];
   }
   globalThis.pochetteDetectApplePayment = load('./capture').detectApplePayment;
+  globalThis.pochettePaymentReferenceKey = load('./capture').paymentReferenceKey;
 })();
 `;
 }

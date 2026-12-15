@@ -6,6 +6,41 @@ import org.junit.Test
 
 class CapturePaymentParserTest {
   @Test
+  fun readsFullReceiptsAndRejectsPlanPricesAndConflicts() {
+    val title = "Welcome to Gemini Pro — Your subscription is active"
+    val receipt = """
+      Hi Alex,
+      Your Gemini Pro subscription is now active on alex.mercer@example.com.
+      Billing Summary
+      Plan: Gemini Pro (Monthly)
+      Amount Paid: $19.99
+      Next Billing Date: January 15, 2027
+      Order ID: #GP-849201
+      Open App: https://app.pricescout-demo.com
+      Need to update your payment method or cancel?
+    """.trimIndent()
+    val paid = CapturePaymentParser.detect(title, receipt)
+    assertEquals("Paid $ 19.99 at Gemini Pro", paid?.projection())
+    assertEquals("receipt-v1\ngemini pro\nGP-849201", paid?.referenceKey)
+    assertEquals(paid, CapturePaymentParser.detect(title, receipt + "\nTotal Paid: $19.99"))
+    for (text in listOf(
+      "",
+      "Plan: Gemini Pro (Monthly)\nAmount: $15\nNext Billing: January 15, 2027",
+      receipt + "\nAmount: $15",
+      receipt + "\nTotal Paid: CAD 19.99",
+      receipt + "\nStatus: Refunded",
+      receipt + "\nYou will be charged on January 15",
+      receipt.replace("$19.99", "USD\n19.99"),
+    )) assertNull(CapturePaymentParser.detect(title, text))
+  }
+
+  @Test
+  fun extractsApprovedDebitAlertsWithoutUsingCardDigitsAsTheAmount() {
+    val text = "Your Platinum Debit USD 5277****4733 has been accepted for USD 4.99 at GOOGLE *GOOGLE ONE MO UNTAIN VIEW US on 15/12/26 06:29:11"
+    assertEquals("Paid USD 4.99 at GOOGLE *GOOGLE ONE MO UNTAIN VIEW US", CapturePaymentParser.detect("", text)?.projection())
+    assertNull(CapturePaymentParser.detect("", text + " but payment failed"))
+  }
+  @Test
   fun projectsOnlyPaymentFields() {
     val payment = CapturePaymentParser.detect(
       "Card purchase", "Paid USD 12.50 at Example Shop on 2026-12-14. Available balance USD 940.00"

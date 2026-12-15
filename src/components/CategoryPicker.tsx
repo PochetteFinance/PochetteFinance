@@ -1,7 +1,7 @@
+import { openScreen } from '@/utils/openScreen';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
 import { ArrowLeft, Check, ChevronRight, Layers, Search, SlidersHorizontal, X } from 'lucide-react-native';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text, TextInput } from '@/components/Typography';
@@ -317,7 +317,7 @@ export function CategoryPicker({
                 onPress={() => {
                   haptics.selection();
                   close();
-                  router.push('/settings/categories');
+                  openScreen('/settings/categories');
                 }}
                 accessibilityRole="button"
                 accessibilityLabel="Manage categories"
@@ -472,7 +472,7 @@ export function CategoryPicker({
             onPress={() => {
               haptics.selection();
               close();
-              router.push('/settings/categories');
+              openScreen('/settings/categories');
             }}
             accessibilityRole="button"
             accessibilityLabel="Manage categories"

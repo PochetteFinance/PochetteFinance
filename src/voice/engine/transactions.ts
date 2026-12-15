@@ -9,6 +9,7 @@ import { contains, currency, datePattern, dateRange, matchCategory, matchNamed, 
 const active = <T extends { isArchived: boolean; deletedAt: string | null }>(item: T) => !item.deletedAt && !item.isArchived;
 const options = <T extends { name: string }>(items: T[]) => items.slice(0, 8).map(item => item.name);
 const accountPart = /\b(?:from|using|with|into|via|out of|in)\s+(?:my |the )?(.+)$/;
+const clippedAccount = /\b(?:from|using|with|into|via|out of|in)(?: my| the)?$/;
 const notePart = /\b(?:with (?:a )?note|note|notes|memo)(?: saying| that| of)? (.+)$/;
 const dateWithPreposition = new RegExp('(?:\\bon\\s+)?' + datePattern.source);
 
@@ -114,12 +115,17 @@ function prepareEntry(ctx: Context, type: 'expense' | 'income' | 'transfer') {
   const destination = transfer ? routing?.[2] ?? dated.match(/\b(?:to|into) (.+)$/)?.[1] : undefined;
   const description = (transfer ? dated.replace(/\b(?:from|out of|to|into) .+$/, '') :
     accountBeforePurpose ? [accountBeforePurpose[1], accountBeforePurpose[4], accountBeforePurpose[5]].join(' ') :
-      dated.replace(accountPart, '')).trim();
+      dated.replace(accountPart, '').replace(clippedAccount, '')).trim();
   const amountText = fields.amount ?? description;
   const explicitCode = fields.currency ?? currency(amountText) ?? currency(description);
   const code = explicitCode ?? (!source && !fields.account ? prefs.currency : undefined);
   if (!/\bcents?\b/.test(amountText) && !numberValue(amountText)) {
     throw new Missing('amount', type === 'expense' ? 'How much did you spend?' : type === 'transfer' ? 'How much should I transfer?' : 'How much did you receive?');
+  }
+  // Android may finalize before the last word of "from Cash". A clipped
+  // wallet instruction must never fall through to a preferred account.
+  if (!transfer && !fields.account && clippedAccount.test(dated)) {
+    throw new Missing('account', 'Which account should I use?', options(state.accounts.filter(a => active(a) && (!explicitCode || a.currencyCode === explicitCode))));
   }
   const account = accountFor(ctx, type, code, source);
   const amountMinor = money(amountText, account.currencyCode);

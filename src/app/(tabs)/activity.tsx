@@ -1,3 +1,4 @@
+import { openScreen } from '@/utils/openScreen';
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import { NativeTabSwipeWrapper } from '@/components/ui/NativeTabSwipeWrapper';
@@ -419,7 +420,7 @@ export default function ActivityScreen() {
               if (selectionMode) {
                 toggleSelectId(item.id);
               } else {
-                router.push({ pathname: '/transaction/[id]', params: { id: item.id } });
+                openScreen({ pathname: '/transaction/[id]', params: { id: item.id } });
               }
             }}
             onLongPress={() => {
@@ -431,7 +432,7 @@ export default function ActivityScreen() {
               }
             }}
             onEdit={() =>
-              router.push({
+              openScreen({
                 pathname: '/transaction/[id]',
                 params: { id: item.id, edit: '1' },
               })

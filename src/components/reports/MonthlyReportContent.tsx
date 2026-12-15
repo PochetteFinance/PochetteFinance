@@ -1,3 +1,4 @@
+import { openScreen } from '@/utils/openScreen';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -8,7 +9,6 @@ import {
 } from 'react-native';
 import { ScrollView as GestureHorizontalScrollView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -68,7 +68,6 @@ export function MonthlyReportContent({
   const { colors, isDark, accentPreset } = useTheme();
   const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle();
-  const router = useRouter();
   const handleBack = onBack ?? (() => safeGoBack('/reports'));
 
   const monthlyReports = useFinanceStore((s) => s.monthlyReports);
@@ -955,7 +954,7 @@ export function MonthlyReportContent({
                         onPress={() => {
                           if (!canInspect) return;
                           haptics.selection();
-                          router.push(`/transaction/${tx.id}` as never);
+                          openScreen(`/transaction/${tx.id}` as never);
                         }}
                         style={({ pressed }) => [
                           styles.ledgerRow,

@@ -12,7 +12,7 @@ export const androidCapture = Platform.OS === 'android' ? requireOptionalNativeM
   captureAppIcons?(ids: string[]): Promise<Record<string, string>>;
   configureCapture?(scope: string, apps: string[]): Promise<void>;
   clearCapture?(): void;
-  pendingCaptures?(scope: string): Promise<{id: string; payment: string; posted: number; app?: string}[]>;
+  pendingCaptures?(scope: string): Promise<{id: string; payment: string; posted: number; app?: string; referenceHash?: string}[]>;
   acknowledgeCapture?(scope: string, id: string): Promise<void>;
 }>('PochetteVoice') : null;
 

@@ -1,3 +1,4 @@
+import { openScreen } from '@/utils/openScreen';
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import React, { useMemo, useRef, useState } from 'react';
 import {
@@ -9,7 +10,6 @@ import {
 } from 'react-native';
 import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
 import {
   Archive,
   ArrowDownLeft,
@@ -469,7 +469,7 @@ export default function SavingsGoalsScreen() {
                         size="sm"
                         leftElement={<Landmark size={15} color={colors.textPrimary} />}
                         onPress={() =>
-                          router.push({
+                          openScreen({
                             pathname: '/accounts/[id]',
                             params: { id: linkedAccount.id },
                           })

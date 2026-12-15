@@ -1,5 +1,6 @@
-import { router, type Href } from 'expo-router';
+import type { Href } from 'expo-router';
+import { openScreen } from './openScreen';
 
 export function openTransactionEditor(href: Href = '/transaction/new') {
-  router.navigate(href, { dangerouslySingular: true });
+  openScreen(href);
 }

@@ -1,3 +1,4 @@
+import { openScreen } from '@/utils/openScreen';
 import React, { useEffect } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -40,7 +41,7 @@ export default function MonthlyReportsArchiveScreen() {
 
   const handleOpenReport = (monthYear: string) => {
     haptics.selection();
-    router.push(`/reports/${monthYear}` as never);
+    openScreen(`/reports/${monthYear}` as never);
   };
 
   const handlePreviewPopup = () => {

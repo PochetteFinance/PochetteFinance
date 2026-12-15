@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
-import { router, type Href } from 'expo-router';
+import type { Href } from 'expo-router';
+import { openScreen } from '@/utils/openScreen';
 import { parseAssistantRoute } from '@/voice/assistantHandoff';
 
 type SiriModule = {
@@ -30,7 +31,7 @@ export function NativeAssistantListener() {
       if (!token || token === lastToken || !parseAssistantRoute(undefined, token)) return;
       lastToken = token;
       const route = siri.isCapture?.(token) ? '/settings/smart-capture' : '/assistant-action';
-      router.navigate(`${route}?token=${token}` as Href);
+      openScreen(`${route}?token=${token}` as Href);
     };
     const event = siri.addListener('onRequest', open);
     const resume = AppState.addEventListener('change', open);

@@ -1,3 +1,4 @@
+import { openScreen } from '@/utils/openScreen';
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useRef, useState } from 'react';
@@ -10,7 +11,6 @@ import {
 } from 'react-native';
 import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
 import {
   Archive,
   ArrowLeft,
@@ -79,7 +79,6 @@ export default function VehiclesScreen() {
   const { colors } = useTheme();
   const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle();
-  const router = useRouter();
 
   const vehicles = useFinanceStore((s) => s.vehicles);
   const transactions = useFinanceStore((s) => s.transactions);
@@ -699,7 +698,7 @@ export default function VehiclesScreen() {
                           baseCurrency={base}
                           masked={masked}
                           showDivider={idx < vehicleTransactions.length - 1}
-                          onPress={() => router.push(`/transaction/${tx.id}` as never)}
+                          onPress={() => openScreen(`/transaction/${tx.id}` as never)}
                         />
                       ))}
                     </Card>

@@ -1,4 +1,4 @@
-import { datePattern, normalize, periodPattern } from './language';
+import { datePattern, isExpenseLabel, normalize, numberValue, periodPattern, stripMoney } from './language';
 import { interpretPhrasing, uncertainWrite } from './intent';
 import { destinations, operations } from './operations';
 import { scoreCommand } from './scoring';
@@ -9,7 +9,7 @@ import { type Context, type Definition, type Field, Missing, type Plan, type Rep
 export type { Definition, Reply, SessionOptions } from './types';
 export const registry: Definition[] = [...destinations, ...operations, ...transactions, ...queries, history];
 
-type Draft = { entry: Definition; text: string; fields: Context['fields']; question?: Field; preview?: string; manual?: boolean; inferred?: boolean };
+type Draft = { entry: Definition; text: string; fields: Context['fields']; question?: Field; choices?: string[]; preview?: string; manual?: boolean; inferred?: boolean };
 const failure = (message: string): Reply => ({ kind: 'error', message });
 const expiry = 120_000;
 const duplicateWindow = 12_000;
@@ -46,11 +46,13 @@ class CommandChoice extends VoiceError {
   constructor(readonly choices: string[]) { super('Which appearance would you like?'); }
 }
 
-function classify(text: string): Draft {
+class UnknownCommand extends VoiceError {}
+
+function classify(text: string, categories?: Context['state']['categories']): Draft {
   const command = cleanCommand(text);
   const entry = registry.find(item => matches(item, command));
   if (!entry || entry.id === 'guide') {
-    const variant = interpretPhrasing(command);
+    const variant = interpretPhrasing(command, categories);
     if (variant) {
       const allowed = variant.kind === 'query' ? ['analytics', 'balance', 'bills'] :
         ['expense', 'vehicle.expense', 'income'];
@@ -69,7 +71,7 @@ function classify(text: string): Draft {
       if (matched) return { entry: matched, text: fallback.text, fields: {}, inferred: true, manual: true };
     }
   }
-  if (!entry) throw new VoiceError('Try a different command or ask “What can you do?”');
+  if (!entry) throw new UnknownCommand('I didn’t catch that. Try “I spent 10 dollars on lunch” or “What can you do?”');
   if (entry.confirmation !== 'never' && uncertainWrite.test(command)) {
     throw new VoiceError('Give one clear instruction or cancel.');
   }
@@ -77,7 +79,22 @@ function classify(text: string): Draft {
 }
 
 function correct(text: string, draft: Draft): Draft | undefined {
-  const requestedEdit = text.match(/^(?:actually )?(?:change|switch|set) (?:the |my )?(wallet|account|amount|category) to (.+?)(?: instead)?$/);
+  if (spokenConfirmationFor(draft.entry.id)) {
+    text = text.replace(/^(?:no )?i meant /, 'actually ')
+      .replace(/^(?:that|it) was (?:actually )?/, 'actually ')
+      .replace(/^(?:no |actually )(?=use |from |put (?:it|that) under |charge (?:it|that) to )/, '')
+      .replace(/^(?:charge|bill) (?:it|that) to |^(?:pay|paid) (?:with|from) |^from /, 'use account ')
+      .replace(/^(?:put|file) (?:it|that) (?:under|in) |^categorize (?:it|that) as |^under /, 'use category ')
+      .replace(/^(?:add|include) (?:a )?note (?:saying )?/, 'use note ')
+      .replace(/^(?:make|change) (?:it|that) (?:to )?(?:from|using) /, 'use account ');
+    if (text.match(datePattern)?.[0] === text) text = 'actually ' + text;
+    const combined = text.match(/^(?:actually|make (?:it|that)|change (?:it|that) to|change the amount to) (.+?) (?:from|using|with|out of) (.+?)(?: instead)?$/);
+    if (combined && !stripMoney(combined[1])) {
+      return { ...draft, fields: { ...draft.fields, amount: combined[1], account: combined[2] },
+        manual: true, preview: undefined };
+    }
+  }
+  const requestedEdit = text.match(/^(?:actually )?(?:change|switch|set|update) (?:the |my )?(wallet|account|amount|category|date|note|destination) to (.+?)(?: instead)?$/);
   if (requestedEdit) {
     const field = (requestedEdit[1] === 'wallet' ? 'account' : requestedEdit[1]) as Field;
     if (![...draft.entry.optional ?? [], ...draft.entry.required].includes(field)) return;
@@ -93,7 +110,11 @@ function correct(text: string, draft: Draft): Draft | undefined {
   return { ...draft, fields: { ...draft.fields, [field]: value.replace(qualified?.[0] ?? '', '') }, manual: true, preview: undefined };
 }
 
-function followUpValue(field: Field, text: string) {
+function followUpValue(field: Field, text: string, choices?: string[]) {
+  if (choices?.length && ['account', 'destination', 'category', 'vehicle'].includes(field)) {
+    const ordinal = text.match(/^(?:(?:use|choose|pick) )?(?:the )?(first|second|third|fourth|fifth)(?: one| option)?$/)?.[1];
+    if (ordinal) return choices[['first', 'second', 'third', 'fourth', 'fifth'].indexOf(ordinal)] ?? text;
+  }
   if (field === 'amount') return text.replace(/^(?:it (?:was|is)|that was|its|make it|(?:about|around|roughly))\s+/, '');
   if (field === 'account' || field === 'destination') {
     return text.replace(/^(?:use|from|using|with|in|to|into|out of)\s+/, '');
@@ -176,7 +197,7 @@ export function createSession(options: SessionOptions) {
       });
     } catch (error) {
       if (!(error instanceof Missing) || confirming || review) throw error;
-      pending = { ...draft, question: error.field, preview: undefined, manual: true };
+      pending = { ...draft, question: error.field, choices: error.choices, preview: undefined, manual: true };
       return { kind: 'question', message: error.message, details: error.choices, ...(options.structuredFields ? { field: error.field } : {}) };
     }
     if (response.kind !== 'plan') {
@@ -244,18 +265,18 @@ export function createSession(options: SessionOptions) {
       const reviewingPayment = reviewKind ? pending : undefined;
       if (raw.length > 500 && !reviewingPayment) throw new VoiceError('Try a shorter command.');
       const text = raw.length > 500 ? '' : normalize(raw);
-      if (action === 'submit' && (/^(?:cancel|stop|never ?mind|forget it)$/.test(text) || text === 'no' && !reviewingPayment)) {
+      if (action === 'submit' && (/^(?:cancel(?: it| that| this)?|stop|never ?mind|forget it|discard (?:it|that)|start over)$/.test(text) || text === 'no' && !reviewingPayment)) {
         cancel();
         return { kind: 'answer', message: 'Canceled.' };
       }
-      const explicitConfirmation = /^(?:please )?confirm(?: (?:the |this )?(expense|income|transfer))?(?: please)?$/.exec(text);
+      const explicitConfirmation = /^(?:please |yes |go ahead and )?confirm(?: (?:the |this |that )?(expense|income|transfer)| it| that)?(?: please)?$/.exec(text);
       if (reviewingPayment) {
         if (explicitConfirmation && (!explicitConfirmation[1] || explicitConfirmation[1] === reviewKind)) {
           return await runSequence(reviewingPayment, true);
         }
         const command = cleanCommand(text);
         const correction = !scored(command) && !destinations.some(entry => matches(entry, command)) &&
-          !uncertainWrite.test(command) && correct(text, reviewingPayment);
+          !uncertainWrite.test(command) && correct(command, reviewingPayment);
         let retryNotice = 'I didn’t hear a confirmation. Your draft is still open.';
         if (correction) {
           try {
@@ -283,6 +304,10 @@ export function createSession(options: SessionOptions) {
         return { kind: 'success', message: 'Undone.' };
       }
       if (action === 'confirm' || explicitConfirmation || /^(?:yes|save it)$/.test(text)) {
+        if (action === 'submit' && pending?.question && spokenConfirmationFor(pending.entry.id)) {
+          // A confirmation cannot supply a missing amount, wallet or category.
+          return await runSequence({ ...pending, manual: true });
+        }
         if (!pending?.preview) return failure('No pending change. Say the command again.');
         if (action !== 'confirm' && (options.requireTapToConfirm || pending.entry.risk !== 'low' || pending.inferred)) {
           return await runSequence(pending);
@@ -301,25 +326,61 @@ export function createSession(options: SessionOptions) {
       pending = undefined;
       const command = cleanCommand(text);
       const newControl = prior && (scored(command) || destinations.some(entry => matches(entry, command)));
-      const correction = prior && !newControl && correct(text, prior);
+      const amountAnswer = prior?.question === 'amount' && spokenConfirmationFor(prior.entry.id);
+      const ordinalAnswer = prior?.choices?.length && /^(?:use|choose|pick) (?:the )?(?:first|second|third|fourth|fifth)(?: one| option)?$/.test(text);
+      const correction = prior && !newControl && !ordinalAnswer && !(amountAnswer && /^(?:it was|that was|make it) /.test(text)) && correct(text, prior);
       if (correction) return await runSequence(correction);
       const followUp = text.replace(/^(?:and |what about |how about |for )+/, '').replace(/ (?:then|instead)$/, '');
       if (previous && !prior && (followUp.match(periodPattern)?.[0] === followUp || followUp.match(datePattern)?.[0] === followUp)) {
         const next = previous.text.replace(periodPattern, '').replace(datePattern, '').trim() + ' ' + followUp;
         return await runSequence({ ...previous, text: next });
       }
+      if (previous?.entry.id === 'analytics' && !prior && /^(?:what about|how about|and) /.test(text) &&
+        !/\b(?:earn|earned|income|savings|saved|compare|most|biggest|average|from|using|with)\b/.test(previous.text)) {
+        const state = guard(previous.entry);
+        const category = followUp.replace(periodPattern, '').replace(/^on /, '').trim();
+        if (isExpenseLabel(category, state.categories)) {
+          const period = followUp.match(periodPattern)?.[0] ?? previous.text.match(periodPattern)?.[0] ?? '';
+          return await runSequence({ ...previous, text: ('how much did i spend on ' + category + ' ' + period).trim(), fields: {} });
+        }
+      }
       if (prior?.question && text && !newControl && !registry.some(entry => matches(entry, command))) {
         if (uncertainWrite.test(text) && prior.entry.confirmation !== 'never') {
+          if (spokenConfirmationFor(prior.entry.id)) {
+            const reply = await resolve(prior);
+            return { ...reply, retryNotice: 'Please give one detail at a time, or say “Cancel”.' };
+          }
           throw new VoiceError('Give one clear detail or start a new command.');
         }
-        const value = followUpValue(prior.question, text);
+        const value = followUpValue(prior.question, text, prior.choices);
+        if (amountAnswer) {
+          // Keep wallet, date and purpose when they arrive with the amount.
+          // Re-parse the whole answer instead of silently charging a default wallet.
+          const undated = value.replace(datePattern, '').replace(/\s+/g, ' ').trim();
+          const detail = undated.split(/ (?=(?:from|using|into|with|out of|via|for|on|at|under|to|in)\b)/)[0];
+          try {
+            if (datePattern.test(undated) || stripMoney(detail) || (!/\bcents?\b/.test(detail) && !numberValue(detail))) {
+              throw new VoiceError('Say the amount, for example “fifteen dollars from Cash”.');
+            }
+          } catch (error) {
+            if (!(error instanceof VoiceError)) throw error;
+            guard(prior.entry);
+            pending = prior;
+            return { kind: 'question', message: 'How much?', retryNotice: error.message };
+          }
+          const suffix = undated.slice(detail.length);
+          const date = value.match(datePattern)?.[0];
+          return await runSequence({ ...prior, text: prior.text + suffix,
+            fields: { ...prior.fields, amount: detail, ...(date ? { date } : {}) } });
+        }
         return await runSequence({ ...prior, fields: { ...prior.fields, [prior.question]: value } });
       }
       previous = undefined;
       remaining = [];
       const commands = text.split(/\s+(?:and then|and|then) (?=(?:i )?(?:spent|paid|received|earned|add|put|record|log|transfer|create|change|increase|show|find|open|what|how|set|delete|remove|go)\b)/);
       if (commands.length > 4) throw new VoiceError('Try up to four commands at a time.');
-      const drafts = commands.map(classify);
+      const state = options.authorized() ? options.getState() : undefined;
+      const drafts = commands.map(item => classify(item, state?.settings.hideBalances ? undefined : state?.categories));
       if (drafts.length > 1) {
         if (drafts.some(d => d.entry.risk === 'navigation' || d.entry.risk === 'destructive')) throw new VoiceError('Give navigation or deletion commands separately.');
         drafts.forEach(d => { d.manual = true; });
@@ -328,6 +389,7 @@ export function createSession(options: SessionOptions) {
       return await runSequence(drafts[0]);
     } catch (error) {
       cancel();
+      if (error instanceof UnknownCommand) return { ...failure(error.message), retryable: true };
       if (error instanceof CommandChoice) {
         if (!options.authorized()) return failure('Unlock Pochette to continue.');
         if (options.allowedIntents && !options.allowedIntents.has('theme')) return failure('Try the example for this lesson.');

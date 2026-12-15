@@ -1,3 +1,4 @@
+import { openScreen } from '@/utils/openScreen';
 import React, { useState } from 'react';
 import {
   Modal,
@@ -149,7 +150,7 @@ export default function CloudSyncSettingsScreen() {
             <Button
               title="Backup & export"
               variant="secondary"
-              onPress={() => router.push('/settings/backup' as never)}
+              onPress={() => openScreen('/settings/backup' as never)}
               fullWidth
             />
           </Card>
@@ -264,7 +265,7 @@ export default function CloudSyncSettingsScreen() {
               <Button
                 title="Manage Data Reset & Account Deletion"
                 variant="secondary"
-                onPress={() => router.push('/settings' as never)}
+                onPress={() => openScreen('/settings' as never)}
                 fullWidth
               />
             </Card>

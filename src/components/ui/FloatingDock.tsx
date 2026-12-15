@@ -1,3 +1,4 @@
+import { openScreen } from '@/utils/openScreen';
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
@@ -10,7 +11,6 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
 import { ChartNoAxesColumn, House, CircleEllipsis, Plus, List } from 'lucide-react-native';
 import { useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
@@ -239,7 +239,7 @@ export function FloatingDock({ state, navigateToTab, emitter, navigation, blurTa
   const hold = useCallback((slot: number) => {
     if (slot === 2) {
       haptics.light();
-      router.push('/assistant');
+      openScreen('/assistant');
       return;
     }
     const route = state.routes.find(r => r.name === dockSlots[slot]);

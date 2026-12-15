@@ -139,13 +139,13 @@ final class PochetteCaptureQueue: @unchecked Sendable {
       let fingerprint = digest([inbox.owner, exactInput])
       var normalized = candidate
       let safeReference = reference?.trimmingCharacters(in: .whitespacesAndNewlines)
-      let referenceHash = safeReference.flatMap {
+      let referenceHash = (candidate["referenceHash"] as? String) ?? safeReference.flatMap {
         $0.range(of: #"^[A-Za-z0-9][A-Za-z0-9_./-]{5,79}$"#, options: .regularExpression) == nil
           ? nil : digest([inbox.owner, $0.uppercased()])
       }
       if let referenceHash { normalized["referenceHash"] = referenceHash }
       let referenceKey = referenceHash.map {
-        digest([$0, "\(candidate["amountMinor"] ?? "")", "\(candidate["currency"] ?? "")", "\(candidate["direction"] ?? "")"])
+        digest([$0, "\(candidate["amountMinor"] ?? candidate["amount"] ?? "")", "\(candidate["currency"] ?? "")", "\(candidate["direction"] ?? "")"])
       }
       if inbox.items.contains(where: { item in
         (item.fingerprint == fingerprint && instant - item.timestamp < 20) ||

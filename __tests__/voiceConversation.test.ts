@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { canContinueVoice, isCloseVoiceCommand, shouldWaitForWake } from '@/voice/conversation';
+import { canContinueVoice, isCloseVoiceCommand, recognitionHints, shouldWaitForWake } from '@/voice/conversation';
 
 test.each(['Close Voice', 'close', 'Could you stop listening, please?', 'End the voice session.'])(
   'recognizes the session control %s', command => {
@@ -35,4 +35,23 @@ test('automatically listens once after a misheard confirmation while keeping the
   expect(canContinueVoice(retry, review)).toBe(true);
   expect(canContinueVoice(retry, retry)).toBe(false);
   expect(shouldWaitForWake(true, retry)).toBe(false);
+  expect(shouldWaitForWake(false, retry, retry)).toBe(true);
+  expect(shouldWaitForWake(false, retry, review)).toBe(false);
+});
+
+test('a missed command gets a bounded retry, never a retry for a failed write', () => {
+  const miss = { kind: 'error', message: 'Try again.', retryable: true } as const;
+  expect(canContinueVoice(miss)).toBe(true);
+  expect(shouldWaitForWake(false, miss)).toBe(false);
+  expect(canContinueVoice(miss, miss)).toBe(false);
+  expect(shouldWaitForWake(false, miss, miss)).toBe(true);
+  expect(canContinueVoice({ kind: 'error', message: 'Could not save.' })).toBe(false);
+});
+
+test('only prompt with relevant choices and never bias speech towards approving a change', () => {
+  expect(recognitionHints({ kind: 'question', field: 'account', message: 'Which?', details: ['Travel Cash', 'Bank'] }))
+    .toEqual(['Travel Cash', 'Bank']);
+  expect(recognitionHints({ kind: 'confirm', message: '$15', spokenConfirmation: 'expense' }).join(' '))
+    .not.toMatch(/confirm|yes|15/);
+  expect(recognitionHints({ kind: 'answer', message: 'Balance', details: ['$123'] })).not.toContain('$123');
 });

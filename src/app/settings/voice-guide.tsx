@@ -1,8 +1,9 @@
+import { openScreen } from '@/utils/openScreen';
 import React, { useState } from 'react';
 import { Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeIn } from 'react-native-reanimated';
-import { router, type Href } from 'expo-router';
+import { type Href } from 'expo-router';
 import { BookOpen, ChevronDown, ChevronRight, Mic, Search, X } from 'lucide-react-native';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text, TextInput } from '@/components/Typography';
@@ -15,6 +16,7 @@ import { registry } from '@/voice/engine';
 import { setVoiceExample, useVoicePreferences } from '@/voice/preferences';
 
 const everydayExamples = [
+  ['Quick coffee', 'Coffee five dollars'],
   ['Log an expense', 'Lunch was fifteen from Cash'],
   ['Check a balance', 'How much money is in Cash?'],
   ['See upcoming bills', 'Any subscriptions renewing soon?'],
@@ -29,7 +31,9 @@ const troubleshooting = [
       ? 'Enable Dictation in Settings › General › Keyboard and add English. Give the device time to download the language. If your iPhone doesn’t support on-device speech, you can still type.'
       : 'Use typed commands here. On-device speech requires the Pochette app on a supported Android phone or iPhone.'],
   ['Why can’t I hear responses?', 'Check your media volume and turn on Spoken responses in Voice settings. You need an installed English voice. Hiding balances also silences replies and prevents financial commands.'],
-  ['How can I correct a command?', 'Before saving, tap the transcript to edit it or reply “Actually 25 dollars” or “Use Cash instead”. Choose Cancel to start over. Tap Undo when offered after saving.'],
+  ['How do I keep talking?', 'Say “Hey Pochette” once with the app open and unlocked, or tap the mic. Wait for Listening, then speak. Answer follow-ups directly. After a pause, say “Hey Pochette” to resume or tap the mic. Say “Close Voice” to finish.'],
+  ['What if my phone mishears the name?', 'Use Test wake phrase in Voice settings to see what your phone hears. If it misses the name, try saying “Hey” twice, about a second apart. Wait for the panel to open before giving the command.'],
+  ['How can I correct a command?', 'While reviewing an expense, say “Make that fifteen dollars”, “Charge it to Cash”, “Put it under groceries”, or “That was yesterday”. Check the updated preview. Say “Start over” to discard it, or “Undo” after saving when offered.'],
   ['How do I confirm by voice?', 'Review the amount, account and date, then say “Confirm expense,” “Confirm income,” or “Confirm transfer” when the preview asks for it. Say “Cancel” to discard the draft. Deletions still require the Confirm button.'],
   ...(Platform.OS === 'web' ? [] : [['How do I add the widget?', Platform.OS === 'ios'
     ? 'Touch and hold the Home Screen. Choose Edit, then Add Widget. Search for Pochette, choose Quick Voice and select a size. Tap it to open Voice and unlock Pochette if needed.'
@@ -99,7 +103,7 @@ function Guide({ profile }: { profile: ReturnType<typeof useVoicePreferences> })
     .some(part => part.toLowerCase().includes(term)));
   const categories = Array.from(new Set(entries.map(entry => entry.category)));
   const help = troubleshooting.filter(parts => parts.join(' ').toLowerCase().includes(term));
-  const settings = () => router.push('/settings/voice' as Href);
+  const settings = () => openScreen('/settings/voice' as Href);
   const enabled = profile.preferences.enabled;
 
   function tryExample(example: string) {
@@ -107,7 +111,7 @@ function Guide({ profile }: { profile: ReturnType<typeof useVoicePreferences> })
     Keyboard.dismiss();
     if (!enabled) return settings();
     setVoiceExample(example);
-    router.push('/voice?mode=example' as Href);
+    openScreen('/voice?mode=example' as Href);
   }
 
   return (
@@ -128,9 +132,9 @@ function Guide({ profile }: { profile: ReturnType<typeof useVoicePreferences> })
             Enable Pochette Voice in settings. Open Quick Voice and allow the microphone to speak in English, or type instead.
           </Text>
           <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>
-            Start with any example below. If Voice asks for one detail, answer it directly. Check the preview before confirming a change.
+            Say “Add a lunch expense”, then “Twelve dollars from Cash”. To correct it, say “Make that fifteen”. Check the preview and say “Confirm expense”.
           </Text>
-          <Pressable accessibilityRole="button" onPress={() => router.push('/settings/voice-practice' as Href)}
+          <Pressable accessibilityRole="button" onPress={() => openScreen('/settings/voice-practice' as Href)}
             style={({ pressed }) => [styles.settings, pressed && styles.pressed]}>
             <BookOpen color={colors.accent} size={18} />
             <Text style={[TYPOGRAPHY.headline, { color: colors.accent }]}>Start quick practice</Text>

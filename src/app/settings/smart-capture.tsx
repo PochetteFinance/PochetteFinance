@@ -1,13 +1,15 @@
+import { openScreen } from '@/utils/openScreen';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform, StyleSheet, View } from 'react-native';
-import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import { Text } from '@/components/Typography';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { Button, Card, InputField, ScreenContainer } from '@/components/ui';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useVoicePreferences } from '@/voice/preferences';
-import { candidateMatches, detectPaymentDraft, formatCaptureAmount, hasCaptureCurrency, possibleCrossSourceDuplicate, type CaptureSource } from '@/capture/detect';
+import { candidateMatches, formatCaptureAmount, hasCaptureCurrency, possibleCrossSourceDuplicate, type CaptureSource } from '@/capture/detect';
+import { importReceiptDraft } from '@/capture/importReceipt';
 import { canReceiveCapture, changeInbox, saveCandidate, setCaptureStatus, useCaptureInbox } from '@/capture/inbox';
 import { consumeNativeAssistant } from '@/components/voice/NativeAssistantListener';
 import { parseAssistantRoute } from '@/voice/assistantHandoff';
@@ -38,8 +40,9 @@ export default function SmartCaptureScreen() {
     if (!items.length) return;
     const payload = items.length === 1 && items[0].shareType === 'text' ? items[0].value : '';
     clearSharedPayloads();
-    const candidate = detectPaymentDraft(payload, 'shared');
     void (async () => {
+      const candidate = await importReceiptDraft(payload, 'shared');
+      if (!authorized()) return;
       if (!inbox.enabled) setMessage('Enable Smart Capture, then share the receipt again.');
       else if (!candidate) setMessage('Share one plain-text receipt with a completed payment and one amount.');
       else await saveCandidate(scope, candidate);
@@ -51,8 +54,10 @@ export default function SmartCaptureScreen() {
     consumed.current = token;
     const incoming = consumeNativeAssistant(token) as { action?: string; inputs?: { receipt?: unknown } } | undefined;
     if (incoming?.action !== 'capture-receipt' || typeof incoming.inputs?.receipt !== 'string') return;
-    const candidate = detectPaymentDraft(incoming.inputs.receipt, 'shortcut');
+    const receipt = incoming.inputs.receipt;
     void (async () => {
+      const candidate = await importReceiptDraft(receipt, 'shortcut');
+      if (!authorized()) return;
       if (!inbox.enabled) setMessage('Enable Smart Capture, then run the shortcut again.');
       else if (!candidate) setMessage('The shortcut did not supply a clear completed payment.');
       else await saveCandidate(scope, candidate);
@@ -126,7 +131,7 @@ export default function SmartCaptureScreen() {
                   {actionable && (
                     <View style={styles.actions}>
                       <Button title={hasCaptureCurrency(item) ? 'Review transaction' : 'Choose currency'} size="sm" onPress={() => {
-                        if (profile.authorized()) router.push({ pathname: '/transaction/new', params: { capture: item.id } } as Href);
+                        if (profile.authorized()) openScreen({ pathname: '/transaction/new', params: { capture: item.id } } as Href);
                       }} />
                       {item.status !== 'deferred' && <Button title="Later" size="sm" variant="secondary" disabled={busy} onPress={() => void perform(() => setCaptureStatus(scope, item.id, 'deferred'))} />}
                       <Button title="Ignore" size="sm" variant="secondary" disabled={busy} onPress={() => void perform(() => setCaptureStatus(scope, item.id, 'ignored'))} />
@@ -135,7 +140,7 @@ export default function SmartCaptureScreen() {
                 </Card>
               );
             })}
-            {inbox?.enabled && Platform.OS === 'android' && inbox.items.length === 0 && <Text style={{ color: colors.textSecondary }}>New payments will appear here after you approve a payment app.</Text>}
+            {inbox?.enabled && Platform.OS === 'android' && inbox.items.length === 0 && <Text style={{ color: colors.textSecondary }}>Approve the app that sends your alerts. If its notification only shows a subject or a preview, share or paste the full receipt here.</Text>}
             {!!inbox && (inbox.items.length > 0 || inbox.walletHistory.length > 0) && <Button title="Clear capture history" variant="secondary" disabled={busy}
               onPress={() => void perform(async () => {
                 await iosCapture?.discard(scope);
@@ -148,9 +153,11 @@ export default function SmartCaptureScreen() {
                 <InputField label="Paste a payment receipt" placeholder="Paid USD 24.50 at the grocery store" multiline
                   maxLength={3500} value={raw} onChangeText={setRaw} />
                 <Button title="Detect payment" disabled={busy || !raw.trim()} onPress={() => void perform(async () => {
-                  const candidate = detectPaymentDraft(raw, 'paste');
+                  const receipt = raw;
                   setRaw('');
-                  if (!candidate) { setMessage('No clear completed payment found. Include one amount with a currency code or symbol.'); return; }
+                  const candidate = await importReceiptDraft(receipt, 'paste');
+                  if (!authorized()) return;
+                  if (!candidate) { setMessage('No clear completed payment found. Include the full receipt with the amount paid and its currency. A plan price or next billing date alone is not enough.'); return; }
                   await saveCandidate(scope, candidate);
                 })} />
               </Card>

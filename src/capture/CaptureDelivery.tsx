@@ -18,7 +18,10 @@ async function pendingCandidates(owner: string): Promise<{ id: string; candidate
   return queue.map(event => {
     const candidate = Date.now() - event.posted <= 48 * 60 * 60 * 1000
       ? detectPaymentDraft(event.payment, 'notification', event.posted) : null;
-    return { id: 'notification-' + event.id, candidate: candidate && { ...candidate, sourceApp: event.app || undefined } };
+    return { id: 'notification-' + event.id, candidate: candidate && {
+      ...candidate, sourceApp: event.app || undefined,
+      referenceHash: event.referenceHash && /^[a-f0-9]{64}$/.test(event.referenceHash) ? event.referenceHash : undefined,
+    } };
   });
 }
 

@@ -1,8 +1,8 @@
+import { openScreen } from '@/utils/openScreen';
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
-import { router } from 'expo-router';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -269,7 +269,7 @@ export function FindingsView({
             <Pressable
               onPress={() => {
                 haptics.selection();
-                router.push('/budgets');
+                openScreen('/budgets');
               }}
               style={[styles.pillarTile, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}
             >
@@ -283,7 +283,7 @@ export function FindingsView({
             <Pressable
               onPress={() => {
                 haptics.selection();
-                router.push('/recurring');
+                openScreen('/recurring');
               }}
               style={[styles.pillarTile, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}
             >
@@ -483,7 +483,7 @@ export function FindingsView({
                             if (!action) return;
                             haptics.selection();
                             if (action.inspect) onInspectInsight(fact);
-                            else if (action.route) router.push(action.route as never);
+                            else if (action.route) openScreen(action.route as never);
                           }}
                           style={({ pressed }) => [
                             styles.factCard,
@@ -625,7 +625,7 @@ export function FindingsView({
                                   onPress={() => {
                                     haptics.selection();
                                     if (action.inspect) onInspectInsight(insight);
-                                    else if (action.route) router.push(action.route as never);
+                                    else if (action.route) openScreen(action.route as never);
                                   }}
                                   style={styles.guidanceActionLink}
                                 >

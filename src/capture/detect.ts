@@ -47,7 +47,55 @@ const directions = [
 const secondary = /\b(?:available balance|remaining balance|balance|credit limit|tax(?:es)?|shipping|exchange rate|points|solde|tva)\b|الرصيد|الضريبة/iu;
 const number = '\\d(?:[\\d.,٬٫\u00a0\u202f ]*\\d)?';
 const code = '(?:' + Object.keys(CURRENCIES).join('|') + '|(?:US|CA|AU)\\$|\\$|€|£|ل\\.ل\\.?)';
-const money = new RegExp('(?<![\\p{L}\\d.,+−-])(?:(' + code + ')\\s*(' + number + ')|(' + number + ')\\s*(' + code + '))(?=$|[^\\p{L}\\d])', 'giu');
+const money = new RegExp('(?<![\\p{L}\\d.,+−-])(?:(' + code + ')[ \\t]*(' + number + ')|(' + number + ')[ \\t]*(' + code + '))(?=$|[^\\p{L}\\d])', 'giu');
+const labeledAmount = /^(amount paid|total paid|amount charged|total charged|amount|total|plan price|price)\s*:\s*(.*)$/i;
+const receiptLine = /^(?:billing summary|payment receipt|receipt|subscription receipt)\s*:?\s*$|^(?:plan|order id|invoice number|receipt number)\s*:/i;
+const receiptReference = /^(?:order id|invoice number|receipt number)\s*:\s*#?([a-z0-9][a-z0-9._/-]{5,63})$/i;
+const unsettledReceipt = /\b(?:will (?:be (?:charged|billed|due)|charge|bill)|due on|amount due|trial|upcoming (?:charge|payment)|no charge|not yet (?:paid|charged)|payment (?:scheduled|unsuccessful)|refunded|refund (?:processed|issued|pending)|past due)\b/i;
+const maskedCard = /(?<!\d)\d{4,8}[\s-]*[*•x]{2,12}[\s-]*\d{2,4}(?!\d)/gi;
+const acceptedCard = /\b(?:card|debit|credit)\b[^\n]{0,80}\b(?:has been|was) accepted for\b/i;
+
+function extractMoney(item: RegExpMatchArray) {
+  const label = (item[1] ?? item[4]).toUpperCase();
+  const currency = ({ 'US$': 'USD', 'CA$': 'CAD', 'AU$': 'AUD', '€': 'EUR', '£': 'GBP', 'ل.ل': 'LBP', 'ل.ل.': 'LBP' } as Record<string, string>)[label] ?? label;
+  if (currency !== '$' && !Object.prototype.hasOwnProperty.call(CURRENCIES, currency)) return null;
+  const precisionCurrency = currency === '$' ? DOLLAR_CURRENCIES[0] : currency;
+  const amount = decimal(item[2] ?? item[3], precisionCurrency);
+  const amountMinor = amount && parseAmountToMinor(amount, precisionCurrency);
+  if (!amount || !amountMinor || !Number.isSafeInteger(amountMinor)) return null;
+  return { amount, currency, amountMinor };
+}
+
+function receiptFields(text: string) {
+  const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  // An itemized bill needs evidence of a completed charge. A welcome
+  // message, generic plan price or next billing date can't supply it.
+  const amounts = lines.flatMap(line => {
+    const field = line.match(labeledAmount);
+    return field ? [{ paid: /(?:paid|charged)$/i.test(field[1]), value: field[2] }] : [];
+  });
+  if (!amounts.length || (!lines.some(line => receiptLine.test(line)) && !amounts.some(field => field.paid))) return undefined;
+  if (!amounts.some(field => field.paid) || unsettledReceipt.test(text) || nonPayment.test(text)) return null;
+  const parsed = amounts.map(({ value }) => {
+    const fullAmount = [...value.matchAll(money)];
+    return fullAmount.length === 1 && fullAmount[0][0] === value ? extractMoney(fullAmount[0]) : null;
+  });
+  const first = parsed[0];
+  if (!first || !parsed.every(item => item && item.currency === first.currency && item.amountMinor === first.amountMinor)) return null;
+  const label = (key: string) => lines.find(line => line.toLowerCase().startsWith(key + ':'))?.slice(key.length + 1).trim();
+  const merchant = cleanLabel(label('merchant') ?? label('seller')) ??
+    cleanLabel(label('plan')?.replace(/\s*\((?:monthly|annual|yearly|weekly)\)$/i, ''));
+  const references = [...new Set(lines.flatMap(line => line.match(receiptReference)?.[1].toUpperCase() ?? []))];
+  return { ...first, merchant, reference: references.length === 1 ? references[0] : undefined };
+}
+
+// Use only a clean reference and merchant for deduplication. Callers hash this
+// transient value before storage. Never put the receipt or raw ID in a draft.
+export function paymentReferenceKey(raw: string): string | undefined {
+  if (raw.length > 3500 || excluded.test(raw.normalize('NFKC'))) return undefined;
+  const receipt = receiptFields(normalizePaymentText(raw));
+  return receipt?.reference && receipt.merchant ? 'receipt-v1\n' + merchantKey(receipt.merchant) + '\n' + receipt.reference : undefined;
+}
 
 function decimal(input: string, currency: string) {
   let value = input.replace(/٬/g, ',').replace(/٫/g, '.').replace(/[\u00a0\u202f]/g, ' ');
@@ -82,31 +130,39 @@ export function detectPayment(raw: string, source: CaptureSource, receivedAt = D
 export function detectPaymentDraft(raw: string, source: CaptureSource, receivedAt = Date.now()): CaptureDraft | null {
   if (!raw.trim() || raw.length > 3500 || excluded.test(raw.normalize('NFKC'))) return null;
   const body = normalizePaymentText(raw);
-  const primary = body.slice(0, body.search(secondary) < 0 ? body.length : body.search(secondary));
-  const signal = directions.find(([, , pattern]) => pattern.test(primary));
+  const receipt = receiptFields(body);
+  if (receipt === null) return null;
+  if (receipt) {
+    const { amount, amountMinor, currency, merchant } = receipt;
+    const fields = { amount, merchant, receivedAt, source, kind: 'payment', direction: 'expense' } as const;
+    return currency === '$' ? { ...fields, currency } : { ...fields, currency, amountMinor };
+  }
+  const redacted = redactMaskedCard(body);
+  const cutoff = redacted.search(secondary);
+  const primary = cutoff < 0 ? redacted : redacted.slice(0, cutoff);
+  const signal = directions.find(([, , pattern]) => pattern.test(primary)) ??
+    (acceptedCard.test(primary) ? ['payment', 'expense'] as const : undefined);
   if (!signal || nonPayment.test(primary)) return null;
   const sums = [...primary.matchAll(money)];
   if (sums.length !== 1) return null;
   const item = sums[0];
-  const label = (item[1] ?? item[4]).toUpperCase();
-  // A dollar sign alone could be USD, CAD, AUD, or another dollar currency.
-  const currency = ({ 'US$': 'USD', 'CA$': 'CAD', 'AU$': 'AUD', '€': 'EUR', '£': 'GBP', 'ل.ل': 'LBP', 'ل.ل.': 'LBP' } as Record<string, string>)[label] ?? label;
-  if (currency !== '$' && !Object.prototype.hasOwnProperty.call(CURRENCIES, currency)) return null;
-  // Supported dollar currencies all use two decimal places. Validate the amount before review.
-  const precisionCurrency = currency === '$' ? DOLLAR_CURRENCIES[0] : currency;
-  const amount = decimal(item[2] ?? item[3], precisionCurrency);
-  const amountMinor = amount && parseAmountToMinor(amount, precisionCurrency);
-  if (!amount || !amountMinor || !Number.isSafeInteger(amountMinor)) return null;
+  const value = extractMoney(item);
+  if (!value) return null;
+  const { amount, amountMinor, currency } = value;
   const tail = primary.slice(item.index + item[0].length);
   if (/^\s*[-\u2212\u2013\u2014]\s*\d/u.test(tail)) return null;
-  const merchantText = tail.match(/^\s+(?:at|from|chez|عند|لدى)\s+([\p{L}\p{M}][\p{L}\p{M} &'’.-]{0,47})/iu)?.[1]
+  const merchantText = tail.match(/^[ \t]+(?:at|from|chez|عند|لدى)[ \t]+([\p{L}\p{M}][\p{L}\p{M}\p{N} &'’.*-]{0,59})/iu)?.[1]
     .split(/\s+(?:on|using|with|card|ref|le|avec|في|بتاريخ)\b/iu)[0].replace(/[ .-]+$/, '').trim();
-  const fields = { amount, kind: signal[0], direction: signal[1], merchant: merchantText || undefined, receivedAt, source };
+  const fields = { amount, kind: signal[0], direction: signal[1], merchant: cleanLabel(merchantText), receivedAt, source };
   return currency === '$' ? { ...fields, currency } : { ...fields, currency, amountMinor };
 }
 
 const normalizePaymentText = (raw: string) => raw.normalize('NFKC')
-  .replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) % 16)).replace(/https?:\/\/\S+/gi, ' ');
+  .replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) % 16)).replace(/https?:\/\/\S+/gi, ' ')
+  .replace(/\r\n?/g, '\n');
+
+const redactMaskedCard = (value: string) => value.replace(
+  new RegExp('(?:' + code + ')[ \\t]+(?=' + maskedCard.source + ')', 'giu'), '').replace(maskedCard, ' ');
 
 export function candidateMatches(candidate: CaptureDraft, transaction: Transaction) {
   return Boolean(candidate.merchant && !transaction.deletedAt && transaction.type === candidate.direction &&
@@ -129,12 +185,12 @@ type AppleCaptureInput = {
 
 const cleanLabel = (value?: string) => {
   const label = value?.normalize('NFKC').trim();
-  if (!label || label.length > 80 || excluded.test(label) || !/^[\p{L}\p{M}\p{N} .&'’_()/-]+$/u.test(label)) return undefined;
+  if (!label || label.length > 80 || excluded.test(label) || !/^[\p{L}\p{M}\p{N} .&'’_()*/-]+$/u.test(label)) return undefined;
   // App names and merchant labels may contain model numbers, but never retain a card number.
   return label.replace(/(?:\d[ -]*){5,}/g, '').trim() || undefined;
 };
 
-export function detectApplePayment(input: AppleCaptureInput, receivedAt: number): Candidate | null {
+export function detectApplePayment(input: AppleCaptureInput, receivedAt: number): CaptureDraft | null {
   const source = iosOrigins.find(origin => origin === input.origin);
   if (!source || !Number.isFinite(receivedAt) || receivedAt <= 0) return null;
   const lines = [...new Set([input.title, input.subtitle, input.message].map(line => line?.trim()).filter(Boolean))];
@@ -143,7 +199,7 @@ export function detectApplePayment(input: AppleCaptureInput, receivedAt: number)
   const sourceApp = cleanLabel(input.sourceApp);
   if (source !== 'ios-apple-pay' || !input.amount?.trim() || !input.currency?.trim()) {
     if (!text) return null;
-    let result = detectPayment(text, source, receivedAt);
+    let result = detectPaymentDraft(text, source, receivedAt);
     // Wallet and some bank alerts repeat the same amount in their title and body.
     // Reuse the normal detector and accept the better line only if both agree.
     if (!result && input.message && input.title && !nonPayment.test(normalizePaymentText(text))) {
@@ -166,7 +222,7 @@ export function detectApplePayment(input: AppleCaptureInput, receivedAt: number)
     merchant: cleanLabel(input.merchant), receivedAt, source, sourceApp };
 }
 
-export function readAppleCapture(json: string, now = Date.now()): Candidate | null {
+export function readAppleCapture(json: string, now = Date.now()): CaptureDraft | null {
   if (typeof json !== 'string' || json.length > 1200) return null;
   let data: Partial<Candidate> | null;
   try { data = JSON.parse(json); } catch { return null; }
@@ -175,25 +231,32 @@ export function readAppleCapture(json: string, now = Date.now()): Candidate | nu
       data.receivedAt > now + 1000 || now - data.receivedAt > 48 * 60 * 60 * 1000 ||
       (data.direction !== 'expense' && data.direction !== 'income') ||
       (data.kind !== 'payment' && data.kind !== 'deposit' && data.kind !== 'refund' && data.kind !== 'fee') ||
-      typeof data.currency !== 'string' || !Object.prototype.hasOwnProperty.call(CURRENCIES, data.currency) ||
-      typeof data.amount !== 'string' || !/^\d{1,14}(?:\.\d{1,3})?$/.test(data.amount) ||
-      !Number.isSafeInteger(data.amountMinor) || !data.amountMinor || data.amountMinor < 0 ||
-      parseAmountToMinor(data.amount, data.currency) !== data.amountMinor) return null;
-  return {
+      typeof data.currency !== 'string' || typeof data.amount !== 'string' || !/^\d{1,14}(?:\.\d{1,3})?$/.test(data.amount)) return null;
+  const fields = {
     source: data.source!, receivedAt: data.receivedAt, direction: data.direction,
-    kind: data.kind, currency: data.currency, amount: data.amount, amountMinor: data.amountMinor,
+    kind: data.kind, amount: data.amount,
     merchant: typeof data.merchant === 'string' ? cleanLabel(data.merchant) : undefined,
     sourceApp: typeof data.sourceApp === 'string' ? cleanLabel(data.sourceApp) : undefined,
     referenceHash: typeof data.referenceHash === 'string' && /^[a-f0-9]{64}$/.test(data.referenceHash) ? data.referenceHash : undefined,
-  };
+  } as const;
+  if (data.currency === '$') {
+    const minor = parseAmountToMinor(data.amount, 'USD');
+    return data.source !== 'ios-apple-pay' && data.amountMinor === undefined && minor && Number.isSafeInteger(minor)
+      ? { ...fields, currency: '$' } : null;
+  }
+  if (!Object.prototype.hasOwnProperty.call(CURRENCIES, data.currency) || !Number.isSafeInteger(data.amountMinor) ||
+      !data.amountMinor || data.amountMinor < 0 || parseAmountToMinor(data.amount, data.currency) !== data.amountMinor) return null;
+  return { ...fields, currency: data.currency, amountMinor: data.amountMinor };
 }
 
 const samePaymentValues = (a: Candidate, b: Candidate) =>
   a.amountMinor === b.amountMinor && a.currency === b.currency && a.direction === b.direction;
 
 export function sameCaptureReference(a: CaptureDraft, b: CaptureDraft) {
-  if (!hasCaptureCurrency(a) || !hasCaptureCurrency(b)) return false;
-  return Boolean(a.referenceHash && a.referenceHash === b.referenceHash && samePaymentValues(a, b) &&
+  const sameAmount = hasCaptureCurrency(a) && hasCaptureCurrency(b)
+    ? samePaymentValues(a, b)
+    : Number(a.amount) === Number(b.amount) && a.direction === b.direction;
+  return Boolean(a.referenceHash && a.referenceHash === b.referenceHash && sameAmount &&
     Math.abs(a.receivedAt - b.receivedAt) < 24 * 60 * 60 * 1000);
 }
 

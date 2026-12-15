@@ -4,8 +4,9 @@ import { router, useFocusEffect, type Href } from 'expo-router';
 import { useSharedValue } from 'react-native-reanimated';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { haptics } from '@/utils/haptics';
-import { isCloseVoiceCommand } from '@/voice/conversation';
+import { isCloseVoiceCommand, recognitionHints } from '@/voice/conversation';
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
+import { openScreen } from '@/utils/openScreen';
 import { wakeRequest } from '@/voice/wakePhrase';
 import { createSession, type Reply } from '@/voice/engine';
 import { createPracticeSession, type VoiceLessonId } from '@/voice/practice';
@@ -77,6 +78,7 @@ export function useVoiceSession(
       authorized,
       requireTapToConfirm: true,
       allowSpokenConfirmation: true,
+      structuredFields: true,
       goBack: () => {
         if (!authorized() || !router.canGoBack()) return false;
         router.back();
@@ -89,7 +91,7 @@ export function useVoiceSession(
       navigate: (path) => {
         if (authorized() && path.startsWith('/') && !path.startsWith('//')) {
           if (inline && (path === '/transaction/new' || path.startsWith('/transaction/new?'))) openTransactionEditor(path as Href);
-          else if (inline) router.navigate(path as Href);
+          else if (inline) openScreen(path as Href);
           else router.replace(path as Href);
         }
       },
@@ -158,7 +160,10 @@ export function useVoiceSession(
     setReply(response);
     if (response.retryNotice) setNotice(response.retryNotice);
     transition('idle');
-    expiry.current = setTimeout(reset, idleLimitMs);
+    expiry.current = setTimeout(() => {
+      reset();
+      onClose?.();
+    }, idleLimitMs);
     const { preferences: settings, remember } = current.current;
     if (settings.haptics) {
       if (response.kind === 'success') haptics.success();
@@ -169,7 +174,9 @@ export function useVoiceSession(
     if (lesson || !settings.spoken || useFinanceStore.getState().settings.hideBalances) return;
     transition('speaking');
     try {
-      const details = response.kind === 'answer' || response.kind === 'confirm' ? response.details?.slice(0, 2) : [];
+      const details = response.kind === 'question' ? response.details?.slice(0, 3)
+        : response.spokenConfirmation ? response.details
+          : response.kind === 'answer' || response.kind === 'confirm' ? response.details?.slice(0, 2) : [];
       const reviewPrompt = response.spokenConfirmation ? `Say confirm ${response.spokenConfirmation} or cancel` : undefined;
       const speech = [...(response.retryNotice ? [response.retryNotice] : [response.title, response.message, ...(details ?? [])]),
         reviewPrompt].filter(Boolean).join('. ');
@@ -222,9 +229,10 @@ export function useVoiceSession(
       let hasTranscript = false;
       const onSilence = () => {
         if (!valid()) return;
-        if (review?.spokenConfirmation && review === currentReply.current) {
+        if ((review?.spokenConfirmation || (inline && review?.kind === 'question')) && review === currentReply.current) {
           interrupt();
-          const retry = { ...review, retryNotice: 'I didn’t hear a confirmation. Your draft is still open.' };
+          const retry = { ...review, retryNotice: review.spokenConfirmation
+            ? 'I didn’t hear a confirmation. Your draft is still open.' : 'I didn’t catch that detail.' };
           currentReply.current = retry;
           setReply(retry);
           setNotice(retry.retryNotice);
@@ -270,7 +278,7 @@ export function useVoiceSession(
         onSilence,
         onEnd: () => fail('Listening stopped. Review the text or try again.'),
         onError: fail,
-      });
+      }, false, recognitionHints(review));
     } catch (error) {
       fail(error instanceof Error ? error.message : 'Couldn’t start the microphone. You can still type.');
     }

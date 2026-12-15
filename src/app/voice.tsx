@@ -1,10 +1,11 @@
+import { openScreen } from '@/utils/openScreen';
 import React, { useCallback, useRef } from 'react';
 import {
   Platform, Pressable, ScrollView, StyleSheet, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
-import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import {
   ArrowUp, BookOpen, Check, ChevronRight, CircleAlert, Pencil, Settings2, X,
 } from 'lucide-react-native';
@@ -81,8 +82,8 @@ function Assistant({ profile, listenOnOpen }: {
   const typedOnly = !!voice.unavailable;
   const enter = reducedMotion ? undefined : FadeInDown.duration(185);
   const tone = reply?.kind === 'error' ? colors.expense : colors.accent;
-  const settings = () => router.push('/settings/voice' as Href);
-  const guide = () => router.push('/settings/voice-guide' as Href);
+  const settings = () => openScreen('/settings/voice' as Href);
+  const guide = () => openScreen('/settings/voice-guide' as Href);
   const status = {
     idle: typedOnly ? 'Type a command' : 'Tap to speak',
     starting: 'Preparing microphone…',
@@ -273,7 +274,7 @@ function Assistant({ profile, listenOnOpen }: {
                 </Pressable>
               </View>
               <View style={styles.footerLinks}>
-                <Pressable onPress={() => router.push('/settings/voice-practice' as Href)}
+                <Pressable onPress={() => openScreen('/settings/voice-practice' as Href)}
                   accessibilityRole="button" style={state => [styles.link, pressed(state)]}>
                   <BookOpen size={15} color={colors.textSecondary} />
                   <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>Practice</Text>

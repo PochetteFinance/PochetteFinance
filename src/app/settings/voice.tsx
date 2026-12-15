@@ -1,7 +1,8 @@
+import { openScreen } from '@/utils/openScreen';
 import React, { useCallback, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, type Href, useFocusEffect } from 'expo-router';
+import { type Href, useFocusEffect } from 'expo-router';
 import { AudioLines, BookOpen, Check, ChevronRight, LayoutGrid, Mic, MicOff, type LucideIcon } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import { BottomSheet, Card, Divider } from '@/components/ui';
@@ -176,9 +177,9 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
           )}
           <Group title="Getting started">
             <Row icon={BookOpen} title="How to use" subtitle="Browse commands and try examples."
-              onPress={() => router.push('/settings/voice-guide' as Href)} />
+              onPress={() => openScreen('/settings/voice-guide' as Href)} />
             <Row icon={Mic} title="Voice practice" subtitle="Try three short lessons using sample data."
-              onPress={() => router.push('/settings/voice-practice')} />
+              onPress={() => openScreen('/settings/voice-practice')} />
             {native && <Row title="Add the widget" icon={LayoutGrid}
               subtitle={Platform.OS === 'android'
                 ? 'Touch and hold your Home screen, choose Widgets and find Pochette Quick Voice.'
@@ -191,7 +192,7 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
               {device?.available && <Row title="Listen on open" subtitle="Start listening when Quick Voice opens."
                 value={prefs.autoListen} onToggle={autoListen => update({ autoListen })} />}
               {(device?.available || prefs.wakePhrase) && <Row title="“Hey Pochette”"
-                subtitle="Start a voice session while Pochette is open and unlocked. Say “Close Voice” to end it. Speech stays on this device."
+                subtitle="While Pochette is open and unlocked, say it once and wait for Listening. Answer directly after each reply. Say “Close Voice” to end the conversation. Speech stays on this device."
                 value={prefs.wakePhrase} onToggle={async wakePhrase => {
                   if (!wakePhrase || device?.permission || await requestPermission().catch(() => false)) {
                     if (!wakePhrase) clearWakeCheck();

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState, Keyboard, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { router, useGlobalSearchParams, useSegments, type Href } from 'expo-router';
+import { useGlobalSearchParams, useSegments, type Href } from 'expo-router';
+import { openScreen } from '@/utils/openScreen';
 import { X } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useKeyboardFrame } from '@/components/KeyboardAwareScrollView';
@@ -82,9 +83,9 @@ function PendingCapturePrompt({ scope, authorized, pausedIds, pause }: {
     // Existing receipts stay in the inbox after closing. New ones can still prompt.
     pause(pending.map(entry => entry.id));
     if (next === 'review') {
-      router.navigate({ pathname: reviewPath, params: { capture: item.id } } as Href);
+      openScreen({ pathname: reviewPath, params: { capture: item.id } } as Href);
     } else if (next === 'inbox') {
-      router.navigate(captureInboxRoute);
+      openScreen(captureInboxRoute);
     } else {
       void setCaptureStatus(scope, item.id, next === 'later' ? 'deferred' : 'ignored').catch(() => {});
     }

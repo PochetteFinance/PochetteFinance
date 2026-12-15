@@ -8,6 +8,7 @@ export type Reply = {
   canUndo?: boolean;
   spokenConfirmation?: 'expense' | 'income' | 'transfer';
   retryNotice?: string;
+  retryable?: boolean;
   field?: Field;
 };
 

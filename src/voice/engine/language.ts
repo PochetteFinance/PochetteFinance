@@ -213,11 +213,21 @@ export function matchNamed<T extends { name: string }>(text: string, items: read
 const aliases: Record<string, string[]> = {
   fuel: ['gas', 'petrol', 'gasoline', 'diesel'], groceries: ['grocery', 'supermarket', 'food'],
   'car maintenance': ['maintenance', 'oil change', 'tires', 'car repair', 'repair', 'car wash'],
-  'restaurants & cafes': ['lunch', 'dinner', 'breakfast', 'coffee', 'restaurant', 'cafe', 'dining'],
-  transportation: ['transport', 'bus', 'taxi', 'uber'], subscriptions: ['netflix', 'spotify', 'subscription'],
+  'restaurants & cafes': ['lunch', 'dinner', 'breakfast', 'coffee', 'restaurant', 'cafe', 'dining', 'brunch', 'takeout', 'takeaway', 'sandwich', 'pizza', 'latte', 'espresso'],
+  transportation: ['transport', 'bus', 'taxi', 'uber', 'cab', 'metro', 'train fare'], subscriptions: ['netflix', 'spotify', 'subscription'],
   housing: ['rent'], salary: ['paycheck', 'pay cheque', 'wages'], health: ['doctor', 'pharmacy'],
   'bills & utilities': ['electricity', 'water bill', 'internet'], 'car insurance': ['insurance'],
 };
+
+// Fragments without a verb must name a whole category or alias. Fuzzy
+// substrings are useful inside a purchase, but too broad to infer one.
+export function isExpenseLabel(value: string, categories: readonly Category[]) {
+  return !!value && categories.some(item => {
+    if (item.deletedAt || item.isArchived || item.kind !== 'expense') return false;
+    const name = normalize(item.name);
+    return name === value || aliases[name]?.includes(value);
+  });
+}
 
 export function matchCategory(text: string, items: readonly Category[]): Category | undefined {
   const exact = matchNamed(text, items, false);

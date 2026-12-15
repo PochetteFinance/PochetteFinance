@@ -2,6 +2,10 @@
 
 Smart Capture starts disabled and lives under Settings. A detected payment becomes an editable suggestion. Save in the existing Add Transaction form to post to the ledger. Receipt detection uses local rules and requires no network or AI key.
 
+An itemized receipt can use an `Amount Paid`, `Total Paid`, `Amount Charged`, or `Total Charged` field. Conflicting amount fields, trial notices, and future charges require a clearer receipt. The plan name can label a subscription draft. A bare dollar sign opens the existing currency picker. When a receipt supplies a clean merchant and order, invoice, or receipt number, Pochette can recognize the same receipt across imports using a hash of those fields.
+
+For automatic Gmail capture on Android, approve Gmail in Smart Capture and leave payment details visible in its notifications. Pochette can read the text Android gives it. If Gmail shows only the subject, preview, or a generic new-message count, share or paste the full receipt.
+
 ## Architecture
 
 Pochette uses Expo SDK 58, Expo Router and a Zustand finance store backed by SQLite on mobile. Smart Capture passes structured candidates to the existing transaction editor and ledger validation. Supabase sync can upload a transaction after saving through the normal ledger pipeline. The capture inbox is separate from that pipeline. App Lock, the current ledger identity, and Hide Balances govern receipt review. The iOS Shortcut reuses the native Siri inbox, and Pochette Voice and Android AppFunctions retain their existing routes.

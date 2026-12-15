@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { openScreen } from '@/utils/openScreen';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { router, useSegments } from 'expo-router';
+import { useSegments } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { interpolate, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring } from 'react-native-reanimated';
 import { ArrowUp, AudioLines, Keyboard as KeyboardIcon, Mic, Square, X } from 'lucide-react-native';
@@ -15,9 +16,10 @@ import { useVoicePreferences } from '@/voice/preferences';
 import { reportWakePanelOpened } from '@/voice/wakeCheck';
 import { useVoiceSession } from './useQuickVoice';
 import { useWakePhrase } from './useWakePhrase';
+import type { Reply } from '@/voice/engine';
 
 type VoiceRequest = { listen: boolean };
-const OpenVoice = createContext((_options?: VoiceRequest) => router.push('/voice'));
+const OpenVoice = createContext((_options?: VoiceRequest) => openScreen('/voice'));
 export const useOpenVoice = () => useContext(OpenVoice);
 const mobile = Platform.OS === 'ios' || Platform.OS === 'android';
 const micSize = 48;
@@ -32,7 +34,7 @@ export function VoiceDockProvider({ children }: { children: ReactNode }) {
   const show = mobile && profile.ready && profile.preferences.enabled;
   const open = useCallback((options?: VoiceRequest) => {
     if (show) setRequest({ listen: options?.listen ?? true, scope: profile.scope });
-    else router.push('/voice');
+    else openScreen('/voice');
   }, [profile.scope, show]);
   const consume = useCallback(() => setRequest(undefined), []);
   useEffect(() => {
@@ -65,6 +67,7 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
   const [open, setOpen] = useState(false);
   const [typing, setTyping] = useState(false);
   const [continuing, setContinuing] = useState(false);
+  const [handledReply, setHandledReply] = useState<Reply>();
   const keyboard = Boolean(useKeyboardFrame());
   const [reviewVoiceWrites, setReviewVoiceWrites] = useState(false);
   const [activation, setActivation] = useState<{ command: string; prompt: boolean }>();
@@ -110,6 +113,7 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
     setOpen(false);
     setTyping(false);
     setContinuing(false);
+    setHandledReply(undefined);
     setReviewVoiceWrites(false);
     setActivation(undefined);
   }, []);
@@ -129,9 +133,9 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
   const busy = recording || phase === 'processing';
   // A visible result can stay on screen after a quiet turn. The microphone
   // should be available for the wake phrase again unless there is work to review.
-  const standby = phase === 'idle' && !typing && !activation && shouldWaitForWake(voice.captureQuiet, reply);
+  const standby = phase === 'idle' && !typing && !activation && shouldWaitForWake(voice.captureQuiet, reply, handledReply);
   const wake = useWakePhrase(available && (!open || standby) && !keyboard && profile.preferences.wakePhrase,
-    profile.authorized, command => showPanel(true, command));
+    profile.authorized, command => showPanel(true, reply?.kind === 'confirm' ? '' : command));
 
   const close = useCallback(() => {
     reset();
@@ -182,22 +186,21 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
     return () => cancelAnimationFrame(frame);
   }, [activation, active, run, start]);
 
-  const handledReply = useRef<typeof reply>(undefined);
   useEffect(() => {
-    if (!active || !continuing || typing || phase !== 'idle' || !reply ||
-      !canContinueVoice(reply, handledReply.current) || handledReply.current === reply) return;
+    if (!active || !continuing || typing || activation || phase !== 'idle' || !reply ||
+      !canContinueVoice(reply, handledReply) || handledReply === reply) return;
     // Wait for a spoken response and its audio session to end before reopening the mic.
     const timer = setTimeout(() => {
-      handledReply.current = reply;
+      setHandledReply(reply);
       setReviewVoiceWrites(true);
       void start(FOLLOW_UP_LISTEN_MS, false);
-    }, 480);
+    }, profile.preferences.spoken ? 480 : 260);
     return () => clearTimeout(timer);
-  }, [active, continuing, phase, reply, start, typing]);
+  }, [activation, active, continuing, handledReply, phase, profile.preferences.spoken, reply, start, typing]);
 
   function pressMic() {
     if (phase === 'idle') {
-      handledReply.current = reply;
+      setHandledReply(reply);
       setTyping(false);
       setContinuing(true);
       setActivation({ command: '', prompt: true });
@@ -210,12 +213,12 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
   const bottom = keyboard ? 8 : tab ? dockClearance(insets.bottom) + 6 : insets.bottom + 14;
   const status = phase === 'listening' ? 'Listening…' : phase === 'starting' ? 'Opening microphone…'
     : phase === 'finishing' ? 'Finishing…' : phase === 'processing' ? 'Working…'
-      : phase === 'speaking' ? 'Reading aloud…' : reply?.kind === 'confirm' ? 'Review and confirm'
-        : wake.waiting ? 'Waiting for “Hey Pochette”' : 'Pochette Voice';
+      : phase === 'speaking' ? 'Reading aloud…' : wake.waiting ? 'Waiting for “Hey Pochette”'
+        : reply?.kind === 'confirm' ? 'Review and confirm' : 'Pochette Voice';
   const visibleReply = phase === 'processing' ? undefined : reply;
   const spokenReview = reply?.kind === 'confirm' ? reply.spokenConfirmation : undefined;
   const showReviewActions = reply?.kind === 'confirm' && phase !== 'processing' && (!typing || !voice.input.trim());
-  const note = voice.notice || reply?.retryNotice || voice.unavailable || wake.notice;
+  const note = voice.notice || (!recording && reply?.retryNotice) || voice.unavailable || wake.notice;
   const iconColor = colors.textPrimary;
   const glow = active && phase === 'listening' ? 1 : 0;
 
@@ -264,7 +267,8 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
                     {visibleReply && <Text style={[TYPOGRAPHY.body, { color: iconColor }]}>{visibleReply.message}</Text>}
                     {visibleReply?.spokenConfirmation && (
                       <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                        Say “Confirm {visibleReply.spokenConfirmation}” or “Cancel”
+                        {wake.waiting ? 'Say “Hey Pochette” to resume your draft.' :
+                          'Say “Confirm ' + visibleReply.spokenConfirmation + '”, “Make it 15”, or “Cancel”.'}
                       </Text>
                     )}
                     {visibleReply?.details?.map((detail, index) => (
@@ -313,7 +317,7 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
                 <Animated.View pointerEvents={active ? 'none' : 'box-none'} importantForAccessibility={active ? 'no-hide-descendants' : 'auto'}
                   accessibilityElementsHidden={active} style={[styles.micPosition, micMotion]}>
                   <Pressable accessibilityRole="button" accessibilityLabel={wake.waiting ? 'Open Voice. Wake phrase listening' : 'Start Pochette Voice'}
-                    accessibilityHint={wake.notice || undefined} onPress={launch} onLongPress={() => router.push('/settings/voice')}
+                    accessibilityHint={wake.notice || undefined} onPress={launch} onLongPress={() => openScreen('/settings/voice')}
                     style={({ pressed }) => [styles.launcher, { opacity: pressed ? 0.7 : 1 }]}>
                     {wake.waiting ? <AudioLines size={20} color={colors.accent} /> : <Mic size={20} color={iconColor} />}
                   </Pressable>

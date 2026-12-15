@@ -1,4 +1,5 @@
-import { currency, datePattern, numberValue, stripMoney } from './language';
+import type { Category } from '@/types/domain';
+import { currency, datePattern, isExpenseLabel, numberValue, periodPattern, stripMoney } from './language';
 
 // Relax phrasing only where the words still support a specific kind of action.
 // Money, dates and ledger targets are validated by the registered action.
@@ -11,10 +12,16 @@ const payQuestion = /^(?:what|how much) did i pay (for .+)$/;
 
 type Interpretation = { text: string; kind: 'transaction' | 'query' };
 
-export function interpretPhrasing(text: string): Interpretation | undefined {
+export function interpretPhrasing(text: string, categories: readonly Category[] = []): Interpretation | undefined {
   const query = (value: string): Interpretation => ({ text: value, kind: 'query' });
   const transaction = (value: string): Interpretation => ({ text: value, kind: 'transaction' });
   const spokenQuestion = text.replace(/^(?:tell me|let me know|show me) (?=(?:how much|what|when)\b)/, '');
+  const shortQuestion = spokenQuestion.match(/^how much (?:went |did i pay )?(on|at|for) (.+)$/);
+  if (shortQuestion) return query('how much did i spend ' + shortQuestion[1] + ' ' + shortQuestion[2]);
+  const total = spokenQuestion.match(/^(?:show me |tell me )?(?:my )?(?:spending|total spending|expenses) (.+)$/)?.[1];
+  if (total && (total.match(periodPattern)?.[0] === total || /^(?:on|at|for) .+/.test(total))) {
+    return query('how much did i spend ' + total);
+  }
   const pay = spokenQuestion.match(payQuestion)?.[1];
   if (pay) return query('how much did i spend ' + pay);
   const paidOverPeriod = spokenQuestion.match(/^how much (?:did i|have i) (?:paid|pay) ((?:for|on|at) .+)$/)?.[1];
@@ -27,6 +34,15 @@ export function interpretPhrasing(text: string): Interpretation | undefined {
   }
   if (/^.{1,80} balance$/.test(text) && !/^(?:what|how|show)\b/.test(text)) return query('show ' + text);
   if (uncertainWrite.test(text) || /\b(?:every|usually|habitually)\b/.test(text)) return undefined;
+
+  const recent = text.match(/^(?:i )?(?:just|already) (spent|paid|bought|purchased) (.+)$/);
+  if (recent) return transaction('i ' + recent[1] + ' ' + recent[2]);
+  const meal = text.match(/^i (?:just )?had (?:a |an )?(.+?) for (.+)$/);
+  if (meal && isExpenseLabel(meal[1], categories) && numberValue(meal[2])) {
+    return transaction('i spent ' + meal[2] + ' on ' + meal[1]);
+  }
+  const gas = text.match(/^it cost me (.+?) to (?:fill up|fill the tank)$/);
+  if (gas && numberValue(gas[1])) return transaction('i spent ' + gas[1] + ' on fuel');
 
   // A fronted date or account can qualify an otherwise familiar purchase.
   const date = text.match(datePattern);
@@ -46,7 +62,7 @@ export function interpretPhrasing(text: string): Interpretation | undefined {
 
   const cost = text.match(/^(.+?) (?:cost me|cost|came to|set me back) (.+)$/);
   if (cost && numberValue(cost[2])) return transaction('i spent on ' + cost[1] + ' ' + cost[2]);
-  const purchaseTotal = text.match(/^([a-z][a-z ]{1,34}?) (?:was|came out to) (.+)$/);
+  const purchaseTotal = text.match(/^([a-z][a-z ]{1,34}?) (?:was|were|came out to) (.+)$/);
   if (purchaseTotal && (currency(purchaseTotal[2]) || /\b(?:from|using) [a-z]/.test(purchaseTotal[2])) &&
     numberValue(purchaseTotal[2].split(/ (?:from|using) /)[0])) {
     return transaction('i spent on ' + purchaseTotal[1] + ' ' + purchaseTotal[2]);
@@ -63,6 +79,10 @@ export function interpretPhrasing(text: string): Interpretation | undefined {
   const fragment = text.match(amountFirst);
   if (fragment && !stripMoney(fragment[1]) && currency(fragment[1]) && numberValue(fragment[1])) {
     return transaction('i spent ' + fragment[1] + ' on ' + fragment[2]);
+  }
+  const compact = text.split(/ (?:from|using|via|out of) /)[0].replace(datePattern, '').trim();
+  if (isExpenseLabel(stripMoney(compact), categories) && currency(compact) && numberValue(compact)) {
+    return transaction('i spent ' + text);
   }
   return undefined;
 }

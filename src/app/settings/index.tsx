@@ -1,3 +1,4 @@
+import { openScreen } from '@/utils/openScreen';
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useState } from 'react';
 import {
@@ -276,7 +277,7 @@ export default function AppSettingsScreen() {
           <Pressable
             onPress={() => {
               haptics.selection();
-              router.push('/settings/privacy' as never);
+              openScreen('/settings/privacy' as never);
             }}
             style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
           >
@@ -297,7 +298,7 @@ export default function AppSettingsScreen() {
           <Pressable
             onPress={() => {
               haptics.selection();
-              router.push('/settings/help' as never);
+              openScreen('/settings/help' as never);
             }}
             style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
           >
@@ -318,7 +319,7 @@ export default function AppSettingsScreen() {
           Assistant
         </Text>
         <View style={[styles.groupCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Pressable accessibilityRole="button" onPress={() => router.push('/settings/voice')}
+          <Pressable accessibilityRole="button" onPress={() => openScreen('/settings/voice')}
             style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}>
             <View style={[styles.iconBox, { backgroundColor: colors.accentSoft, borderColor: colors.border }]}>
               <Mic size={18} color={colors.accent} strokeWidth={1.85} />
@@ -329,7 +330,7 @@ export default function AppSettingsScreen() {
             </View>
             <ChevronRight size={18} color={colors.textTertiary} />
           </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => router.push('/settings/assistant-integrations' as Href)}
+          <Pressable accessibilityRole="button" onPress={() => openScreen('/settings/assistant-integrations' as Href)}
             style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}>
             <View style={[styles.iconBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
               <Mic size={18} color={colors.textPrimary} strokeWidth={1.85} />
@@ -340,7 +341,7 @@ export default function AppSettingsScreen() {
             </View>
             <ChevronRight size={18} color={colors.textTertiary} />
           </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => router.push('/settings/smart-capture' as Href)}
+          <Pressable accessibilityRole="button" onPress={() => openScreen('/settings/smart-capture' as Href)}
             style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}>
             <View style={[styles.iconBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
               <FileText size={18} color={colors.textPrimary} />

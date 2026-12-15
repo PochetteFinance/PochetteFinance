@@ -137,20 +137,32 @@ object CaptureNotifications {
     if (title.length + body.length !in 3..3500) return
     worker.execute {
       runCatching {
-        val projection = CapturePaymentParser.detect(title, body)?.projection()
-        if (projection != null) enqueue(ctx, owner, app, id, posted, occurrence, projection)
+        val payment = CapturePaymentParser.detect(title, body) ?: return@runCatching
+        val reference = payment.referenceKey?.let { key ->
+          java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        }
+        val amountKey = payment.currency + ":" + payment.amount.toBigDecimal().stripTrailingZeros()
+        enqueue(ctx, owner, app, id, posted, occurrence, payment.projection(), reference, amountKey)
       }
     }
   }
 
-  @Synchronized private fun enqueue(ctx: Context, owner: String, app: String, id: String, posted: Long, occurrence: Long, projection: String) {
+  @Synchronized private fun enqueue(ctx: Context, owner: String, app: String, id: String, posted: Long, occurrence: Long,
+    projection: String, reference: String?, amountKey: String) {
     if (approvedOwner(ctx, app) != owner) return
     val records = load(ctx)
     val delivery = fingerprint("$id:$occurrence")
-    if (records.any { it.optString("id") == delivery }) return
+    val referenceDedup = reference?.let { fingerprint(it + ":" + amountKey) }
+    if (records.any { it.optString("id") == delivery ||
+      (referenceDedup != null && it.optString("receiptKey") == referenceDedup && kotlin.math.abs(posted - it.optLong("posted")) < 86_400_000L)
+    }) return
+    val pending = records.filterNot { it.optBoolean("seen") }
+    if (pending.size >= 25) return
     val record = JSONObject().put("id", delivery)
       .put("app", app).put("payment", projection).put("posted", posted)
-    save(ctx, (listOf(record) + records).take(25))
+      .put("receiptKey", referenceDedup).put("referenceHash", reference)
+    save(ctx, (listOf(record) + pending + records.filter { it.optBoolean("seen") }).take(60))
     changed()
     notify(ctx)
   }
@@ -165,8 +177,13 @@ object CaptureNotifications {
     }
     if (prefs(ctx).getString("owner", null) != owner) return emptyList()
     return load(ctx).filterNot { it.optBoolean("seen") }.reversed().map { item ->
-      mapOf("id" to item.getString("id"), "payment" to item.getString("payment"),
-        "app" to item.optString("app"), "posted" to item.getLong("posted").toDouble())
+      buildMap {
+        put("id", item.getString("id"))
+        put("payment", item.getString("payment"))
+        put("app", item.optString("app"))
+        put("posted", item.getLong("posted").toDouble())
+        if (item.has("referenceHash")) put("referenceHash", item.getString("referenceHash"))
+      }
     }
   }
 

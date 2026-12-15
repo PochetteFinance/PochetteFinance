@@ -1,3 +1,4 @@
+import { openScreen } from '@/utils/openScreen';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform,
@@ -18,7 +19,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import {
   ArrowLeft,
   ArrowUp,
@@ -59,7 +60,6 @@ import { haptics } from '@/utils/haptics';
 export default function AssistantScreen() {
   const { colors, reducedMotion, isDark, accentPreset } = useTheme();
   const { isDesktop } = useResponsive();
-  const router = useRouter();
 
   const accounts = useFinanceStore((s) => s.accounts);
   const categories = useFinanceStore((s) => s.categories);
@@ -474,7 +474,7 @@ export default function AssistantScreen() {
                           if (msg.actionPrompt === 'enable_cloud_ai') {
                             setConsentSheetOpen(true);
                           } else if (msg.actionPrompt === 'sign_in') {
-                            router.push('/settings' as never);
+                            openScreen('/settings' as never);
                           }
                         }}
                         style={[
@@ -760,7 +760,7 @@ export default function AssistantScreen() {
                 masked={settings.hideBalances}
                 onPress={() => {
                   setSupportingIds(null);
-                  router.push(`/transaction/${tx.id}` as never);
+                  openScreen(`/transaction/${tx.id}` as never);
                 }}
               />
               {idx < supportingTransactions.length - 1 && <Divider inset={64} />}

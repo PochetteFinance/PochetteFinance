@@ -6,7 +6,13 @@ Open **More → Voice practice** or tap **Practice** in Voice to try three short
 
 The guide lists commands from the same registry used by the assistant. Try an expense, a spending question, or **What can you do?** Guide examples load as editable drafts. New transactions ask for confirmation by default, and edits, deletes, transfers, and other changes require review. Internal transfers record movements between the accounts in Pochette. Recurring rules use Pochette's existing manual confirmation flow when a payment is due.
 
-For everyday commands you can use shorthand such as **Fifty bucks for fuel**, **I grabbed coffee for five bucks**, or **Cash balance please**. When Pochette asks for a detail, answer with just that detail. Newly inferred transaction commands require the Confirm button, even if automatic saving is enabled for eligible commands.
+With **Hey Pochette** enabled, keep the app open and unlocked. Say the name once and wait for **Listening**. If the phone keeps missing the name, say “Hey” twice about a second apart. A partial, alternative or approximate wake match can only open the microphone. The **Test wake phrase** option in Voice settings displays what your device hears during the test.
+
+Try **Add a lunch expense**, then **Twelve dollars from Cash**. When the preview appears, say **Make that fifteen**, **Charge it to Bank**, **Put it under groceries**, **That was yesterday** or **Add a note team lunch**. Say **Confirm expense** after checking the result. Inferred purchases always require review. Only new expenses, income and internal transfers support spoken confirmation. Other writes require tapping Confirm.
+
+The dock listens for the next turn after a reply and retries once after an unrecognized command or missed confirmation. If it pauses with a draft, tap the mic or wake it again before confirming. Say **Start over** to discard a draft or **Close Voice** to finish. A draft expires after two minutes of inactivity. The wake phrase remains available when enabled.
+
+Other quick commands include **Coffee five dollars**, **Fifty bucks for fuel**, **Spending this week** and **Cash balance please**. Short purchases without a verb require a currency and a known category or alias. If the app asks which wallet to use, say its name or its position, such as **the second one**.
 
 ## Offline speech and privacy
 

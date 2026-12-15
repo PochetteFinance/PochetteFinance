@@ -1,3 +1,4 @@
+import { openScreen } from '@/utils/openScreen';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   Pressable,
@@ -597,7 +598,7 @@ export default function InsightsScreen() {
             <View style={styles.wideHeaderRow}>
               <AnimatedPageTitle>Insights</AnimatedPageTitle>
               <Pressable
-                onPress={() => router.push('/assistant')}
+                onPress={() => openScreen('/assistant')}
                 accessibilityRole="button"
                 accessibilityLabel="Ask Pochette"
                 style={({ pressed, hovered }) => [
@@ -689,7 +690,7 @@ export default function InsightsScreen() {
             <View style={styles.headerRow}>
               <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Insights</Text>
               <Pressable
-                onPress={() => router.push('/assistant')}
+                onPress={() => openScreen('/assistant')}
                 accessibilityRole="button"
                 accessibilityLabel="Ask Pochette"
                 style={[styles.askButton, { borderColor: colors.border }]}
@@ -979,7 +980,7 @@ export default function InsightsScreen() {
 
                     {vehicleFleetSummary ? (
                       <Card
-                        onPress={() => router.push('/vehicles' as never)}
+                        onPress={() => openScreen('/vehicles' as never)}
                         accessibilityLabel="Open Vehicle Finance Dashboard"
                       >
                         <View style={styles.vehicleCardRow}>
@@ -1529,7 +1530,7 @@ export default function InsightsScreen() {
                                 masked={masked}
                                 onPress={() => {
                                   closeDrilldown();
-                                  router.push(`/transaction/${tx.id}` as never);
+                                  openScreen(`/transaction/${tx.id}` as never);
                                 }}
                               />
                               {idx < filteredDrilldownTransactions.length - 1 && <Divider inset={64} />}
