@@ -11,7 +11,7 @@ export function isCloseVoiceCommand(command: string) {
 export function canContinueVoice(reply: Reply, previous?: Reply): boolean {
   if (reply.retryNotice && previous?.retryNotice) return false;
   return reply.kind === 'question' || reply.kind === 'answer' || reply.kind === 'success' ||
-    (reply.kind === 'confirm' && reply.spokenConfirmation === 'expense');
+    (reply.kind === 'confirm' && Boolean(reply.spokenConfirmation));
 }
 
 export function shouldWaitForWake(captureQuiet: boolean, reply?: Reply): boolean {

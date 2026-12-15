@@ -17,6 +17,11 @@ const duplicateWindow = 12_000;
 const inFlight = new WeakSet<SessionOptions['getState']>();
 const recent = new WeakMap<SessionOptions['getState'], Map<number, number>>();
 
+function spokenConfirmationFor(entryId: string): Reply['spokenConfirmation'] {
+  if (entryId === 'expense' || entryId === 'vehicle.expense') return 'expense';
+  return entryId === 'income' || entryId === 'transfer' ? entryId : undefined;
+}
+
 // Retain short-lived duplicate keys only, never the session's text or preview.
 function duplicateKey(values: unknown[]) {
   const input = JSON.stringify(values);
@@ -185,8 +190,7 @@ export function createSession(options: SessionOptions) {
       return commit(draft, response);
     }
     pending = { ...draft, question: undefined, preview: response.fingerprint };
-    const spokenConfirmation = options.allowSpokenExpenseConfirmation &&
-      (draft.entry.id === 'expense' || draft.entry.id === 'vehicle.expense') ? 'expense' : undefined;
+    const spokenConfirmation = options.allowSpokenConfirmation ? spokenConfirmationFor(draft.entry.id) : undefined;
     return { kind: 'confirm', title: response.title, message: response.message, details: response.details,
       ...(spokenConfirmation ? { spokenConfirmation } : {}) };
   }
@@ -215,7 +219,7 @@ export function createSession(options: SessionOptions) {
     return failure('No command to process.');
   }
 
-  async function dispatch(action: 'submit' | 'confirm' | 'undo', raw = '', spokenExpenseReview = false,
+  async function dispatch(action: 'submit' | 'confirm' | 'undo', raw = '', spokenReview = false,
     structured?: { id: string; text: string; fields: Context['fields'] }): Promise<Reply> {
     if (running) return failure('Please wait for the current command.');
     running = true;
@@ -235,21 +239,24 @@ export function createSession(options: SessionOptions) {
           entry, text: structured.text, fields: { ...priorFields, ...structured.fields }, manual: true,
         });
       }
-      const reviewingExpense = spokenExpenseReview && options.allowSpokenExpenseConfirmation && pending?.preview &&
-        (pending.entry.id === 'expense' || pending.entry.id === 'vehicle.expense') ? pending : undefined;
-      if (raw.length > 500 && !reviewingExpense) throw new VoiceError('Try a shorter command.');
+      const reviewKind = spokenReview && options.allowSpokenConfirmation && pending?.preview
+        ? spokenConfirmationFor(pending.entry.id) : undefined;
+      const reviewingPayment = reviewKind ? pending : undefined;
+      if (raw.length > 500 && !reviewingPayment) throw new VoiceError('Try a shorter command.');
       const text = raw.length > 500 ? '' : normalize(raw);
-      if (action === 'submit' && (/^(?:cancel|stop|never ?mind|forget it)$/.test(text) || text === 'no' && !reviewingExpense)) {
+      if (action === 'submit' && (/^(?:cancel|stop|never ?mind|forget it)$/.test(text) || text === 'no' && !reviewingPayment)) {
         cancel();
         return { kind: 'answer', message: 'Canceled.' };
       }
-      const explicitExpenseConfirmation = /^(?:please )?confirm(?: (?:the |this )?expense)?(?: please)?$/.test(text);
-      if (reviewingExpense) {
-        if (explicitExpenseConfirmation) return await runSequence(reviewingExpense, true);
+      const explicitConfirmation = /^(?:please )?confirm(?: (?:the |this )?(expense|income|transfer))?(?: please)?$/.exec(text);
+      if (reviewingPayment) {
+        if (explicitConfirmation && (!explicitConfirmation[1] || explicitConfirmation[1] === reviewKind)) {
+          return await runSequence(reviewingPayment, true);
+        }
         const command = cleanCommand(text);
         const correction = !scored(command) && !destinations.some(entry => matches(entry, command)) &&
-          !uncertainWrite.test(command) && correct(text, reviewingExpense);
-        let retryNotice = 'Say “Confirm expense” again, tap Confirm, or close Voice.';
+          !uncertainWrite.test(command) && correct(text, reviewingPayment);
+        let retryNotice = 'I didn’t hear a confirmation. Your draft is still open.';
         if (correction) {
           try {
             return await resolve(correction, false, 'correction');
@@ -258,7 +265,7 @@ export function createSession(options: SessionOptions) {
             retryNotice = 'That detail wasn’t changed. You can try the correction again or close Voice.';
           }
         }
-        const reply = await resolve({ ...reviewingExpense, manual: true }, false, 'retry');
+        const reply = await resolve({ ...reviewingPayment, manual: true }, false, 'retry');
         return { ...reply, retryNotice };
       }
       if (action === 'undo' || text === 'undo') {
@@ -275,7 +282,7 @@ export function createSession(options: SessionOptions) {
         cancel();
         return { kind: 'success', message: 'Undone.' };
       }
-      if (action === 'confirm' || explicitExpenseConfirmation || /^(?:yes|save it)$/.test(text)) {
+      if (action === 'confirm' || explicitConfirmation || /^(?:yes|save it)$/.test(text)) {
         if (!pending?.preview) return failure('No pending change. Say the command again.');
         if (action !== 'confirm' && (options.requireTapToConfirm || pending.entry.risk !== 'low' || pending.inferred)) {
           return await runSequence(pending);
@@ -337,7 +344,7 @@ export function createSession(options: SessionOptions) {
     submit: (text: string) => dispatch('submit', text),
     prepareAction: (id: string, text: string, fields: Context['fields']) =>
       dispatch('submit', '', false, { id, text, fields }),
-    submitExpenseReview: (text: string) => dispatch('submit', text, true),
+    submitSpokenReview: (text: string) => dispatch('submit', text, true),
     confirm: () => dispatch('confirm'),
     undo: () => dispatch('undo'),
     cancel,

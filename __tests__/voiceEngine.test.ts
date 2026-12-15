@@ -676,48 +676,60 @@ describe('read-only commands, context and security', () => {
   });
   test('one explicit spoken confirmation saves the reviewed expense and never saves a second time', async () => {
     const { state, options } = setup();
-    const voice = createSession({ ...options, requireTapToConfirm: true, allowSpokenExpenseConfirmation: true });
-    expect(await voice.submitExpenseReview('Confirm expense')).toMatchObject({ kind: 'error' });
+    const voice = createSession({ ...options, requireTapToConfirm: true, allowSpokenConfirmation: true });
+    expect(await voice.submitSpokenReview('Confirm expense')).toMatchObject({ kind: 'error' });
     expect(await voice.submit('I just grabbed coffee for $15 from Cash')).toMatchObject({ spokenConfirmation: 'expense' });
-    expect(await voice.submitExpenseReview('yes')).toMatchObject({ kind: 'confirm' });
+    expect(await voice.submitSpokenReview('yes')).toMatchObject({ kind: 'confirm' });
     expect(state.addTransaction).not.toHaveBeenCalled();
-    expect(await voice.submitExpenseReview('Confirm expense')).toMatchObject({ kind: 'success' });
-    expect(await voice.submitExpenseReview('Confirm')).toMatchObject({ kind: 'error' });
+    expect(await voice.submitSpokenReview('Confirm expense')).toMatchObject({ kind: 'success' });
+    expect(await voice.submitSpokenReview('Confirm')).toMatchObject({ kind: 'error' });
     expect(state.addTransaction).toHaveBeenCalledTimes(1);
   });
   test('spoken expense confirmation cannot approve a transfer or stale preview', async () => {
     const { state, options } = setup();
-    const voice = createSession({ ...options, requireTapToConfirm: true, allowSpokenExpenseConfirmation: true });
-    expect(await voice.submit('Move $20 from Cash to Bank')).toMatchObject({ kind: 'confirm' });
-    expect(await voice.submitExpenseReview('Confirm expense')).toMatchObject({ kind: 'confirm' });
+    const voice = createSession({ ...options, requireTapToConfirm: true, allowSpokenConfirmation: true });
+    expect(await voice.submit('Move $20 from Cash to Bank')).toMatchObject({ kind: 'confirm', spokenConfirmation: 'transfer' });
+    expect(await voice.submitSpokenReview('Confirm expense')).toMatchObject({ kind: 'confirm' });
     expect(state.addTransaction).not.toHaveBeenCalled();
     await voice.submit('I spent $10 on fuel from Cash');
     options.authorized.mockReturnValue(false);
-    expect(await voice.submitExpenseReview('Confirm expense')).toMatchObject({ kind: 'error' });
+    expect(await voice.submitSpokenReview('Confirm expense')).toMatchObject({ kind: 'error' });
     expect(state.addTransaction).not.toHaveBeenCalled();
+  });
+  test.each([
+    ['Move $20 from Cash to Bank', 'transfer'],
+    ['I received $25 as salary into Cash', 'income'],
+  ])('confirms a reviewed payment by voice: %s', async (command, kind) => {
+    const { state, options } = setup();
+    const voice = createSession({ ...options, requireTapToConfirm: true, allowSpokenConfirmation: true });
+    expect(await voice.submit(command)).toMatchObject({ kind: 'confirm', spokenConfirmation: kind });
+    expect(await voice.submitSpokenReview('Confirm expense')).toMatchObject({ kind: 'confirm', spokenConfirmation: kind });
+    expect(state.addTransaction).not.toHaveBeenCalled();
+    expect(await voice.submitSpokenReview('Confirm ' + kind)).toMatchObject({ kind: 'success' });
+    expect(state.addTransaction).toHaveBeenCalledTimes(1);
   });
   test('keeps the same expense preview after misheard confirmation and unusable corrections', async () => {
     const { state, options } = setup();
-    const voice = createSession({ ...options, requireTapToConfirm: true, allowSpokenExpenseConfirmation: true });
+    const voice = createSession({ ...options, requireTapToConfirm: true, allowSpokenConfirmation: true });
     const preview = await voice.submit('I spent $10 on fuel from Cash');
     for (const text of ['Come firm', 'no', 'Open settings', 'Change the amount to something']) {
-      expect(await voice.submitExpenseReview(text)).toEqual({ ...preview, retryNotice: expect.any(String) });
+      expect(await voice.submitSpokenReview(text)).toEqual({ ...preview, retryNotice: expect.any(String) });
       expect(state.addTransaction).not.toHaveBeenCalled();
     }
     expect(options.navigate).not.toHaveBeenCalled();
-    expect(await voice.submitExpenseReview('Confirm expense')).toMatchObject({ kind: 'success' });
+    expect(await voice.submitSpokenReview('Confirm expense')).toMatchObject({ kind: 'success' });
     expect(state.addTransaction).toHaveBeenCalledTimes(1);
   });
   test('can cancel a kept expense preview and never refreshes stale details from a misheard confirmation', async () => {
     const { state, options } = setup();
-    const voice = createSession({ ...options, requireTapToConfirm: true, allowSpokenExpenseConfirmation: true });
+    const voice = createSession({ ...options, requireTapToConfirm: true, allowSpokenConfirmation: true });
     await voice.submit('I spent $10 on fuel from Cash');
-    await voice.submitExpenseReview('Come firm');
-    expect(await voice.submitExpenseReview('Cancel')).toMatchObject({ kind: 'answer', message: 'Canceled.' });
+    await voice.submitSpokenReview('Come firm');
+    expect(await voice.submitSpokenReview('Cancel')).toMatchObject({ kind: 'answer', message: 'Canceled.' });
     expect(await voice.confirm()).toMatchObject({ kind: 'error' });
     await voice.submit('I spent $10 on fuel from Cash');
     state.accounts[0].version++;
-    expect(await voice.submitExpenseReview('Come firm')).toMatchObject({ kind: 'error' });
+    expect(await voice.submitSpokenReview('Come firm')).toMatchObject({ kind: 'error' });
     expect(await voice.confirm()).toMatchObject({ kind: 'error' });
     expect(state.addTransaction).not.toHaveBeenCalled();
   });

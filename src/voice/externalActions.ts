@@ -58,7 +58,7 @@ export function createAssistantGateway(options: SessionOptions) {
     allowedIntents,
     structuredFields: true,
     requireTapToConfirm: true,
-    allowSpokenExpenseConfirmation: false,
+    allowSpokenConfirmation: false,
     preferences: () => ({ ...options.preferences(), autoSave: false }),
   });
   return {

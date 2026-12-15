@@ -30,7 +30,7 @@ const troubleshooting = [
       : 'Use typed commands here. On-device speech requires the Pochette app on a supported Android phone or iPhone.'],
   ['Why can’t I hear responses?', 'Check your media volume and turn on Spoken responses in Voice settings. You need an installed English voice. Hiding balances also silences replies and prevents financial commands.'],
   ['How can I correct a command?', 'Before saving, tap the transcript to edit it or reply “Actually 25 dollars” or “Use Cash instead”. Choose Cancel to start over. Tap Undo when offered after saving.'],
-  ['Why do some changes need confirmation?', 'Check the amount, account and date before tapping Confirm. Even with automatic saving, transfers and deletions require review. Transfers only update your Pochette ledger. Recurring reminders never make payments for you.'],
+  ['How do I confirm by voice?', 'Review the amount, account and date, then say “Confirm expense,” “Confirm income,” or “Confirm transfer” when the preview asks for it. Say “Cancel” to discard the draft. Deletions still require the Confirm button.'],
   ...(Platform.OS === 'web' ? [] : [['How do I add the widget?', Platform.OS === 'ios'
     ? 'Touch and hold the Home Screen. Choose Edit, then Add Widget. Search for Pochette, choose Quick Voice and select a size. Tap it to open Voice and unlock Pochette if needed.'
     : 'Touch and hold the Home screen, then choose Widgets. Find Pochette Quick Voice and drag it onto the screen. Tap it to open Voice and unlock Pochette if needed.']]),

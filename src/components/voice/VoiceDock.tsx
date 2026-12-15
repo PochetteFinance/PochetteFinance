@@ -213,7 +213,7 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
       : phase === 'speaking' ? 'Reading aloud…' : reply?.kind === 'confirm' ? 'Review and confirm'
         : wake.waiting ? 'Waiting for “Hey Pochette”' : 'Pochette Voice';
   const visibleReply = phase === 'processing' ? undefined : reply;
-  const expenseReview = reply?.kind === 'confirm' && reply.spokenConfirmation === 'expense';
+  const spokenReview = reply?.kind === 'confirm' ? reply.spokenConfirmation : undefined;
   const showReviewActions = reply?.kind === 'confirm' && phase !== 'processing' && (!typing || !voice.input.trim());
   const note = voice.notice || reply?.retryNotice || voice.unavailable || wake.notice;
   const iconColor = colors.textPrimary;
@@ -242,9 +242,9 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
                   </Pressable>
                   <View style={styles.status}>
                     <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.bodyMedium, { color: iconColor }]}>{status}</Text>
-                    {phase === 'listening' && continuing && (
+                    {phase === 'listening' && continuing && !spokenReview && (
                       <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                        {expenseReview ? 'Say “Confirm expense” or “Cancel”' : 'Say “Close Voice” to stop'}
+                        Say “Close Voice” to stop
                       </Text>
                     )}
                   </View>
@@ -262,6 +262,11 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
                     keyboardShouldPersistTaps="handled" nestedScrollEnabled>
                     {visibleReply?.title && <Text style={[TYPOGRAPHY.headline, { color: iconColor }]}>{visibleReply.title}</Text>}
                     {visibleReply && <Text style={[TYPOGRAPHY.body, { color: iconColor }]}>{visibleReply.message}</Text>}
+                    {visibleReply?.spokenConfirmation && (
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        Say “Confirm {visibleReply.spokenConfirmation}” or “Cancel”
+                      </Text>
+                    )}
                     {visibleReply?.details?.map((detail, index) => (
                       visibleReply.kind === 'question'
                         ? <Pressable key={index} accessibilityRole="button" onPress={() => voice.submit(detail)}

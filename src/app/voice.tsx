@@ -183,6 +183,11 @@ function Assistant({ profile, listenOnOpen }: {
                       <Text selectable style={[reply.title ? TYPOGRAPHY.bodyMedium : TYPOGRAPHY.title1, { color: colors.textPrimary }]}>
                         {reply.message}
                       </Text>
+                      {reply.spokenConfirmation && (
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                          Say “Confirm {reply.spokenConfirmation}” or “Cancel”
+                        </Text>
+                      )}
                     </View>
                     {reply.details?.map((detail, index) => reply.kind === 'question' ? (
                       <Pressable accessibilityRole="button" key={index} onPress={() => voice.submit(detail)}

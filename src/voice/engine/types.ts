@@ -6,7 +6,7 @@ export type Reply = {
   title?: string;
   details?: string[];
   canUndo?: boolean;
-  spokenConfirmation?: 'expense';
+  spokenConfirmation?: 'expense' | 'income' | 'transfer';
   retryNotice?: string;
   field?: Field;
 };
@@ -18,7 +18,7 @@ export interface SessionOptions {
   goBack?: () => boolean;
   allowedIntents?: ReadonlySet<string>;
   requireTapToConfirm?: boolean;
-  allowSpokenExpenseConfirmation?: boolean;
+  allowSpokenConfirmation?: boolean;
   structuredFields?: boolean;
   preferences: () => {
     expenseAccount?: string;

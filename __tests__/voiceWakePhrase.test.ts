@@ -37,6 +37,23 @@ describe('Pochette wake phrase', () => {
 describe('on-device wake recognition', () => {
   afterEach(() => { jest.useRealTimers(); });
 
+  it('opens for a plausible mishearing without running the trailing command', () => {
+    const activate = jest.fn();
+    createWakePhraseDetector(activate).accept('Hay posh yet, add an expense', true);
+    expect(activate.mock.calls).toEqual([['']]);
+  });
+
+  it('requires two separate greetings when noise hides the name in the primary result', () => {
+    jest.useFakeTimers();
+    const activate = jest.fn();
+    const detector = createWakePhraseDetector(activate);
+    detector.accept('Background noise', true, ['hey']);
+    expect(activate).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(900);
+    detector.accept('Background noise again', true, ['hey']);
+    expect(activate.mock.calls).toEqual([['']]);
+  });
+
   it('opens after clearly separated background speech without using the trailing words as a command', () => {
     const activate = jest.fn();
     const detector = createWakePhraseDetector(activate);

@@ -75,8 +75,8 @@ export function useVoiceSession(
     engine.current ??= lesson ? createPracticeSession(lesson, authorized) : createSession({
       getState: useFinanceStore.getState,
       authorized,
-      requireTapToConfirm: inline,
-      allowSpokenExpenseConfirmation: inline,
+      requireTapToConfirm: true,
+      allowSpokenConfirmation: true,
       goBack: () => {
         if (!authorized() || !router.canGoBack()) return false;
         router.back();
@@ -124,7 +124,7 @@ export function useVoiceSession(
     setCaptureQuiet(false);
   }, [interrupt]);
 
-  const run = useCallback(async (action: Action, raw = '', spokenExpenseReview = false) => {
+  const run = useCallback(async (action: Action, raw = '', spokenReview = false) => {
     const command = raw.trim();
     if (!authorized() || (action === 'submit' && !command) || busy.current === 'processing') return;
     if (action === 'submit' && onClose && isCloseVoiceCommand(command)) {
@@ -147,7 +147,7 @@ export function useVoiceSession(
     const session = getSession();
     try {
       response = await (action === 'submit'
-        ? spokenExpenseReview ? session.submitExpenseReview(command) : session.submit(command)
+        ? spokenReview ? session.submitSpokenReview(command) : session.submit(command)
         : session[action]());
     } catch {
       response = { kind: 'error', message: lesson ? 'Try the example again.' : 'I couldn’t finish that. Check your ledger before trying again.' };
@@ -170,7 +170,9 @@ export function useVoiceSession(
     transition('speaking');
     try {
       const details = response.kind === 'answer' || response.kind === 'confirm' ? response.details?.slice(0, 2) : [];
-      const speech = response.retryNotice ?? [response.title, response.message, ...(details ?? [])].filter(Boolean).join('. ');
+      const reviewPrompt = response.spokenConfirmation ? `Say confirm ${response.spokenConfirmation} or cancel` : undefined;
+      const speech = [...(response.retryNotice ? [response.retryNotice] : [response.title, response.message, ...(details ?? [])]),
+        reviewPrompt].filter(Boolean).join('. ');
       await speak(speech, settings.voiceId, settings.speed, () => {
         if (token === generation.current) transition('idle');
       });
@@ -220,6 +222,14 @@ export function useVoiceSession(
       let hasTranscript = false;
       const onSilence = () => {
         if (!valid()) return;
+        if (review?.spokenConfirmation && review === currentReply.current) {
+          interrupt();
+          const retry = { ...review, retryNotice: 'I didn’t hear a confirmation. Your draft is still open.' };
+          currentReply.current = retry;
+          setReply(retry);
+          setNotice(retry.retryNotice);
+          return;
+        }
         if (!inline || !current.current.preferences.wakePhrase) {
           fail('Listening stopped. Review the text or try again.');
           return;
@@ -247,13 +257,13 @@ export function useVoiceSession(
           // Only an explicit final result can trigger a submission. Partial speech stays editable.
           if (final && text.trim()) {
             const wake = current.current.preferences.wakePhrase ? wakeRequest(text) : undefined;
-            const reviewingExpense = review?.spokenConfirmation === 'expense' && review === currentReply.current;
-            if (onRepeatWake && wake !== undefined && (!reviewingExpense || !wake)) {
+            const reviewingPayment = !!review?.spokenConfirmation && review === currentReply.current;
+            if (onRepeatWake && wake !== undefined && (!reviewingPayment || !wake)) {
               interrupt();
               setInput('');
               onRepeatWake(wake);
             } else {
-              void run('submit', reviewingExpense && wake ? wake : text, reviewingExpense);
+              void run('submit', reviewingPayment && wake ? wake : text, reviewingPayment);
             }
           }
         },
