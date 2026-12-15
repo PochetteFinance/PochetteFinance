@@ -9,6 +9,7 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Eye, EyeOff } from 'lucide-react-native';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button, InputField, SegmentedControl } from '@/components/ui';
 import { signInWithSupabase, signUpWithSupabase, isSupabaseConfigured, requestPasswordReset, resendSignupConfirmation } from '@/services/sync/supabaseClient';
@@ -96,12 +97,15 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [confirm, setConfirm] = useState(false);
   const [confirmationEmail, setConfirmationEmail] = useState<string | null>(null);
   const [recovering, setRecovering] = useState(false);
   const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const confirmPasswordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const enabled = isSupabaseConfigured() && !userEmail;
   const creating = mode === 'signup';
 
@@ -121,6 +125,11 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
       setNotice(creating ? 'Enter an email and a password of at least 6 characters.' : 'Enter your email and password.');
       return;
     }
+    if (creating && password !== confirmPassword) {
+      haptics.error();
+      setNotice('Passwords do not match.');
+      return;
+    }
     setNotice('');
     setBusy(true);
     onBusyChange?.(true);
@@ -136,6 +145,7 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
         setNotice('Open the confirmation email on this device to return to Pochette.');
         setMode('signin');
         setPassword('');
+        setConfirmPassword('');
       } else {
         haptics.success();
         onSignedIn(result.email ?? email.trim());
@@ -187,6 +197,7 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
   const toggleRecovery = (value: boolean) => {
     setRecovering(value);
     setPassword('');
+    setConfirmPassword('');
     setNotice('');
     setConfirm(false);
   };
@@ -217,15 +228,36 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
           {!recovering && <SegmentedControl
             options={[{ value: 'signin', label: 'Sign in' }, { value: 'signup', label: 'Create account' }]}
             value={mode}
-            onChange={value => { if (!busy) { setMode(value); setNotice(''); setPassword(''); } }}
+            onChange={value => { if (!busy) { setMode(value); setNotice(''); setPassword(''); setConfirmPassword(''); } }}
           />}
           <InputField label="Email" placeholder="you@example.com" value={email} onChangeText={setEmail}
             editable={!busy} autoComplete="email" keyboardType="email-address" autoCapitalize="none" autoCorrect={false}
             returnKeyType={recovering ? 'send' : 'next'} submitBehavior="submit"
             onSubmitEditing={recovering ? sendResetLink : () => passwordRef.current?.focus()} />
           {!recovering && <InputField ref={passwordRef} label="Password" placeholder={creating ? 'At least 6 characters' : 'Password'}
-            editable={!busy} secureTextEntry value={password} onChangeText={setPassword}
-            autoComplete={creating ? 'new-password' : 'current-password'} onSubmitEditing={submit} returnKeyType="go" />}
+            editable={!busy} secureTextEntry={!showPassword} value={password} onChangeText={setPassword}
+            autoComplete={creating ? 'new-password' : 'current-password'}
+            returnKeyType={creating ? 'next' : 'go'}
+            submitBehavior={creating ? 'submit' : 'blurAndSubmit'}
+            onSubmitEditing={creating ? () => confirmPasswordRef.current?.focus() : submit}
+            rightElement={
+              <Pressable
+                onPress={() => {
+                  haptics.selection();
+                  setShowPassword((v) => !v);
+                }}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword
+                  ? <EyeOff size={18} color={colors.textTertiary} strokeWidth={2} />
+                  : <Eye size={18} color={colors.textTertiary} strokeWidth={2} />}
+              </Pressable>
+            } />}
+          {!recovering && creating && <InputField ref={confirmPasswordRef} label="Confirm password" placeholder="Re-enter your password"
+            editable={!busy} secureTextEntry={!showPassword} value={confirmPassword} onChangeText={setConfirmPassword}
+            autoComplete="new-password" onSubmitEditing={submit} returnKeyType="go" />}
           {!!activeNotice && <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.callout, { color: activeConfirm ? colors.accent : colors.expense }]}>{activeNotice}</Text>}
           <Button title={recovering ? 'Send reset link' : creating ? 'Create account' : 'Sign in'}
             loading={busy} onPress={recovering ? sendResetLink : submit} fullWidth size="lg" />

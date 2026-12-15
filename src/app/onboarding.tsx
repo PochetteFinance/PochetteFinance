@@ -1,15 +1,25 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text } from '@/components/Typography';
 import Animated, { FadeInRight } from 'react-native-reanimated';
 import {
   ArrowLeft,
   ArrowRight,
+  BellRing,
   Check,
+  Mic,
+  Sparkles,
 } from 'lucide-react-native';
-import type { AccountCardStyle, AccountType, AppearanceMode } from '@/types/domain';
-import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
+import type { Account, AccountCardIssuer, AccountCardStyle, AccountType, AppearanceMode } from '@/types/domain';
+import {
+  useTheme,
+  RADII,
+  SPACING,
+  TYPOGRAPHY,
+  WALLET_CARD_ISSUERS,
+  formatWalletCardStyle,
+} from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
@@ -21,9 +31,11 @@ import { isSupabaseConfigured } from '@/services/sync/supabaseClient';
 import {
   Button,
   Card,
+  Divider,
   InputField,
   ScreenContainer,
   SegmentedControl,
+  WalletCard,
 } from '@/components/ui';
 
 const ACCOUNT_TYPES: readonly {
@@ -45,6 +57,56 @@ const APPEARANCE_OPTIONS: readonly { value: AppearanceMode; label: string }[] = 
   { value: 'light', label: 'Light' },
 ];
 
+type CardQuickChoice = {
+  key: string;
+  label: string;
+  style: AccountCardStyle;
+  issuer?: AccountCardIssuer;
+};
+
+const QUICK_CARD_CHOICES: readonly CardQuickChoice[] = [
+  { key: 'jade', label: 'Jade', style: 'jade' },
+  { key: 'obsidian', label: 'Obsidian', style: 'obsidian' },
+  { key: 'royal', label: 'Royal', style: 'royal' },
+  { key: 'ocean', label: 'Ocean', style: 'ocean' },
+  { key: 'silver', label: 'Silver', style: 'silver' },
+  ...(Object.keys(WALLET_CARD_ISSUERS) as AccountCardIssuer[]).map((issuer) => {
+    const preset = WALLET_CARD_ISSUERS[issuer];
+    return {
+      key: issuer,
+      label: preset.label,
+      style: formatWalletCardStyle(preset.color, preset.pattern, issuer),
+      issuer,
+    };
+  }),
+];
+
+const DEFAULT_WALLET_NAMES = new Set<string>([
+  'Main Wallet',
+  ...Object.values(WALLET_CARD_ISSUERS).map((p) => p.label),
+]);
+
+const FEATURE_HIGHLIGHTS = [
+  {
+    key: 'voice',
+    Icon: Mic,
+    title: 'Pochette Voice (“Hey Pochette”)',
+    description: 'Log expenses, check balances, and navigate hands-free—completely offline on this device.',
+  },
+  {
+    key: 'capture',
+    Icon: BellRing,
+    title: 'Smart Capture',
+    description: 'Automatically detect payment alerts and receipts from your approved apps for one-tap review.',
+  },
+  {
+    key: 'insights',
+    Icon: Sparkles,
+    title: 'AI Insights & Private Sync',
+    description: 'Ask Pochette about your spending, customize 12 Overview card finishes, or import backups anytime in Settings.',
+  },
+] as const;
+
 export default function OnboardingScreen() {
   const { colors, reducedMotion } = useTheme();
   const { isDesktop } = useResponsive();
@@ -55,7 +117,7 @@ export default function OnboardingScreen() {
   const email = useFinanceStore((s) => s.syncStatus.userEmail);
   const showLogin = isSupabaseConfigured() && !email;
   const startedSignedInRef = useRef(Boolean(email));
-  const [step, setStep] = useState<1 | 2 | 3>(email ? 2 : 1);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(email ? 2 : 1);
 
   // If user arrives at onboarding already signed in (e.g. after a cloud reset), ensure we start at step 2
   useEffect(() => {
@@ -87,12 +149,16 @@ export default function OnboardingScreen() {
       setSubmitting(false);
     }
   };
+
   const [baseCurrency, setBaseCurrency] = useState<string>('USD');
   const [lbpRateInput, setLbpRateInput] = useState<string>('');
   const [accountName, setAccountName] = useState<string>('Main Wallet');
   const openingBalanceRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [accountType, setAccountType] = useState<AccountType>('cash');
+  const [cardStyle, setCardStyle] = useState<AccountCardStyle>('jade');
+  const [customStylePicked, setCustomStylePicked] = useState(false);
   const [openingBalance, setOpeningBalance] = useState<string>('');
+  const [skipWallet, setSkipWallet] = useState(false);
   const [appearanceMode, setAppearanceMode] = useState<AppearanceMode>('system');
   const [submitting, setSubmitting] = useState<boolean>(false);
 
@@ -101,6 +167,55 @@ export default function OnboardingScreen() {
     // Live preview theme while onboarding
     updateSettings({ appearanceMode: mode }).catch(() => {});
   };
+
+  const handleSelectAccountType = (type: AccountType) => {
+    haptics.selection();
+    setAccountType(type);
+    if (!customStylePicked) {
+      const meta = ACCOUNT_TYPES.find((a) => a.type === type);
+      if (meta) setCardStyle(meta.cardStyle);
+    }
+  };
+
+  const handleSelectCardChoice = (choice: CardQuickChoice) => {
+    haptics.selection();
+    setCardStyle(choice.style);
+    setCustomStylePicked(true);
+    if (choice.issuer && DEFAULT_WALLET_NAMES.has(accountName.trim())) {
+      setAccountName(choice.label);
+    }
+  };
+
+  const previewAccount: Account = useMemo(() => {
+    const meta = ACCOUNT_TYPES.find((a) => a.type === accountType) ?? ACCOUNT_TYPES[0];
+    const parsedBalance = openingBalance.trim()
+      ? parseAmountToMinor(openingBalance, baseCurrency, true) ?? 0
+      : 0;
+    const normalizedOpening =
+      accountType === 'credit_card' && parsedBalance > 0
+        ? -parsedBalance
+        : parsedBalance;
+    const nowIso = new Date().toISOString();
+    return {
+      id: 'onboarding-preview',
+      name: accountName.trim() || 'Main Wallet',
+      type: accountType,
+      currencyCode: baseCurrency,
+      openingBalanceMinor: normalizedOpening,
+      currentBalanceMinor: normalizedOpening,
+      creditLimitMinor: null,
+      icon: meta.icon,
+      cardStyle,
+      includeInNetWorth: true,
+      isArchived: false,
+      sortOrder: 0,
+      notes: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      deletedAt: null,
+      version: 1,
+    };
+  }, [accountName, accountType, baseCurrency, cardStyle, openingBalance]);
 
   const handleFinish = async (skipAccount: boolean) => {
     setSubmitting(true);
@@ -132,7 +247,7 @@ export default function OnboardingScreen() {
           currencyCode: baseCurrency,
           openingBalanceMinor: normalizedOpening,
           icon: meta.icon,
-          cardStyle: meta.cardStyle,
+          cardStyle,
           includeInNetWorth: true,
         };
       }
@@ -167,7 +282,7 @@ export default function OnboardingScreen() {
             <Pressable
               onPress={() => {
                 haptics.selection();
-                setStep((s) => (s === 3 ? 2 : 1));
+                setStep((s) => (s === 4 ? 3 : s === 3 ? 2 : 1));
               }}
               hitSlop={10}
               accessibilityRole="button"
@@ -182,7 +297,7 @@ export default function OnboardingScreen() {
           )}
 
           <View style={styles.progressTrack}>
-            {([1, 2, 3] as const).map((idx) => (
+            {([1, 2, 3, 4] as const).map((idx) => (
               <View
                 key={idx}
                 style={[
@@ -197,7 +312,7 @@ export default function OnboardingScreen() {
           </View>
 
           <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, width: 38, textAlign: 'right' }]}>
-            {step}/3
+            {step}/4
           </Text>
         </View>}
 
@@ -310,13 +425,54 @@ export default function OnboardingScreen() {
                 Set up your first wallet
               </Text>
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 6 }]}>
-                Optional — you can add more wallets, bank accounts, or credit cards later.
+                Pick a card design and starting balance—you can add more accounts anytime.
               </Text>
 
-              <Card style={{ marginTop: SPACING.lg, gap: SPACING.md }}>
+              {/* Live 3D Wallet Card Preview */}
+              <View style={{ marginTop: SPACING.lg }}>
+                <WalletCard account={previewAccount} fullWidth />
+              </View>
+
+              {/* Quick Card Finishes & Provider Presets */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.cardChoicesRow}
+                style={styles.cardChoicesScroll}
+              >
+                {QUICK_CARD_CHOICES.map((choice) => {
+                  const active = cardStyle === choice.style;
+                  return (
+                    <Pressable
+                      key={choice.key}
+                      onPress={() => handleSelectCardChoice(choice)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: active }}
+                      style={[
+                        styles.typeChip,
+                        {
+                          backgroundColor: active ? colors.accentSoft : colors.surface,
+                          borderColor: active ? colors.accent : colors.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          TYPOGRAPHY.caption,
+                          { color: active ? colors.accent : colors.textPrimary },
+                        ]}
+                      >
+                        {choice.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              <Card style={{ marginTop: SPACING.md, gap: SPACING.md }}>
                 <InputField
                   label="Wallet name"
-                  placeholder="e.g. Cash Wallet, Checking"
+                  placeholder="e.g. Cash Wallet, Whish, Checking"
                   value={accountName}
                   onChangeText={setAccountName}
                   returnKeyType="next"
@@ -339,10 +495,7 @@ export default function OnboardingScreen() {
                       return (
                         <Pressable
                           key={item.type}
-                          onPress={() => {
-                            haptics.selection();
-                            setAccountType(item.type);
-                          }}
+                          onPress={() => handleSelectAccountType(item.type)}
                           style={[
                             styles.typeChip,
                             {
@@ -404,6 +557,38 @@ export default function OnboardingScreen() {
               </View>
             </Animated.View>
           ) : null}
+
+          {step === 4 ? (
+            <Animated.View entering={reducedMotion ? undefined : FadeInRight.duration(220)} style={styles.stepWrap}>
+              <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary }]}>
+                You’re all set
+              </Text>
+              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 6 }]}>
+                Here’s what you can turn on anytime inside Settings as you use Pochette.
+              </Text>
+
+              <Card style={{ marginTop: SPACING.lg, paddingVertical: SPACING.xs }}>
+                {FEATURE_HIGHLIGHTS.map(({ key, Icon, title, description }, index) => (
+                  <React.Fragment key={key}>
+                    {index > 0 ? <Divider /> : null}
+                    <View style={styles.featureRow}>
+                      <View style={[styles.featureIconWrap, { backgroundColor: colors.accentSoft }]}>
+                        <Icon size={20} color={colors.accent} strokeWidth={2} />
+                      </View>
+                      <View style={styles.featureCopy}>
+                        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                          {title}
+                        </Text>
+                        <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                          {description}
+                        </Text>
+                      </View>
+                    </View>
+                  </React.Fragment>
+                ))}
+              </Card>
+            </Animated.View>
+          ) : null}
         </KeyboardAwareScrollView>
 
         {/* Bottom action dock */}
@@ -433,11 +618,15 @@ export default function OnboardingScreen() {
           {step === 3 ? (
             <View style={{ gap: 10 }}>
               <Button
-                title="Start Using Pochette"
+                title="Continue"
                 size="lg"
                 fullWidth
-                loading={submitting}
-                onPress={() => handleFinish(false)}
+                disabled={submitting}
+                onPress={() => {
+                  setSkipWallet(false);
+                  setStep(4);
+                }}
+                rightElement={<ArrowRight size={18} color={colors.onAccent} strokeWidth={2.2} />}
               />
               <Button
                 title="Skip wallet setup for now"
@@ -445,9 +634,22 @@ export default function OnboardingScreen() {
                 size="sm"
                 fullWidth
                 disabled={submitting}
-                onPress={() => handleFinish(true)}
+                onPress={() => {
+                  setSkipWallet(true);
+                  setStep(4);
+                }}
               />
             </View>
+          ) : null}
+
+          {step === 4 ? (
+            <Button
+              title="Start Using Pochette"
+              size="lg"
+              fullWidth
+              loading={submitting}
+              onPress={() => handleFinish(skipWallet)}
+            />
           ) : null}
         </View>
       </View>
@@ -515,6 +717,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  cardChoicesScroll: {
+    marginTop: SPACING.md,
+    marginHorizontal: -SPACING.md,
+  },
+  cardChoicesRow: {
+    paddingHorizontal: SPACING.md,
+    gap: 8,
+  },
   typeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -528,6 +738,24 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     borderRadius: RADII.pill,
     borderWidth: 1,
+  },
+  featureRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.md,
+    paddingVertical: SPACING.md,
+  },
+  featureIconWrap: {
+    width: 42,
+    height: 42,
+    borderRadius: RADII.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  featureCopy: {
+    flex: 1,
+    gap: 4,
   },
   footer: {
     paddingHorizontal: SPACING.md,
