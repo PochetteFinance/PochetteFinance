@@ -11,6 +11,7 @@ import { useFinanceStore } from '@/store/useFinanceStore';
 import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import type { Category, CategoryKind } from '@/types/domain';
 import { haptics } from '@/utils/haptics';
+import { registerEscapeHandler } from '@/utils/escapeStack';
 
 /**
  * Single source of truth for active categories across the app,
@@ -160,16 +161,11 @@ export function CategoryPicker({
   }
 
   useEffect(() => {
-    if (!visible || Platform.OS !== 'web' || typeof window === 'undefined') return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setQuery('');
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    if (!visible) return;
+    return registerEscapeHandler(() => {
+      setQuery('');
+      onClose();
+    });
   }, [visible, onClose]);
 
   function renderItems(items: readonly Category[], indentSubcategories = false) {
@@ -467,7 +463,12 @@ export function CategoryPicker({
           <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Back" style={styles.back}>
             <ArrowLeft size={22} color={colors.textPrimary} />
           </Pressable>
-          <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary, flex: 1 }]}>Categories</Text>
+          <Text
+            style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary, flex: 1, minWidth: 0 }]}
+            numberOfLines={1}
+          >
+            Categories
+          </Text>
           <Pressable
             onPress={() => {
               haptics.selection();

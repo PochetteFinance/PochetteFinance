@@ -26,6 +26,7 @@ import { X } from 'lucide-react-native';
 import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY, getElevation } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
 import { haptics } from '@/utils/haptics';
+import { registerEscapeHandler } from '@/utils/escapeStack';
 
 export interface BottomSheetProps {
   visible: boolean;
@@ -130,15 +131,8 @@ export function BottomSheet({
   }, [onClose]);
 
   useEffect(() => {
-    if (Platform.OS !== 'web' || !visible || !dismissible || typeof window === 'undefined') return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    if (!visible || !dismissible) return;
+    return registerEscapeHandler(onClose);
   }, [visible, dismissible, onClose]);
 
   const dismissPan = useMemo(
@@ -392,9 +386,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },

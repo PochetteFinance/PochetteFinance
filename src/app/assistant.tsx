@@ -851,7 +851,7 @@ const styles = StyleSheet.create({
     paddingLeft: SPACING.md,
     paddingRight: 6,
     minHeight: 58,
-    gap: 2,
+    gap: 8,
   },
   textInput: {
     flex: 1,

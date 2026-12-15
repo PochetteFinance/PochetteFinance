@@ -18,6 +18,7 @@ import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { formatMoney } from '@/utils/money';
 import { formatTime } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
+import { useTabSwipeGesture } from './NativeTabSwipeWrapper';
 import { IconBadge } from './Primitives';
 
 export interface TransactionRowProps {
@@ -52,7 +53,9 @@ export const TransactionRow = React.memo(function TransactionRow({
   showDivider = false,
 }: TransactionRowProps) {
   const { colors } = useTheme();
+  const tabSwipeGesture = useTabSwipeGesture();
   const swipeableRef = useRef<SwipeableMethods>(null);
+  const [isSwipeOpen, setIsSwipeOpen] = useState(false);
   const [rowHovered, setRowHovered] = useState(false);
   const [rowPressed, setRowPressed] = useState(false);
 
@@ -343,8 +346,11 @@ export const TransactionRow = React.memo(function TransactionRow({
       friction={2}
       rightThreshold={38}
       overshootRight={false}
-      dragOffsetFromRight={-24}
-      dragOffsetFromLeft={10000}
+      dragOffsetFromRight={-12}
+      dragOffsetFromLeft={isSwipeOpen ? 12 : 10000}
+      block={tabSwipeGesture ? (tabSwipeGesture as never) : undefined}
+      onSwipeableOpen={() => setIsSwipeOpen(true)}
+      onSwipeableClose={() => setIsSwipeOpen(false)}
       renderRightActions={() => (
         <View style={styles.swipeActions}>
           {onEdit ? (

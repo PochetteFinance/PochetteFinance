@@ -992,11 +992,12 @@ const styles = StyleSheet.create({
   ruleCard: { gap: SPACING.sm },
   ruleHeader: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   ruleCopy: { flex: 1, gap: 2 },
-  titleLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  amountCol: { alignItems: 'flex-end' },
-  actionsBar: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs },
+  titleLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  amountCol: { alignItems: 'flex-end', flexShrink: 0 },
+  actionsBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: SPACING.xs },
   confirmWrap: {
     flex: 1,
+    minWidth: 118,
   },
   confirmBtn: {
     height: 38,

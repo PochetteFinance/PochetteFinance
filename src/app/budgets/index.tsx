@@ -26,6 +26,7 @@ import {
   Button,
   CalendarDateField,
   CloudPullToRefresh,
+  ConfirmDialog,
   EmptyState,
   InputField,
   SegmentedControl,
@@ -56,6 +57,7 @@ export default function BudgetsScreen() {
   const deleteBudget = useFinanceStore((s) => s.deleteBudget);
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [editing, setEditing] = useState<Budget | null>(null);
   const amountRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const thresholdRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -391,10 +393,9 @@ export default function BudgetsScreen() {
                 variant="danger"
                 size="sm"
                 leftElement={<Trash2 size={14} color={colors.expense} />}
-                onPress={async () => {
-                  await deleteBudget(editing.id);
+                onPress={() => {
                   haptics.warning();
-                  setSheetOpen(false);
+                  setConfirmDeleteOpen(true);
                 }}
                 fullWidth
               />
@@ -522,6 +523,22 @@ export default function BudgetsScreen() {
           </View>
         </View>
       </BottomSheet>
+
+      <ConfirmDialog
+        visible={confirmDeleteOpen && Boolean(editing)}
+        title="Delete budget?"
+        message="This permanently removes this budget limit. Your recorded transactions will not be affected."
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={async () => {
+          if (!editing) return;
+          setConfirmDeleteOpen(false);
+          await deleteBudget(editing.id);
+          haptics.warning();
+          setSheetOpen(false);
+        }}
+      />
     </SafeAreaView>
   );
 }

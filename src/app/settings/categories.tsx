@@ -244,13 +244,15 @@ export default function CategoriesSettingsScreen() {
           backgroundColor={`${cat.color}1E`}
         />
         <View style={styles.catCopy}>
-          <View style={styles.catTitleLine}>
-            <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flexShrink: 1 }]} numberOfLines={1}>
-              {cat.name}
-            </Text>
-            {cat.isSystem ? <Badge label="Built-in" tone="neutral" /> : null}
-            {isSub ? <Badge label="Sub" tone="accent" /> : null}
-          </View>
+          <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]} numberOfLines={1}>
+            {cat.name}
+          </Text>
+          {cat.isSystem || isSub ? (
+            <View style={styles.catBadgeLine}>
+              {cat.isSystem ? <Badge label="Built-in" tone="neutral" /> : null}
+              {isSub ? <Badge label="Sub" tone="accent" /> : null}
+            </View>
+          ) : null}
         </View>
       </Pressable>
       <View style={styles.rowActions}>
@@ -622,9 +624,9 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
     minWidth: 0,
   },
-  catCopy: { flex: 1 },
-  catTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  rowActions: { flexDirection: 'row', gap: 6 },
+  catCopy: { flex: 1, minWidth: 0, gap: 3 },
+  catBadgeLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  rowActions: { flexDirection: 'row', gap: 8 },
   sheetFooter: { flexDirection: 'row', gap: 10 },
   iconActionBtn: {
     width: 34,

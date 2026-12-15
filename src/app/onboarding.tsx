@@ -44,6 +44,12 @@ import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
 import { OnboardingIntro } from '@/components/OnboardingIntro';
 import { Welcome } from '@/components/Welcome';
+import {
+  CURRENT_TERMS_VERSION,
+  LEGAL_EFFECTIVE_DATE,
+  PRIVACY_SECTIONS,
+  TERMS_SECTIONS,
+} from '@/constants/legal';
 import { isSupabaseConfigured } from '@/services/sync/supabaseClient';
 import {
   authenticateBiometrics,
@@ -149,16 +155,22 @@ export default function OnboardingScreen() {
   const triggerSync = useFinanceStore((s) => s.triggerSync);
 
   const email = useFinanceStore((s) => s.syncStatus.userEmail);
+  const existingTermsVersion = useFinanceStore((s) => s.settings.acceptedTermsVersion);
   const showLogin = isSupabaseConfigured() && (!email || isPreview);
   const [startedSignedIn, setStartedSignedIn] = useState(() => Boolean(email) && !isPreview);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signup');
   const [step, setStep] = useState<OnboardingStep>(() => (Boolean(email) && !isPreview ? 3 : 1));
+  const [termsAccepted, setTermsAccepted] = useState<boolean>(
+    () => !isPreview && existingTermsVersion === CURRENT_TERMS_VERSION,
+  );
+  const [legalDoc, setLegalDoc] = useState<'terms' | 'privacy' | null>(null);
   const [syncedPreview, setSyncedPreview] = useState(isPreview);
 
   if (syncedPreview !== isPreview) {
     setSyncedPreview(isPreview);
     if (isPreview) {
       setStartedSignedIn(false);
+      setTermsAccepted(false);
       setStep(1);
     }
   }
@@ -182,7 +194,11 @@ export default function OnboardingScreen() {
         latest.vehicles.length > 0 ||
         latest.recurringRules.length > 0;
       if (hasExistingCloudData) {
-        await updateSettings({ hasCompletedOnboarding: true });
+        await updateSettings({
+          hasCompletedOnboarding: true,
+          acceptedTermsVersion: CURRENT_TERMS_VERSION,
+          acceptedTermsAt: new Date().toISOString(),
+        });
         haptics.success();
         navigateHomeCleanly();
       } else {
@@ -449,6 +465,8 @@ export default function OnboardingScreen() {
         hideBalances,
         appLockEnabled: enableAppLock,
         biometricsEnabled,
+        acceptedTermsVersion: CURRENT_TERMS_VERSION,
+        acceptedTermsAt: new Date().toISOString(),
         ...(email ? { cloudSyncEnabled } : {}),
         initialAccount,
         initialRates,
@@ -498,6 +516,9 @@ export default function OnboardingScreen() {
         {step === 1 ? (
           <OnboardingIntro
             showAccountActions={showLogin}
+            termsAccepted={termsAccepted}
+            onToggleTerms={setTermsAccepted}
+            onOpenLegal={setLegalDoc}
             onCreateAccount={() => {
               setAuthMode('signup');
               setStep(2);
@@ -558,7 +579,7 @@ export default function OnboardingScreen() {
               style={styles.flex}
               contentContainerStyle={[
                 styles.scrollContent,
-                step === 2 && { flexGrow: 1, justifyContent: 'center' },
+                step === 2 && styles.authScrollContent,
               ]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
@@ -724,6 +745,8 @@ export default function OnboardingScreen() {
                           return (
                             <Pressable
                               key={item.type}
+                              accessibilityRole="radio"
+                              accessibilityState={{ selected: active }}
                               onPress={() => handleSelectAccountType(item.type)}
                               style={[
                                 styles.typeChip,
@@ -1206,6 +1229,35 @@ export default function OnboardingScreen() {
           />
         </View>
       </BottomSheet>
+
+      {/* Terms & Conditions / Privacy Policy Reader Sheet */}
+      <BottomSheet
+        visible={legalDoc !== null}
+        onClose={() => setLegalDoc(null)}
+        title={legalDoc === 'privacy' ? 'Privacy Policy' : 'Terms & Conditions'}
+      >
+        <View style={{ gap: SPACING.md }}>
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+            Effective Date: {LEGAL_EFFECTIVE_DATE} · Pochette Personal Finance
+          </Text>
+          {(legalDoc === 'privacy' ? PRIVACY_SECTIONS : TERMS_SECTIONS).map((sec) => (
+            <View key={sec.title} style={{ gap: 4 }}>
+              <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>{sec.title}</Text>
+              <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>{sec.body}</Text>
+            </View>
+          ))}
+          <Button
+            title={termsAccepted ? 'Close' : 'I Agree'}
+            size="lg"
+            fullWidth
+            onPress={() => {
+              haptics.success();
+              setTermsAccepted(true);
+              setLegalDoc(null);
+            }}
+          />
+        </View>
+      </BottomSheet>
     </ScreenContainer>
   );
 }
@@ -1247,6 +1299,11 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: SPACING.md,
     paddingTop: SPACING.md,
+    paddingBottom: SPACING.xl,
+  },
+  authScrollContent: {
+    flexGrow: 1,
+    paddingTop: SPACING.sm,
     paddingBottom: SPACING.xl,
   },
   stepWrap: {

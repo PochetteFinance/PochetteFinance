@@ -424,8 +424,10 @@ export function MorphingNoteTab({
                 <Pressable
                   onPress={animateClose}
                   hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel="Close note"
+                  disabled={!open}
+                  accessible={open}
+                  accessibilityRole={open ? 'button' : undefined}
+                  accessibilityLabel={open ? 'Close note' : undefined}
                   style={[styles.closeBtn, { backgroundColor: colors.surfaceSubtle }]}
                 >
                   <X size={15} color={colors.textSecondary} strokeWidth={2.2} />
@@ -449,8 +451,10 @@ export function MorphingNoteTab({
                 </Text>
                 <Pressable
                   onPress={animateClose}
-                  accessibilityRole="button"
-                  accessibilityLabel="Done"
+                  disabled={!open}
+                  accessible={open}
+                  accessibilityRole={open ? 'button' : undefined}
+                  accessibilityLabel={open ? 'Done' : undefined}
                   style={({ pressed }) => [
                     styles.doneBtn,
                     { backgroundColor: colors.accent, opacity: pressed ? 0.85 : 1 },

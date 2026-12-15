@@ -865,6 +865,7 @@ export function SegmentedControl<T extends string>({
               }
             }}
             accessibilityRole="tab"
+            accessibilityLabel={opt.label}
             accessibilityState={{ selected: active }}
             style={styles.segmentedTab}
           >
@@ -937,7 +938,7 @@ export function InputField({
       : colors.borderStrong;
 
   return (
-    <View style={containerStyle}>
+    <View style={[styles.inputFieldRoot, containerStyle]}>
       {label ? (
         <Text
           style={[
@@ -1088,16 +1089,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     zIndex: 1,
   },
+  inputFieldRoot: {
+    minWidth: 0,
+  },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: RADII.md,
     borderWidth: 1,
     minHeight: 48,
+    minWidth: 0,
     paddingHorizontal: SPACING.sm,
   },
   input: {
     flex: 1,
+    minWidth: 0,
     paddingVertical: Platform.OS === 'ios' ? 12 : 10,
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
   },

@@ -224,6 +224,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     cloudSyncEnabled,
     appLockEnabled,
     biometricsEnabled,
+    acceptedTermsVersion,
+    acceptedTermsAt,
     initialAccount,
     initialRates,
   }) => {
@@ -241,6 +243,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       ...(cloudSyncEnabled !== undefined ? { cloudSyncEnabled } : {}),
       ...(appLockEnabled !== undefined ? { appLockEnabled } : {}),
       ...(biometricsEnabled !== undefined ? { biometricsEnabled } : {}),
+      ...(acceptedTermsVersion !== undefined ? { acceptedTermsVersion } : {}),
+      ...(acceptedTermsAt !== undefined ? { acceptedTermsAt } : {}),
     });
 
     if (initialRates && initialRates.length > 0) {

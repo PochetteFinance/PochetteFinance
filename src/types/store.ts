@@ -169,6 +169,8 @@ export interface FinanceStoreState {
     cloudSyncEnabled?: boolean;
     appLockEnabled?: boolean;
     biometricsEnabled?: boolean;
+    acceptedTermsVersion?: string;
+    acceptedTermsAt?: string;
     initialAccount?: CreateAccountInput | null;
     initialRates?: { fromCurrency: string; toCurrency: string; rate: number }[];
   }) => Promise<void>;

@@ -307,6 +307,29 @@ export default function AppSettingsScreen() {
         </Text>
         <View style={[styles.groupCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              haptics.selection();
+              openScreen('/settings/terms' as never);
+            }}
+            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
+          >
+            <View style={[styles.iconBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+              <FileText size={18} color={colors.textPrimary} strokeWidth={1.85} />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Terms & Conditions</Text>
+              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                App usage terms, Voice, Smart Capture, AI & Cloud Sync
+              </Text>
+            </View>
+            <ChevronRight size={18} color={colors.textTertiary} />
+          </Pressable>
+
+          <View style={[styles.rowDivider, { backgroundColor: colors.hairline }]} />
+
+          <Pressable
+            accessibilityRole="button"
             onPress={() => {
               haptics.selection();
               openScreen('/settings/privacy' as never);
@@ -328,6 +351,7 @@ export default function AppSettingsScreen() {
           <View style={[styles.rowDivider, { backgroundColor: colors.hairline }]} />
 
           <Pressable
+            accessibilityRole="button"
             onPress={() => {
               haptics.selection();
               openScreen('/settings/help' as never);
@@ -396,6 +420,7 @@ export default function AppSettingsScreen() {
           {isSignedIn ? (
             <>
               <Pressable
+                accessibilityRole="button"
                 onPress={() => openDangerFlow('reset_cloud')}
                 style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
               >
@@ -417,6 +442,7 @@ export default function AppSettingsScreen() {
           ) : null}
 
           <Pressable
+            accessibilityRole="button"
             onPress={() => openDangerFlow('wipe_local')}
             style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
           >
@@ -438,6 +464,7 @@ export default function AppSettingsScreen() {
             <>
               <View style={[styles.rowDivider, { backgroundColor: colors.hairline }]} />
               <Pressable
+                accessibilityRole="button"
                 onPress={() => openDangerFlow('delete_account')}
                 style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
               >

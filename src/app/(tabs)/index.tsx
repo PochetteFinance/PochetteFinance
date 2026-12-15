@@ -440,7 +440,7 @@ export default function HomeDashboardScreen() {
     summary.unconvertedAccountIds.length + summary.unconvertedTransactionCount;
 
   const { width } = useWindowDimensions();
-  const { isDesktop } = useResponsive();
+  const { isDesktop, isWideLayout } = useResponsive();
   const cardWidth = Math.min(width - (activeAccounts.length > 1 ? 56 : 32), 390);
 
   const handleCommitRecurringConfirm = React.useCallback(
@@ -561,7 +561,7 @@ export default function HomeDashboardScreen() {
   );
 
   const askCard = (
-      <View style={[styles.ask, isDesktop && { marginTop: 0 }, { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}>
+      <View style={[styles.ask, (isDesktop || isWideLayout) && { marginTop: 0 }, { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}>
         <Pressable accessibilityRole="button"
           onPress={() => { haptics.selection(); router.push('/assistant'); }}
           style={({ pressed }) => [styles.askChat, pressed && { opacity: 0.65 }]}>
@@ -1108,8 +1108,17 @@ export default function HomeDashboardScreen() {
             </View>
           </View>
 
-          {heroCard}
-          {askCard}
+          {isWideLayout && !isDesktop ? (
+            <View style={styles.landscapeHeroRow}>
+              <View style={styles.landscapeHeroCol}>{heroCard}</View>
+              <View style={styles.landscapeAskCol}>{askCard}</View>
+            </View>
+          ) : (
+            <>
+              {heroCard}
+              {askCard}
+            </>
+          )}
           {accountsSection}
 
           <PeriodSelector
@@ -1319,6 +1328,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: SPACING.lg,
+  },
+  landscapeHeroRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.md,
+  },
+  landscapeHeroCol: {
+    flex: 1.5,
+    minWidth: 0,
+  },
+  landscapeAskCol: {
+    flex: 1,
+    minWidth: 0,
   },
   desktopPrimaryCol: {
     flex: 1.35,

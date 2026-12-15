@@ -62,6 +62,7 @@ import {
 } from '@/utils/money';
 import { toDateKey } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
+import { registerEscapeHandler } from '@/utils/escapeStack';
 import { AppIcon } from '@/utils/icons';
 import {
   Badge,
@@ -754,13 +755,12 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   }, []);
 
   useEffect(() => {
+    return registerEscapeHandler(closeWithAnimation);
+  }, [closeWithAnimation]);
+
+  useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closeWithAnimation();
-        return;
-      }
       if (mode !== 'quick' || submitting) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as { tagName?: string; isContentEditable?: boolean } | null;
@@ -1477,7 +1477,10 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         /* ========================== QUICK MODE (PORTRAIT MOBILE) ========================== */
         <View style={styles.quickRoot}>
           <KeyboardAwareScrollView
-            contentContainerStyle={styles.quickTopStage}
+            contentContainerStyle={[
+              styles.quickTopStage,
+              windowHeight < 640 && styles.quickTopStageCompact,
+            ]}
             keyboardShouldPersistTaps="handled"
             padForKeyboard={false}
           >
@@ -1570,7 +1573,8 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
               onLayout={(e) => {
                 if (noteOpen || keyboardHeight > 0 || lockedNoteTabTopRef.current !== undefined) return;
                 const { y, height } = e.nativeEvent.layout;
-                const alignedTop = Math.max(12, Math.round(y + height / 2 - 25));
+                const maxSafeTop = windowHeight < 640 ? 12 : Math.max(12, Math.round(y + height / 2 - 25));
+                const alignedTop = Math.min(maxSafeTop, Math.max(12, Math.round(y + height / 2 - 25)));
                 lockedNoteTabTopRef.current = alignedTop;
                 setNoteTabTop((prev) => (prev === alignedTop ? prev : alignedTop));
               }}
@@ -1724,7 +1728,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 size="md"
                 disabled={submitting}
                 onPress={() => handleSave(true)}
-                style={{ flex: 1 }}
+                style={{ flex: 1.15 }}
               />
             )}
             <Button
@@ -1733,7 +1737,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
               size="md"
               loading={submitting}
               onPress={() => handleSave(false)}
-              style={{ flex: 1.5 }}
+              style={{ flex: 1.15 }}
             />
           </View>
 
@@ -3426,6 +3430,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: SPACING.xs,
     paddingBottom: SPACING.sm,
+  },
+  quickTopStageCompact: {
+    justifyContent: 'flex-start',
+    paddingTop: 2,
+    paddingBottom: SPACING.xs,
   },
   quickNoteWrap: {
     paddingHorizontal: SPACING.xl,

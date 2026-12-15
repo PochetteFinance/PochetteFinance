@@ -4,18 +4,18 @@ import { normalize } from './engine/language';
 import type { Context, Field } from './engine/types';
 
 type Input = Field | 'period';
-type Spec = { title: string; intent?: string; text?: string; inputs?: readonly Input[] };
+type Spec = { title: string; intent?: string; text?: string; example?: string; inputs?: readonly Input[] };
 
 export const assistantActions = {
   expense: { title: 'Add expense', intent: 'expense', text: 'add an expense', inputs: ['amount', 'currency', 'account', 'category', 'date', 'note'] },
   income: { title: 'Add income', intent: 'income', text: 'add income', inputs: ['amount', 'currency', 'account', 'category', 'date', 'note'] },
   transfer: { title: 'Prepare transfer', intent: 'transfer', text: 'transfer', inputs: ['amount', 'currency', 'account', 'destination', 'date', 'note'] },
   fuel: { title: 'Record fuel', intent: 'vehicle.expense', text: 'add a fuel expense', inputs: ['amount', 'currency', 'account', 'vehicle', 'category', 'date', 'note'] },
-  maintenance: { title: 'Record maintenance', intent: 'vehicle.expense', text: 'add a maintenance expense', inputs: ['amount', 'currency', 'account', 'vehicle', 'category', 'date', 'note'] },
+  maintenance: { title: 'Record maintenance', intent: 'vehicle.expense', text: 'add a maintenance expense', example: 'I spent $80 on car maintenance for my Mazda', inputs: ['amount', 'currency', 'account', 'vehicle', 'category', 'date', 'note'] },
   spending: { title: 'Check spending', intent: 'analytics', text: 'how much did i spend', inputs: ['period', 'category'] },
-  'vehicle-spending': { title: 'Vehicle spending', intent: 'analytics', text: 'show my vehicle expenses', inputs: ['period', 'vehicle'] },
+  'vehicle-spending': { title: 'Vehicle spending', intent: 'analytics', text: 'show my vehicle expenses', example: 'How much did I spend on my car this month?', inputs: ['period', 'vehicle'] },
   balance: { title: 'Check balance', intent: 'balance', text: 'how much money do i have', inputs: ['account'] },
-  'net-worth': { title: 'Show net worth', intent: 'balance', text: 'show my net worth' },
+  'net-worth': { title: 'Show net worth', intent: 'balance', text: 'show my net worth', example: 'What is my net worth?' },
   'budget-status': { title: 'Check remaining budgets', intent: 'budget.status', text: 'how much is left in my budget', inputs: ['budget'] },
   'goal-status': { title: 'Check savings progress', intent: 'goal.status', text: 'show my savings progress', inputs: ['goal'] },
   wallet: { title: 'Open a wallet', intent: 'open.wallet', text: 'open wallet', inputs: ['account'] },
@@ -32,8 +32,11 @@ export type AssistantInputs = Partial<Record<Input, string>>;
 export const assistantSpec = (action: AssistantAction): Spec => assistantActions[action];
 export const isAssistantAction = (value: unknown): value is AssistantAction =>
   typeof value === 'string' && Object.prototype.hasOwnProperty.call(assistantActions, value);
-export const assistantExamples = (action: AssistantAction) =>
-  registry.find(item => item.id === assistantSpec(action).intent)?.examples.slice(0, 1) ?? ['Open Pochette Voice'];
+export const assistantExamples = (action: AssistantAction) => {
+  const spec = assistantSpec(action);
+  if (spec.example) return [spec.example];
+  return registry.find(item => item.id === spec.intent)?.examples.slice(0, 1) ?? ['Open Pochette Voice'];
+};
 
 export const periods = ['this month', 'last month', 'this week', 'last week', 'today', 'last seven days', 'this year'] as const;
 const currencyCodes = new Set(Object.keys(CURRENCIES));

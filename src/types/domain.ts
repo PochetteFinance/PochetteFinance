@@ -316,6 +316,8 @@ export interface NotificationSettings {
 export interface AppSettings {
   systemAssistantEnabled?: boolean;
   hasCompletedOnboarding: boolean;
+  acceptedTermsVersion?: string | null;
+  acceptedTermsAt?: string | null;
   baseCurrency: string;
   appearanceMode: AppearanceMode;
   accentPreset: AccentPreset;

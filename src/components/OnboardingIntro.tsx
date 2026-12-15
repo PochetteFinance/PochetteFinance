@@ -46,6 +46,9 @@ const LEATHER_TEXTURE = require('../../assets/images/pochette-leather.jpg');
 
 export interface OnboardingIntroProps {
   showAccountActions: boolean;
+  termsAccepted: boolean;
+  onToggleTerms: (next: boolean) => void;
+  onOpenLegal: (doc: 'terms' | 'privacy') => void;
   onCreateAccount: () => void;
   onSignIn: () => void;
   onContinueOffline: () => void;
@@ -928,6 +931,9 @@ function AiShowcaseVisual({ isActive }: { isActive: boolean }) {
 
 export function OnboardingIntro({
   showAccountActions,
+  termsAccepted,
+  onToggleTerms,
+  onOpenLegal,
   onCreateAccount,
   onSignIn,
   onContinueOffline,
@@ -936,6 +942,7 @@ export function OnboardingIntro({
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [slideWidth, setSlideWidth] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [termsError, setTermsError] = useState(false);
 
   const isLast = activeIndex === SLIDES.length - 1;
 
@@ -945,6 +952,18 @@ export function OnboardingIntro({
     if (slideWidth > 0) {
       scrollRef.current?.scrollTo({ x: clamped * slideWidth, animated: true });
     }
+  };
+
+  const requireTermsThen = (action: () => void) => {
+    if (!termsAccepted) {
+      haptics.error();
+      setTermsError(true);
+      if (!isLast) goToSlide(SLIDES.length - 1);
+      return;
+    }
+    setTermsError(false);
+    haptics.selection();
+    action();
   };
 
   const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -971,11 +990,11 @@ export function OnboardingIntro({
           <Pressable
             onPress={() => {
               haptics.selection();
-              if (showAccountActions) onCreateAccount();
-              else onContinueOffline();
+              goToSlide(SLIDES.length - 1);
             }}
             hitSlop={10}
             accessibilityRole="button"
+            accessibilityLabel="Skip intro to agreement and sign up"
             style={styles.skipBtn}
           >
             <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textSecondary }]}>Skip</Text>
@@ -1087,57 +1106,128 @@ export function OnboardingIntro({
                 variant="ghost"
                 size="sm"
                 fullWidth
-                onPress={() => {
-                  haptics.selection();
-                  onSignIn();
-                }}
+                onPress={() => requireTermsThen(onSignIn)}
               />
             ) : null}
           </View>
-        ) : showAccountActions ? (
-          <View style={styles.dockStack}>
-            <Button
-              title="Create account"
-              size="lg"
-              fullWidth
-              onPress={() => {
-                haptics.selection();
-                onCreateAccount();
-              }}
-              rightElement={<ArrowRight size={18} color={colors.onAccent} strokeWidth={2.2} />}
-            />
-            <Button
-              title="Sign in"
-              variant="secondary"
-              size="lg"
-              fullWidth
-              onPress={() => {
-                haptics.selection();
-                onSignIn();
-              }}
-            />
-            <Button
-              title="Continue without an account"
-              variant="ghost"
-              size="sm"
-              fullWidth
-              onPress={() => {
-                haptics.selection();
-                onContinueOffline();
-              }}
-            />
-          </View>
         ) : (
-          <Button
-            title="Get started"
-            size="lg"
-            fullWidth
-            onPress={() => {
-              haptics.selection();
-              onContinueOffline();
-            }}
-            rightElement={<ArrowRight size={18} color={colors.onAccent} strokeWidth={2.2} />}
-          />
+          <View style={styles.dockStack}>
+            {/* Terms & Conditions + Privacy Policy Agreement Checkbox */}
+            <View
+              style={[
+                styles.termsBox,
+                {
+                  backgroundColor: termsError && !termsAccepted ? colors.expenseSoft : colors.surfaceSubtle,
+                  borderColor: termsError && !termsAccepted ? colors.expense : colors.border,
+                },
+              ]}
+            >
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: termsAccepted }}
+                accessibilityLabel="Agree to Terms and Conditions and Privacy Policy"
+                onPress={() => {
+                  haptics.selection();
+                  setTermsError(false);
+                  onToggleTerms(!termsAccepted);
+                }}
+                hitSlop={8}
+                style={styles.termsCheckHit}
+              >
+                <View
+                  style={[
+                    styles.termsCheckBox,
+                    {
+                      backgroundColor: termsAccepted ? colors.accent : 'transparent',
+                      borderColor: termsAccepted
+                        ? colors.accent
+                        : termsError
+                          ? colors.expense
+                          : colors.borderStrong,
+                    },
+                  ]}
+                >
+                  {termsAccepted ? <Check size={13} color={colors.onAccent} strokeWidth={2.8} /> : null}
+                </View>
+              </Pressable>
+
+              <View style={styles.termsCopy}>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 18 }]}>
+                  I agree to Pochette’s{' '}
+                  <Text
+                    accessibilityRole="link"
+                    onPress={() => {
+                      haptics.selection();
+                      onOpenLegal('terms');
+                    }}
+                    style={[
+                      TYPOGRAPHY.caption,
+                      { color: colors.accent, fontWeight: '600', textDecorationLine: 'underline' },
+                    ]}
+                  >
+                    Terms & Conditions
+                  </Text>
+                  {' '}and{' '}
+                  <Text
+                    accessibilityRole="link"
+                    onPress={() => {
+                      haptics.selection();
+                      onOpenLegal('privacy');
+                    }}
+                    style={[
+                      TYPOGRAPHY.caption,
+                      { color: colors.accent, fontWeight: '600', textDecorationLine: 'underline' },
+                    ]}
+                  >
+                    Privacy Policy
+                  </Text>
+                  {' '}covering wallets, Voice, Smart Capture, AI & Cloud Sync.
+                </Text>
+                {termsError && !termsAccepted ? (
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    style={[TYPOGRAPHY.caption, { color: colors.expense, marginTop: 3 }]}
+                  >
+                    Please agree to the Terms & Conditions and Privacy Policy to continue.
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+
+            {showAccountActions ? (
+              <>
+                <Button
+                  title="Create account"
+                  size="lg"
+                  fullWidth
+                  onPress={() => requireTermsThen(onCreateAccount)}
+                  rightElement={<ArrowRight size={18} color={colors.onAccent} strokeWidth={2.2} />}
+                />
+                <Button
+                  title="Sign in"
+                  variant="secondary"
+                  size="lg"
+                  fullWidth
+                  onPress={() => requireTermsThen(onSignIn)}
+                />
+                <Button
+                  title="Continue without an account"
+                  variant="ghost"
+                  size="sm"
+                  fullWidth
+                  onPress={() => requireTermsThen(onContinueOffline)}
+                />
+              </>
+            ) : (
+              <Button
+                title="Get started"
+                size="lg"
+                fullWidth
+                onPress={() => requireTermsThen(onContinueOffline)}
+                rightElement={<ArrowRight size={18} color={colors.onAccent} strokeWidth={2.2} />}
+              />
+            )}
+          </View>
         )}
       </View>
     </View>
@@ -1483,5 +1573,32 @@ const styles = StyleSheet.create({
   },
   dockStack: {
     gap: 10,
+  },
+  termsBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+  },
+  termsCheckHit: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -4,
+  },
+  termsCheckBox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  termsCopy: {
+    flex: 1,
   },
 });

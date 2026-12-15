@@ -937,7 +937,21 @@ export default function AccountDetailScreen() {
               title="Balance History"
               subtitle={historyRange.label}
               headerRight={
-                <View style={{ width: 170 }}>
+                isDesktop ? (
+                  <View style={{ width: 216 }}>
+                    <SegmentedControl
+                      options={HISTORY_SPANS}
+                      value={historySpan}
+                      onChange={setHistorySpan}
+                      size="sm"
+                    />
+                  </View>
+                ) : undefined
+              }
+              isEmpty={balanceHistory.length === 0}
+            >
+              {!isDesktop ? (
+                <View style={{ marginBottom: SPACING.sm }}>
                   <SegmentedControl
                     options={HISTORY_SPANS}
                     value={historySpan}
@@ -945,9 +959,7 @@ export default function AccountDetailScreen() {
                     size="sm"
                   />
                 </View>
-              }
-              isEmpty={balanceHistory.length === 0}
-            >
+              ) : null}
               <ScrubLineChart
                 data={balanceHistory}
                 currencyCode={account.currencyCode}
@@ -1264,7 +1276,9 @@ const styles = StyleSheet.create({
   },
   circleActionItem: {
     alignItems: 'center',
-    width: 76,
+    flex: 1,
+    minWidth: 0,
+    maxWidth: 84,
     gap: 8,
   },
   circleActionBtn: {
