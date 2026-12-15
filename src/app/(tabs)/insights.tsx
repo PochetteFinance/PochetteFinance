@@ -270,9 +270,6 @@ export default function InsightsScreen() {
     });
   }, []);
 
-  const isWeb = Platform.OS === 'web';
-  const instantPager = reducedMotion || isWeb;
-
   const switchTab = useCallback(
     (next: InsightsTab) => {
       const nextIdx = INSIGHTS_TABS.indexOf(next);
@@ -288,13 +285,13 @@ export default function InsightsScreen() {
           return updated;
         });
       }
-      if (instantPager) {
+      if (reducedMotion) {
         progress.set(nextIdx);
       } else {
         progress.set(withSpring(nextIdx, PAGER_SPRING));
       }
     },
-    [activeTab, followsSwipe, instantPager, progress],
+    [activeTab, followsSwipe, progress, reducedMotion],
   );
 
   useFocusEffect(useCallback(() => {
@@ -334,25 +331,30 @@ export default function InsightsScreen() {
 
   const leaveInsights = useCallback((direction: 'previous' | 'next') => {
     haptics.selection();
-    router.navigate(direction === 'previous' ? '/(tabs)/activity' : '/(tabs)/more');
+    const href = direction === 'previous' ? '/(tabs)/activity' : '/(tabs)/more';
+    if (Platform.OS === 'web') {
+      router.replace(href);
+    } else {
+      router.navigate(href);
+    }
   }, [router]);
 
   const swipeGesture = useMemo(
     () =>
       Gesture.Pan()
         .enabled(!isWideLayout)
-        .activeOffsetX(isWeb ? [-28, 28] : [-8, 8])
-        .failOffsetY(isWeb ? [-10, 10] : [-12, 12])
+        .activeOffsetX([-16, 16])
+        .failOffsetY([-12, 12])
         .onStart(() => {
           'worklet';
           dragStartProgress.set(progress.value);
           swipeOrigin.set(null);
-          followsSwipe.set(!instantPager);
+          followsSwipe.set(!reducedMotion);
         })
         .onUpdate((e) => {
           'worklet';
           const w = pageWidthSV.value;
-          if (w <= 0 || instantPager) return;
+          if (w <= 0 || reducedMotion) return;
           const raw = dragStartProgress.value - e.translationX / w;
           const maxIdx = INSIGHTS_TABS.length - 1;
           // Keep the edge page flush so the main pager can slide it away
@@ -365,8 +367,8 @@ export default function InsightsScreen() {
           'worklet';
           const w = pageWidthSV.value;
           const maxIdx = INSIGHTS_TABS.length - 1;
-          const left = w > 0 && (e.translationX < -w * 0.18 || (e.translationX < -28 && e.velocityX < -360));
-          const right = w > 0 && (e.translationX > w * 0.18 || (e.translationX > 28 && e.velocityX > 360));
+          const left = w > 0 && (e.translationX < -w * 0.18 || (e.translationX < -24 && e.velocityX < -360));
+          const right = w > 0 && (e.translationX > w * 0.18 || (e.translationX > 24 && e.velocityX > 360));
           const targetIdx = activeTabIdx + (left ? 1 : right ? -1 : 0);
           if (targetIdx < 0 || targetIdx > maxIdx) {
             followsSwipe.set(false);
@@ -376,7 +378,7 @@ export default function InsightsScreen() {
           }
 
           if (targetIdx === activeTabIdx) followsSwipe.set(false);
-          if (instantPager) {
+          if (reducedMotion) {
             progress.set(targetIdx);
           } else {
             progress.set(
@@ -392,13 +394,13 @@ export default function InsightsScreen() {
           'worklet';
           if (success) return;
           followsSwipe.set(false);
-          progress.set(instantPager ? activeTabIdx : withSpring(activeTabIdx, PAGER_SPRING));
+          progress.set(reducedMotion ? activeTabIdx : withSpring(activeTabIdx, PAGER_SPRING));
         }),
-    [activeTabIdx, commitTabIndex, dragStartProgress, followsSwipe, instantPager, isWeb, isWideLayout, leaveInsights, pageWidthSV, progress, swipeOrigin],
+    [activeTabIdx, commitTabIndex, dragStartProgress, followsSwipe, isWideLayout, leaveInsights, pageWidthSV, progress, reducedMotion, swipeOrigin],
   );
 
   const shouldRenderTab = (idx: number) =>
-    isWeb ? idx === activeTabIdx : visitedIndices.has(idx) || Math.abs(idx - activeTabIdx) <= 1;
+    visitedIndices.has(idx) || Math.abs(idx - activeTabIdx) <= 1;
 
   const range = useMemo(() => getPeriodRange(preset, offset), [preset, offset]);
   const rangeStartDate = useMemo(() => new Date(range.startIso), [range.startIso]);

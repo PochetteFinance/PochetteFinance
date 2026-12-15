@@ -14,6 +14,7 @@ import { FloatingDock } from '@/components/ui';
 import {
   TabSwipeGestureProvider,
   isWebTabSwipeLocked,
+  subscribeWebTabSwipeLock,
 } from '@/components/ui/NativeTabSwipeWrapper';
 import { useTheme } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
@@ -166,76 +167,14 @@ function IOSNativeTabBarOverlay({
   );
 }
 
-let lastWebSwipeNavAt = 0;
-
-function WebTabs() {
-  const { colors } = useTheme();
-  const { isDesktop } = useResponsive();
-  const { state, descriptors, navigation, NavigationContent } = useTabsWithTriggers({
-    triggers: TAB_TRIGGERS,
-    backBehavior: 'firstRoute',
-  });
-  const routes = TAB_ORDER.flatMap(name => state.routes.filter(route => route.name === name));
-  const activeRoute = state.routes[state.index];
-  const index = Math.max(0, TAB_ORDER.findIndex(name => name === activeRoute?.name));
-  const activeTabRoute = routes.find((item) => item.name === TAB_ORDER[index]) ?? activeRoute;
-
-  const commit = useCallback((next: number) => {
-    if (next === index || isWebTabSwipeLocked()) return;
-    const now = Date.now();
-    if (now - lastWebSwipeNavAt < 180) return;
-    lastWebSwipeNavAt = now;
-    router.navigate(TAB_TRIGGERS[next].href);
-  }, [index]);
-
-  const webSwipe = useMemo(() => Gesture.Pan()
-    // Insights handles its own horizontal sub-tab swipes and outward edge swipes.
-    .enabled(!isDesktop && TAB_ORDER[index] !== 'insights')
-    .activeOffsetX([-28, 28])
-    .failOffsetY([-10, 10])
-    .onEnd(({ translationX, velocityX }) => {
-      'worklet';
-      const left = translationX < -56 || (translationX < -28 && velocityX < -350);
-      const right = translationX > 56 || (translationX > 28 && velocityX > 350);
-      if (!left && !right) return;
-      const next = Math.max(0, Math.min(TAB_ORDER.length - 1, index + (left ? 1 : -1)));
-      if (next !== index) scheduleOnRN(commit, next);
-    }), [commit, index, isDesktop]);
-
-  if (isDesktop) {
-    return (
-      <NavigationContent>
-        {activeRoute?.name === 'add' ? <Redirect href="/transaction/new" /> : null}
-        <View style={[styles.scene, { backgroundColor: colors.background }]}>
-          {activeTabRoute ? descriptors[activeTabRoute.key]?.render() : null}
-        </View>
-      </NavigationContent>
-    );
+function navigateTab(href: (typeof TAB_TRIGGERS)[number]['href']) {
+  // On web, replace top-level tab URLs in-place so browser swipe-back never
+  // jumps directly back to the Home tab from Activity/Insights/More.
+  if (Platform.OS === 'web') {
+    router.replace(href);
+  } else {
+    router.navigate(href);
   }
-
-  return (
-    <NavigationContent>
-      {activeRoute?.name === 'add' ? <Redirect href="/transaction/new" /> : null}
-      <View style={[styles.scene, { backgroundColor: colors.background }]}>
-        <TabSwipeGestureProvider value={webSwipe}>
-          <GestureDetector gesture={webSwipe} touchAction="pan-y">
-            <View style={styles.viewport}>
-              {activeTabRoute ? descriptors[activeTabRoute.key]?.render() : null}
-            </View>
-          </GestureDetector>
-        </TabSwipeGestureProvider>
-        <FloatingDock
-          state={state}
-          navigation={navigation}
-          navigateToTab={(key) => {
-            const route = state.routes.find(item => item.key === key);
-            const trigger = TAB_TRIGGERS.find(item => item.name === route?.name);
-            if (trigger) router.navigate(trigger.href);
-          }}
-        />
-      </View>
-    </NavigationContent>
-  );
 }
 
 function SwipeableTabs() {
@@ -264,10 +203,20 @@ function SwipeableTabs() {
     });
   }
   const progress = useSharedValue(index);
+  const activeIndex = useSharedValue(index);
+  const pageWidthSV = useSharedValue(pageWidth);
   const dragStart = useSharedValue(index);
   const dragActivationX = useSharedValue(0);
   const destination = useSharedValue(index);
+  const webSwipeLocked = useSharedValue(false);
   const blurTarget = useRef<React.ComponentRef<typeof View>>(null);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    return subscribeWebTabSwipeLock((locked) => {
+      webSwipeLocked.set(locked);
+    });
+  }, [webSwipeLocked]);
 
   useEffect(() => {
     // Expo Router creates tab routes on demand. Preload them so a swipe can
@@ -278,52 +227,68 @@ function SwipeableTabs() {
   }, [navigation, state.routes]);
 
   useLayoutEffect(() => {
+    pageWidthSV.set(pageWidth);
+  }, [pageWidth, pageWidthSV]);
+
+  useLayoutEffect(() => {
+    activeIndex.set(index);
     if (reducedMotion) progress.set(index);
     else if (destination.get() !== index) progress.set(withSpring(index, PAGE_SPRING));
     destination.set(index);
-  }, [destination, index, progress, reducedMotion]);
+  }, [activeIndex, destination, index, progress, reducedMotion]);
 
   const commit = useCallback((next: number) => {
+    if (Platform.OS === 'web' && isWebTabSwipeLocked()) return;
     if (next === index) return;
     haptics.selection();
-    router.navigate(TAB_TRIGGERS[next].href);
+    navigateTab(TAB_TRIGGERS[next].href);
   }, [index]);
 
   const swipe = useMemo(() => Gesture.Pan()
     // Insights handles its own swipes, including outward swipes at its ends.
-    .enabled(TAB_ORDER[index] !== 'insights')
+    .enabled(!isDesktop && TAB_ORDER[index] !== 'insights')
     .activeOffsetX([-24, 24])
     .failOffsetY([-12, 12])
     .onStart(({ translationX }) => {
       'worklet';
+      if (webSwipeLocked.value) return;
       dragStart.set(progress.value);
       dragActivationX.set(translationX);
       cancelAnimation(progress);
     })
     .onUpdate(({ translationX }) => {
       'worklet';
-      if (reducedMotion || pageWidth <= 0) return;
-      const next = dragStart.value - (translationX - dragActivationX.value) / pageWidth;
-      const first = Math.max(0, index - 1);
-      const last = Math.min(TAB_ORDER.length - 1, index + 1);
+      const w = pageWidthSV.value;
+      if (reducedMotion || w <= 0 || webSwipeLocked.value) return;
+      const current = activeIndex.value;
+      const next = dragStart.value - (translationX - dragActivationX.value) / w;
+      const first = Math.max(0, current - 1);
+      const last = Math.min(TAB_ORDER.length - 1, current + 1);
       progress.set(Math.max(first, Math.min(last, next)));
     })
     .onEnd(({ translationX, velocityX }) => {
       'worklet';
-      const left = translationX < -pageWidth * 0.18 || (translationX < -32 && velocityX < -400);
-      const right = translationX > pageWidth * 0.18 || (translationX > 32 && velocityX > 400);
-      const next = Math.max(0, Math.min(TAB_ORDER.length - 1, index + (left ? 1 : right ? -1 : 0)));
+      const current = activeIndex.value;
+      if (webSwipeLocked.value) {
+        progress.set(reducedMotion ? current : withSpring(current, PAGE_SPRING));
+        return;
+      }
+      const w = pageWidthSV.value;
+      const left = translationX < -w * 0.18 || (translationX < -32 && velocityX < -400);
+      const right = translationX > w * 0.18 || (translationX > 32 && velocityX > 400);
+      const next = Math.max(0, Math.min(TAB_ORDER.length - 1, current + (left ? 1 : right ? -1 : 0)));
       destination.set(next);
       progress.set(reducedMotion ? next : withSpring(next, PAGE_SPRING));
-      if (next !== index) scheduleOnRN(commit, next);
+      if (next !== current) scheduleOnRN(commit, next);
     })
     .onFinalize((_, success) => {
       'worklet';
-      if (!success) progress.set(reducedMotion ? index : withSpring(index, PAGE_SPRING));
-    }), [commit, destination, dragActivationX, dragStart, index, pageWidth, progress, reducedMotion]);
+      const current = activeIndex.value;
+      if (!success) progress.set(reducedMotion ? current : withSpring(current, PAGE_SPRING));
+    }), [activeIndex, commit, destination, dragActivationX, dragStart, index, isDesktop, pageWidthSV, progress, reducedMotion, webSwipeLocked]);
 
   const trackStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: -pageWidth * progress.value }],
+    transform: [{ translateX: -pageWidthSV.value * progress.value }],
   }));
 
   const pager = (
@@ -336,7 +301,14 @@ function SwipeableTabs() {
             if (width > 0) setPageWidth(width);
           }}
         >
-          <Animated.View style={[styles.track, { width: pageWidth * TAB_ORDER.length }, trackStyle]}>
+          <Animated.View
+            style={[
+              styles.track,
+              { width: pageWidth * TAB_ORDER.length },
+              Platform.OS === 'web' ? ({ willChange: 'transform' } as object) : undefined,
+              trackStyle,
+            ]}
+          >
             {TAB_ORDER.map((name, page) => {
               const route = routes.find(item => item.name === name);
               const focused = index === page;
@@ -390,7 +362,7 @@ function SwipeableTabs() {
             navigateToTab={(key) => {
               const route = state.routes.find(item => item.key === key);
               const trigger = TAB_TRIGGERS.find(item => item.name === route?.name);
-              if (trigger) router.navigate(trigger.href);
+              if (trigger) navigateTab(trigger.href);
             }}
           />
         )}
@@ -400,9 +372,6 @@ function SwipeableTabs() {
 }
 
 export default function TabsLayout() {
-  if (Platform.OS === 'web') {
-    return <WebTabs />;
-  }
   return <SwipeableTabs />;
 }
 
