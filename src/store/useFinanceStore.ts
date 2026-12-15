@@ -304,6 +304,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         hasCompletedOnboarding: false,
         appearanceMode: prevSettings.appearanceMode,
         accentPreset: prevSettings.accentPreset,
+        heroCardStyle: prevSettings.heroCardStyle,
         hideBalances: prevSettings.hideBalances,
         appLockEnabled: prevSettings.appLockEnabled,
         biometricsEnabled: prevSettings.biometricsEnabled,

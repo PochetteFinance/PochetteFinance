@@ -40,8 +40,11 @@ export interface ScrubLineChartProps {
   compact?: boolean;
   hideBalances?: boolean;
   onDarkSurface?: boolean;
+  onLightSurface?: boolean;
   /** Smoothly fades the line and area fill in at the left edge and out at the right edge */
   fadeEdges?: boolean;
+  /** Duration in ms for the left-to-right clip reveal animation (default 640) */
+  revealDuration?: number;
   emptyLabel?: string;
   onActivePointChange?: (point: TimeSeriesPoint | null, index: number | null) => void;
 }
@@ -95,7 +98,9 @@ export function ScrubLineChart({
   compact = false,
   hideBalances = false,
   onDarkSurface = false,
+  onLightSurface = false,
   fadeEdges = false,
+  revealDuration = 640,
   emptyLabel = 'No trend data for this period',
   onActivePointChange,
 }: ScrubLineChartProps) {
@@ -143,7 +148,7 @@ export function ScrubLineChart({
         : `${data.length}:${data[0].key}:${data[data.length - 1].key}:${data[data.length - 1].valueMinor}`,
     [data],
   );
-  const reveal = useChartReveal(dataSignature, { duration: 640 });
+  const reveal = useChartReveal(dataSignature, { duration: revealDuration });
   const clipRevealStyle = useAnimatedStyle(() => ({
     width: `${Math.max(0.01, reveal.value) * 100}%`,
     opacity: Math.min(1, reveal.value * 1.6),
@@ -256,7 +261,13 @@ export function ScrubLineChart({
         <Text
           style={[
             TYPOGRAPHY.caption,
-            { color: onDarkSurface ? 'rgba(255, 255, 255, 0.56)' : colors.textTertiary },
+            {
+              color: onDarkSurface
+                ? 'rgba(255, 255, 255, 0.56)'
+                : onLightSurface
+                  ? 'rgba(18, 20, 25, 0.58)'
+                  : colors.textTertiary,
+            },
           ]}
         >
           {emptyLabel}
@@ -326,15 +337,29 @@ export function ScrubLineChart({
                 style={[
                   styles.readoutPill,
                   {
-                    backgroundColor: onDarkSurface ? 'rgba(18, 19, 24, 0.9)' : colors.surfaceElevated,
-                    borderColor: onDarkSurface ? 'rgba(255, 255, 255, 0.2)' : colors.borderStrong,
+                    backgroundColor: onDarkSurface
+                      ? 'rgba(18, 19, 24, 0.9)'
+                      : onLightSurface
+                        ? 'rgba(255, 255, 255, 0.88)'
+                        : colors.surfaceElevated,
+                    borderColor: onDarkSurface
+                      ? 'rgba(255, 255, 255, 0.2)'
+                      : onLightSurface
+                        ? 'rgba(18, 20, 25, 0.16)'
+                        : colors.borderStrong,
                   },
                 ]}
               >
                 <Text
                   style={[
                     TYPOGRAPHY.caption,
-                    { color: onDarkSurface ? 'rgba(255, 255, 255, 0.72)' : colors.textSecondary },
+                    {
+                      color: onDarkSurface
+                        ? 'rgba(255, 255, 255, 0.72)'
+                        : onLightSurface
+                          ? 'rgba(18, 20, 25, 0.68)'
+                          : colors.textSecondary,
+                    },
                   ]}
                 >
                   {pillPoint.label}
@@ -343,7 +368,13 @@ export function ScrubLineChart({
                   style={[
                     TYPOGRAPHY.amountSm,
                     TABULAR_NUMS,
-                    { color: onDarkSurface ? '#FAFAFA' : colors.textPrimary },
+                    {
+                      color: onDarkSurface
+                        ? '#FAFAFA'
+                        : onLightSurface
+                          ? '#121419'
+                          : colors.textPrimary,
+                    },
                   ]}
                 >
                   {formatMoney(pillPoint.valueMinor, currencyCode, { masked: hideBalances })}
@@ -497,7 +528,13 @@ export function ScrubLineChart({
                 y1={padTop}
                 x2={activeCoord.x}
                 y2={padTop + plotH}
-                stroke={onDarkSurface ? 'rgba(255, 255, 255, 0.28)' : colors.borderStrong}
+                stroke={
+                  onDarkSurface
+                    ? 'rgba(255, 255, 255, 0.28)'
+                    : onLightSurface
+                      ? 'rgba(18, 20, 25, 0.28)'
+                      : colors.borderStrong
+                }
                 strokeWidth={1}
                 strokeDasharray="3 3"
               />
@@ -513,7 +550,7 @@ export function ScrubLineChart({
                 cy={activeCoord.y}
                 r={4}
                 fill={strokeColor}
-                stroke={onDarkSurface ? '#0E0F12' : colors.surface}
+                stroke={onDarkSurface ? '#0E0F12' : onLightSurface ? '#FFFFFF' : colors.surface}
                 strokeWidth={2}
               />
             </>

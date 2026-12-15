@@ -47,10 +47,10 @@ import { NativeTabSwipeWrapper } from '@/components/ui/NativeTabSwipeWrapper';
 import {
   AnimatedBalance,
   Badge,
-  CarbonFiberCard,
   Card,
   Divider,
   EmptyState,
+  HeroCard,
   IconBadge,
   MetricPill,
   PeriodSelector,
@@ -62,6 +62,8 @@ import {
   TransactionRow,
   UndoBanner,
   WalletCard,
+  getHeroCardPreset,
+  resolveHeroCardTone,
   type SelectablePeriodPreset,
 } from '@/components/ui';
 
@@ -278,7 +280,7 @@ const UpcomingRecurringRow = React.memo(function UpcomingRecurringRow({
 
 export default function HomeDashboardScreen() {
   const openVoice = useOpenVoice();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const accounts = useFinanceStore((s) => s.accounts);
   const categories = useFinanceStore((s) => s.categories);
   const transactions = useFinanceStore((s) => s.transactions);
@@ -434,8 +436,22 @@ export default function HomeDashboardScreen() {
     [confirmRecurringOccurrence],
   );
 
+  const heroCardStyle = settings.heroCardStyle ?? 'carbon_classic';
+  const heroPreset = getHeroCardPreset(heroCardStyle);
+  const heroTone = resolveHeroCardTone(heroCardStyle, isDark);
+  const heroIsDark = heroTone === 'dark';
+  const heroIsLightFixed = heroPreset.surfaceTone === 'light';
+  const heroSparklineColor =
+    balanceMode === 'net_worth'
+      ? heroPreset.surfaceTone === 'theme'
+        ? colors.income
+        : heroPreset.netWorthLineColor
+      : heroPreset.surfaceTone === 'theme'
+        ? colors.textPrimary
+        : heroPreset.spendingLineColor;
+
   const heroCard = (
-      <CarbonFiberCard padding="lg">
+      <HeroCard cardStyle={heroCardStyle} padding="lg">
         <View style={styles.heroTopRow}>
           <View style={{ width: 176, maxWidth: '100%' }}>
             <SegmentedControl
@@ -443,11 +459,23 @@ export default function HomeDashboardScreen() {
               value={balanceMode}
               onChange={setBalanceMode}
               size="sm"
-              onDarkSurface
+              onDarkSurface={heroIsDark}
+              onLightSurface={heroIsLightFixed}
             />
           </View>
 
-          <Text style={[TYPOGRAPHY.caption, { color: 'rgba(255, 255, 255, 0.72)' }]}>
+          <Text
+            style={[
+              TYPOGRAPHY.caption,
+              {
+                color: heroIsDark
+                  ? 'rgba(255, 255, 255, 0.72)'
+                  : heroIsLightFixed
+                    ? 'rgba(18, 20, 25, 0.72)'
+                    : colors.textSecondary,
+              },
+            ]}
+          >
             {range.label}
           </Text>
         </View>
@@ -459,7 +487,8 @@ export default function HomeDashboardScreen() {
             masked={masked}
             onToggleMask={() => updateSettings({ hideBalances: !masked }).catch(() => {})}
             size="hero"
-            onDarkSurface
+            onDarkSurface={heroIsDark}
+            onLightSurface={heroIsLightFixed}
           />
         </View>
 
@@ -471,19 +500,24 @@ export default function HomeDashboardScreen() {
             }}
             style={[
               styles.fxNotice,
-              {
-                backgroundColor: 'rgba(232, 173, 56, 0.14)',
-                borderColor: 'rgba(232, 173, 56, 0.45)',
-              },
+              heroIsDark
+                ? {
+                    backgroundColor: 'rgba(232, 173, 56, 0.14)',
+                    borderColor: 'rgba(232, 173, 56, 0.45)',
+                  }
+                : {
+                    backgroundColor: 'rgba(180, 110, 16, 0.14)',
+                    borderColor: 'rgba(160, 96, 12, 0.42)',
+                  },
             ]}
           >
-            <AlertTriangle size={14} color="#F2B84B" strokeWidth={2} />
-            <Text style={[TYPOGRAPHY.caption, { color: '#F2B84B', flex: 1 }]}>
+            <AlertTriangle size={14} color={heroIsDark ? '#F2B84B' : '#925408'} strokeWidth={2} />
+            <Text style={[TYPOGRAPHY.caption, { color: heroIsDark ? '#F2B84B' : '#854B06', flex: 1 }]}>
               {summary.unconvertedAccountIds.length > 0
                 ? `${summary.unconvertedAccountIds.length} foreign account(s) need an exchange rate`
                 : `${summary.unconvertedTransactionCount} transaction(s) missing FX conversion`}
             </Text>
-            <ChevronRight size={14} color="#F2B84B" />
+            <ChevronRight size={14} color={heroIsDark ? '#F2B84B' : '#925408'} />
           </Pressable>
         ) : null}
 
@@ -497,13 +531,14 @@ export default function HomeDashboardScreen() {
             showGrid={false}
             showHeaderReadout
             hideBalances={masked}
-            onDarkSurface
+            onDarkSurface={heroIsDark}
+            onLightSurface={heroIsLightFixed}
             fadeEdges
-            lineColor={balanceMode === 'net_worth' ? '#34C796' : '#E4E4E7'}
+            lineColor={heroSparklineColor}
             emptyLabel="Log activity to view your trend"
           />
         </View>
-      </CarbonFiberCard>
+      </HeroCard>
   );
 
   const askCard = (

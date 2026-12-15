@@ -288,6 +288,19 @@ export interface RecurringOccurrence {
 
 export type AppearanceMode = 'system' | 'light' | 'dark';
 export type AccentPreset = 'jade' | 'slate' | 'bronze' | 'graphite';
+export type HeroCardStyle =
+  | 'carbon_classic'
+  | 'carbon_twill'
+  | 'blank'
+  | 'leather_black'
+  | 'leather_espresso'
+  | 'brushed_steel'
+  | 'rose_gold'
+  | 'obsidian_gold'
+  | 'emerald_marble'
+  | 'midnight_guilloche'
+  | 'aurora_glass'
+  | 'damascus_steel';
 
 export interface NotificationSettings {
   bills: boolean;
@@ -306,6 +319,7 @@ export interface AppSettings {
   baseCurrency: string;
   appearanceMode: AppearanceMode;
   accentPreset: AccentPreset;
+  heroCardStyle?: HeroCardStyle;
   hideBalances: boolean;
   appLockEnabled: boolean;
   biometricsEnabled: boolean;

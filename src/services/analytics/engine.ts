@@ -713,6 +713,7 @@ export function computeAccountBalanceHistory(
 
   for (const tx of transactions) {
     if (tx.deletedAt != null) continue;
+    if (tx.accountId !== account.id && tx.toAccountId !== account.id) continue;
     const ts = new Date(tx.occurredAt).getTime();
     if (ts > nowMs) continue;
 

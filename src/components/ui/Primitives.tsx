@@ -757,6 +757,7 @@ export interface SegmentedControlProps<T extends string> {
   onChange: (value: T) => void;
   size?: 'sm' | 'md';
   onDarkSurface?: boolean;
+  onLightSurface?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -766,6 +767,7 @@ export function SegmentedControl<T extends string>({
   onChange,
   size = 'md',
   onDarkSurface = false,
+  onLightSurface = false,
   style,
 }: SegmentedControlProps<T>) {
   const { colors, isDark, reducedMotion } = useTheme();
@@ -806,8 +808,16 @@ export function SegmentedControl<T extends string>({
         styles.segmentedContainer,
         {
           height,
-          backgroundColor: onDarkSurface ? 'rgba(255, 255, 255, 0.08)' : colors.surfaceSubtle,
-          borderColor: onDarkSurface ? 'rgba(255, 255, 255, 0.14)' : colors.border,
+          backgroundColor: onDarkSurface
+            ? 'rgba(255, 255, 255, 0.08)'
+            : onLightSurface
+              ? 'rgba(18, 20, 25, 0.09)'
+              : colors.surfaceSubtle,
+          borderColor: onDarkSurface
+            ? 'rgba(255, 255, 255, 0.14)'
+            : onLightSurface
+              ? 'rgba(18, 20, 25, 0.16)'
+              : colors.border,
           padding: inset,
         },
         style,
@@ -826,10 +836,16 @@ export function SegmentedControl<T extends string>({
               left: inset,
               backgroundColor: onDarkSurface
                 ? 'rgba(255, 255, 255, 0.18)'
-                : isDark
-                  ? colors.surfaceElevated
-                  : colors.surface,
-              borderColor: onDarkSurface ? 'rgba(255, 255, 255, 0.22)' : colors.border,
+                : onLightSurface
+                  ? 'rgba(255, 255, 255, 0.78)'
+                  : isDark
+                    ? colors.surfaceElevated
+                    : colors.surface,
+              borderColor: onDarkSurface
+                ? 'rgba(255, 255, 255, 0.22)'
+                : onLightSurface
+                  ? 'rgba(18, 20, 25, 0.14)'
+                  : colors.border,
             },
             !isDark && !onDarkSurface && getElevation(1, false),
             pillStyle,
@@ -857,12 +873,20 @@ export function SegmentedControl<T extends string>({
               style={[
                 size === 'sm' ? TYPOGRAPHY.caption : TYPOGRAPHY.callout,
                 {
-                  color: onDarkSurface ? 'rgba(255, 255, 255, 0.64)' : colors.textSecondary,
+                  color: onDarkSurface
+                    ? 'rgba(255, 255, 255, 0.64)'
+                    : onLightSurface
+                      ? 'rgba(18, 20, 25, 0.64)'
+                      : colors.textSecondary,
                   fontWeight: '500',
                 },
               ]}
               selectedStyle={{
-                color: onDarkSurface ? '#FFFFFF' : colors.textPrimary,
+                color: onDarkSurface
+                  ? '#FFFFFF'
+                  : onLightSurface
+                    ? '#121419'
+                    : colors.textPrimary,
                 fontWeight: '600',
               }}
               numberOfLines={1}

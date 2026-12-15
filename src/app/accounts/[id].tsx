@@ -1,5 +1,5 @@
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BackHandler,
   Pressable,
@@ -14,7 +14,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   Easing,
   Extrapolation,
-  FadeIn,
   interpolate,
   useAnimatedStyle,
   useSharedValue,
@@ -94,6 +93,8 @@ function splitFormattedAmount(formatted: string): { whole: string; decimals: str
   };
 }
 
+const INITIAL_TX_BATCH = 12;
+
 export default function AccountDetailScreen() {
   const { colors, reducedMotion } = useTheme();
   const { isDesktop, sidebarWidth, contentWidth } = useResponsive();
@@ -149,8 +150,10 @@ export default function AccountDetailScreen() {
   }, [originX, originY, originW, originH, screenWidth]);
 
   const shouldMorph = !reducedMotion;
-  // Defer heavy chart + transaction list until hero morph completes so first-click is instant
+  // Mount chart + first visible transactions right after the GPU morph kicks off (next frame)
+  // so they glide in WITH the card instead of waiting for the entire morph to finish.
   const [contentReady, setContentReady] = useState(!shouldMorph);
+  const [morphSettled, setMorphSettled] = useState(!shouldMorph);
   const [closing, setClosing] = useState(false);
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
@@ -180,26 +183,34 @@ export default function AccountDetailScreen() {
       return;
     }
 
+    let innerRaf = 0;
     const raf = requestAnimationFrame(() => {
       progress.set(
         withTiming(
           1,
           {
-            duration: 400,
+            duration: 320,
             easing: Easing.bezier(0.22, 1, 0.36, 1),
           },
           (finished) => {
             'worklet';
             if (finished) {
-              scheduleOnRN(setContentReady, true);
+              scheduleOnRN(setMorphSettled, true);
             }
           },
         ),
       );
+      // Kick off chart + above-the-fold data mount on the very next frame while the GPU morph is running
+      innerRaf = requestAnimationFrame(() => {
+        startTransition(() => {
+          setContentReady(true);
+        });
+      });
     });
 
     return () => {
       cancelAnimationFrame(raf);
+      if (innerRaf) cancelAnimationFrame(innerRaf);
     };
   }, [shouldMorph, progress]);
 
@@ -261,23 +272,23 @@ export default function AccountDetailScreen() {
 
   // Hero text/buttons glide in cleanly without ever being non-uniformly stretched
   const heroForegroundStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0.22, 0.92], [0, 1], Extrapolation.CLAMP),
+    opacity: interpolate(progress.value, [0.12, 0.78], [0, 1], Extrapolation.CLAMP),
     transform: [
       {
-        translateY: interpolate(progress.value, [0.22, 1], [24, 0], Extrapolation.CLAMP),
+        translateY: interpolate(progress.value, [0.12, 0.85], [16, 0], Extrapolation.CLAMP),
       },
     ],
   }));
 
   const bottomFadeStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0.45, 1], [0, 1], Extrapolation.CLAMP),
+    opacity: interpolate(progress.value, [0.35, 0.9], [0, 1], Extrapolation.CLAMP),
   }));
 
   const bodyAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0.5, 1], [0, 1], Extrapolation.CLAMP),
+    opacity: interpolate(progress.value, [0.18, 0.78], [0, 1], Extrapolation.CLAMP),
     transform: [
       {
-        translateY: interpolate(progress.value, [0.5, 1], [32, 0], Extrapolation.CLAMP),
+        translateY: interpolate(progress.value, [0.18, 0.85], [18, 0], Extrapolation.CLAMP),
       },
     ],
   }));
@@ -318,6 +329,11 @@ export default function AccountDetailScreen() {
       )
       .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
   }, [account, transactions, contentReady]);
+
+  const visibleTransactions = useMemo(
+    () => (morphSettled ? accountTransactions : accountTransactions.slice(0, INITIAL_TX_BATCH)),
+    [accountTransactions, morphSettled],
+  );
 
   if (!account) {
     return (
@@ -665,10 +681,9 @@ export default function AccountDetailScreen() {
           </Animated.View>
         </View>
 
-        {/* Deferred Account Information Beneath the Hero (zero Frame-1 blocking!) */}
+        {/* Account Information Beneath the Hero: mounts on frame 2 and glides in with the card */}
         {contentReady ? (
           <Animated.View
-            entering={reducedMotion ? undefined : FadeIn.duration(200)}
             style={[styles.body, isDesktop && styles.desktopContainer, bodyAnimatedStyle]}
           >
             {/* Balance History Scrub Chart */}
@@ -692,6 +707,7 @@ export default function AccountDetailScreen() {
                 currencyCode={account.currencyCode}
                 height={160}
                 hideBalances={masked}
+                revealDuration={220}
               />
             </ChartCard>
 
@@ -744,7 +760,7 @@ export default function AccountDetailScreen() {
                 </Card>
               ) : (
                 <Card padding="none" style={{ overflow: 'hidden', borderRadius: RADII.xl }}>
-                  {accountTransactions.map((tx, idx) => (
+                  {visibleTransactions.map((tx, idx) => (
                     <TransactionRow
                       key={tx.id}
                       transaction={tx}
@@ -753,7 +769,7 @@ export default function AccountDetailScreen() {
                       toAccount={tx.toAccountId ? accountMap.get(tx.toAccountId) : null}
                       baseCurrency={baseCurrency}
                       masked={masked}
-                      showDivider={idx < accountTransactions.length - 1}
+                      showDivider={idx < visibleTransactions.length - 1}
                       onPress={() =>
                         router.push({ pathname: '/transaction/[id]', params: { id: tx.id } })
                       }

@@ -21,6 +21,7 @@ export interface AnimatedBalanceProps {
   size?: 'hero' | 'display' | 'lg';
   showCurrencyBadge?: boolean;
   onDarkSurface?: boolean;
+  onLightSurface?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -33,6 +34,7 @@ export function AnimatedBalance({
   size = 'hero',
   showCurrencyBadge = true,
   onDarkSurface = false,
+  onLightSurface = false,
   style,
 }: AnimatedBalanceProps) {
   const { colors, reducedMotion } = useTheme();
@@ -74,6 +76,27 @@ export function AnimatedBalance({
     Math.max(18, availableWidth / (formatted.length * 0.6)),
   );
 
+  const amountColor = onDarkSurface
+    ? '#FAFAFA'
+    : onLightSurface
+      ? '#121419'
+      : colors.textPrimary;
+  const pillBg = onDarkSurface
+    ? 'rgba(255, 255, 255, 0.09)'
+    : onLightSurface
+      ? 'rgba(18, 20, 25, 0.08)'
+      : colors.surfaceSubtle;
+  const pillBorder = onDarkSurface
+    ? 'rgba(255, 255, 255, 0.18)'
+    : onLightSurface
+      ? 'rgba(18, 20, 25, 0.18)'
+      : colors.border;
+  const pillText = onDarkSurface
+    ? 'rgba(255, 255, 255, 0.84)'
+    : onLightSurface
+      ? 'rgba(18, 20, 25, 0.78)'
+      : colors.textSecondary;
+
   return (
     <View style={[stacked ? styles.stacked : styles.row, style]}>
       <Animated.View style={[!stacked && styles.valueWrap, animatedTextStyle]}>
@@ -82,7 +105,7 @@ export function AnimatedBalance({
             typoStyle,
             {
               fontSize: amountSize,
-              color: onDarkSurface ? '#FAFAFA' : colors.textPrimary,
+              color: amountColor,
             },
             onDarkSurface && styles.darkSurfaceTextShadow,
           ]}
@@ -101,15 +124,15 @@ export function AnimatedBalance({
             style={[
               styles.currencyPill,
               {
-                backgroundColor: onDarkSurface ? 'rgba(255, 255, 255, 0.09)' : colors.surfaceSubtle,
-                borderColor: onDarkSurface ? 'rgba(255, 255, 255, 0.18)' : colors.border,
+                backgroundColor: pillBg,
+                borderColor: pillBorder,
               },
             ]}
           >
             <Text
               style={[
                 TYPOGRAPHY.caption,
-                { color: onDarkSurface ? 'rgba(255, 255, 255, 0.84)' : colors.textSecondary },
+                { color: pillText },
               ]}
             >
               {currencyCode.toUpperCase()}
@@ -129,21 +152,21 @@ export function AnimatedBalance({
             style={[
               styles.eyeButton,
               {
-                backgroundColor: onDarkSurface ? 'rgba(255, 255, 255, 0.09)' : colors.surfaceSubtle,
-                borderColor: onDarkSurface ? 'rgba(255, 255, 255, 0.18)' : colors.border,
+                backgroundColor: pillBg,
+                borderColor: pillBorder,
               },
             ]}
           >
             {masked ? (
               <EyeOff
                 size={16}
-                color={onDarkSurface ? 'rgba(255, 255, 255, 0.84)' : colors.textSecondary}
+                color={pillText}
                 strokeWidth={2}
               />
             ) : (
               <Eye
                 size={16}
-                color={onDarkSurface ? 'rgba(255, 255, 255, 0.84)' : colors.textSecondary}
+                color={pillText}
                 strokeWidth={2}
               />
             )}

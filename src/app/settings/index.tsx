@@ -39,6 +39,7 @@ import { androidCapture, iosCapture } from '@/capture/native';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { AccentPreset, AppearanceMode } from '@/types/domain';
 import { BrandLogo } from '@/components/BrandLogo';
+import { HeroCard, getHeroCardPreset } from '@/components/ui';
 import { haptics } from '@/utils/haptics';
 
 const APPEARANCE_OPTIONS: { value: AppearanceMode; label: string; icon: typeof Sun }[] = [
@@ -238,6 +239,36 @@ export default function AppSettingsScreen() {
               );
             })}
           </View>
+
+          <View style={[styles.divider, { backgroundColor: colors.hairline, marginVertical: SPACING.md }]} />
+
+          <Pressable
+            onPress={() => {
+              haptics.selection();
+              router.push('/settings/card-design' as Href);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Overview Card finish"
+            style={({ pressed }) => [styles.cardDesignRow, pressed && { opacity: 0.72 }]}
+          >
+            <HeroCard
+              cardStyle={settings.heroCardStyle ?? 'carbon_classic'}
+              padding="none"
+              compact
+              style={styles.cardDesignThumb}
+            >
+              <View style={styles.cardDesignThumbInner} />
+            </HeroCard>
+            <View style={styles.rowCopy}>
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
+                Overview Card
+              </Text>
+              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                {getHeroCardPreset(settings.heroCardStyle).name} · 12 finishes
+              </Text>
+            </View>
+            <ChevronRight size={18} color={colors.textTertiary} />
+          </Pressable>
         </View>
 
         {/* Privacy & Mode */}
@@ -636,6 +667,17 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  cardDesignRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm + 4,
+  },
+  cardDesignThumb: {
+    width: 58,
+  },
+  cardDesignThumbInner: {
+    height: 36,
   },
   row: {
     flexDirection: 'row',
