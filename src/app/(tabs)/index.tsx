@@ -1199,9 +1199,13 @@ const styles = StyleSheet.create({
   },
   carouselEdgeBleed: {
     marginHorizontal: -SPACING.md,
+    marginTop: -6,
+    marginBottom: -20,
   },
   walletCarousel: {
     paddingHorizontal: SPACING.md,
+    paddingTop: 6,
+    paddingBottom: 24,
     gap: 12,
   },
   budgetTop: {

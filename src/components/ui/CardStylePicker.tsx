@@ -19,7 +19,11 @@ import {
   useTheme,
 } from '@/theme';
 import { haptics } from '@/utils/haptics';
-import { WalletCardPatternLayer } from './WalletCard';
+import {
+  WalletCardPatternLayer,
+  getWalletCard3DTokens,
+  getWalletCardShadow,
+} from './WalletCard';
 import { WalletIssuerArt } from './WalletIssuerArt';
 
 const ISSUER_CHOICES: readonly { issuer: AccountCardIssuer | null; label: string }[] = [
@@ -54,12 +58,15 @@ export interface CardStylePickerProps {
 }
 
 export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const selection = parseWalletCardStyle(value);
   const { color: selectedColor, pattern: selectedPattern, palette: activePalette, issuer: selectedIssuer } = selection;
   const showingCardFace = isWalletIssuerPreset(selection);
   const activePatternLabel =
     WALLET_CARD_PATTERNS.find((p) => p.pattern === selectedPattern)?.label ?? 'Guilloché';
+  const miniShadow = getWalletCardShadow(isDark, true);
+  const issuer3D = getWalletCard3DTokens(activePalette, true, isDark);
+  const activePalette3D = getWalletCard3DTokens(activePalette, false, isDark);
 
   return (
     <View style={styles.root}>
@@ -89,7 +96,42 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
                 ]}
               >
                 {issuer ? (
-                  <WalletIssuerArt issuer={issuer} />
+                  <View
+                    style={[
+                      styles.issuerChassis,
+                      miniShadow,
+                      {
+                        backgroundColor: issuer3D.chassisBg,
+                        borderColor: issuer3D.outerBorder,
+                      },
+                    ]}
+                  >
+                    <View style={styles.issuerShell}>
+                      <WalletIssuerArt issuer={issuer} fill />
+                      <LinearGradient
+                        pointerEvents="none"
+                        colors={issuer3D.sheenColors}
+                        locations={issuer3D.sheenLocations}
+                        start={{ x: 0.06, y: 0 }}
+                        end={{ x: 0.94, y: 1 }}
+                        style={StyleSheet.absoluteFill}
+                      />
+                      <View
+                        pointerEvents="none"
+                        style={[
+                          StyleSheet.absoluteFill,
+                          styles.miniInnerBevel,
+                          {
+                            borderRadius: 8,
+                            borderTopColor: issuer3D.bevelTop,
+                            borderLeftColor: issuer3D.bevelSide,
+                            borderRightColor: issuer3D.bevelSide,
+                            borderBottomColor: issuer3D.bevelBottom,
+                          },
+                        ]}
+                      />
+                    </View>
+                  </View>
                 ) : (
                   <View style={[styles.customFace, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
                     <Wallet size={22} color={colors.textSecondary} />
@@ -147,6 +189,7 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
               <View style={styles.swatchGrid}>
                 {group.colors.map((colorKey) => {
                   const p = WALLET_CARD_PALETTES[colorKey];
+                  const p3D = getWalletCard3DTokens(p, false, isDark);
                   const active = !showingCardFace && selectedColor === colorKey;
                   return (
                     <Pressable
@@ -166,31 +209,53 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
                           { borderColor: active ? colors.accent : 'transparent' },
                         ]}
                       >
-                        <LinearGradient
-                          colors={[p.bg[0], p.bg[1], p.bg[2]]}
-                          locations={[0, 0.55, 1]}
-                          start={{ x: 0, y: 0 }}
-                          end={{ x: 1, y: 1 }}
+                        <View
                           style={[
-                            styles.swatchTile,
-                            { borderColor: p.isLight ? colors.borderStrong : p.border },
+                            styles.swatchChassis,
+                            miniShadow,
+                            {
+                              backgroundColor: p3D.chassisBg,
+                              borderColor: p3D.outerBorder,
+                            },
                           ]}
                         >
-                          {active ? (
+                          <LinearGradient
+                            colors={[p.bg[0], p.bg[1], p.bg[2]]}
+                            locations={[0, 0.55, 1]}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                            style={styles.swatchTile}
+                          >
                             <View
+                              pointerEvents="none"
                               style={[
-                                styles.checkBadge,
+                                StyleSheet.absoluteFill,
+                                styles.miniInnerBevel,
                                 {
-                                  backgroundColor: p.isLight
-                                    ? 'rgba(9,9,11,0.12)'
-                                    : 'rgba(255,255,255,0.22)',
+                                  borderRadius: RADII.xs - 1,
+                                  borderTopColor: p3D.bevelTop,
+                                  borderLeftColor: p3D.bevelSide,
+                                  borderRightColor: p3D.bevelSide,
+                                  borderBottomColor: p3D.bevelBottom,
                                 },
                               ]}
-                            >
-                              <Check size={12} color={p.text} strokeWidth={2.8} />
-                            </View>
-                          ) : null}
-                        </LinearGradient>
+                            />
+                            {active ? (
+                              <View
+                                style={[
+                                  styles.checkBadge,
+                                  {
+                                    backgroundColor: p.isLight
+                                      ? 'rgba(9,9,11,0.12)'
+                                      : 'rgba(255,255,255,0.22)',
+                                  },
+                                ]}
+                              >
+                                <Check size={12} color={p.text} strokeWidth={2.8} />
+                              </View>
+                            ) : null}
+                          </LinearGradient>
+                        </View>
                       </View>
                       <Text
                         numberOfLines={1}
@@ -252,22 +317,48 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
                     { borderColor: active ? colors.accent : 'transparent' },
                   ]}
                 >
-                  <LinearGradient
-                    colors={[activePalette.bg[0], activePalette.bg[1], activePalette.bg[2]]}
-                    locations={[0, 0.55, 1]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
+                  <View
                     style={[
-                      styles.patternPreview,
+                      styles.patternChassis,
+                      miniShadow,
                       {
-                        borderColor: activePalette.isLight
-                          ? colors.borderStrong
-                          : activePalette.border,
+                        backgroundColor: activePalette3D.chassisBg,
+                        borderColor: activePalette3D.outerBorder,
                       },
                     ]}
                   >
-                    <WalletCardPatternLayer pattern={item.pattern} palette={activePalette} />
-                  </LinearGradient>
+                    <LinearGradient
+                      colors={[activePalette.bg[0], activePalette.bg[1], activePalette.bg[2]]}
+                      locations={[0, 0.55, 1]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={styles.patternPreview}
+                    >
+                      <WalletCardPatternLayer pattern={item.pattern} palette={activePalette} />
+                      <LinearGradient
+                        pointerEvents="none"
+                        colors={activePalette3D.sheenColors}
+                        locations={activePalette3D.sheenLocations}
+                        start={{ x: 0.06, y: 0 }}
+                        end={{ x: 0.94, y: 1 }}
+                        style={StyleSheet.absoluteFill}
+                      />
+                      <View
+                        pointerEvents="none"
+                        style={[
+                          StyleSheet.absoluteFill,
+                          styles.miniInnerBevel,
+                          {
+                            borderRadius: RADII.xs - 1,
+                            borderTopColor: activePalette3D.bevelTop,
+                            borderLeftColor: activePalette3D.bevelSide,
+                            borderRightColor: activePalette3D.bevelSide,
+                            borderBottomColor: activePalette3D.bevelBottom,
+                          },
+                        ]}
+                      />
+                    </LinearGradient>
+                  </View>
                 </View>
                 <Text
                   numberOfLines={1}
@@ -321,6 +412,25 @@ const styles = StyleSheet.create({
     padding: 6,
     borderRadius: RADII.sm,
     borderWidth: 1,
+  },
+  issuerChassis: {
+    width: '100%',
+    borderRadius: 9,
+    borderWidth: 1,
+    paddingBottom: 1.5,
+  },
+  issuerShell: {
+    width: '100%',
+    aspectRatio: WALLET_CARD_ASPECT_RATIO,
+    borderRadius: 8,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  miniInnerBevel: {
+    borderTopWidth: 1,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: 1,
   },
   customFace: {
     width: '100%',
@@ -385,14 +495,20 @@ const styles = StyleSheet.create({
     borderRadius: RADII.sm,
     borderWidth: 2,
   },
-  swatchTile: {
+  swatchChassis: {
     width: '100%',
-    height: 32,
     borderRadius: RADII.xs,
     borderWidth: 1,
+    paddingBottom: 1.5,
+  },
+  swatchTile: {
+    width: '100%',
+    height: 30,
+    borderRadius: RADII.xs - 1,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+    position: 'relative',
   },
   checkBadge: {
     width: 19,
@@ -423,11 +539,16 @@ const styles = StyleSheet.create({
     borderRadius: RADII.sm,
     borderWidth: 2,
   },
-  patternPreview: {
+  patternChassis: {
     width: '100%',
-    height: 44,
     borderRadius: RADII.xs,
     borderWidth: 1,
+    paddingBottom: 1.5,
+  },
+  patternPreview: {
+    width: '100%',
+    height: 42,
+    borderRadius: RADII.xs - 1,
     overflow: 'hidden',
     position: 'relative',
   },

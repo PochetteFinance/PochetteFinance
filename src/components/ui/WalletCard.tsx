@@ -1,5 +1,5 @@
 import React, { useId } from 'react';
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Text } from '@/components/Typography';
 import Svg, {
   Circle,
@@ -27,7 +27,6 @@ import {
   TYPOGRAPHY,
   WALLET_CARD_ASPECT_RATIO,
   WALLET_CARD_ISSUERS,
-  getElevation,
   isWalletIssuerPreset,
   parseWalletCardStyle,
   type WalletCardPalette,
@@ -397,6 +396,111 @@ export function WalletCardPatternLayer({ pattern, palette }: WalletCardPatternLa
   );
 }
 
+/**
+ * Unified HeroCard-matched floating studio shadow for all account cards.
+ * Must be applied to an unclipped outer chassis View (never with overflow: 'hidden').
+ */
+export function getWalletCardShadow(isDark: boolean, compact = false): ViewStyle {
+  if (Platform.OS === 'web') {
+    return {
+      boxShadow: isDark
+        ? compact
+          ? '0 8px 18px -6px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.08)'
+          : '0 20px 38px -10px rgba(0, 0, 0, 0.85), 0 8px 18px -4px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08)'
+        : compact
+          ? '0 8px 16px -6px rgba(9, 10, 14, 0.28), 0 2px 4px rgba(9, 10, 14, 0.14)'
+          : '0 20px 36px -8px rgba(9, 10, 14, 0.38), 0 8px 16px -4px rgba(9, 10, 14, 0.24), 0 2px 4px rgba(9, 10, 14, 0.14)',
+    } as ViewStyle;
+  }
+
+  return {
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: compact ? 6 : 14 },
+    shadowOpacity: isDark ? (compact ? 0.48 : 0.68) : compact ? 0.22 : 0.32,
+    shadowRadius: compact ? 10 : 22,
+    elevation: compact ? 6 : 14,
+  };
+}
+
+export interface WalletCard3DSurfaceTokens {
+  chassisBg: string;
+  outerBorder: string;
+  bevelTop: string;
+  bevelSide: string;
+  bevelBottom: string;
+  sheenColors: readonly [string, string, ...string[]];
+  sheenLocations: readonly [number, number, ...number[]];
+  edgeDepth: number;
+}
+
+/**
+ * Computes machined 3D chassis, CNC inner bevel, studio sheen, and edge vignette tokens
+ * calibrated for dark custom finishes, light metallic finishes, and issuer artwork cards.
+ */
+export function getWalletCard3DTokens(
+  palette: WalletCardPalette,
+  isIssuerArt: boolean,
+  isDark: boolean,
+): WalletCard3DSurfaceTokens {
+  if (isIssuerArt) {
+    return {
+      chassisBg: '#090A0D',
+      outerBorder: isDark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(10, 11, 15, 0.44)',
+      bevelTop: 'rgba(255, 255, 255, 0.32)',
+      bevelSide: 'rgba(255, 255, 255, 0.12)',
+      bevelBottom: 'rgba(0, 0, 0, 0.64)',
+      sheenColors: [
+        'rgba(255, 255, 255, 0.09)',
+        'rgba(255, 255, 255, 0.0)',
+        'rgba(0, 0, 0, 0.14)',
+      ],
+      sheenLocations: [0, 0.44, 1],
+      edgeDepth: 0.42,
+    };
+  }
+
+  if (palette.isLight) {
+    const lightChassisBg =
+      palette.label === 'Champagne'
+        ? '#9B8050'
+        : palette.label === 'Platinum'
+          ? '#8B95A5'
+          : '#B8BFC9';
+
+    return {
+      chassisBg: lightChassisBg,
+      outerBorder: isDark ? 'rgba(255, 255, 255, 0.34)' : 'rgba(15, 23, 42, 0.24)',
+      bevelTop: 'rgba(255, 255, 255, 0.88)',
+      bevelSide: 'rgba(255, 255, 255, 0.44)',
+      bevelBottom: 'rgba(15, 23, 42, 0.34)',
+      sheenColors: [
+        'rgba(255, 255, 255, 0.34)',
+        'rgba(255, 255, 255, 0.03)',
+        'rgba(255, 255, 255, 0.14)',
+        'rgba(15, 23, 42, 0.11)',
+      ],
+      sheenLocations: [0, 0.32, 0.62, 1],
+      edgeDepth: 0.22,
+    };
+  }
+
+  return {
+    chassisBg: palette.bg[2],
+    outerBorder: isDark ? palette.border : 'rgba(10, 11, 15, 0.42)',
+    bevelTop: 'rgba(255, 255, 255, 0.30)',
+    bevelSide: 'rgba(255, 255, 255, 0.12)',
+    bevelBottom: 'rgba(0, 0, 0, 0.68)',
+    sheenColors: [
+      'rgba(255, 255, 255, 0.14)',
+      'rgba(255, 255, 255, 0.02)',
+      'rgba(0, 0, 0, 0.10)',
+      'rgba(0, 0, 0, 0.28)',
+    ],
+    sheenLocations: [0, 0.32, 0.68, 1],
+    edgeDepth: 0.72,
+  };
+}
+
 export interface WalletCardProps {
   account: Account;
   masked?: boolean;
@@ -419,17 +523,28 @@ export function WalletCard({
   style,
 }: WalletCardProps) {
   const { colors, isDark, reducedMotion } = useTheme();
-  const scale = useSharedValue(1);
+  const pressProgress = useSharedValue(0);
   const chipGradId = `chip-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
   const selection = parseWalletCardStyle(account.cardStyle);
   const { palette, pattern, issuer } = selection;
   const artworkIssuer = isWalletIssuerPreset(selection) ? issuer : null;
   const chipPalette = CHIP_STYLES[palette.chipTone];
+  const surface3D = getWalletCard3DTokens(palette, Boolean(artworkIssuer), isDark);
+  const shadowStyle = getWalletCardShadow(isDark, compact);
+  const cardRadius = compact ? RADII.md : RADII.lg;
 
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
+  const animStyle = useAnimatedStyle(() => {
+    const p = pressProgress.value;
+    return {
+      transform: [
+        { perspective: 900 },
+        { translateY: p * 2 },
+        { rotateX: `${p * 2.2}deg` },
+        { scale: 1 - p * 0.025 },
+      ],
+    };
+  });
 
   const isCreditCard = account.type === 'credit_card';
   const creditLimit = account.creditLimitMinor ?? 0;
@@ -497,7 +612,6 @@ export function WalletCard({
         StyleSheet.absoluteFill,
         styles.customSurface,
         !compact && styles.standardPadding,
-        { borderColor: palette.border },
       ]}
     >
       <WalletCardPatternLayer pattern={pattern} palette={palette} />
@@ -580,9 +694,91 @@ export function WalletCard({
 
   const cardBody = (
     <View style={cardWidth}>
-      <View style={[styles.cardFrame, getElevation(2, isDark)]}>
-        {artworkIssuer ? <WalletIssuerArt issuer={artworkIssuer} rounded /> : customArtwork}
-        {!artworkOnly && accountDetails}
+      {/* Unclipped 3D physical chassis: holds the studio drop shadow, outer rim, and bottom edge thickness */}
+      <View
+        style={[
+          styles.shadowChassis,
+          shadowStyle,
+          {
+            borderRadius: cardRadius,
+            backgroundColor: surface3D.chassisBg,
+            borderColor: surface3D.outerBorder,
+            paddingBottom: compact ? 1.5 : 2.5,
+          },
+        ]}
+      >
+        <View
+          style={[
+            styles.cardFrame,
+            {
+              borderRadius: cardRadius - 1,
+              backgroundColor: surface3D.chassisBg,
+            },
+          ]}
+        >
+          {/* Layer 1: Card Artwork or Custom Surface */}
+          {artworkIssuer ? <WalletIssuerArt issuer={artworkIssuer} fill /> : customArtwork}
+
+          {/* Layer 2: Material-Calibrated Diagonal Studio Specular Sheen */}
+          <LinearGradient
+            pointerEvents="none"
+            colors={surface3D.sheenColors}
+            locations={surface3D.sheenLocations}
+            start={{ x: 0.06, y: 0 }}
+            end={{ x: 0.94, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+
+          {/* Layer 3: Sculpted 3D Inner Edge Depth Vignette */}
+          {surface3D.edgeDepth > 0 ? (
+            <>
+              <LinearGradient
+                pointerEvents="none"
+                colors={[
+                  'rgba(0, 0, 0, 0)',
+                  'rgba(0, 0, 0, 0)',
+                  `rgba(0, 0, 0, ${(0.36 * surface3D.edgeDepth).toFixed(2)})`,
+                ]}
+                locations={[0, 0.74, 1]}
+                start={{ x: 0.5, y: 0 }}
+                end={{ x: 0.5, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+              <LinearGradient
+                pointerEvents="none"
+                colors={[
+                  `rgba(0, 0, 0, ${(0.24 * surface3D.edgeDepth).toFixed(2)})`,
+                  'rgba(0, 0, 0, 0)',
+                  'rgba(0, 0, 0, 0)',
+                  `rgba(0, 0, 0, ${(0.26 * surface3D.edgeDepth).toFixed(2)})`,
+                ]}
+                locations={[0, 0.08, 0.92, 1]}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={StyleSheet.absoluteFill}
+              />
+            </>
+          ) : null}
+
+          {/* Layer 4: Foreground Account Name & Balance */}
+          {!artworkOnly && accountDetails}
+
+          {/* Layer 5: CNC-Chamfered Inner Metallic/Material Bevel Rim */}
+          <View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              styles.innerBevel,
+              {
+                borderRadius: cardRadius - 1,
+                borderTopColor: surface3D.bevelTop,
+                borderLeftColor: surface3D.bevelSide,
+                borderRightColor: surface3D.bevelSide,
+                borderBottomColor: surface3D.bevelBottom,
+              },
+            ]}
+          />
+        </View>
       </View>
       {!artworkOnly && creditDetails}
     </View>
@@ -607,12 +803,12 @@ export function WalletCard({
         }}
         onPressIn={() => {
           if (!reducedMotion) {
-            scale.set(withSpring(0.975, MOTION.springSnappy));
+            pressProgress.set(withSpring(1, MOTION.springSnappy));
           }
         }}
         onPressOut={() => {
           if (!reducedMotion) {
-            scale.set(withSpring(1, MOTION.springSnappy));
+            pressProgress.set(withSpring(0, MOTION.springSnappy));
           }
         }}
         accessibilityRole="button"
@@ -625,17 +821,26 @@ export function WalletCard({
 }
 
 const styles = StyleSheet.create({
+  shadowChassis: {
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    paddingBottom: 2.5,
+  },
   cardFrame: {
     aspectRatio: WALLET_CARD_ASPECT_RATIO,
-    borderRadius: RADII.lg,
+    borderRadius: RADII.lg - 1,
     overflow: 'hidden',
     position: 'relative',
   },
   customSurface: {
-    borderRadius: RADII.lg,
-    borderWidth: 1,
     padding: SPACING.md,
     overflow: 'hidden',
+  },
+  innerBevel: {
+    borderTopWidth: 1.25,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderBottomWidth: 1,
   },
   standardWidth: {
     width: 314,

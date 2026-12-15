@@ -273,7 +273,7 @@ export default function AccountsIndexScreen() {
             onAction={openAddModal}
           />
         ) : (
-          <View style={isDesktop ? styles.desktopCardsGrid : { gap: SPACING.sm }}>
+          <View style={isDesktop ? styles.desktopCardsGrid : { gap: SPACING.md }}>
             {assetAccounts.map((acc) => (
               <View
                 key={acc.id}
@@ -306,7 +306,7 @@ export default function AccountsIndexScreen() {
             title="Credit & Liabilities"
             subtitle={`${liabilityAccounts.length} active`}
           />
-          <View style={{ gap: SPACING.sm }}>
+          <View style={{ gap: SPACING.md }}>
             {liabilityAccounts.map((acc) => (
               <View
                 key={acc.id}
