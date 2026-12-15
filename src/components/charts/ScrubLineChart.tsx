@@ -1,4 +1,4 @@
-import React, { useCallback, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   StyleSheet,
   View,
@@ -6,7 +6,13 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { Text } from '@/components/Typography';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import Svg, {
   Circle,
   Defs,
@@ -93,15 +99,42 @@ export function ScrubLineChart({
   emptyLabel = 'No trend data for this period',
   onActivePointChange,
 }: ScrubLineChartProps) {
-  const { colors, isDark } = useTheme();
+  const { colors, isDark, reducedMotion } = useTheme();
   const gradientId = useId().replace(/:/g, '');
   const strokeColor = lineColor ?? colors.chartPrimary;
 
   const [chartWidth, setChartWidth] = useState(280);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [cachedCompactPoint, setCachedCompactPoint] = useState<TimeSeriesPoint | null>(null);
   const lastIndexRef = useRef<number | null>(null);
   const containerRef = useRef<React.ComponentRef<typeof View>>(null);
   const originXRef = useRef<number>(0);
+
+  const compactPillProgress = useSharedValue(0);
+  const isCompactActive = compact && activeIndex !== null && Boolean(data[activeIndex]);
+
+  useEffect(() => {
+    if (!compact) return;
+    if (reducedMotion) {
+      compactPillProgress.value = isCompactActive ? 1 : 0;
+      return;
+    }
+    compactPillProgress.value = withTiming(isCompactActive ? 1 : 0, {
+      duration: isCompactActive ? 220 : 190,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [compact, isCompactActive, reducedMotion, compactPillProgress]);
+
+  const compactPillAnimStyle = useAnimatedStyle(() => ({
+    height: interpolate(compactPillProgress.value, [0, 1], [0, 34]),
+    marginBottom: interpolate(compactPillProgress.value, [0, 1], [0, 4]),
+    opacity: interpolate(compactPillProgress.value, [0, 0.3, 1], [0, 0.45, 1]),
+    transform: [
+      { translateY: interpolate(compactPillProgress.value, [0, 1], [-6, 0]) },
+      { scale: interpolate(compactPillProgress.value, [0, 1], [0.96, 1]) },
+    ],
+    overflow: 'hidden',
+  }));
 
   const dataSignature = useMemo(
     () =>
@@ -165,6 +198,7 @@ export function ScrubLineChart({
       if (idx !== lastIndexRef.current) {
         lastIndexRef.current = idx;
         setActiveIndex(idx);
+        setCachedCompactPoint(data[idx]);
         haptics.selection();
         onActivePointChange?.(data[idx], idx);
       }
@@ -282,36 +316,42 @@ export function ScrubLineChart({
             </View>
           ) : null}
         </View>
-      ) : activePoint && compact ? (
-        <View style={styles.compactPillWrap}>
-          <View
-            style={[
-              styles.readoutPill,
-              {
-                backgroundColor: onDarkSurface ? 'rgba(18, 19, 24, 0.9)' : colors.surfaceElevated,
-                borderColor: onDarkSurface ? 'rgba(255, 255, 255, 0.2)' : colors.borderStrong,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                TYPOGRAPHY.caption,
-                { color: onDarkSurface ? 'rgba(255, 255, 255, 0.72)' : colors.textSecondary },
-              ]}
-            >
-              {activePoint.label}
-            </Text>
-            <Text
-              style={[
-                TYPOGRAPHY.amountSm,
-                TABULAR_NUMS,
-                { color: onDarkSurface ? '#FAFAFA' : colors.textPrimary },
-              ]}
-            >
-              {formatMoney(activePoint.valueMinor, currencyCode, { masked: hideBalances })}
-            </Text>
-          </View>
-        </View>
+      ) : compact ? (
+        <Animated.View style={[styles.compactPillWrap, compactPillAnimStyle]}>
+          {(() => {
+            const pillPoint = activePoint ?? cachedCompactPoint;
+            if (!pillPoint) return null;
+            return (
+              <View
+                style={[
+                  styles.readoutPill,
+                  {
+                    backgroundColor: onDarkSurface ? 'rgba(18, 19, 24, 0.9)' : colors.surfaceElevated,
+                    borderColor: onDarkSurface ? 'rgba(255, 255, 255, 0.2)' : colors.borderStrong,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    TYPOGRAPHY.caption,
+                    { color: onDarkSurface ? 'rgba(255, 255, 255, 0.72)' : colors.textSecondary },
+                  ]}
+                >
+                  {pillPoint.label}
+                </Text>
+                <Text
+                  style={[
+                    TYPOGRAPHY.amountSm,
+                    TABULAR_NUMS,
+                    { color: onDarkSurface ? '#FAFAFA' : colors.textPrimary },
+                  ]}
+                >
+                  {formatMoney(pillPoint.valueMinor, currencyCode, { masked: hideBalances })}
+                </Text>
+              </View>
+            );
+          })()}
+        </Animated.View>
       ) : null}
 
       <View
@@ -514,7 +554,7 @@ const styles = StyleSheet.create({
   },
   compactPillWrap: {
     alignItems: 'flex-start',
-    marginBottom: 4,
+    justifyContent: 'center',
   },
   readoutPill: {
     flexDirection: 'row',
