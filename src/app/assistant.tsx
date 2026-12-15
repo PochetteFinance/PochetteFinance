@@ -202,10 +202,10 @@ export default function AssistantScreen() {
             id: generateId(),
             role: 'assistant',
             content:
-              'Sign in to your cloud account so Advisor can read your synced financial data from Supabase.',
+              'Sign in to your cloud account so Advisor can read your synced financial data.',
             source: 'cloud_advisor',
             createdAt: new Date().toISOString(),
-            disclaimer: 'Advisor requires an active Supabase session.',
+            disclaimer: 'Advisor requires an active cloud session.',
             actionPrompt: 'sign_in',
           },
         ];
@@ -419,7 +419,7 @@ export default function AssistantScreen() {
                           disabled={thinking || voice.listening}
                           badgeLabel={
                             msg.source === 'cloud_advisor'
-                              ? 'Supabase · Gemini'
+                              ? 'Cloud Advisor · Gemini'
                               : 'On-device analysis'
                           }
                           onSelectFollowUp={(prompt) => void sendQuestion(prompt)}
@@ -528,7 +528,7 @@ export default function AssistantScreen() {
               <View style={[styles.bubbleWrap, styles.bubbleWrapAssistant]}>
                 <View style={[styles.bubble, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}>
                   <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                    {advisorMode ? 'Analyzing your Supabase finances…' : 'Checking your transactions…'}
+                    {advisorMode ? 'Analyzing your finances…' : 'Checking your transactions…'}
                   </Text>
                 </View>
               </View>
@@ -671,7 +671,7 @@ export default function AssistantScreen() {
               (voice.listening
                 ? 'Listening… Tap stop to review.'
                 : advisorMode
-                  ? 'Online Advisor · Powered by Supabase & Gemini.'
+                  ? 'Online Advisor · Powered by Gemini.'
                   : 'Dictated questions stay on this device.')}
           </Text>
         </View>
@@ -687,7 +687,7 @@ export default function AssistantScreen() {
         title={pendingAdvisorEnable ? 'Enable Cloud AI for Advisor' : 'AI Assistant Privacy'}
         subtitle={
           pendingAdvisorEnable
-            ? 'Online Advisor requires Cloud AI to analyze your synced Supabase finances.'
+            ? 'Online Advisor requires Cloud AI to analyze your synced finances.'
             : 'Choose how Pochette answers your questions.'
         }
         footer={

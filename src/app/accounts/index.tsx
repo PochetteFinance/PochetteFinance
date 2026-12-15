@@ -173,7 +173,7 @@ export default function AccountsIndexScreen() {
   return (
     <ScreenContainer scroll header={isDesktop ? (
       <ResponsiveHeader
-        title="Accounts & Net Worth"
+        title="Accounts"
         hideBackOnDesktop
         right={(
           <View style={styles.headerActions}>
@@ -215,7 +215,7 @@ export default function AccountsIndexScreen() {
     )}>
       {!isDesktop ? (
         <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
-          Accounts & Net Worth
+          Accounts
         </Text>
       ) : null}
 

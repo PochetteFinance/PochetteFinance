@@ -65,8 +65,7 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
   const activePatternLabel =
     WALLET_CARD_PATTERNS.find((p) => p.pattern === selectedPattern)?.label ?? 'Guilloché';
   const miniShadow = getWalletCardShadow(isDark, true);
-  const issuer3D = getWalletCard3DTokens(activePalette, true, isDark);
-  const activePalette3D = getWalletCard3DTokens(activePalette, false, isDark);
+  const activePalette3D = getWalletCard3DTokens(activePalette, null, isDark);
 
   return (
     <View style={styles.root}>
@@ -95,44 +94,50 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
                   },
                 ]}
               >
-                {issuer ? (
-                  <View
-                    style={[
-                      styles.issuerChassis,
-                      miniShadow,
-                      {
-                        backgroundColor: issuer3D.chassisBg,
-                        borderColor: issuer3D.outerBorder,
-                      },
-                    ]}
-                  >
-                    <View style={styles.issuerShell}>
-                      <WalletIssuerArt issuer={issuer} fill />
-                      <LinearGradient
-                        pointerEvents="none"
-                        colors={issuer3D.sheenColors}
-                        locations={issuer3D.sheenLocations}
-                        start={{ x: 0.06, y: 0 }}
-                        end={{ x: 0.94, y: 1 }}
-                        style={StyleSheet.absoluteFill}
-                      />
-                      <View
-                        pointerEvents="none"
-                        style={[
-                          StyleSheet.absoluteFill,
-                          styles.miniInnerBevel,
-                          {
-                            borderRadius: 8,
-                            borderTopColor: issuer3D.bevelTop,
-                            borderLeftColor: issuer3D.bevelSide,
-                            borderRightColor: issuer3D.bevelSide,
-                            borderBottomColor: issuer3D.bevelBottom,
-                          },
-                        ]}
-                      />
+                {issuer ? (() => {
+                  const issuer3D = getWalletCard3DTokens(activePalette, issuer, isDark);
+                  return (
+                    <View
+                      style={[
+                        styles.issuerChassis,
+                        miniShadow,
+                        {
+                          backgroundColor: issuer3D.chassisBg,
+                          borderTopColor: issuer3D.outerBorderTop,
+                          borderLeftColor: issuer3D.outerBorderSide,
+                          borderRightColor: issuer3D.outerBorderSide,
+                          borderBottomColor: issuer3D.outerBorderBottom,
+                        },
+                      ]}
+                    >
+                      <View style={styles.issuerShell}>
+                        <WalletIssuerArt issuer={issuer} fill />
+                        <LinearGradient
+                          pointerEvents="none"
+                          colors={issuer3D.sheenColors}
+                          locations={issuer3D.sheenLocations}
+                          start={{ x: 0.06, y: 0 }}
+                          end={{ x: 0.94, y: 1 }}
+                          style={StyleSheet.absoluteFill}
+                        />
+                        <View
+                          pointerEvents="none"
+                          style={[
+                            StyleSheet.absoluteFill,
+                            styles.miniInnerBevel,
+                            {
+                              borderRadius: 8,
+                              borderTopColor: issuer3D.bevelTop,
+                              borderLeftColor: issuer3D.bevelSide,
+                              borderRightColor: issuer3D.bevelSide,
+                              borderBottomColor: issuer3D.bevelBottom,
+                            },
+                          ]}
+                        />
+                      </View>
                     </View>
-                  </View>
-                ) : (
+                  );
+                })() : (
                   <View style={[styles.customFace, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
                     <Wallet size={22} color={colors.textSecondary} />
                   </View>
@@ -189,7 +194,7 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
               <View style={styles.swatchGrid}>
                 {group.colors.map((colorKey) => {
                   const p = WALLET_CARD_PALETTES[colorKey];
-                  const p3D = getWalletCard3DTokens(p, false, isDark);
+                  const p3D = getWalletCard3DTokens(p, null, isDark);
                   const active = !showingCardFace && selectedColor === colorKey;
                   return (
                     <Pressable
@@ -215,7 +220,10 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
                             miniShadow,
                             {
                               backgroundColor: p3D.chassisBg,
-                              borderColor: p3D.outerBorder,
+                              borderTopColor: p3D.outerBorderTop,
+                              borderLeftColor: p3D.outerBorderSide,
+                              borderRightColor: p3D.outerBorderSide,
+                              borderBottomColor: p3D.outerBorderBottom,
                             },
                           ]}
                         >
@@ -323,7 +331,10 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
                       miniShadow,
                       {
                         backgroundColor: activePalette3D.chassisBg,
-                        borderColor: activePalette3D.outerBorder,
+                        borderTopColor: activePalette3D.outerBorderTop,
+                        borderLeftColor: activePalette3D.outerBorderSide,
+                        borderRightColor: activePalette3D.outerBorderSide,
+                        borderBottomColor: activePalette3D.outerBorderBottom,
                       },
                     ]}
                   >

@@ -358,6 +358,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   const [customRateInput, setCustomRateInput] = useState('');
   const [editingQuickRate, setEditingQuickRate] = useState(false);
   const hideKeypad = keyboardHeight > 0 && (Platform.OS !== 'android' || editingQuickRate);
+  const hideMobileKeypad = editingQuickRate && keyboardHeight > 0;
   const [saveCustomRate, setSaveCustomRate] = useState(true);
 
   // Vehicle / Fuel fields
@@ -382,11 +383,17 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   );
   const [recurringPickerOpen, setRecurringPickerOpen] = useState(false);
   const [wideNoteOpen, setWideNoteOpen] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
   const noteRef = useRef<MorphingNoteHandle>(null);
   const detailNotesRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const fuelLitersRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const fuelPriceRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const lockedNoteTabTopRef = useRef<number | undefined>(undefined);
   const [noteTabTop, setNoteTabTop] = useState<number | undefined>(undefined);
+
+  useEffect(() => {
+    lockedNoteTabTopRef.current = undefined;
+  }, [windowWidth]);
   const [submitting, setSubmitting] = useState(false);
   const captureSaving = useRef(false);
   const captureSaved = useRef(false);
@@ -1556,10 +1563,15 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
 
             {/* Account Selector ("Pay from" / "Deposit to" / "From → To") */}
             <View
-              style={styles.quickAccountRow}
+              style={[
+                styles.quickAccountRow,
+                txType === 'transfer' && styles.quickAccountRowTransfer,
+              ]}
               onLayout={(e) => {
+                if (noteOpen || keyboardHeight > 0 || lockedNoteTabTopRef.current !== undefined) return;
                 const { y, height } = e.nativeEvent.layout;
                 const alignedTop = Math.max(12, Math.round(y + height / 2 - 25));
+                lockedNoteTabTopRef.current = alignedTop;
                 setNoteTabTop((prev) => (prev === alignedTop ? prev : alignedTop));
               }}
             >
@@ -1690,10 +1702,10 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
           </KeyboardAwareScrollView>
 
           {/* Clean Single-Row Recurring Strip (opens animated frequency popup when turned on) */}
-          {!hideKeypad ? recurringBarNode : null}
+          {!hideMobileKeypad ? recurringBarNode : null}
 
-          {/* Custom Fintech Numeric Keypad (hidden while system keyboard is open for note/FX input) */}
-          {!hideKeypad ? (
+          {/* Custom Fintech Numeric Keypad (stays mounted behind note scrim; only hides for inline FX input) */}
+          {!hideMobileKeypad ? (
             <NumericKeypad
               value={amountInput}
               currencyCode={currencyCode}
@@ -1737,6 +1749,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
             merchantPlaceholder={txType === 'transfer' ? 'Title, e.g. Monthly savings' : 'Merchant, e.g. Starbucks'}
             suggestions={merchantSuggestions}
             tabTop={noteTabTop}
+            onOpenChange={setNoteOpen}
           />
         </View>
         )
@@ -3464,8 +3477,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingHorizontal: SPACING.md,
+    paddingHorizontal: 56,
     marginBottom: SPACING.sm,
+  },
+  quickAccountRowTransfer: {
+    paddingLeft: SPACING.md,
+    paddingRight: 58,
   },
   accountChip: {
     flexDirection: 'row',

@@ -1112,7 +1112,7 @@ export async function askOnlineAdvisor(params: {
 
   if (!consentGranted) {
     return buildAdvisorErrorMessage(
-      'Advisor mode uses Gemini with your synced Supabase finances to reason through complex plans. Enable Cloud AI in AI Privacy settings to continue.',
+      'Advisor mode uses Gemini with your synced finances to reason through complex plans. Enable Cloud AI in AI Privacy settings to continue.',
       now,
       {
         disclaimer: 'Advisor is online-only and requires Cloud AI consent.',
@@ -1130,10 +1130,10 @@ export async function askOnlineAdvisor(params: {
 
   if (!token) {
     return buildAdvisorErrorMessage(
-      'Sign in to your cloud account so Advisor can read your synced financial data from Supabase.',
+      'Sign in to your cloud account so Advisor can read your synced financial data.',
       now,
       {
-        disclaimer: 'Advisor requires an active Supabase session.',
+        disclaimer: 'Advisor requires an active cloud session.',
         actionPrompt: 'sign_in',
       },
     );
@@ -1183,7 +1183,7 @@ export async function askOnlineAdvisor(params: {
 
     if (response.status === 401) {
       return buildAdvisorErrorMessage(
-        'Your session expired. Sign in again so Advisor can access your synced Supabase finances.',
+        'Your session expired. Sign in again so Advisor can access your synced finances.',
         now,
         { actionPrompt: 'sign_in' },
       );
@@ -1240,11 +1240,11 @@ export async function askOnlineAdvisor(params: {
       disclaimer:
         typeof data.disclaimer === 'string' && data.disclaimer.trim().length > 0
           ? data.disclaimer.trim()
-          : 'Analyzed live from your synced Supabase finances using Gemini.',
+          : 'Analyzed live from your synced finances using Gemini.',
     };
   } catch {
     return buildAdvisorErrorMessage(
-      'Online Advisor requires an internet connection to reach Supabase and Gemini. Reconnect and try again.',
+      'Online Advisor requires an internet connection. Reconnect and try again.',
       now,
       { disclaimer: 'Advisor is online-only.' },
     );

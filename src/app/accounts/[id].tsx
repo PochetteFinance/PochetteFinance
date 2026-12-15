@@ -1,4 +1,5 @@
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
+import { restoreLiftedAccountCard } from '@/utils/openAccountDetail';
 import React, { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BackHandler,
@@ -8,6 +9,7 @@ import {
   TextInput,
   useWindowDimensions,
   View,
+  type LayoutChangeEvent,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -39,6 +41,7 @@ import {
   SPACING,
   TYPOGRAPHY,
   WALLET_CARD_ISSUERS,
+  isWalletIssuerPreset,
   parseWalletCardStyle,
 } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
@@ -49,7 +52,7 @@ import { getPeriodRange } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { ChartCard, ScrubLineChart } from '@/components/charts';
 import { WalletCardPatternLayer } from '@/components/ui/WalletCard';
-import { WalletIssuerArt } from '@/components/ui/WalletIssuerArt';
+import { WALLET_ISSUER_BASE_COLORS, WalletIssuerArt } from '@/components/ui/WalletIssuerArt';
 import { WalletIssuerMark } from '@/components/ui/WalletIssuerMark';
 import {
   AccountFormSheet,
@@ -150,11 +153,11 @@ export default function AccountDetailScreen() {
   }, [originX, originY, originW, originH, screenWidth]);
 
   const shouldMorph = !reducedMotion;
-  // Mount chart + first visible transactions right after the GPU morph kicks off (next frame)
-  // so they glide in WITH the card instead of waiting for the entire morph to finish.
+  // Defer heavy chart + transaction list mount until the 280ms GPU morph settles
+  // so the card-to-top transition runs at a locked 60/120fps without JS thread contention.
   const [contentReady, setContentReady] = useState(!shouldMorph);
   const [morphSettled, setMorphSettled] = useState(!shouldMorph);
-  const [closing, setClosing] = useState(false);
+  const closingRef = useRef(false);
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const defaultHeroHeight = (isDesktop ? SPACING.lg : insets.top + SPACING.sm) + 360;
@@ -177,66 +180,91 @@ export default function AccountDetailScreen() {
   );
   const progress = useSharedValue(shouldMorph ? 0 : 1);
 
+  const handleHeroLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      if (!shouldMorph) return;
+      const { width, height } = e.nativeEvent.layout;
+      if (width <= 100 || height <= 100) return;
+      // Keep exact FLIP target geometry updated so the return morph lands pixel-perfectly on the card slot.
+      flipDx.set(localStartX + originRect.w / 2 - width / 2);
+      flipDy.set(localStartY + originRect.h / 2 - height / 2);
+      flipSx.set(Math.max(0.2, Math.min(1, originRect.w / width)));
+      flipSy.set(Math.max(0.2, Math.min(1, originRect.h / height)));
+    },
+    [shouldMorph, flipDx, flipDy, flipSx, flipSy, localStartX, localStartY, originRect.w, originRect.h],
+  );
+
+  const onOpenMorphSettled = useCallback(() => {
+    setMorphSettled(true);
+    startTransition(() => {
+      setContentReady(true);
+    });
+  }, []);
+
   useEffect(() => {
     if (!shouldMorph) {
       progress.set(1);
       return;
     }
 
-    let innerRaf = 0;
     const raf = requestAnimationFrame(() => {
       progress.set(
         withTiming(
           1,
           {
-            duration: 320,
+            duration: 280,
             easing: Easing.bezier(0.22, 1, 0.36, 1),
           },
           (finished) => {
             'worklet';
             if (finished) {
-              scheduleOnRN(setMorphSettled, true);
+              scheduleOnRN(onOpenMorphSettled);
             }
           },
         ),
       );
-      // Kick off chart + above-the-fold data mount on the very next frame while the GPU morph is running
-      innerRaf = requestAnimationFrame(() => {
-        startTransition(() => {
-          setContentReady(true);
-        });
-      });
     });
 
     return () => {
       cancelAnimationFrame(raf);
-      if (innerRaf) cancelAnimationFrame(innerRaf);
+      restoreLiftedAccountCard();
     };
-  }, [shouldMorph, progress]);
+  }, [shouldMorph, progress, onOpenMorphSettled]);
+
+  const finishCloseNavigation = useCallback(() => {
+    // Restore the underlying card's opacity BEFORE unmounting the transparent modal
+    // so there is zero empty-slot flash or 1-second useFocusEffect delay.
+    restoreLiftedAccountCard();
+    requestAnimationFrame(() => {
+      safeGoBack('/accounts');
+    });
+  }, []);
 
   const handleGoBack = useCallback(() => {
-    if (!shouldMorph || closing) {
+    if (!shouldMorph || closingRef.current) {
+      restoreLiftedAccountCard();
       safeGoBack('/accounts');
       return;
     }
-    setClosing(true);
+    // Use a ref (not React state) so starting the close morph triggers ZERO React re-renders.
+    closingRef.current = true;
     scrollViewRef.current?.scrollTo({ y: 0, animated: false });
     progress.set(
       withTiming(
         0,
         {
-          duration: 280,
+          duration: 220,
           easing: Easing.bezier(0.4, 0, 0.2, 1),
         },
         (finished) => {
           'worklet';
           if (finished) {
-            scheduleOnRN(safeGoBack, '/accounts');
+            scheduleOnRN(finishCloseNavigation);
           }
         },
       ),
     );
-  }, [shouldMorph, closing, progress]);
+  }, [shouldMorph, progress, finishCloseNavigation]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -250,14 +278,14 @@ export default function AccountDetailScreen() {
     opacity: interpolate(progress.value, [0.06, 0.65], [0, 1], Extrapolation.CLAMP),
   }));
 
-  // Pure GPU-composited card-design surface morph (zero layout reflow -> 60/120fps on laptop & mobile)
+  // Pure GPU-composited card-design surface morph (transform-only: avoids per-frame
+  // borderRadius clip-path re-rasterization of issuer card images on Android)
   const heroSurfaceFlipStyle = useAnimatedStyle(() => {
     const t = progress.value;
     const tx = interpolate(t, [0, 1], [flipDx.value, 0], Extrapolation.CLAMP);
     const ty = interpolate(t, [0, 1], [flipDy.value, 0], Extrapolation.CLAMP);
     const sx = interpolate(t, [0, 1], [flipSx.value, 1], Extrapolation.CLAMP);
     const sy = interpolate(t, [0, 1], [flipSy.value, 1], Extrapolation.CLAMP);
-    const radius = interpolate(t, [0, 0.85, 1], [RADII.xl, 12, 0], Extrapolation.CLAMP);
 
     return {
       transform: [
@@ -266,7 +294,6 @@ export default function AccountDetailScreen() {
         { scaleX: sx },
         { scaleY: sy },
       ],
-      borderRadius: radius,
     };
   });
 
@@ -357,8 +384,11 @@ export default function AccountDetailScreen() {
     );
   }
 
-  const { palette, pattern, issuer } = parseWalletCardStyle(account.cardStyle);
-  const isLightHero = !issuer && palette.isLight;
+  const cardSelection = parseWalletCardStyle(account.cardStyle);
+  const { palette, pattern, issuer } = cardSelection;
+  const artworkIssuer = isWalletIssuerPreset(cardSelection) ? issuer : null;
+  const heroBaseBg = artworkIssuer ? WALLET_ISSUER_BASE_COLORS[artworkIssuer] : palette.bg[1];
+  const isLightHero = !artworkIssuer && palette.isLight;
   const heroPrimaryText = isLightHero ? palette.text : '#FFFFFF';
   const heroMutedText = isLightHero ? palette.muted : 'rgba(255,255,255,0.82)';
   const heroGlassBg = isLightHero ? 'rgba(15,23,42,0.09)' : 'rgba(255,255,255,0.18)';
@@ -478,22 +508,30 @@ export default function AccountDetailScreen() {
         ref={scrollViewRef}
         style={styles.scrollView}
         showsVerticalScrollIndicator={false}
-        scrollEnabled={contentReady && !closing}
+        scrollEnabled={contentReady}
         removeClippedSubviews={false}
         contentContainerStyle={{
           paddingBottom: Math.max(insets.bottom, SPACING.lg) + SPACING.xl,
         }}
       >
         {/* Single GPU-Composited Card-Design Hero Header (no duplicate overlays, zero layout thrash) */}
-        <View style={styles.heroOuter}>
+        <View style={styles.heroOuter} onLayout={handleHeroLayout}>
           {/* Card Artwork Layer: morphs via pure GPU FLIP transform from the tapped card's exact rect */}
           <Animated.View
             pointerEvents="none"
-            style={[styles.heroSurface, heroSurfaceFlipStyle]}
+            renderToHardwareTextureAndroid
+            style={[
+              styles.heroSurface,
+              {
+                backgroundColor: heroBaseBg,
+                borderRadius: morphSettled ? 0 : RADII.lg,
+              },
+              heroSurfaceFlipStyle,
+            ]}
           >
-            {issuer ? (
+            {artworkIssuer ? (
               <>
-                <WalletIssuerArt issuer={issuer} fill />
+                <WalletIssuerArt issuer={artworkIssuer} fill />
                 <LinearGradient
                   colors={['rgba(0,0,0,0.34)', 'rgba(0,0,0,0.22)', 'rgba(0,0,0,0.52)']}
                   locations={[0, 0.48, 1]}

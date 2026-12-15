@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, us
 import {
   BackHandler,
   Keyboard,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -24,7 +23,6 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { StickyNote, Store, X } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
-import { BottomSheet } from '@/components/ui/BottomSheet';
 import { useKeyboardScroll } from '@/components/KeyboardAwareScrollView';
 import { useTheme, SPACING, TYPOGRAPHY } from '@/theme';
 import { haptics } from '@/utils/haptics';
@@ -57,6 +55,7 @@ interface MorphingNoteTabProps {
   title: string;
   suggestions: readonly string[];
   tabTop?: number;
+  onOpenChange?: (open: boolean) => void;
 }
 
 const TAB_W = 62;
@@ -65,6 +64,7 @@ const TAB_OVERHANG = 12;
 const DEFAULT_TAB_TOP = 148;
 const CARD_TOP = 10;
 const CARD_H = 292;
+const CARD_MIN_H = 220;
 const CARD_MAX_W = 440;
 const CARD_RADIUS = 26;
 const HALF_PI = Math.PI / 2;
@@ -76,13 +76,13 @@ const CLOSE_SPRING = { duration: 440, dampingRatio: 1 };
 const LEAN_SPRING = { duration: 320, dampingRatio: 1 };
 const MAX_P_VELOCITY = 7; // progress units / second
 
-/** Geometry of the quarter arc for a given container width. */
-function arcGeom(W: number, tabTop: number) {
+/** Geometry of the quarter arc for a given container width and card height. */
+function arcGeom(W: number, tabTop: number, cardH: number) {
   'worklet';
   const sx = W - TAB_W / 2 + TAB_OVERHANG;
   const sy = tabTop + TAB_H / 2;
   const ex = W / 2;
-  const ey = CARD_TOP + CARD_H / 2;
+  const ey = CARD_TOP + cardH / 2;
   return { sx, ey, rx: Math.max(1, sx - ex), dy: ey - sy };
 }
 
@@ -99,64 +99,7 @@ function progressVelocity(p: number, vx: number, vy: number, rx: number, dy: num
   return Math.min(MAX_P_VELOCITY, Math.max(-MAX_P_VELOCITY, pv));
 }
 
-export function MorphingNoteTab(props: MorphingNoteTabProps) {
-  return Platform.OS === 'android' ? <AndroidNoteTab {...props} /> : <InlineNoteTab {...props} />;
-}
-
-function AndroidNoteTab({ ref, tabTop = DEFAULT_TAB_TOP, title, ...fields }: MorphingNoteTabProps) {
-  const { colors } = useTheme();
-  const [open, setOpen] = useState(false);
-  const noteInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const hasContent = fields.merchant.trim().length > 0 || fields.notes.trim().length > 0;
-  const show = useCallback(() => {
-    haptics.medium();
-    setOpen(true);
-  }, []);
-  const close = useCallback(() => {
-    Keyboard.dismiss();
-    setOpen(false);
-  }, []);
-
-  useImperativeHandle(ref, () => ({ open: show, close }), [show, close]);
-
-  const pull = useMemo(() => Gesture.Pan()
-    .activeOffsetX(-10)
-    .failOffsetY([-18, 18])
-    .onEnd(({ translationX, velocityX }) => {
-      if (translationX < -36 || velocityX < -440) scheduleOnRN(show);
-    }), [show]);
-
-  return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      <GestureDetector gesture={pull}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={hasContent ? 'Edit note' : 'Add note'}
-          onPress={show}
-          style={[
-            styles.androidTab,
-            { top: tabTop, backgroundColor: colors.surfaceElevated, borderColor: hasContent ? colors.accent : colors.borderStrong },
-          ]}
-        >
-          <StickyNote size={19} color={hasContent ? colors.accent : colors.textPrimary} strokeWidth={1.9} />
-          {hasContent ? <View style={[styles.dot, { backgroundColor: colors.accent }]} /> : null}
-        </Pressable>
-      </GestureDetector>
-      <BottomSheet visible={open} onClose={close} title={title}
-        footer={<Pressable onPress={close} accessibilityRole="button" style={[styles.doneBtn, styles.androidDone, { backgroundColor: colors.accent }]}>
-          <Text style={[TYPOGRAPHY.callout, { color: colors.onAccent, fontWeight: '700' }]}>Done</Text>
-        </Pressable>}
-      >
-        <NoteFields {...fields} noteInputRef={noteInputRef} />
-        {fields.notes.length > 0 ? (
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>{fields.notes.length}/500</Text>
-        ) : null}
-      </BottomSheet>
-    </View>
-  );
-}
-
-function InlineNoteTab({
+export function MorphingNoteTab({
   ref,
   merchant,
   notes,
@@ -167,6 +110,7 @@ function InlineNoteTab({
   title,
   suggestions,
   tabTop = DEFAULT_TAB_TOP,
+  onOpenChange,
 }: MorphingNoteTabProps) {
   const { colors, reducedMotion } = useTheme();
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -175,18 +119,25 @@ function InlineNoteTab({
 
   const progress = useSharedValue(0); // 0 = docked on edge, 1 = full note card
   const boxW = useSharedValue(0);
+  const cardHSV = useSharedValue(CARD_H);
   const tabTopSV = useSharedValue(tabTop);
   const startP = useSharedValue(0);
   const leanX = useSharedValue(0);
   const leanY = useSharedValue(0);
   const pastHalf = useSharedValue(false);
 
+  const cardW = Math.min(Math.max(box.w - 28, 0), CARD_MAX_W);
+  const cardH = box.h > 0 ? Math.min(CARD_H, Math.max(CARD_MIN_H, box.h - CARD_TOP - 8)) : CARD_H;
+
   useEffect(() => {
     tabTopSV.set(tabTop);
   }, [tabTop, tabTopSV]);
 
+  useEffect(() => {
+    cardHSV.set(cardH);
+  }, [cardH, cardHSV]);
+
   const hasContent = merchant.trim().length > 0 || notes.trim().length > 0;
-  const cardW = Math.min(Math.max(box.w - 28, 0), CARD_MAX_W);
 
   const onLayout = useCallback(
     (e: LayoutChangeEvent) => {
@@ -202,37 +153,52 @@ function InlineNoteTab({
   const markOpen = useCallback(() => {
     haptics.medium();
     setOpen(true);
-  }, []);
-  const markClosed = useCallback(() => {
-    setOpen(false);
-  }, []);
+    onOpenChange?.(true);
+  }, [onOpenChange]);
   // Focus is requested via state so gesture callbacks never touch refs during render.
   const [focusRequest, setFocusRequest] = useState(0);
   useEffect(() => {
-    if (focusRequest > 0) noteInputRef.current?.focus();
-  }, [focusRequest]);
+    if (focusRequest > 0 && open) noteInputRef.current?.focus();
+  }, [focusRequest, open]);
   const focusNote = useCallback(() => {
     setFocusRequest((n) => n + 1);
   }, []);
+  const markClosed = useCallback(() => {
+    setFocusRequest(0);
+    setOpen(false);
+    onOpenChange?.(false);
+  }, [onOpenChange]);
   const beginDragBack = useCallback(() => {
     Keyboard.dismiss();
   }, []);
 
   const animateOpen = useCallback(() => {
+    cancelAnimation(progress);
+    cancelAnimation(leanX);
+    cancelAnimation(leanY);
+    leanX.set(0);
+    leanY.set(0);
+    markOpen();
     if (reducedMotion) {
       progress.set(withTiming(1, { duration: 160 }, (fin) => fin && scheduleOnRN(focusNote)));
     } else {
       progress.set(withSpring(1, OPEN_SPRING, (fin) => fin && scheduleOnRN(focusNote)));
     }
-    markOpen();
-  }, [focusNote, markOpen, progress, reducedMotion]);
+  }, [focusNote, leanX, leanY, markOpen, progress, reducedMotion]);
 
   const animateClose = useCallback(() => {
     Keyboard.dismiss();
+    setFocusRequest(0);
     setOpen(false);
+    onOpenChange?.(false);
     haptics.light();
+    cancelAnimation(progress);
+    cancelAnimation(leanX);
+    cancelAnimation(leanY);
+    leanX.set(withSpring(0, LEAN_SPRING));
+    leanY.set(withSpring(0, LEAN_SPRING));
     progress.set(reducedMotion ? withTiming(0, { duration: 160 }) : withSpring(0, CLOSE_SPRING));
-  }, [progress, reducedMotion]);
+  }, [leanX, leanY, onOpenChange, progress, reducedMotion]);
 
   useImperativeHandle(ref, () => ({ open: animateOpen, close: animateClose }), [
     animateOpen,
@@ -266,10 +232,12 @@ function InlineNoteTab({
     (enabled: boolean, fromOpen: boolean) =>
       Gesture.Pan()
         .enabled(enabled)
-        .minDistance(fromOpen ? 6 : 2)
+        .minDistance(fromOpen ? 8 : 6)
         .onBegin(() => {
           'worklet';
           cancelAnimation(progress);
+          cancelAnimation(leanX);
+          cancelAnimation(leanY);
           startP.set(Math.min(1, Math.max(0, progress.get())));
           pastHalf.set(startP.get() >= 0.5);
         })
@@ -279,7 +247,7 @@ function InlineNoteTab({
         })
         .onUpdate((e) => {
           'worklet';
-          const { sx, ey, rx, dy } = arcGeom(boxW.get(), tabTopSV.get());
+          const { sx, ey, rx, dy } = arcGeom(boxW.get(), tabTopSV.get(), cardHSV.get());
           // Anchor = point on arc where the drag started; finger = anchor + translation.
           const t0 = startP.get() * HALF_PI;
           const fx = sx - rx * Math.sin(t0) + e.translationX;
@@ -308,7 +276,7 @@ function InlineNoteTab({
         })
         .onEnd((e) => {
           'worklet';
-          const { rx, dy } = arcGeom(boxW.get(), tabTopSV.get());
+          const { rx, dy } = arcGeom(boxW.get(), tabTopSV.get(), cardHSV.get());
           const p = progress.get();
           // Exact velocity along the arc (projected onto its tangent), used both to
           // decide flicks and to seed the spring so motion continues seamlessly.
@@ -317,10 +285,10 @@ function InlineNoteTab({
           leanX.set(withSpring(0, { ...LEAN_SPRING, velocity: 0 }));
           leanY.set(withSpring(0, { ...LEAN_SPRING, velocity: 0 }));
           if (projected >= 0.5) {
+            if (!fromOpen) scheduleOnRN(markOpen);
             progress.set(
               withSpring(1, { ...OPEN_SPRING, velocity: Math.max(0, pv) }, (fin) => fin && scheduleOnRN(focusNote)),
             );
-            if (!fromOpen) scheduleOnRN(markOpen);
           } else {
             progress.set(withSpring(0, { ...CLOSE_SPRING, velocity: Math.min(0, pv) }));
             scheduleOnRN(markClosed);
@@ -331,9 +299,12 @@ function InlineNoteTab({
           if (!success) {
             leanX.set(withSpring(0, LEAN_SPRING));
             leanY.set(withSpring(0, LEAN_SPRING));
+            if (progress.get() > 0 && progress.get() < 1) {
+              progress.set(withSpring(fromOpen ? 1 : 0, fromOpen ? OPEN_SPRING : CLOSE_SPRING));
+            }
           }
         }),
-    [beginDragBack, boxW, focusNote, leanX, leanY, markClosed, markOpen, pastHalf, progress, startP, tabTopSV, tick],
+    [beginDragBack, boxW, cardHSV, focusNote, leanX, leanY, markClosed, markOpen, pastHalf, progress, startP, tabTopSV, tick],
   );
 
   const tabGesture = useMemo(() => {
@@ -351,9 +322,10 @@ function InlineNoteTab({
   // ---------- Animated styles ----------
   const morphStyle = useAnimatedStyle(() => {
     const W = boxW.get();
+    const targetH = cardHSV.get();
     const raw = progress.get();
     const p = Math.min(1, Math.max(0, raw));
-    const { sx, ey, rx, dy } = arcGeom(W, tabTopSV.get());
+    const { sx, ey, rx, dy } = arcGeom(W, tabTopSV.get(), targetH);
     const theta = p * HALF_PI;
     const cx = sx - rx * Math.sin(theta) + leanX.get();
     const cy = ey - dy * Math.cos(theta) + leanY.get();
@@ -364,7 +336,7 @@ function InlineNoteTab({
     const grow = g <= 1 ? Math.pow(g, 1.55) : 1 + (g - 1) * 1.55;
     const targetW = Math.min(Math.max(W - 28, 0), CARD_MAX_W);
     const w = TAB_W + (targetW - TAB_W) * grow;
-    const h = TAB_H + (CARD_H - TAB_H) * grow;
+    const h = TAB_H + (targetH - TAB_H) * grow;
 
     return {
       width: w,
@@ -399,11 +371,11 @@ function InlineNoteTab({
   const accent = hasContent ? colors.accent : colors.textPrimary;
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={onLayout}>
+    <View style={[StyleSheet.absoluteFill, styles.overlayRoot]} pointerEvents="box-none" onLayout={onLayout}>
       {/* Scrim (fades in as the button travels) */}
       <Animated.View
         pointerEvents={open ? 'auto' : 'none'}
-        style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, backdropStyle]}
+        style={[StyleSheet.absoluteFill, styles.scrim, { backgroundColor: colors.scrim }, backdropStyle]}
       >
         <Pressable style={StyleSheet.absoluteFill} onPress={animateClose} accessibilityLabel="Close note" />
       </Animated.View>
@@ -435,30 +407,32 @@ function InlineNoteTab({
             {/* The note card itself (laid out at final size, revealed as it grows) */}
             <Animated.View
               pointerEvents={open ? 'auto' : 'none'}
-              style={[styles.content, { width: cardW, height: CARD_H }, contentStyle]}
+              style={[styles.content, { width: cardW, height: cardH }, contentStyle]}
             >
-              <GestureDetector gesture={headerGesture}>
-                <View style={styles.header}>
-                  <View style={[styles.grabber, { backgroundColor: colors.borderStrong }]} />
-                  <View style={styles.headerRow}>
-                    <View style={[styles.headerIcon, { backgroundColor: colors.accentSoft }]}>
-                      <StickyNote size={15} color={colors.accent} strokeWidth={2} />
+              <View style={styles.header}>
+                <GestureDetector gesture={headerGesture}>
+                  <View style={styles.headerDragArea}>
+                    <View style={[styles.grabber, { backgroundColor: colors.borderStrong }]} />
+                    <View style={styles.headerTitleRow}>
+                      <View style={[styles.headerIcon, { backgroundColor: colors.accentSoft }]}>
+                        <StickyNote size={15} color={colors.accent} strokeWidth={2} />
+                      </View>
+                      <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, flex: 1 }]}>
+                        {title}
+                      </Text>
                     </View>
-                    <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, flex: 1 }]}>
-                      {title}
-                    </Text>
-                    <Pressable
-                      onPress={animateClose}
-                      hitSlop={10}
-                      accessibilityRole="button"
-                      accessibilityLabel="Close note"
-                      style={[styles.closeBtn, { backgroundColor: colors.surfaceSubtle }]}
-                    >
-                      <X size={15} color={colors.textSecondary} strokeWidth={2.2} />
-                    </Pressable>
                   </View>
-                </View>
-              </GestureDetector>
+                </GestureDetector>
+                <Pressable
+                  onPress={animateClose}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close note"
+                  style={[styles.closeBtn, { backgroundColor: colors.surfaceSubtle }]}
+                >
+                  <X size={15} color={colors.textSecondary} strokeWidth={2.2} />
+                </Pressable>
+              </View>
 
               <NoteFields
                 merchant={merchant}
@@ -498,7 +472,7 @@ function InlineNoteTab({
 
 function NoteFields({
   merchant, notes, onChangeMerchant, onChangeNotes, merchantLabel, merchantPlaceholder, suggestions, noteInputRef,
-}: Omit<MorphingNoteTabProps, 'ref' | 'title' | 'tabTop'> & {
+}: Omit<MorphingNoteTabProps, 'ref' | 'title' | 'tabTop' | 'onOpenChange'> & {
   noteInputRef: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
 }) {
   const { colors } = useTheme();
@@ -559,7 +533,6 @@ function NoteFields({
 
       <TextInput
         ref={noteInputRef}
-        autoFocus={Platform.OS === 'android'}
         onFocus={() => keyboardScroll?.notifyFocus(noteInputRef.current)}
         onBlur={() => keyboardScroll?.notifyBlur(noteInputRef.current)}
         value={notes}
@@ -570,7 +543,7 @@ function NoteFields({
         multiline
         maxLength={500}
         textAlignVertical="top"
-        style={[TYPOGRAPHY.body, styles.noteInput, Platform.OS === 'android' && styles.androidNoteInput, { color: colors.textPrimary }]}
+        style={[TYPOGRAPHY.body, styles.noteInput, { color: colors.textPrimary }]}
       />
 
     </>
@@ -578,29 +551,17 @@ function NoteFields({
 }
 
 const styles = StyleSheet.create({
-  androidTab: {
-    position: 'absolute',
-    right: -TAB_OVERHANG,
-    width: TAB_W,
-    height: TAB_H,
-    paddingRight: TAB_OVERHANG - 2,
-    borderWidth: 1,
-    borderRadius: CARD_RADIUS,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 3,
+  overlayRoot: {
+    zIndex: 20,
   },
-  androidDone: {
-    alignItems: 'center',
+  scrim: {
+    zIndex: 10,
   },
-  androidNoteInput: {
-    minHeight: 100,
-  },
-
   morph: {
     position: 'absolute',
     left: 0,
     top: 0,
+    zIndex: 20,
     overflow: 'hidden',
     borderWidth: 1,
     borderRadius: CARD_RADIUS,
@@ -636,17 +597,24 @@ const styles = StyleSheet.create({
     paddingBottom: SPACING.md,
   },
   header: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
     paddingTop: 8,
     paddingBottom: 10,
+    gap: 10,
+  },
+  headerDragArea: {
+    flex: 1,
   },
   grabber: {
     alignSelf: 'center',
+    marginLeft: 40,
     width: 36,
     height: 4,
     borderRadius: 2,
     marginBottom: 10,
   },
-  headerRow: {
+  headerTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,

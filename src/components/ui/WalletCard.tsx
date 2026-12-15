@@ -18,7 +18,7 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
-import type { Account, AccountCardPattern, AccountType } from '@/types/domain';
+import type { Account, AccountCardIssuer, AccountCardPattern, AccountType } from '@/types/domain';
 import {
   useTheme,
   MOTION,
@@ -405,8 +405,8 @@ export function getWalletCardShadow(isDark: boolean, compact = false): ViewStyle
     return {
       boxShadow: isDark
         ? compact
-          ? '0 8px 18px -6px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.08)'
-          : '0 20px 38px -10px rgba(0, 0, 0, 0.85), 0 8px 18px -4px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08)'
+          ? '0 8px 18px -6px rgba(0, 0, 0, 0.72)'
+          : '0 20px 38px -10px rgba(0, 0, 0, 0.85), 0 8px 18px -4px rgba(0, 0, 0, 0.65)'
         : compact
           ? '0 8px 16px -6px rgba(9, 10, 14, 0.28), 0 2px 4px rgba(9, 10, 14, 0.14)'
           : '0 20px 36px -8px rgba(9, 10, 14, 0.38), 0 8px 16px -4px rgba(9, 10, 14, 0.24), 0 2px 4px rgba(9, 10, 14, 0.14)',
@@ -424,7 +424,9 @@ export function getWalletCardShadow(isDark: boolean, compact = false): ViewStyle
 
 export interface WalletCard3DSurfaceTokens {
   chassisBg: string;
-  outerBorder: string;
+  outerBorderTop: string;
+  outerBorderSide: string;
+  outerBorderBottom: string;
   bevelTop: string;
   bevelSide: string;
   bevelBottom: string;
@@ -433,71 +435,161 @@ export interface WalletCard3DSurfaceTokens {
   edgeDepth: number;
 }
 
+const ISSUER_3D_TOKENS: Record<
+  AccountCardIssuer,
+  {
+    chassisBg: string;
+    outerBorderTop: string;
+    outerBorderSide: string;
+    outerBorderBottom: string;
+    bevelTop: string;
+    bevelSide: string;
+    bevelBottom: string;
+    isLight?: boolean;
+  }
+> = {
+  whish: {
+    chassisBg: '#6A042C',
+    outerBorderTop: 'rgba(255, 165, 180, 0.56)',
+    outerBorderSide: 'rgba(255, 115, 150, 0.28)',
+    outerBorderBottom: '#42021A',
+    bevelTop: 'rgba(255, 225, 232, 0.42)',
+    bevelSide: 'rgba(255, 190, 205, 0.16)',
+    bevelBottom: 'rgba(60, 2, 22, 0.36)',
+  },
+  blom: {
+    chassisBg: '#004078',
+    outerBorderTop: 'rgba(145, 218, 255, 0.54)',
+    outerBorderSide: 'rgba(90, 185, 245, 0.26)',
+    outerBorderBottom: '#00264A',
+    bevelTop: 'rgba(215, 242, 255, 0.42)',
+    bevelSide: 'rgba(165, 220, 255, 0.16)',
+    bevelBottom: 'rgba(0, 32, 66, 0.36)',
+  },
+  'bank-audi': {
+    chassisBg: '#15185A',
+    outerBorderTop: 'rgba(155, 168, 255, 0.50)',
+    outerBorderSide: 'rgba(120, 134, 240, 0.24)',
+    outerBorderBottom: '#0C0E38',
+    bevelTop: 'rgba(214, 220, 255, 0.38)',
+    bevelSide: 'rgba(170, 180, 255, 0.14)',
+    bevelBottom: 'rgba(10, 12, 52, 0.38)',
+  },
+  byblos: {
+    chassisBg: '#565654',
+    outerBorderTop: 'rgba(255, 255, 255, 0.64)',
+    outerBorderSide: 'rgba(255, 255, 255, 0.30)',
+    outerBorderBottom: '#343432',
+    bevelTop: 'rgba(255, 255, 255, 0.68)',
+    bevelSide: 'rgba(255, 255, 255, 0.28)',
+    bevelBottom: 'rgba(28, 28, 26, 0.34)',
+    isLight: true,
+  },
+  omt: {
+    chassisBg: '#252106',
+    outerBorderTop: 'rgba(245, 224, 132, 0.44)',
+    outerBorderSide: 'rgba(220, 196, 102, 0.22)',
+    outerBorderBottom: '#121002',
+    bevelTop: 'rgba(255, 240, 170, 0.34)',
+    bevelSide: 'rgba(235, 212, 128, 0.14)',
+    bevelBottom: 'rgba(16, 14, 2, 0.42)',
+  },
+};
+
+const CUSTOM_CHASSIS_BG: Record<string, { chassisBg: string; borderBottom: string }> = {
+  Obsidian: { chassisBg: '#191A20', borderBottom: '#0B0B0E' },
+  Graphite: { chassisBg: '#202128', borderBottom: '#101116' },
+  Porcelain: { chassisBg: '#B8BFC9', borderBottom: '#8F98A6' },
+  Platinum: { chassisBg: '#8792A2', borderBottom: '#636D7C' },
+  Champagne: { chassisBg: '#9A7F4F', borderBottom: '#715B34' },
+  Jade: { chassisBg: '#0B3A2C', borderBottom: '#051F17' },
+  Ocean: { chassisBg: '#083842', borderBottom: '#041E24' },
+  Slate: { chassisBg: '#16263D', borderBottom: '#0B1422' },
+  Royal: { chassisBg: '#102460', borderBottom: '#081338' },
+  Amethyst: { chassisBg: '#2C125E', borderBottom: '#170836' },
+  Crimson: { chassisBg: '#470B1C', borderBottom: '#29050F' },
+  Cerise: { chassisBg: '#5A0729', borderBottom: '#360318' },
+  Rose: { chassisBg: '#4E2030', borderBottom: '#2E111B' },
+  Bronze: { chassisBg: '#3D2314', borderBottom: '#221209' },
+  Copper: { chassisBg: '#571F0A', borderBottom: '#331104' },
+};
+
 /**
- * Computes machined 3D chassis, CNC inner bevel, studio sheen, and edge vignette tokens
- * calibrated for dark custom finishes, light metallic finishes, and issuer artwork cards.
+ * Computes machined 3D chassis, directional outer rim, CNC inner bevel, studio sheen,
+ * and edge vignette tokens calibrated for each issuer artwork and custom palette.
  */
 export function getWalletCard3DTokens(
   palette: WalletCardPalette,
-  isIssuerArt: boolean,
+  issuerArt: AccountCardIssuer | null,
   isDark: boolean,
 ): WalletCard3DSurfaceTokens {
-  if (isIssuerArt) {
+  if (issuerArt) {
+    const t = ISSUER_3D_TOKENS[issuerArt];
     return {
-      chassisBg: '#090A0D',
-      outerBorder: isDark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(10, 11, 15, 0.44)',
-      bevelTop: 'rgba(255, 255, 255, 0.32)',
-      bevelSide: 'rgba(255, 255, 255, 0.12)',
-      bevelBottom: 'rgba(0, 0, 0, 0.64)',
-      sheenColors: [
-        'rgba(255, 255, 255, 0.09)',
-        'rgba(255, 255, 255, 0.0)',
-        'rgba(0, 0, 0, 0.14)',
-      ],
+      chassisBg: t.chassisBg,
+      outerBorderTop: t.outerBorderTop,
+      outerBorderSide: t.outerBorderSide,
+      outerBorderBottom: t.outerBorderBottom,
+      bevelTop: t.bevelTop,
+      bevelSide: t.bevelSide,
+      bevelBottom: t.bevelBottom,
+      sheenColors: t.isLight
+        ? [
+            'rgba(255, 255, 255, 0.22)',
+            'rgba(255, 255, 255, 0.02)',
+            'rgba(0, 0, 0, 0.12)',
+          ]
+        : [
+            'rgba(255, 255, 255, 0.11)',
+            'rgba(255, 255, 255, 0.0)',
+            'rgba(0, 0, 0, 0.12)',
+          ],
       sheenLocations: [0, 0.44, 1],
-      edgeDepth: 0.42,
+      edgeDepth: t.isLight ? 0.22 : 0.34,
     };
   }
 
-  if (palette.isLight) {
-    const lightChassisBg =
-      palette.label === 'Champagne'
-        ? '#9B8050'
-        : palette.label === 'Platinum'
-          ? '#8B95A5'
-          : '#B8BFC9';
+  const chassis = CUSTOM_CHASSIS_BG[palette.label] ?? {
+    chassisBg: palette.bg[2],
+    borderBottom: '#08090C',
+  };
 
+  if (palette.isLight) {
     return {
-      chassisBg: lightChassisBg,
-      outerBorder: isDark ? 'rgba(255, 255, 255, 0.34)' : 'rgba(15, 23, 42, 0.24)',
+      chassisBg: chassis.chassisBg,
+      outerBorderTop: isDark ? 'rgba(255, 255, 255, 0.65)' : 'rgba(255, 255, 255, 0.90)',
+      outerBorderSide: isDark ? 'rgba(255, 255, 255, 0.30)' : 'rgba(15, 23, 42, 0.18)',
+      outerBorderBottom: chassis.borderBottom,
       bevelTop: 'rgba(255, 255, 255, 0.88)',
-      bevelSide: 'rgba(255, 255, 255, 0.44)',
-      bevelBottom: 'rgba(15, 23, 42, 0.34)',
+      bevelSide: 'rgba(255, 255, 255, 0.42)',
+      bevelBottom: 'rgba(15, 23, 42, 0.24)',
       sheenColors: [
         'rgba(255, 255, 255, 0.34)',
         'rgba(255, 255, 255, 0.03)',
         'rgba(255, 255, 255, 0.14)',
-        'rgba(15, 23, 42, 0.11)',
+        'rgba(15, 23, 42, 0.10)',
       ],
       sheenLocations: [0, 0.32, 0.62, 1],
-      edgeDepth: 0.22,
+      edgeDepth: 0.2,
     };
   }
 
   return {
-    chassisBg: palette.bg[2],
-    outerBorder: isDark ? palette.border : 'rgba(10, 11, 15, 0.42)',
-    bevelTop: 'rgba(255, 255, 255, 0.30)',
+    chassisBg: chassis.chassisBg,
+    outerBorderTop: isDark ? 'rgba(255, 255, 255, 0.32)' : 'rgba(255, 255, 255, 0.26)',
+    outerBorderSide: isDark ? palette.border : 'rgba(15, 23, 42, 0.28)',
+    outerBorderBottom: chassis.borderBottom,
+    bevelTop: 'rgba(255, 255, 255, 0.32)',
     bevelSide: 'rgba(255, 255, 255, 0.12)',
-    bevelBottom: 'rgba(0, 0, 0, 0.68)',
+    bevelBottom: 'rgba(0, 0, 0, 0.34)',
     sheenColors: [
       'rgba(255, 255, 255, 0.14)',
       'rgba(255, 255, 255, 0.02)',
-      'rgba(0, 0, 0, 0.10)',
-      'rgba(0, 0, 0, 0.28)',
+      'rgba(0, 0, 0, 0.08)',
+      'rgba(0, 0, 0, 0.24)',
     ],
     sheenLocations: [0, 0.32, 0.68, 1],
-    edgeDepth: 0.72,
+    edgeDepth: 0.62,
   };
 }
 
@@ -530,7 +622,7 @@ export function WalletCard({
   const { palette, pattern, issuer } = selection;
   const artworkIssuer = isWalletIssuerPreset(selection) ? issuer : null;
   const chipPalette = CHIP_STYLES[palette.chipTone];
-  const surface3D = getWalletCard3DTokens(palette, Boolean(artworkIssuer), isDark);
+  const surface3D = getWalletCard3DTokens(palette, artworkIssuer, isDark);
   const shadowStyle = getWalletCardShadow(isDark, compact);
   const cardRadius = compact ? RADII.md : RADII.lg;
 
@@ -702,8 +794,11 @@ export function WalletCard({
           {
             borderRadius: cardRadius,
             backgroundColor: surface3D.chassisBg,
-            borderColor: surface3D.outerBorder,
-            paddingBottom: compact ? 1.5 : 2.5,
+            borderTopColor: surface3D.outerBorderTop,
+            borderLeftColor: surface3D.outerBorderSide,
+            borderRightColor: surface3D.outerBorderSide,
+            borderBottomColor: surface3D.outerBorderBottom,
+            paddingBottom: compact ? 2 : 3,
           },
         ]}
       >
@@ -824,7 +919,7 @@ const styles = StyleSheet.create({
   shadowChassis: {
     borderRadius: RADII.lg,
     borderWidth: 1,
-    paddingBottom: 2.5,
+    paddingBottom: 3,
   },
   cardFrame: {
     aspectRatio: WALLET_CARD_ASPECT_RATIO,

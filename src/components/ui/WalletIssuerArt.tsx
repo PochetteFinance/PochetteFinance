@@ -11,6 +11,15 @@ const FACES: Record<AccountCardIssuer, ImageSourcePropType> = {
   byblos: require('../../../assets/wallet-issuers/byblos-card.jpg'),
 };
 
+// Solid fallback colors sampled from each issuer card so morph transitions never flash blank.
+export const WALLET_ISSUER_BASE_COLORS: Record<AccountCardIssuer, string> = {
+  whish: '#ED053B',
+  omt: '#232000',
+  'bank-audi': '#252A8B',
+  blom: '#1470B8',
+  byblos: '#8A8A88',
+};
+
 export function WalletIssuerArt({
   issuer,
   rounded = false,
@@ -21,11 +30,17 @@ export function WalletIssuerArt({
   fill?: boolean;
 }) {
   return (
-    <View style={fill ? styles.fill : [styles.face, rounded && styles.fullCard]}>
+    <View
+      style={[
+        fill ? styles.fill : [styles.face, rounded && styles.fullCard],
+        { backgroundColor: WALLET_ISSUER_BASE_COLORS[issuer] },
+      ]}
+    >
       <Image
         source={FACES[issuer]}
         style={styles.image}
         resizeMode="cover"
+        resizeMethod="resize"
         accessible={false}
         fadeDuration={0}
       />
