@@ -11,6 +11,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   interpolateColor,
@@ -43,7 +44,10 @@ import { haptics } from '@/utils/haptics';
 import { AssistantMark } from '@/components/AssistantMark';
 import { useOpenVoice } from '@/components/voice/VoiceDock';
 import { ScrubLineChart } from '@/components/charts';
-import { NativeTabSwipeWrapper } from '@/components/ui/NativeTabSwipeWrapper';
+import {
+  NativeTabSwipeWrapper,
+  useTabSwipeGesture,
+} from '@/components/ui/NativeTabSwipeWrapper';
 import {
   AnimatedBalance,
   Badge,
@@ -364,6 +368,21 @@ export default function HomeDashboardScreen() {
     [accounts],
   );
 
+  const tabSwipeGesture = useTabSwipeGesture();
+  const shouldLockAccountsSwipe = activeAccounts.length > 1;
+  const accountsCarouselGesture = useMemo(() => {
+    const nativeScroll = Gesture.Native();
+    const horizontalLock = Gesture.Pan()
+      .enabled(shouldLockAccountsSwipe)
+      .activeOffsetX([-4, 4])
+      .failOffsetY([-20, 20])
+      .cancelsTouchesInView(false);
+    if (tabSwipeGesture) {
+      horizontalLock.blocksExternalGesture(tabSwipeGesture);
+    }
+    return Gesture.Simultaneous(nativeScroll, horizontalLock);
+  }, [shouldLockAccountsSwipe, tabSwipeGesture]);
+
   const accountMap = useMemo(() => {
     const map = new Map(accounts.map((a) => [a.id, a]));
     return map;
@@ -600,35 +619,39 @@ export default function HomeDashboardScreen() {
             ))}
           </View>
         ) : (
-          <ScrollView
-            horizontal
-            snapToInterval={cardWidth + 12}
-            decelerationRate="fast"
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.walletCarousel}
-            style={styles.carouselEdgeBleed}
-          >
-            {activeAccounts.map((acc) => (
-              <View
-                key={acc.id}
-                ref={(el) => {
-                  accountCardRefs.current[acc.id] = el;
-                }}
-                collapsable={false}
-                style={[
-                  { width: cardWidth },
-                  liftedAccountId === acc.id && { opacity: 0 },
-                ]}
-              >
-                <WalletCard
-                  account={acc}
-                  masked={masked}
-                  fullWidth
-                  onPress={() => openAccountCard(acc.id)}
-                />
-              </View>
-            ))}
-          </ScrollView>
+          <GestureDetector gesture={accountsCarouselGesture}>
+            <ScrollView
+              horizontal
+              nestedScrollEnabled
+              directionalLockEnabled
+              snapToInterval={cardWidth + 12}
+              decelerationRate="fast"
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.walletCarousel}
+              style={styles.carouselEdgeBleed}
+            >
+              {activeAccounts.map((acc) => (
+                <View
+                  key={acc.id}
+                  ref={(el) => {
+                    accountCardRefs.current[acc.id] = el;
+                  }}
+                  collapsable={false}
+                  style={[
+                    { width: cardWidth },
+                    liftedAccountId === acc.id && { opacity: 0 },
+                  ]}
+                >
+                  <WalletCard
+                    account={acc}
+                    masked={masked}
+                    fullWidth
+                    onPress={() => openAccountCard(acc.id)}
+                  />
+                </View>
+              ))}
+            </ScrollView>
+          </GestureDetector>
         )}
       </View>
   );

@@ -11,6 +11,7 @@ import { Tabs as NativeScreensTabs } from 'react-native-screens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { haptics } from '@/utils/haptics';
 import { FloatingDock } from '@/components/ui';
+import { TabSwipeGestureProvider } from '@/components/ui/NativeTabSwipeWrapper';
 import { useTheme } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
 
@@ -251,36 +252,38 @@ function SwipeableTabs() {
   }));
 
   const pager = (
-    <GestureDetector gesture={swipe} touchAction="pan-y">
-      <View
-        style={styles.viewport}
-        onLayout={({ nativeEvent }) => {
-          const width = nativeEvent.layout.width;
-          if (width > 0) setPageWidth(width);
-        }}
-      >
-        <Animated.View style={[styles.track, { width: pageWidth * TAB_ORDER.length }, trackStyle]}>
-          {TAB_ORDER.map((name, page) => {
-            const route = routes.find(item => item.name === name);
-            const focused = index === page;
-            return (
-              <View
-                key={name}
-                style={{ width: pageWidth, height: '100%', backgroundColor: colors.background }}
-                pointerEvents={focused ? 'auto' : 'none'}
-                aria-hidden={!focused}
-                accessibilityElementsHidden={!focused}
-                importantForAccessibility={focused ? 'auto' : 'no-hide-descendants'}
-              >
-                {route && page >= loaded.first && page <= loaded.last
-                  ? descriptors[route.key]?.render()
-                  : null}
-              </View>
-            );
-          })}
-        </Animated.View>
-      </View>
-    </GestureDetector>
+    <TabSwipeGestureProvider value={swipe}>
+      <GestureDetector gesture={swipe} touchAction="pan-y">
+        <View
+          style={styles.viewport}
+          onLayout={({ nativeEvent }) => {
+            const width = nativeEvent.layout.width;
+            if (width > 0) setPageWidth(width);
+          }}
+        >
+          <Animated.View style={[styles.track, { width: pageWidth * TAB_ORDER.length }, trackStyle]}>
+            {TAB_ORDER.map((name, page) => {
+              const route = routes.find(item => item.name === name);
+              const focused = index === page;
+              return (
+                <View
+                  key={name}
+                  style={{ width: pageWidth, height: '100%', backgroundColor: colors.background }}
+                  pointerEvents={focused ? 'auto' : 'none'}
+                  aria-hidden={!focused}
+                  accessibilityElementsHidden={!focused}
+                  importantForAccessibility={focused ? 'auto' : 'no-hide-descendants'}
+                >
+                  {route && page >= loaded.first && page <= loaded.last
+                    ? descriptors[route.key]?.render()
+                    : null}
+                </View>
+              );
+            })}
+          </Animated.View>
+        </View>
+      </GestureDetector>
+    </TabSwipeGestureProvider>
   );
 
   if (isDesktop) {

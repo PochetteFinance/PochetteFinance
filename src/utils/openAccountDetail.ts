@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 
 let accountDetailPreloaded = false;
 let activeLiftSetter: ((id: string | null) => void) | null = null;
+let pendingLift: { accountId: string; onLift: (id: string | null) => void } | null = null;
 
 /**
  * Pre-evaluates the Account Detail route module on idle so the very first tap
@@ -18,11 +19,23 @@ export function preloadAccountDetailRoute(): void {
 }
 
 /**
- * Restores the lifted card on the underlying screen immediately before the
- * Account Detail transparent modal unmounts, avoiding the slow useFocusEffect
- * delay (~300-1000ms) where the card slot would otherwise appear empty.
+ * Hides the tapped card on the underlying screen on the exact frame the Account
+ * Detail morph surface takes over, avoiding any blank-slot flicker on open.
+ */
+export function activateLiftedAccountCard(): void {
+  if (!pendingLift) return;
+  const { accountId, onLift } = pendingLift;
+  pendingLift = null;
+  activeLiftSetter = onLift;
+  onLift(accountId);
+}
+
+/**
+ * Restores the lifted card on the underlying screen before the close crossfade
+ * finishes so the morph lands seamlessly onto the real card with zero lag.
  */
 export function restoreLiftedAccountCard(): void {
+  pendingLift = null;
   const restore = activeLiftSetter;
   activeLiftSetter = null;
   restore?.(null);
@@ -35,22 +48,22 @@ export function openAccountDetailFromNode(
 ): void {
   if (node && typeof node.measureInWindow === 'function') {
     node.measureInWindow((x: number, y: number, width: number, height: number) => {
-      activeLiftSetter = onLift ?? null;
-      onLift?.(accountId);
+      pendingLift = onLift ? { accountId, onLift } : null;
       router.push({
         pathname: '/accounts/[id]',
         params: {
           id: accountId,
-          originX: String(Math.round(x)),
-          originY: String(Math.round(y)),
-          originW: String(Math.round(width)),
-          originH: String(Math.round(height)),
+          originX: x.toFixed(1),
+          originY: y.toFixed(1),
+          originW: width.toFixed(1),
+          originH: height.toFixed(1),
         },
       });
     });
     return;
   }
 
+  pendingLift = null;
   activeLiftSetter = null;
   router.push({
     pathname: '/accounts/[id]',
