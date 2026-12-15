@@ -333,7 +333,7 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
             accessibilityRole="button"
             accessibilityLabel="Pochette Home"
           >
-            <View style={{ marginRight: 0, marginTop: 1 }}>
+            <View style={{ marginRight: 0, marginTop: -3 }}>
               <BrandLogo size={20} />
             </View>
             <Text style={[styles.brandWordmark, { color: colors.textPrimary }]}>ochette</Text>
