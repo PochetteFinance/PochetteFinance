@@ -465,17 +465,17 @@ export default function HomeDashboardScreen() {
         ) : null}
 
         {/* Interactive Net Worth / Spending Sparkline */}
-        <View style={styles.sparklineWrap}>
+        <View style={styles.carbonChartTray}>
           <ScrubLineChart
             data={history}
             currencyCode={baseCurrency}
-            height={isDesktop ? 116 : 90}
+            height={isDesktop ? 104 : 84}
             compact
             showGrid={false}
             showHeaderReadout
             hideBalances={masked}
             onDarkSurface
-            lineColor={balanceMode === 'net_worth' ? '#34C796' : '#E4E4E7'}
+            lineColor={balanceMode === 'net_worth' ? '#34D399' : '#E4E4E7'}
             emptyLabel="Log activity to view your trend"
           />
         </View>
@@ -1110,6 +1110,16 @@ const styles = StyleSheet.create({
   },
   sparklineWrap: {
     marginTop: SPACING.sm,
+  },
+  carbonChartTray: {
+    marginTop: SPACING.md,
+    paddingHorizontal: SPACING.sm,
+    paddingTop: 10,
+    paddingBottom: 6,
+    borderRadius: RADII.md,
+    backgroundColor: 'rgba(5, 6, 8, 0.58)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
   },
   kpiGrid: {
     marginTop: SPACING.md,

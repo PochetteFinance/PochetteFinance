@@ -18,7 +18,7 @@ import Svg, {
 import type { TimeSeriesPoint } from '@/types/analytics';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
-import { formatMoney } from '@/utils/money';
+import { formatMoney, formatPercentage } from '@/utils/money';
 import { useChartReveal } from './useChartReveal';
 
 export interface ScrubLineChartProps {
@@ -112,9 +112,9 @@ export function ScrubLineChart({
     overflow: 'hidden',
   }));
 
-  const padH = compact ? 6 : 10;
+  const padH = compact ? 8 : 10;
   const padTop = compact ? 10 : 16;
-  const padBottom = compact ? 10 : 24;
+  const padBottom = compact ? 8 : 24;
   const plotW = Math.max(1, chartWidth - padH * 2);
   const plotH = Math.max(1, height - padTop - padBottom);
 
@@ -130,13 +130,18 @@ export function ScrubLineChart({
       if (pt.valueMinor > max) max = pt.valueMinor;
     }
 
-    const span = max - min;
+    const rawSpan = max - min;
+    // Add subtle vertical headroom so peaks and troughs never clip against edges
+    const domainPad = rawSpan > 0 ? rawSpan * 0.1 : 0;
+    const domainMin = min - domainPad;
+    const domainSpan = rawSpan + domainPad * 2;
+
     const computed: Coord[] = data.map((pt, idx) => {
       const x =
         data.length === 1
           ? padH + plotW / 2
           : padH + (idx / (data.length - 1)) * plotW;
-      const ratio = span === 0 ? 0.5 : (pt.valueMinor - min) / span;
+      const ratio = domainSpan === 0 ? 0.5 : (pt.valueMinor - domainMin) / domainSpan;
       const y = padTop + (1 - ratio) * plotH;
       return { x, y };
     });
@@ -228,14 +233,35 @@ export function ScrubLineChart({
 
   const activePoint = activeIndex !== null ? data[activeIndex] : null;
   const activeCoord = activeIndex !== null ? coords[activeIndex] : null;
+  const firstPoint = data[0];
   const latestPoint = data[data.length - 1];
+  const latestCoord = coords[coords.length - 1] ?? null;
   const displayPoint = activePoint ?? latestPoint;
+
+  const periodDeltaMinor = latestPoint.valueMinor - firstPoint.valueMinor;
+  const periodDeltaPct =
+    firstPoint.valueMinor !== 0
+      ? (periodDeltaMinor / Math.abs(firstPoint.valueMinor)) * 100
+      : null;
 
   const firstLabel = data[0]?.label ?? '';
   const midLabel = data.length >= 3 ? data[Math.floor(data.length / 2)]?.label ?? '' : '';
   const lastLabel = data.length >= 2 ? data[data.length - 1]?.label ?? '' : '';
 
-  const gridLines = showGrid && !compact ? [0, 0.5, 1] : [];
+  const gridLines = showGrid ? [0, 0.5, 1] : compact && onDarkSurface ? [0, 1] : [];
+
+  const compactDeltaColor =
+    periodDeltaMinor > 0
+      ? onDarkSurface
+        ? '#34D399'
+        : colors.income
+      : periodDeltaMinor < 0
+        ? onDarkSurface
+          ? '#F87171'
+          : colors.expense
+        : onDarkSurface
+          ? 'rgba(255, 255, 255, 0.56)'
+          : colors.textTertiary;
 
   return (
     <View
@@ -277,35 +303,67 @@ export function ScrubLineChart({
             </View>
           ) : null}
         </View>
-      ) : activePoint && compact ? (
-        <View style={styles.compactPillWrap}>
-          <View
-            style={[
-              styles.readoutPill,
-              {
-                backgroundColor: onDarkSurface ? 'rgba(18, 19, 24, 0.9)' : colors.surfaceElevated,
-                borderColor: onDarkSurface ? 'rgba(255, 255, 255, 0.2)' : colors.borderStrong,
-              },
-            ]}
-          >
+      ) : showHeaderReadout && compact ? (
+        <View style={styles.compactHeaderRow}>
+          {activePoint ? (
+            <View style={styles.compactActiveGroup}>
+              <View style={[styles.compactDot, { backgroundColor: strokeColor }]} />
+              <Text
+                style={[
+                  TYPOGRAPHY.caption,
+                  { color: onDarkSurface ? 'rgba(255, 255, 255, 0.68)' : colors.textSecondary },
+                ]}
+                numberOfLines={1}
+              >
+                {activePoint.label}
+              </Text>
+              <Text
+                style={[
+                  TYPOGRAPHY.amountSm,
+                  TABULAR_NUMS,
+                  { color: onDarkSurface ? '#FAFAFA' : colors.textPrimary },
+                ]}
+                numberOfLines={1}
+              >
+                {formatMoney(activePoint.valueMinor, currencyCode, { masked: hideBalances })}
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.compactActiveGroup}>
+              <View style={[styles.compactDot, { backgroundColor: compactDeltaColor }]} />
+              <Text
+                style={[styles.compactDeltaText, TABULAR_NUMS, { color: compactDeltaColor }]}
+                numberOfLines={1}
+              >
+                {periodDeltaMinor === 0
+                  ? 'No change'
+                  : hideBalances
+                    ? periodDeltaPct !== null
+                      ? formatPercentage(periodDeltaPct, 1, true)
+                      : '••'
+                    : `${formatMoney(periodDeltaMinor, currencyCode, {
+                        compact: true,
+                        showSign: true,
+                      })}${
+                        periodDeltaPct !== null
+                          ? ` (${formatPercentage(periodDeltaPct, 1, true)})`
+                          : ''
+                      }`}
+              </Text>
+            </View>
+          )}
+
+          {firstLabel && lastLabel && firstLabel !== lastLabel ? (
             <Text
               style={[
-                TYPOGRAPHY.caption,
-                { color: onDarkSurface ? 'rgba(255, 255, 255, 0.72)' : colors.textSecondary },
+                styles.compactRangeText,
+                { color: onDarkSurface ? 'rgba(255, 255, 255, 0.44)' : colors.textTertiary },
               ]}
+              numberOfLines={1}
             >
-              {activePoint.label}
+              {firstLabel} – {lastLabel}
             </Text>
-            <Text
-              style={[
-                TYPOGRAPHY.amountSm,
-                TABULAR_NUMS,
-                { color: onDarkSurface ? '#FAFAFA' : colors.textPrimary },
-              ]}
-            >
-              {formatMoney(activePoint.valueMinor, currencyCode, { masked: hideBalances })}
-            </Text>
-          </View>
+          ) : null}
         </View>
       ) : null}
 
@@ -327,7 +385,12 @@ export function ScrubLineChart({
               <Stop
                 offset="0%"
                 stopColor={strokeColor}
-                stopOpacity={onDarkSurface || isDark ? 0.24 : 0.14}
+                stopOpacity={onDarkSurface ? 0.28 : isDark ? 0.22 : 0.14}
+              />
+              <Stop
+                offset="58%"
+                stopColor={strokeColor}
+                stopOpacity={onDarkSurface ? 0.07 : isDark ? 0.05 : 0.03}
               />
               <Stop offset="100%" stopColor={strokeColor} stopOpacity={0} />
             </LinearGradient>
@@ -342,7 +405,7 @@ export function ScrubLineChart({
                 y1={y}
                 x2={padH + plotW}
                 y2={y}
-                stroke={colors.chartGrid}
+                stroke={onDarkSurface ? 'rgba(255, 255, 255, 0.07)' : colors.chartGrid}
                 strokeWidth={1}
                 strokeDasharray="3 4"
               />
@@ -353,24 +416,47 @@ export function ScrubLineChart({
             <Path d={areaPath} fill={`url(#area_${gradientId})`} />
           ) : null}
 
-          {linePath ? (
+          {linePath && onDarkSurface ? (
             <Path
               d={linePath}
               fill="none"
               stroke={strokeColor}
-              strokeWidth={compact ? 2 : 2.25}
+              strokeOpacity={0.22}
+              strokeWidth={6}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
           ) : null}
 
-          {coords.length === 1 ? (
-            <Circle
-              cx={coords[0].x}
-              cy={coords[0].y}
-              r={4}
-              fill={strokeColor}
+          {linePath ? (
+            <Path
+              d={linePath}
+              fill="none"
+              stroke={strokeColor}
+              strokeWidth={2.25}
+              strokeLinecap="round"
+              strokeLinejoin="round"
             />
+          ) : null}
+
+          {!activeCoord && latestCoord && (coords.length === 1 || onDarkSurface) ? (
+            <>
+              <Circle
+                cx={latestCoord.x}
+                cy={latestCoord.y}
+                r={6.5}
+                fill={strokeColor}
+                fillOpacity={0.22}
+              />
+              <Circle
+                cx={latestCoord.x}
+                cy={latestCoord.y}
+                r={3.25}
+                fill={strokeColor}
+                stroke={onDarkSurface ? '#0A0B0E' : colors.surface}
+                strokeWidth={1.75}
+              />
+            </>
           ) : null}
 
           {activeCoord ? (
@@ -435,9 +521,37 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.xs,
     minHeight: 30,
   },
-  compactPillWrap: {
-    alignItems: 'flex-start',
+  compactHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.xs,
+    minHeight: 22,
     marginBottom: 4,
+    paddingHorizontal: 2,
+  },
+  compactActiveGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  compactDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  compactDeltaText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+  },
+  compactRangeText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '500',
+    flexShrink: 0,
   },
   readoutPill: {
     flexDirection: 'row',
