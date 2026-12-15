@@ -31,6 +31,7 @@ import {
   ShieldCheck,
 } from 'lucide-react-native';
 import { AdvisorCard } from '@/components/AdvisorCard';
+import { AssistantMessageText } from '@/components/AssistantMessageText';
 import { AgenticInputGlow } from '@/components/AgenticInputGlow';
 import { RADII, SPACING, TYPOGRAPHY, useTheme, getElevation } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
@@ -394,9 +395,9 @@ export default function AssistantScreen() {
                         ? { backgroundColor: colors.hairline }
                         : {
                             paddingHorizontal: 2,
-                            paddingVertical: 8,
+                            paddingVertical: 6,
                             maxWidth: '100%',
-                            width: msg.advisorReport ? '100%' : undefined,
+                            width: '100%',
                           },
                     ]}
                   >
@@ -416,22 +417,11 @@ export default function AssistantScreen() {
                     ) : null}
 
                     {!isUser && msg.advisorReport ? (
-                      <View style={{ gap: SPACING.sm }}>
+                      <View style={{ gap: SPACING.md }}>
                         {msg.source === 'cloud_advisor' &&
                         msg.content.trim().length > 0 &&
                         msg.content.trim() !== msg.advisorReport.verdictSubtitle.trim() ? (
-                          <Text
-                            style={[
-                              TYPOGRAPHY.body,
-                              {
-                                color: colors.textPrimary,
-                                lineHeight: 24,
-                                fontVariant: ['tabular-nums'],
-                              },
-                            ]}
-                          >
-                            {msg.content}
-                          </Text>
+                          <AssistantMessageText content={msg.content} />
                         ) : null}
                         <AdvisorCard
                           report={msg.advisorReport}
@@ -445,13 +435,15 @@ export default function AssistantScreen() {
                           onSelectFollowUp={(prompt) => void sendQuestion(prompt)}
                         />
                       </View>
+                    ) : !isUser ? (
+                      <AssistantMessageText content={msg.content} />
                     ) : (
                       <Text
                         style={[
                           TYPOGRAPHY.body,
                           {
                             color: colors.textPrimary,
-                            lineHeight: 24,
+                            lineHeight: 23,
                             fontVariant: ['tabular-nums'],
                           },
                         ]}
