@@ -12,3 +12,4 @@ export * from './UndoBanner';
 export * from './PremiumBar';
 export * from './CalendarDateField';
 export * from './CloudPullToRefresh';
+export * from './CarbonFiberCard';

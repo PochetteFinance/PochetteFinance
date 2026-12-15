@@ -20,6 +20,7 @@ export interface AnimatedBalanceProps {
   showSign?: boolean;
   size?: 'hero' | 'display' | 'lg';
   showCurrencyBadge?: boolean;
+  onDarkSurface?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -31,6 +32,7 @@ export function AnimatedBalance({
   showSign = false,
   size = 'hero',
   showCurrencyBadge = true,
+  onDarkSurface = false,
   style,
 }: AnimatedBalanceProps) {
   const { colors, reducedMotion } = useTheme();
@@ -76,7 +78,14 @@ export function AnimatedBalance({
     <View style={[stacked ? styles.stacked : styles.row, style]}>
       <Animated.View style={[!stacked && styles.valueWrap, animatedTextStyle]}>
         <Text
-          style={[typoStyle, { fontSize: amountSize, color: colors.textPrimary }]}
+          style={[
+            typoStyle,
+            {
+              fontSize: amountSize,
+              color: onDarkSurface ? '#FAFAFA' : colors.textPrimary,
+            },
+            onDarkSurface && styles.darkSurfaceTextShadow,
+          ]}
           numberOfLines={1}
           adjustsFontSizeToFit
           minimumFontScale={0.62}
@@ -91,10 +100,18 @@ export function AnimatedBalance({
           <View
             style={[
               styles.currencyPill,
-              { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+              {
+                backgroundColor: onDarkSurface ? 'rgba(255, 255, 255, 0.09)' : colors.surfaceSubtle,
+                borderColor: onDarkSurface ? 'rgba(255, 255, 255, 0.18)' : colors.border,
+              },
             ]}
           >
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+            <Text
+              style={[
+                TYPOGRAPHY.caption,
+                { color: onDarkSurface ? 'rgba(255, 255, 255, 0.84)' : colors.textSecondary },
+              ]}
+            >
               {currencyCode.toUpperCase()}
             </Text>
           </View>
@@ -111,13 +128,24 @@ export function AnimatedBalance({
             accessibilityLabel={masked ? 'Show balances' : 'Hide balances'}
             style={[
               styles.eyeButton,
-              { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+              {
+                backgroundColor: onDarkSurface ? 'rgba(255, 255, 255, 0.09)' : colors.surfaceSubtle,
+                borderColor: onDarkSurface ? 'rgba(255, 255, 255, 0.18)' : colors.border,
+              },
             ]}
           >
             {masked ? (
-              <EyeOff size={16} color={colors.textSecondary} strokeWidth={2} />
+              <EyeOff
+                size={16}
+                color={onDarkSurface ? 'rgba(255, 255, 255, 0.84)' : colors.textSecondary}
+                strokeWidth={2}
+              />
             ) : (
-              <Eye size={16} color={colors.textSecondary} strokeWidth={2} />
+              <Eye
+                size={16}
+                color={onDarkSurface ? 'rgba(255, 255, 255, 0.84)' : colors.textSecondary}
+                strokeWidth={2}
+              />
             )}
           </Pressable>
         ) : null}
@@ -137,6 +165,11 @@ const styles = StyleSheet.create({
   valueWrap: {
     flex: 1,
     minWidth: 0,
+  },
+  darkSurfaceTextShadow: {
+    textShadowColor: 'rgba(0, 0, 0, 0.45)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
   trailing: {
     flexDirection: 'row',

@@ -756,6 +756,7 @@ export interface SegmentedControlProps<T extends string> {
   value: T | null;
   onChange: (value: T) => void;
   size?: 'sm' | 'md';
+  onDarkSurface?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -764,6 +765,7 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   size = 'md',
+  onDarkSurface = false,
   style,
 }: SegmentedControlProps<T>) {
   const { colors, isDark, reducedMotion } = useTheme();
@@ -804,8 +806,8 @@ export function SegmentedControl<T extends string>({
         styles.segmentedContainer,
         {
           height,
-          backgroundColor: colors.surfaceSubtle,
-          borderColor: colors.border,
+          backgroundColor: onDarkSurface ? 'rgba(255, 255, 255, 0.08)' : colors.surfaceSubtle,
+          borderColor: onDarkSurface ? 'rgba(255, 255, 255, 0.14)' : colors.border,
           padding: inset,
         },
         style,
@@ -822,10 +824,14 @@ export function SegmentedControl<T extends string>({
               top: inset,
               bottom: inset,
               left: inset,
-              backgroundColor: isDark ? colors.surfaceElevated : colors.surface,
-              borderColor: colors.border,
+              backgroundColor: onDarkSurface
+                ? 'rgba(255, 255, 255, 0.18)'
+                : isDark
+                  ? colors.surfaceElevated
+                  : colors.surface,
+              borderColor: onDarkSurface ? 'rgba(255, 255, 255, 0.22)' : colors.border,
             },
-            !isDark && getElevation(1, false),
+            !isDark && !onDarkSurface && getElevation(1, false),
             pillStyle,
           ]}
         />
@@ -848,8 +854,17 @@ export function SegmentedControl<T extends string>({
           >
             <SelectionLabel
               selected={active}
-              style={[size === 'sm' ? TYPOGRAPHY.caption : TYPOGRAPHY.callout, { color: colors.textSecondary, fontWeight: '500' }]}
-              selectedStyle={{ color: colors.textPrimary, fontWeight: '600' }}
+              style={[
+                size === 'sm' ? TYPOGRAPHY.caption : TYPOGRAPHY.callout,
+                {
+                  color: onDarkSurface ? 'rgba(255, 255, 255, 0.64)' : colors.textSecondary,
+                  fontWeight: '500',
+                },
+              ]}
+              selectedStyle={{
+                color: onDarkSurface ? '#FFFFFF' : colors.textPrimary,
+                fontWeight: '600',
+              }}
               numberOfLines={1}
             >
               {opt.label}

@@ -31,6 +31,7 @@ export interface ScrubLineChartProps {
   showHeaderReadout?: boolean;
   compact?: boolean;
   hideBalances?: boolean;
+  onDarkSurface?: boolean;
   emptyLabel?: string;
   onActivePointChange?: (point: TimeSeriesPoint | null, index: number | null) => void;
 }
@@ -83,6 +84,7 @@ export function ScrubLineChart({
   showHeaderReadout = true,
   compact = false,
   hideBalances = false,
+  onDarkSurface = false,
   emptyLabel = 'No trend data for this period',
   onActivePointChange,
 }: ScrubLineChartProps) {
@@ -212,7 +214,14 @@ export function ScrubLineChart({
   if (data.length === 0) {
     return (
       <View style={[styles.emptyWrap, { height }]}>
-        <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>{emptyLabel}</Text>
+        <Text
+          style={[
+            TYPOGRAPHY.caption,
+            { color: onDarkSurface ? 'rgba(255, 255, 255, 0.56)' : colors.textTertiary },
+          ]}
+        >
+          {emptyLabel}
+        </Text>
       </View>
     );
   }
@@ -274,15 +283,26 @@ export function ScrubLineChart({
             style={[
               styles.readoutPill,
               {
-                backgroundColor: colors.surfaceElevated,
-                borderColor: colors.borderStrong,
+                backgroundColor: onDarkSurface ? 'rgba(18, 19, 24, 0.9)' : colors.surfaceElevated,
+                borderColor: onDarkSurface ? 'rgba(255, 255, 255, 0.2)' : colors.borderStrong,
               },
             ]}
           >
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+            <Text
+              style={[
+                TYPOGRAPHY.caption,
+                { color: onDarkSurface ? 'rgba(255, 255, 255, 0.72)' : colors.textSecondary },
+              ]}
+            >
               {activePoint.label}
             </Text>
-            <Text style={[TYPOGRAPHY.amountSm, TABULAR_NUMS, { color: colors.textPrimary }]}>
+            <Text
+              style={[
+                TYPOGRAPHY.amountSm,
+                TABULAR_NUMS,
+                { color: onDarkSurface ? '#FAFAFA' : colors.textPrimary },
+              ]}
+            >
               {formatMoney(activePoint.valueMinor, currencyCode, { masked: hideBalances })}
             </Text>
           </View>
@@ -307,7 +327,7 @@ export function ScrubLineChart({
               <Stop
                 offset="0%"
                 stopColor={strokeColor}
-                stopOpacity={isDark ? 0.22 : 0.14}
+                stopOpacity={onDarkSurface || isDark ? 0.24 : 0.14}
               />
               <Stop offset="100%" stopColor={strokeColor} stopOpacity={0} />
             </LinearGradient>
@@ -360,7 +380,7 @@ export function ScrubLineChart({
                 y1={padTop}
                 x2={activeCoord.x}
                 y2={padTop + plotH}
-                stroke={colors.borderStrong}
+                stroke={onDarkSurface ? 'rgba(255, 255, 255, 0.28)' : colors.borderStrong}
                 strokeWidth={1}
                 strokeDasharray="3 3"
               />
@@ -369,14 +389,14 @@ export function ScrubLineChart({
                 cy={activeCoord.y}
                 r={7}
                 fill={strokeColor}
-                fillOpacity={0.18}
+                fillOpacity={0.22}
               />
               <Circle
                 cx={activeCoord.x}
                 cy={activeCoord.y}
                 r={4}
                 fill={strokeColor}
-                stroke={colors.surface}
+                stroke={onDarkSurface ? '#0E0F12' : colors.surface}
                 strokeWidth={2}
               />
             </>

@@ -43,6 +43,7 @@ import { NativeTabSwipeWrapper } from '@/components/ui/NativeTabSwipeWrapper';
 import {
   AnimatedBalance,
   Badge,
+  CarbonFiberCard,
   Card,
   Divider,
   EmptyState,
@@ -411,7 +412,7 @@ export default function HomeDashboardScreen() {
   );
 
   const heroCard = (
-      <Card padding="lg" elevated>
+      <CarbonFiberCard padding="lg">
         <View style={styles.heroTopRow}>
           <View style={{ width: 176, maxWidth: '100%' }}>
             <SegmentedControl
@@ -419,10 +420,13 @@ export default function HomeDashboardScreen() {
               value={balanceMode}
               onChange={setBalanceMode}
               size="sm"
+              onDarkSurface
             />
           </View>
 
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>{range.label}</Text>
+          <Text style={[TYPOGRAPHY.caption, { color: 'rgba(255, 255, 255, 0.72)' }]}>
+            {range.label}
+          </Text>
         </View>
 
         <View style={{ marginTop: SPACING.md }}>
@@ -432,6 +436,7 @@ export default function HomeDashboardScreen() {
             masked={masked}
             onToggleMask={() => updateSettings({ hideBalances: !masked }).catch(() => {})}
             size="hero"
+            onDarkSurface
           />
         </View>
 
@@ -443,16 +448,19 @@ export default function HomeDashboardScreen() {
             }}
             style={[
               styles.fxNotice,
-              { backgroundColor: colors.warningSoft, borderColor: colors.warning },
+              {
+                backgroundColor: 'rgba(232, 173, 56, 0.14)',
+                borderColor: 'rgba(232, 173, 56, 0.45)',
+              },
             ]}
           >
-            <AlertTriangle size={14} color={colors.warning} strokeWidth={2} />
-            <Text style={[TYPOGRAPHY.caption, { color: colors.warning, flex: 1 }]}>
+            <AlertTriangle size={14} color="#F2B84B" strokeWidth={2} />
+            <Text style={[TYPOGRAPHY.caption, { color: '#F2B84B', flex: 1 }]}>
               {summary.unconvertedAccountIds.length > 0
                 ? `${summary.unconvertedAccountIds.length} foreign account(s) need an exchange rate`
                 : `${summary.unconvertedTransactionCount} transaction(s) missing FX conversion`}
             </Text>
-            <ChevronRight size={14} color={colors.warning} />
+            <ChevronRight size={14} color="#F2B84B" />
           </Pressable>
         ) : null}
 
@@ -466,11 +474,12 @@ export default function HomeDashboardScreen() {
             showGrid={false}
             showHeaderReadout
             hideBalances={masked}
-            lineColor={balanceMode === 'net_worth' ? colors.accent : colors.chartSecondary}
+            onDarkSurface
+            lineColor={balanceMode === 'net_worth' ? '#34C796' : '#E4E4E7'}
             emptyLabel="Log activity to view your trend"
           />
         </View>
-      </Card>
+      </CarbonFiberCard>
   );
 
   const askCard = (
