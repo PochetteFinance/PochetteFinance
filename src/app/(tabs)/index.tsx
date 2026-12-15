@@ -475,6 +475,7 @@ export default function HomeDashboardScreen() {
             showHeaderReadout
             hideBalances={masked}
             onDarkSurface
+            fadeEdges
             lineColor={balanceMode === 'net_worth' ? '#34C796' : '#E4E4E7'}
             emptyLabel="Log activity to view your trend"
           />

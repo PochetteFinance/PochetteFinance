@@ -12,7 +12,9 @@ import Svg, {
   Defs,
   Line,
   LinearGradient,
+  Mask,
   Path,
+  Rect,
   Stop,
 } from 'react-native-svg';
 import type { TimeSeriesPoint } from '@/types/analytics';
@@ -32,6 +34,8 @@ export interface ScrubLineChartProps {
   compact?: boolean;
   hideBalances?: boolean;
   onDarkSurface?: boolean;
+  /** Smoothly fades the line and area fill in at the left edge and out at the right edge */
+  fadeEdges?: boolean;
   emptyLabel?: string;
   onActivePointChange?: (point: TimeSeriesPoint | null, index: number | null) => void;
 }
@@ -85,6 +89,7 @@ export function ScrubLineChart({
   compact = false,
   hideBalances = false,
   onDarkSurface = false,
+  fadeEdges = false,
   emptyLabel = 'No trend data for this period',
   onActivePointChange,
 }: ScrubLineChartProps) {
@@ -327,10 +332,66 @@ export function ScrubLineChart({
               <Stop
                 offset="0%"
                 stopColor={strokeColor}
-                stopOpacity={onDarkSurface || isDark ? 0.24 : 0.14}
+                stopOpacity={onDarkSurface || isDark ? 0.26 : 0.15}
+              />
+              <Stop
+                offset="60%"
+                stopColor={strokeColor}
+                stopOpacity={onDarkSurface || isDark ? 0.06 : 0.03}
               />
               <Stop offset="100%" stopColor={strokeColor} stopOpacity={0} />
             </LinearGradient>
+
+            {fadeEdges ? (
+              <>
+                <LinearGradient
+                  id={`stroke_${gradientId}`}
+                  gradientUnits="userSpaceOnUse"
+                  x1={padH}
+                  y1={0}
+                  x2={padH + plotW}
+                  y2={0}
+                >
+                  <Stop offset="0%" stopColor={strokeColor} stopOpacity={0} />
+                  <Stop offset="11%" stopColor={strokeColor} stopOpacity={0.9} />
+                  <Stop offset="20%" stopColor={strokeColor} stopOpacity={1} />
+                  <Stop offset="80%" stopColor={strokeColor} stopOpacity={1} />
+                  <Stop offset="89%" stopColor={strokeColor} stopOpacity={0.9} />
+                  <Stop offset="100%" stopColor={strokeColor} stopOpacity={0} />
+                </LinearGradient>
+
+                <LinearGradient
+                  id={`maskGrad_${gradientId}`}
+                  gradientUnits="userSpaceOnUse"
+                  x1={padH}
+                  y1={0}
+                  x2={padH + plotW}
+                  y2={0}
+                >
+                  <Stop offset="0%" stopColor="#000000" stopOpacity={1} />
+                  <Stop offset="14%" stopColor="#FFFFFF" stopOpacity={1} />
+                  <Stop offset="86%" stopColor="#FFFFFF" stopOpacity={1} />
+                  <Stop offset="100%" stopColor="#000000" stopOpacity={1} />
+                </LinearGradient>
+
+                <Mask
+                  id={`edgeMask_${gradientId}`}
+                  maskUnits="userSpaceOnUse"
+                  x={0}
+                  y={0}
+                  width={chartWidth}
+                  height={height}
+                >
+                  <Rect
+                    x={0}
+                    y={0}
+                    width={chartWidth}
+                    height={height}
+                    fill={`url(#maskGrad_${gradientId})`}
+                  />
+                </Mask>
+              </>
+            ) : null}
           </Defs>
 
           {gridLines.map((ratio) => {
@@ -350,15 +411,31 @@ export function ScrubLineChart({
           })}
 
           {showArea && areaPath ? (
-            <Path d={areaPath} fill={`url(#area_${gradientId})`} />
+            <Path
+              d={areaPath}
+              fill={`url(#area_${gradientId})`}
+              mask={fadeEdges ? `url(#edgeMask_${gradientId})` : undefined}
+            />
+          ) : null}
+
+          {linePath && fadeEdges && onDarkSurface ? (
+            <Path
+              d={linePath}
+              fill="none"
+              stroke={`url(#stroke_${gradientId})`}
+              strokeOpacity={0.22}
+              strokeWidth={5.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
           ) : null}
 
           {linePath ? (
             <Path
               d={linePath}
               fill="none"
-              stroke={strokeColor}
-              strokeWidth={compact ? 2 : 2.25}
+              stroke={fadeEdges ? `url(#stroke_${gradientId})` : strokeColor}
+              strokeWidth={compact ? 2.2 : 2.25}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
