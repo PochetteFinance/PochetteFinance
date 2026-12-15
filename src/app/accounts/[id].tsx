@@ -1,6 +1,7 @@
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BackHandler,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,11 +16,11 @@ import Animated, {
   Extrapolation,
   FadeIn,
   interpolate,
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from '@/components/Typography';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -151,6 +152,7 @@ export default function AccountDetailScreen() {
   // Defer heavy chart + transaction list until hero morph completes so first-click is instant
   const [contentReady, setContentReady] = useState(!shouldMorph);
   const [closing, setClosing] = useState(false);
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const defaultHeroHeight = (isDesktop ? SPACING.lg : insets.top + SPACING.sm) + 360;
   const targetW = contentWidth > 100 ? contentWidth : screenWidth;
@@ -187,8 +189,9 @@ export default function AccountDetailScreen() {
             easing: Easing.bezier(0.22, 1, 0.36, 1),
           },
           (finished) => {
+            'worklet';
             if (finished) {
-              runOnJS(setContentReady)(true);
+              scheduleOnRN(setContentReady, true);
             }
           },
         ),
@@ -206,6 +209,7 @@ export default function AccountDetailScreen() {
       return;
     }
     setClosing(true);
+    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
     progress.set(
       withTiming(
         0,
@@ -214,13 +218,22 @@ export default function AccountDetailScreen() {
           easing: Easing.bezier(0.4, 0, 0.2, 1),
         },
         (finished) => {
+          'worklet';
           if (finished) {
-            runOnJS(safeGoBack)('/accounts');
+            scheduleOnRN(safeGoBack, '/accounts');
           }
         },
       ),
     );
   }, [shouldMorph, closing, progress]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleGoBack();
+      return true;
+    });
+    return () => sub.remove();
+  }, [handleGoBack]);
 
   const backdropAnimatedStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.value, [0.06, 0.65], [0, 1], Extrapolation.CLAMP),
@@ -446,8 +459,11 @@ export default function AccountDetailScreen() {
       />
 
       <ScrollView
+        ref={scrollViewRef}
+        style={styles.scrollView}
         showsVerticalScrollIndicator={false}
         scrollEnabled={contentReady && !closing}
+        removeClippedSubviews={false}
         contentContainerStyle={{
           paddingBottom: Math.max(insets.bottom, SPACING.lg) + SPACING.xl,
         }}
@@ -872,6 +888,10 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  scrollView: {
+    flex: 1,
+    overflow: 'visible',
   },
   heroOuter: {
     paddingBottom: SPACING.lg,

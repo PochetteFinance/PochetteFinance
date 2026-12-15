@@ -120,8 +120,13 @@ function RootNavigator() {
               options={{
                 presentation: 'transparentModal',
                 animation: 'none',
-                gestureEnabled: true,
+                gestureEnabled: false,
                 cardStyle: { backgroundColor: 'transparent' },
+                cardStyleInterpolator: CardStyleInterpolators.forNoAnimation,
+                transitionSpec: {
+                  open: { animation: 'timing', config: { duration: 0 } },
+                  close: { animation: 'timing', config: { duration: 0 } },
+                },
               }}
             />
           </AndroidStack>
@@ -181,6 +186,7 @@ function RootNavigator() {
                   presentation: 'transparentModal',
                   headerShown: false,
                   animation: 'none',
+                  gestureEnabled: false,
                   contentStyle: { backgroundColor: 'transparent' },
                 }}
               />
@@ -197,7 +203,6 @@ function RootNavigator() {
                 }}
               />
               <Stack.Screen name="accounts/index" options={{ headerShown: false }} />
-              <Stack.Screen name="accounts/[id]" options={{ headerShown: false }} />
               <Stack.Screen name="reports/index" options={{ headerShown: false }} />
               <Stack.Screen
                 name="reports/[monthYear]"
