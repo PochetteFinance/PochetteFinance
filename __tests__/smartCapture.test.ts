@@ -2,7 +2,7 @@
 import { describe, expect, test } from '@jest/globals';
 import { performance } from 'node:perf_hooks';
 import { runInNewContext } from 'node:vm';
-import { detectApplePayment, detectPayment, detectPaymentDraft, hasCaptureCurrency, paymentReferenceKey, possibleCrossSourceDuplicate, readAppleCapture, resolveCaptureDollar, sameCaptureReference, suggestFields } from '@/capture/detect';
+import { detectApplePayment, detectPayment, detectPaymentDraft, hasCaptureCurrency, paymentReferenceKey, possibleCrossSourceDuplicate, readAppleCapture, resolveCaptureDollar, sameCapturePayment, sameCaptureReference, suggestFields } from '@/capture/detect';
 import type { Account, Category, Transaction } from '@/types/domain';
 
 describe('Smart Capture extraction', () => {
@@ -119,6 +119,12 @@ describe('Smart Capture extraction', () => {
     const referenceHash = 'a'.repeat(64);
     expect(sameCaptureReference({ ...a, referenceHash }, { ...email, referenceHash })).toBe(true);
     expect(sameCaptureReference({ ...a, referenceHash }, { ...email, referenceHash, amountMinor: 1600 })).toBe(false);
+    expect(sameCapturePayment(a, { ...a, receivedAt: instant + 60_000 })).toBe(true);
+    expect(sameCapturePayment(a, { ...a, receivedAt: instant + 11 * 60_000 })).toBe(false);
+    expect(sameCapturePayment(a, { ...a, amount: '15', amountMinor: 1500 })).toBe(false);
+    expect(sameCapturePayment(a, { ...a, merchant: 'Other Shop' })).toBe(false);
+    const bareDollar = detectPaymentDraft('Paid $12.50 at Example Shop', 'notification', instant)!;
+    expect(sameCapturePayment(bareDollar, { ...a, source: 'notification', receivedAt: instant + 30_000 })).toBe(true);
   });
 
   test('localizes currency amounts and ignores balances', () => {

@@ -80,11 +80,16 @@ function PendingCapturePrompt({ scope, authorized, pausedIds, pause }: {
 
   function act(next: 'review' | 'inbox' | 'later' | 'ignore') {
     if (!item || !mayReview()) return;
-    // Existing receipts stay in the inbox after closing. New ones can still prompt.
+    // Mark prompted receipts as deferred so they stay in the Smart Capture inbox
+    // without re-popping every time the app is reopened. Only brand-new captures auto-prompt.
     pause(pending.map(entry => entry.id));
     if (next === 'review') {
+      void setCaptureStatus(scope, item.id, 'deferred').catch(() => {});
       openScreen({ pathname: reviewPath, params: { capture: item.id } } as Href);
     } else if (next === 'inbox') {
+      for (const entry of pending) {
+        void setCaptureStatus(scope, entry.id, 'deferred').catch(() => {});
+      }
       openScreen(captureInboxRoute);
     } else {
       void setCaptureStatus(scope, item.id, next === 'later' ? 'deferred' : 'ignored').catch(() => {});

@@ -154,14 +154,19 @@ object CaptureNotifications {
     val records = load(ctx)
     val delivery = fingerprint("$id:$occurrence")
     val referenceDedup = reference?.let { fingerprint(it + ":" + amountKey) }
+    val keyContent = fingerprint("$id:$projection")
+    val paymentContent = fingerprint("$app:$projection")
     if (records.any { it.optString("id") == delivery ||
-      (referenceDedup != null && it.optString("receiptKey") == referenceDedup && kotlin.math.abs(posted - it.optLong("posted")) < 86_400_000L)
+      (referenceDedup != null && it.optString("receiptKey") == referenceDedup && kotlin.math.abs(posted - it.optLong("posted")) < 86_400_000L) ||
+      (it.optString("keyContent") == keyContent && kotlin.math.abs(posted - it.optLong("posted")) < 86_400_000L) ||
+      (it.optString("paymentContent") == paymentContent && kotlin.math.abs(posted - it.optLong("posted")) < 600_000L)
     }) return
     val pending = records.filterNot { it.optBoolean("seen") }
     if (pending.size >= 25) return
     val record = JSONObject().put("id", delivery)
       .put("app", app).put("payment", projection).put("posted", posted)
       .put("receiptKey", referenceDedup).put("referenceHash", reference)
+      .put("keyContent", keyContent).put("paymentContent", paymentContent)
     save(ctx, (listOf(record) + pending + records.filter { it.optBoolean("seen") }).take(60))
     changed()
     notify(ctx)

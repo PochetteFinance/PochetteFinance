@@ -343,6 +343,8 @@ export const TransactionRow = React.memo(function TransactionRow({
       friction={2}
       rightThreshold={38}
       overshootRight={false}
+      dragOffsetFromRight={-24}
+      dragOffsetFromLeft={10000}
       renderRightActions={() => (
         <View style={styles.swipeActions}>
           {onEdit ? (

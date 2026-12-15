@@ -11,6 +11,7 @@ import { useVoicePreferences } from '@/voice/preferences';
 import { candidateMatches, formatCaptureAmount, hasCaptureCurrency, possibleCrossSourceDuplicate, type CaptureSource } from '@/capture/detect';
 import { importReceiptDraft } from '@/capture/importReceipt';
 import { canReceiveCapture, changeInbox, saveCandidate, setCaptureStatus, useCaptureInbox } from '@/capture/inbox';
+import { checkPendingCaptures } from '@/capture/CaptureDelivery';
 import { consumeNativeAssistant } from '@/components/voice/NativeAssistantListener';
 import { parseAssistantRoute } from '@/voice/assistantHandoff';
 import { clearSharedPayloads, getSharedPayloads } from 'expo-sharing';
@@ -99,6 +100,22 @@ export default function SmartCaptureScreen() {
                   await changeInbox(scope, state => ({ ...state, enabled: !state.enabled,
                     wallets: state.enabled ? {} : state.wallets, walletHistory: state.enabled ? [] : state.walletHistory }));
                 })} />
+              {inbox?.enabled && Platform.OS !== 'web' && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={busy || !canReceiveCapture(inbox.items)}
+                  title="Check for payments"
+                  onPress={() => void perform(async () => {
+                    const found = await checkPendingCaptures(scope);
+                    setMessage(
+                      found > 0
+                        ? `Found ${found} new payment${found === 1 ? '' : 's'} to review.`
+                        : 'No new payments found.',
+                    );
+                  })}
+                />
+              )}
             </Card>
             {message ? <Text accessibilityRole="alert" style={{ color: colors.textSecondary }}>{message}</Text> : null}
             {inbox?.enabled && !canReceiveCapture(inbox.items) && (
@@ -158,7 +175,11 @@ export default function SmartCaptureScreen() {
                   const candidate = await importReceiptDraft(receipt, 'paste');
                   if (!authorized()) return;
                   if (!candidate) { setMessage('No clear completed payment found. Include the full receipt with the amount paid and its currency. A plan price or next billing date alone is not enough.'); return; }
-                  await saveCandidate(scope, candidate);
+                  const before = useCaptureInbox.getState()[scope]?.items.length ?? 0;
+                  const next = await saveCandidate(scope, candidate);
+                  if (next.items.length === before) {
+                    setMessage('Already in your receipt inbox.');
+                  }
                 })} />
               </Card>
             )}

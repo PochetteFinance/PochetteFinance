@@ -260,6 +260,21 @@ export function sameCaptureReference(a: CaptureDraft, b: CaptureDraft) {
     Math.abs(a.receivedAt - b.receivedAt) < 24 * 60 * 60 * 1000);
 }
 
+export function sameCapturePayment(a: CaptureDraft, b: CaptureDraft, windowMs = 10 * 60 * 1000) {
+  if (sameCaptureReference(a, b)) return true;
+  if (a.direction !== b.direction || a.kind !== b.kind) return false;
+  if (Number(a.amount) !== Number(b.amount)) return false;
+  const compatibleCurrency = a.currency === b.currency ||
+    (a.currency === '$' && DOLLAR_CURRENCIES.includes(b.currency as DollarCurrency)) ||
+    (b.currency === '$' && DOLLAR_CURRENCIES.includes(a.currency as DollarCurrency));
+  if (!compatibleCurrency) return false;
+  const merchantA = a.merchant ? merchantKey(a.merchant) : '';
+  const merchantB = b.merchant ? merchantKey(b.merchant) : '';
+  if (merchantA !== merchantB) return false;
+  if (a.sourceApp && b.sourceApp && a.sourceApp !== b.sourceApp) return false;
+  return Math.abs(a.receivedAt - b.receivedAt) < windowMs;
+}
+
 export function possibleCrossSourceDuplicate(a: CaptureDraft, b: CaptureDraft) {
   if (!hasCaptureCurrency(a) || !hasCaptureCurrency(b)) return false;
   if (a.source === b.source && a.sourceApp === b.sourceApp) return false;

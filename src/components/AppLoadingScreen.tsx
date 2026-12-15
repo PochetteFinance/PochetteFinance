@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { type LayoutChangeEvent, StyleSheet } from 'react-native';
 import Animated, {
   Easing,
+  Extrapolation,
   cancelAnimation,
-  useAnimatedProps,
+  interpolate,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
@@ -12,7 +13,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import Svg, { Circle } from 'react-native-svg';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -31,17 +31,18 @@ interface AppLoadingScreenProps {
   onFinish?: () => void;
 }
 
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+const MARK_SIZE = 30;
+const LOCKUP_GAP = -2;
+const ESTIMATED_TAIL_WIDTH = 136;
 
-const RING_SIZE = 104;
-const RING_STROKE = 2;
-const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
-const ARC_FRACTION = 0.26;
-
-const MIN_DISPLAY_MS = 600;
+const MARK_ENTER_DURATION_MS = 320;
+const REVEAL_DELAY_MS = 280;
+const REVEAL_DURATION_MS = 540;
+const MIN_DISPLAY_MS = 960;
 const EXIT_DURATION_MS = 280;
 const REDUCED_EXIT_DURATION_MS = 100;
+
+const WORDMARK_TAIL = en.brand.name.slice(1);
 
 export function AppLoadingScreen({
   isReady,
@@ -61,14 +62,16 @@ export function AppLoadingScreen({
 
   const containerOpacity = useSharedValue(1);
   const stageScale = useSharedValue(1);
-  const logoOpacity = useSharedValue(reducedMotion ? 1 : 0);
-  const logoScale = useSharedValue(reducedMotion ? 1 : 0.9);
-  const ringOpacity = useSharedValue(reducedMotion ? 1 : 0);
-  const ringRotation = useSharedValue(0);
-  const arcFraction = useSharedValue(reducedMotion ? 1 : ARC_FRACTION);
-  const wordmarkOpacity = useSharedValue(reducedMotion ? 1 : 0);
-  const wordmarkY = useSharedValue(reducedMotion ? 0 : 8);
+  const stageY = useSharedValue(0);
+  const stagePulse = useSharedValue(1);
+
+  const markOpacity = useSharedValue(reducedMotion ? 1 : 0);
+  const markScale = useSharedValue(reducedMotion ? 1 : 0.86);
+  const revealProgress = useSharedValue(reducedMotion ? 1 : 0);
+  const tailWidth = useSharedValue(ESTIMATED_TAIL_WIDTH);
+
   const footerOpacity = useSharedValue(reducedMotion ? 1 : 0);
+  const footerY = useSharedValue(reducedMotion ? 0 : 6);
 
   useEffect(() => {
     mountedAtRef.current = Date.now();
@@ -90,90 +93,100 @@ export function AppLoadingScreen({
     return () => clearTimeout(timer);
   }, [onReadyToDisplay]);
 
-  // Entrance choreography: logo settles, ring fades in and orbits, text follows
+  // Choreography: "P" settles dead-center, then glides left as "ochette" reveals from its edge
   useEffect(() => {
     if (reducedMotion) {
-      logoOpacity.set(1);
-      logoScale.set(1);
-      ringOpacity.set(1);
-      wordmarkOpacity.set(1);
-      wordmarkY.set(0);
+      markOpacity.set(1);
+      markScale.set(1);
+      revealProgress.set(1);
       footerOpacity.set(1);
+      footerY.set(0);
+      stagePulse.set(1);
       return;
     }
 
-    const ease = Easing.out(Easing.cubic);
-    logoOpacity.set(withTiming(1, { duration: 380, easing: ease }));
-    logoScale.set(withTiming(1, { duration: 460, easing: ease }));
-    ringOpacity.set(withDelay(120, withTiming(1, { duration: 360, easing: ease })));
-    wordmarkOpacity.set(withDelay(180, withTiming(1, { duration: 380, easing: ease })));
-    wordmarkY.set(withDelay(180, withTiming(0, { duration: 420, easing: ease })));
-    footerOpacity.set(withDelay(420, withTiming(1, { duration: 500, easing: ease })));
+    const settleEase = Easing.out(Easing.cubic);
+    const glideEase = Easing.bezier(0.22, 1, 0.36, 1);
 
-    ringRotation.set(
-      withRepeat(withTiming(360, { duration: 1300, easing: Easing.linear }), -1, false),
+    markOpacity.set(withTiming(1, { duration: MARK_ENTER_DURATION_MS, easing: settleEase }));
+    markScale.set(withTiming(1, { duration: MARK_ENTER_DURATION_MS + 60, easing: glideEase }));
+
+    revealProgress.set(
+      withDelay(
+        REVEAL_DELAY_MS,
+        withTiming(1, { duration: REVEAL_DURATION_MS, easing: glideEase }),
+      ),
     );
 
-    // Arc gently breathes while orbiting so the motion feels alive, not mechanical
-    arcFraction.set(
-      withRepeat(
-        withSequence(
-          withTiming(0.38, { duration: 900, easing: Easing.inOut(Easing.sin) }),
-          withTiming(ARC_FRACTION, { duration: 900, easing: Easing.inOut(Easing.sin) }),
+    footerOpacity.set(
+      withDelay(
+        REVEAL_DELAY_MS + 260,
+        withTiming(1, { duration: 420, easing: settleEase }),
+      ),
+    );
+    footerY.set(
+      withDelay(
+        REVEAL_DELAY_MS + 260,
+        withTiming(0, { duration: 420, easing: settleEase }),
+      ),
+    );
+
+    // Subtle breathing glow only if cold-start hydration takes longer than the reveal
+    stagePulse.set(
+      withDelay(
+        REVEAL_DELAY_MS + REVEAL_DURATION_MS + 180,
+        withRepeat(
+          withSequence(
+            withTiming(0.76, { duration: 750, easing: Easing.inOut(Easing.sin) }),
+            withTiming(1, { duration: 750, easing: Easing.inOut(Easing.sin) }),
+          ),
+          -1,
+          false,
         ),
-        -1,
-        false,
       ),
     );
 
     return () => {
-      cancelAnimation(logoOpacity);
-      cancelAnimation(logoScale);
-      cancelAnimation(ringOpacity);
-      cancelAnimation(ringRotation);
-      cancelAnimation(arcFraction);
-      cancelAnimation(wordmarkOpacity);
-      cancelAnimation(wordmarkY);
+      cancelAnimation(markOpacity);
+      cancelAnimation(markScale);
+      cancelAnimation(revealProgress);
       cancelAnimation(footerOpacity);
+      cancelAnimation(footerY);
+      cancelAnimation(stagePulse);
       cancelAnimation(containerOpacity);
       cancelAnimation(stageScale);
+      cancelAnimation(stageY);
     };
   }, [
     reducedMotion,
-    logoOpacity,
-    logoScale,
-    ringOpacity,
-    ringRotation,
-    arcFraction,
-    wordmarkOpacity,
-    wordmarkY,
+    markOpacity,
+    markScale,
+    revealProgress,
     footerOpacity,
+    footerY,
+    stagePulse,
     containerOpacity,
     stageScale,
+    stageY,
   ]);
 
-  // Ring closes into a full circle once ready, then the screen dissolves into the app
+  // Dissolve cleanly into the app once ready and the reveal choreography has completed
   useEffect(() => {
     if (!isReady || exitStartedRef.current) return;
-
-    cancelAnimation(arcFraction);
-    arcFraction.set(
-      withTiming(1, {
-        duration: reducedMotion ? 80 : 360,
-        easing: Easing.out(Easing.cubic),
-      }),
-    );
 
     const mountedAt = mountedAtRef.current ?? Date.now();
     const elapsed = Date.now() - mountedAt;
     const minHold = reducedMotion ? 0 : MIN_DISPLAY_MS;
-    const remaining = Math.max(0, minHold - elapsed) + (reducedMotion ? 0 : 220);
+    const remaining = Math.max(0, minHold - elapsed);
 
     const timer = setTimeout(() => {
       if (exitStartedRef.current) return;
       exitStartedRef.current = true;
       setIsExiting(true);
       onExitStart?.();
+
+      cancelAnimation(stagePulse);
+      stagePulse.set(1);
 
       const exitDuration = reducedMotion ? REDUCED_EXIT_DURATION_MS : EXIT_DURATION_MS;
       const notifyFinished = () => {
@@ -190,9 +203,13 @@ export function AppLoadingScreen({
 
       if (!reducedMotion) {
         stageScale.set(
-          withTiming(1.06, { duration: exitDuration, easing: Easing.out(Easing.cubic) }),
+          withTiming(1.04, { duration: exitDuration, easing: Easing.out(Easing.cubic) }),
+        );
+        stageY.set(
+          withTiming(-4, { duration: exitDuration, easing: Easing.out(Easing.cubic) }),
         );
       }
+
       containerOpacity.set(
         withTiming(
           0,
@@ -205,47 +222,63 @@ export function AppLoadingScreen({
     }, remaining);
 
     return () => clearTimeout(timer);
-  }, [isReady, reducedMotion, onExitStart, onFinish, arcFraction, containerOpacity, stageScale]);
+  }, [isReady, reducedMotion, onExitStart, onFinish, containerOpacity, stageScale, stageY, stagePulse]);
+
+  const handleLayout = useCallback(() => {
+    if (!layoutNotifiedRef.current) {
+      layoutNotifiedRef.current = true;
+      onReadyToDisplay?.();
+    }
+  }, [onReadyToDisplay]);
+
+  const handleTailLayout = useCallback(
+    (event: LayoutChangeEvent) => {
+      const width = event.nativeEvent.layout.width;
+      if (width > 0) {
+        tailWidth.set(width);
+      }
+    },
+    [tailWidth],
+  );
 
   const containerStyle = useAnimatedStyle(() => ({
     opacity: containerOpacity.value,
   }));
 
   const stageStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: stageScale.value }],
+    opacity: stagePulse.value,
+    transform: [{ translateY: stageY.value }, { scale: stageScale.value }],
   }));
 
-  const logoStyle = useAnimatedStyle(() => ({
-    opacity: logoOpacity.value,
-    transform: [{ scale: logoScale.value }],
-  }));
+  const markStyle = useAnimatedStyle(() => {
+    const centerOffset = (1 - revealProgress.value) * ((tailWidth.value + LOCKUP_GAP) / 2);
+    return {
+      opacity: markOpacity.value,
+      transform: [{ translateX: centerOffset }, { scale: markScale.value }],
+    };
+  });
 
-  const ringStyle = useAnimatedStyle(() => ({
-    opacity: ringOpacity.value,
-    transform: [{ rotate: `${ringRotation.value}deg` }],
-  }));
+  // Left-to-right GPU-only mask reveal locked to the right edge of the "P" mark
+  const tailClipStyle = useAnimatedStyle(() => {
+    const p = revealProgress.value;
+    const centerOffset = (1 - p) * ((tailWidth.value + LOCKUP_GAP) / 2);
+    return {
+      transform: [{ translateX: centerOffset - (1 - p) * tailWidth.value }],
+    };
+  });
 
-  const ringProps = useAnimatedProps(() => ({
-    strokeDashoffset: RING_CIRCUMFERENCE * (1 - arcFraction.value),
-  }));
-
-  const wordmarkStyle = useAnimatedStyle(() => ({
-    opacity: wordmarkOpacity.value,
-    transform: [{ translateY: wordmarkY.value }],
-  }));
+  const tailTextStyle = useAnimatedStyle(() => {
+    const p = revealProgress.value;
+    return {
+      opacity: interpolate(p, [0, 0.2], [0, 1], Extrapolation.CLAMP),
+      transform: [{ translateX: (1 - p) * tailWidth.value }],
+    };
+  });
 
   const footerStyle = useAnimatedStyle(() => ({
     opacity: footerOpacity.value,
+    transform: [{ translateY: footerY.value }],
   }));
-
-  const handleLayout = () => {
-    if (!layoutNotifiedRef.current) {
-      layoutNotifiedRef.current = true;
-      onReadyToDisplay?.();
-    }
-  };
-
-  const trackColor = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(9, 9, 11, 0.07)';
 
   return (
     <Animated.View
@@ -262,49 +295,21 @@ export function AppLoadingScreen({
     >
       <StatusBar style={isDark ? 'light' : 'dark'} />
 
-      <Animated.View style={[styles.stack, stageStyle]}>
-        <View style={styles.emblem}>
-          {/* Faint static track */}
-          <Svg
-            width={RING_SIZE}
-            height={RING_SIZE}
-            viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
-            style={StyleSheet.absoluteFill}
-          >
-            <Circle
-              cx={RING_SIZE / 2}
-              cy={RING_SIZE / 2}
-              r={RING_RADIUS}
-              stroke={trackColor}
-              strokeWidth={RING_STROKE}
-              fill="none"
-            />
-          </Svg>
+      <Animated.View style={[styles.lockup, stageStyle]}>
+        <Animated.View style={[styles.markWrap, markStyle]}>
+          <BrandLogo size={MARK_SIZE} />
+        </Animated.View>
 
-          {/* Orbiting accent arc that closes into a full ring on completion */}
-          <Animated.View style={[StyleSheet.absoluteFill, ringStyle]}>
-            <Svg width={RING_SIZE} height={RING_SIZE} viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}>
-              <AnimatedCircle
-                cx={RING_SIZE / 2}
-                cy={RING_SIZE / 2}
-                r={RING_RADIUS}
-                stroke={colors.accent}
-                strokeWidth={RING_STROKE}
-                strokeLinecap="round"
-                strokeDasharray={RING_CIRCUMFERENCE}
-                animatedProps={ringProps}
-                fill="none"
-              />
-            </Svg>
+        <Animated.View
+          collapsable={false}
+          onLayout={handleTailLayout}
+          style={[styles.tailClip, tailClipStyle]}
+        >
+          <Animated.View style={tailTextStyle}>
+            <Text style={[styles.wordmarkTail, { color: colors.textPrimary }]}>
+              {WORDMARK_TAIL}
+            </Text>
           </Animated.View>
-
-          <Animated.View style={logoStyle}>
-            <BrandLogo size={46} />
-          </Animated.View>
-        </View>
-
-        <Animated.View style={wordmarkStyle}>
-          <Text style={[styles.wordmark, { color: colors.textPrimary }]}>{en.brand.name}</Text>
         </Animated.View>
       </Animated.View>
 
@@ -326,22 +331,30 @@ const styles = StyleSheet.create({
     zIndex: 10000,
     elevation: 10000,
   },
-  stack: {
+  lockup: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emblem: {
-    width: RING_SIZE,
-    height: RING_SIZE,
+  markWrap: {
+    width: MARK_SIZE,
+    height: MARK_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 2,
+    zIndex: 2,
   },
-  wordmark: {
+  tailClip: {
+    marginLeft: LOCKUP_GAP,
+    overflow: 'hidden',
+    zIndex: 1,
+  },
+  wordmarkTail: {
     fontFamily: 'MontserratExtraBold',
-    fontSize: 22,
-    lineHeight: 28,
-    letterSpacing: -0.6,
-    marginTop: SPACING.xl,
+    fontSize: 34,
+    lineHeight: 42,
+    letterSpacing: -0.9,
+    includeFontPadding: false,
   },
   footer: {
     position: 'absolute',

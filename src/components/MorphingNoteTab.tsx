@@ -5,7 +5,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
   type LayoutChangeEvent,
 } from 'react-native';
@@ -22,8 +21,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { StickyNote, Store, X } from 'lucide-react-native';
-import { Text } from '@/components/Typography';
-import { useKeyboardScroll } from '@/components/KeyboardAwareScrollView';
+import { Text, TextInput } from '@/components/Typography';
 import { useTheme, SPACING, TYPOGRAPHY } from '@/theme';
 import { haptics } from '@/utils/haptics';
 
@@ -476,7 +474,6 @@ function NoteFields({
   noteInputRef: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
 }) {
   const { colors } = useTheme();
-  const keyboardScroll = useKeyboardScroll();
   const merchantInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   return (
     <>
@@ -484,8 +481,6 @@ function NoteFields({
         <Store size={15} color={colors.textTertiary} strokeWidth={2} />
         <TextInput
           ref={merchantInputRef}
-          onFocus={() => keyboardScroll?.notifyFocus(merchantInputRef.current)}
-          onBlur={() => keyboardScroll?.notifyBlur(merchantInputRef.current)}
           value={merchant}
           onChangeText={onChangeMerchant}
           placeholder={merchantPlaceholder}
@@ -533,8 +528,6 @@ function NoteFields({
 
       <TextInput
         ref={noteInputRef}
-        onFocus={() => keyboardScroll?.notifyFocus(noteInputRef.current)}
-        onBlur={() => keyboardScroll?.notifyBlur(noteInputRef.current)}
         value={notes}
         onChangeText={onChangeNotes}
         placeholder="Write a note…"

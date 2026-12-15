@@ -25,6 +25,21 @@ async function pendingCandidates(owner: string): Promise<{ id: string; candidate
   });
 }
 
+export async function checkPendingCaptures(scope: string): Promise<number> {
+  if (!native) return 0;
+  const before = useCaptureInbox.getState()[scope]?.items.length ?? 0;
+  const pending = await pendingCandidates(scope);
+  for (const event of pending) {
+    const inbox = useCaptureInbox.getState()[scope];
+    if (!inbox?.enabled || !canReceiveCapture(inbox.items)) break;
+    if (event.candidate) await saveCandidate(scope, event.candidate, event.id);
+    if (iosCapture) await iosCapture.acknowledgeCapture(scope, event.id.slice('apple-'.length));
+    else await androidCapture?.acknowledgeCapture?.(scope, event.id.slice('notification-'.length));
+  }
+  const after = useCaptureInbox.getState()[scope]?.items.length ?? 0;
+  return Math.max(0, after - before);
+}
+
 export function CaptureDelivery() {
   const { captureReview } = useGlobalSearchParams<{ captureReview?: string }>();
   const { scope, authorized } = useVoicePreferences();

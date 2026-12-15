@@ -3,9 +3,9 @@ import * as SecureStore from 'expo-secure-store';
 import { create } from 'zustand';
 import { generateId } from '@/utils/id';
 import type { Transaction } from '@/types/domain';
-import { resolveCaptureDollar, sameCaptureReference, type CaptureDraft, type CaptureWalletUse, type DollarCurrency, type ResolvedSuggestion, type Suggestion } from './detect';
+import { resolveCaptureDollar, sameCapturePayment, sameCaptureReference, type CaptureDraft, type CaptureWalletUse, type DollarCurrency, type ResolvedSuggestion, type Suggestion } from './detect';
 
-const empty = { enabled: false, items: [] as Suggestion[], wallets: {} as Record<string, string>, walletHistory: [] as CaptureWalletUse[], dollarCurrencies: {} as Record<string, DollarCurrency> };
+const empty = { enabled: false, skipDuplicates: true, items: [] as Suggestion[], wallets: {} as Record<string, string>, walletHistory: [] as CaptureWalletUse[], dollarCurrencies: {} as Record<string, DollarCurrency> };
 type Inbox = typeof empty;
 const options = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 const key = (scope: string) => 'pochette.capture.' + scope;
@@ -32,9 +32,10 @@ async function read(scope: string): Promise<Inbox> {
     SecureStore.getItemAsync(key(scope) + '.wallets', options),
     SecureStore.getItemAsync(key(scope) + '.wallet-history', options),
   ]);
-  const inbox = stored ? JSON.parse(stored) as Pick<Inbox, 'enabled' | 'items'> & Partial<Pick<Inbox, 'dollarCurrencies'>> : empty;
+  const inbox = stored ? JSON.parse(stored) as Pick<Inbox, 'enabled' | 'items'> & Partial<Pick<Inbox, 'dollarCurrencies' | 'skipDuplicates'>> : empty;
   return {
     enabled: inbox.enabled,
+    skipDuplicates: inbox.skipDuplicates ?? true,
     items: inbox.items.filter(item => Date.now() - item.receivedAt < MAX_AGE),
     wallets: wallets ? JSON.parse(wallets) as Inbox['wallets'] : {},
     walletHistory: walletHistory ? JSON.parse(walletHistory) as CaptureWalletUse[] : [],
@@ -47,8 +48,8 @@ export function changeInbox(scope: string, edit: (inbox: Inbox) => Inbox = inbox
     const inbox = await read(scope);
     const next = edit({ ...inbox, items: inbox.items.filter(item => Date.now() - item.receivedAt < MAX_AGE) });
     if (Platform.OS !== 'web') {
-      if (!next.enabled && !next.items.length && !Object.keys(next.dollarCurrencies).length) await SecureStore.deleteItemAsync(key(scope), options);
-      else await SecureStore.setItemAsync(key(scope), JSON.stringify({ enabled: next.enabled, items: next.items, dollarCurrencies: next.dollarCurrencies }), options);
+      if (!next.enabled && !next.items.length && !Object.keys(next.dollarCurrencies).length && next.skipDuplicates) await SecureStore.deleteItemAsync(key(scope), options);
+      else await SecureStore.setItemAsync(key(scope), JSON.stringify({ enabled: next.enabled, skipDuplicates: next.skipDuplicates, items: next.items, dollarCurrencies: next.dollarCurrencies }), options);
       if (next.wallets !== inbox.wallets) {
         if (Object.keys(next.wallets).length) {
           await SecureStore.setItemAsync(key(scope) + '.wallets', JSON.stringify(next.wallets), options);
@@ -116,11 +117,18 @@ export function chooseCaptureDollar(scope: string, id: string, currency: DollarC
   });
 }
 
-export function saveCandidate(scope: string, candidate: CaptureDraft, deliveryId?: string) {
+export function setCaptureSkipDuplicates(scope: string, skipDuplicates: boolean) {
+  return changeInbox(scope, inbox => ({ ...inbox, skipDuplicates }));
+}
+
+export function saveCandidate(scope: string, candidate: CaptureDraft, deliveryId?: string, options?: { allowDuplicate?: boolean }) {
   return changeInbox(scope, inbox => {
     if (!inbox.enabled) throw new Error('Enable Smart Capture to import a receipt.');
     if (deliveryId && inbox.items.some(item => item.id === deliveryId)) return inbox;
     if (candidate.referenceHash && inbox.items.some(item => sameCaptureReference(item, candidate))) return inbox;
+    if (inbox.skipDuplicates && !options?.allowDuplicate && inbox.items.some(item => sameCapturePayment(item, candidate))) {
+      return inbox;
+    }
     if (!canReceiveCapture(inbox.items)) {
       throw new Error('Review or dismiss a suggestion before importing another.');
     }
