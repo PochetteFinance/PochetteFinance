@@ -146,11 +146,15 @@ export default function AccountDetailScreen() {
     };
   }, [originX, originY, originW, originH, screenWidth]);
 
-  const shouldMorph = !isDesktop && !reducedMotion;
+  const shouldMorph = !reducedMotion;
   const [morphDone, setMorphDone] = useState(!shouldMorph);
   const [closing, setClosing] = useState(false);
+  const rootRef = useRef<React.ComponentRef<typeof View> | null>(null);
   const defaultHeroHeight = (isDesktop ? SPACING.lg : insets.top + SPACING.sm) + 360;
   const heroHeightSV = useSharedValue(defaultHeroHeight);
+  const startXSV = useSharedValue(originRect.x);
+  const startYSV = useSharedValue(originRect.y);
+  const targetWidthSV = useSharedValue(screenWidth);
 
   const progress = useSharedValue(shouldMorph ? 0 : 1);
 
@@ -161,31 +165,49 @@ export default function AccountDetailScreen() {
     }
     let cancelled = false;
     let raf2 = 0;
+
+    const launchMorph = () => {
+      if (cancelled) return;
+      progress.set(
+        withTiming(
+          1,
+          {
+            duration: 520,
+            easing: Easing.bezier(0.22, 1, 0.36, 1),
+          },
+          (finished) => {
+            if (finished) {
+              runOnJS(setMorphDone)(true);
+            }
+          },
+        ),
+      );
+    };
+
     const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        if (cancelled) return;
-        progress.set(
-          withTiming(
-            1,
-            {
-              duration: 520,
-              easing: Easing.bezier(0.22, 1, 0.36, 1),
-            },
-            (finished) => {
-              if (finished) {
-                runOnJS(setMorphDone)(true);
-              }
-            },
-          ),
-        );
-      });
+      const node = rootRef.current;
+      if (node && typeof node.measureInWindow === 'function') {
+        node.measureInWindow((rx: number, ry: number, rw: number) => {
+          if (cancelled) return;
+          if (Number.isFinite(rx) && Number.isFinite(ry)) {
+            startXSV.set(originRect.x - rx);
+            startYSV.set(originRect.y - ry);
+          }
+          if (Number.isFinite(rw) && rw > 0) {
+            targetWidthSV.set(rw);
+          }
+          raf2 = requestAnimationFrame(launchMorph);
+        });
+      } else {
+        raf2 = requestAnimationFrame(launchMorph);
+      }
     });
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf1);
       if (raf2) cancelAnimationFrame(raf2);
     };
-  }, [shouldMorph, progress]);
+  }, [shouldMorph, progress, originRect.x, originRect.y, startXSV, startYSV, targetWidthSV]);
 
   const handleGoBack = useCallback(() => {
     if (!shouldMorph || closing) {
@@ -210,19 +232,17 @@ export default function AccountDetailScreen() {
     );
   }, [shouldMorph, closing, progress]);
 
-  const ox = originRect?.x ?? 16;
-  const oy = originRect?.y ?? 140;
-  const ow = originRect?.w ?? Math.max(280, screenWidth - 32);
-  const oh = originRect?.h ?? 190;
+  const ow = originRect.w;
+  const oh = originRect.h;
 
   const backdropAnimatedStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.value, [0.05, 0.62], [0, 1], Extrapolation.CLAMP),
   }));
 
   const morphCardAnimatedStyle = useAnimatedStyle(() => ({
-    left: interpolate(progress.value, [0, 1], [ox, 0], Extrapolation.CLAMP),
-    top: interpolate(progress.value, [0, 1], [oy, 0], Extrapolation.CLAMP),
-    width: interpolate(progress.value, [0, 1], [ow, screenWidth], Extrapolation.CLAMP),
+    left: interpolate(progress.value, [0, 1], [startXSV.value, 0], Extrapolation.CLAMP),
+    top: interpolate(progress.value, [0, 1], [startYSV.value, 0], Extrapolation.CLAMP),
+    width: interpolate(progress.value, [0, 1], [ow, targetWidthSV.value], Extrapolation.CLAMP),
     height: interpolate(progress.value, [0, 1], [oh, heroHeightSV.value], Extrapolation.CLAMP),
     borderRadius: interpolate(progress.value, [0, 1], [RADII.lg, 0], Extrapolation.CLAMP),
   }));
@@ -602,7 +622,17 @@ export default function AccountDetailScreen() {
   );
 
   return (
-    <View style={styles.screen}>
+    <View
+      ref={rootRef}
+      collapsable={false}
+      onLayout={(e) => {
+        const w = Math.round(e.nativeEvent.layout.width);
+        if (w > 100) {
+          targetWidthSV.set(w);
+        }
+      }}
+      style={styles.screen}
+    >
       {/* Animated screen background so the Accounts list stays visible while the card lifts off */}
       <Animated.View
         pointerEvents="none"
