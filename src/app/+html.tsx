@@ -22,6 +22,7 @@ export default function RootHtml({ children }: { children: React.ReactNode }) {
                 margin: 0;
                 padding: 0;
                 overflow: hidden;
+                overscroll-behavior-x: none;
                 background-color: #000000;
                 -webkit-font-smoothing: antialiased;
                 -moz-osx-font-smoothing: grayscale;

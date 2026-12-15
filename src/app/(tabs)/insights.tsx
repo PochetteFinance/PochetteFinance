@@ -1,6 +1,7 @@
 import { openScreen } from '@/utils/openScreen';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -269,6 +270,9 @@ export default function InsightsScreen() {
     });
   }, []);
 
+  const isWeb = Platform.OS === 'web';
+  const instantPager = reducedMotion || isWeb;
+
   const switchTab = useCallback(
     (next: InsightsTab) => {
       const nextIdx = INSIGHTS_TABS.indexOf(next);
@@ -284,13 +288,13 @@ export default function InsightsScreen() {
           return updated;
         });
       }
-      if (reducedMotion) {
+      if (instantPager) {
         progress.set(nextIdx);
       } else {
         progress.set(withSpring(nextIdx, PAGER_SPRING));
       }
     },
-    [activeTab, followsSwipe, progress, reducedMotion],
+    [activeTab, followsSwipe, instantPager, progress],
   );
 
   useFocusEffect(useCallback(() => {
@@ -337,18 +341,18 @@ export default function InsightsScreen() {
     () =>
       Gesture.Pan()
         .enabled(!isWideLayout)
-        .activeOffsetX([-8, 8])
-        .failOffsetY([-12, 12])
+        .activeOffsetX(isWeb ? [-28, 28] : [-8, 8])
+        .failOffsetY(isWeb ? [-10, 10] : [-12, 12])
         .onStart(() => {
           'worklet';
           dragStartProgress.set(progress.value);
           swipeOrigin.set(null);
-          followsSwipe.set(!reducedMotion);
+          followsSwipe.set(!instantPager);
         })
         .onUpdate((e) => {
           'worklet';
           const w = pageWidthSV.value;
-          if (w <= 0 || reducedMotion) return;
+          if (w <= 0 || instantPager) return;
           const raw = dragStartProgress.value - e.translationX / w;
           const maxIdx = INSIGHTS_TABS.length - 1;
           // Keep the edge page flush so the main pager can slide it away
@@ -361,8 +365,8 @@ export default function InsightsScreen() {
           'worklet';
           const w = pageWidthSV.value;
           const maxIdx = INSIGHTS_TABS.length - 1;
-          const left = w > 0 && (e.translationX < -w * 0.18 || (e.translationX < -24 && e.velocityX < -360));
-          const right = w > 0 && (e.translationX > w * 0.18 || (e.translationX > 24 && e.velocityX > 360));
+          const left = w > 0 && (e.translationX < -w * 0.18 || (e.translationX < -28 && e.velocityX < -360));
+          const right = w > 0 && (e.translationX > w * 0.18 || (e.translationX > 28 && e.velocityX > 360));
           const targetIdx = activeTabIdx + (left ? 1 : right ? -1 : 0);
           if (targetIdx < 0 || targetIdx > maxIdx) {
             followsSwipe.set(false);
@@ -372,7 +376,7 @@ export default function InsightsScreen() {
           }
 
           if (targetIdx === activeTabIdx) followsSwipe.set(false);
-          if (reducedMotion) {
+          if (instantPager) {
             progress.set(targetIdx);
           } else {
             progress.set(
@@ -388,13 +392,13 @@ export default function InsightsScreen() {
           'worklet';
           if (success) return;
           followsSwipe.set(false);
-          progress.set(reducedMotion ? activeTabIdx : withSpring(activeTabIdx, PAGER_SPRING));
+          progress.set(instantPager ? activeTabIdx : withSpring(activeTabIdx, PAGER_SPRING));
         }),
-    [activeTabIdx, commitTabIndex, dragStartProgress, followsSwipe, isWideLayout, leaveInsights, pageWidthSV, progress, reducedMotion, swipeOrigin],
+    [activeTabIdx, commitTabIndex, dragStartProgress, followsSwipe, instantPager, isWeb, isWideLayout, leaveInsights, pageWidthSV, progress, swipeOrigin],
   );
 
   const shouldRenderTab = (idx: number) =>
-    visitedIndices.has(idx) || Math.abs(idx - activeTabIdx) <= 1;
+    isWeb ? idx === activeTabIdx : visitedIndices.has(idx) || Math.abs(idx - activeTabIdx) <= 1;
 
   const range = useMemo(() => getPeriodRange(preset, offset), [preset, offset]);
   const rangeStartDate = useMemo(() => new Date(range.startIso), [range.startIso]);
@@ -776,7 +780,7 @@ export default function InsightsScreen() {
           }
         }}
       >
-        <GestureDetector gesture={swipeGesture}>
+        <GestureDetector gesture={swipeGesture} touchAction="pan-y">
           <Animated.View
             style={[
               styles.pagerTrack,

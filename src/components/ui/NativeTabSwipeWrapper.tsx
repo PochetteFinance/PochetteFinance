@@ -12,6 +12,28 @@ export function useTabSwipeGesture(): GestureType | null {
   return useContext(TabSwipeGestureContext);
 }
 
+let webTabSwipeActiveLocks = 0;
+let webTabSwipeLockedUntil = 0;
+
+/**
+ * Prevents page-level horizontal tab swipes on web while a user interacts with
+ * an inner horizontally scrollable region (e.g. the Overview accounts carousel).
+ */
+export function lockWebTabSwipe(): void {
+  webTabSwipeActiveLocks += 1;
+  webTabSwipeLockedUntil = Date.now() + 1500;
+}
+
+export function unlockWebTabSwipe(): void {
+  webTabSwipeActiveLocks = Math.max(0, webTabSwipeActiveLocks - 1);
+  // Keep locked briefly so the outer PanGesture's onEnd from the same touch cannot fire.
+  webTabSwipeLockedUntil = Date.now() + 260;
+}
+
+export function isWebTabSwipeLocked(): boolean {
+  return webTabSwipeActiveLocks > 0 || Date.now() < webTabSwipeLockedUntil;
+}
+
 export const USES_NATIVE_IOS_TABS =
   Platform.OS === 'ios' && parseInt(String(Platform.Version), 10) >= 26;
 

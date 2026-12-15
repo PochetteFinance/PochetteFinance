@@ -5,6 +5,7 @@ import {
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Platform,
   Pressable,
   ScrollView,
   useWindowDimensions,
@@ -46,6 +47,8 @@ import { useOpenVoice } from '@/components/voice/VoiceDock';
 import { ScrubLineChart } from '@/components/charts';
 import {
   NativeTabSwipeWrapper,
+  lockWebTabSwipe,
+  unlockWebTabSwipe,
   useTabSwipeGesture,
 } from '@/components/ui/NativeTabSwipeWrapper';
 import {
@@ -373,7 +376,7 @@ export default function HomeDashboardScreen() {
   const accountsCarouselGesture = useMemo(() => {
     const nativeScroll = Gesture.Native();
     const horizontalLock = Gesture.Pan()
-      .enabled(shouldLockAccountsSwipe)
+      .enabled(Platform.OS !== 'web' && shouldLockAccountsSwipe)
       .activeOffsetX([-4, 4])
       .failOffsetY([-20, 20])
       .cancelsTouchesInView(false);
@@ -619,39 +622,65 @@ export default function HomeDashboardScreen() {
             ))}
           </View>
         ) : (
-          <GestureDetector gesture={accountsCarouselGesture}>
-            <ScrollView
-              horizontal
-              nestedScrollEnabled
-              directionalLockEnabled
-              snapToInterval={cardWidth + 12}
-              decelerationRate="fast"
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.walletCarousel}
-              style={styles.carouselEdgeBleed}
-            >
-              {activeAccounts.map((acc) => (
-                <View
-                  key={acc.id}
-                  ref={(el) => {
-                    accountCardRefs.current[acc.id] = el;
-                  }}
-                  collapsable={false}
-                  style={[
-                    { width: cardWidth },
-                    liftedAccountId === acc.id && { opacity: 0 },
-                  ]}
-                >
-                  <WalletCard
-                    account={acc}
-                    masked={masked}
-                    fullWidth
-                    onPress={() => openAccountCard(acc.id)}
-                  />
-                </View>
-              ))}
-            </ScrollView>
-          </GestureDetector>
+          <View
+            onTouchStart={Platform.OS === 'web' ? lockWebTabSwipe : undefined}
+            onTouchEnd={Platform.OS === 'web' ? unlockWebTabSwipe : undefined}
+            onTouchCancel={Platform.OS === 'web' ? unlockWebTabSwipe : undefined}
+            {...(Platform.OS === 'web'
+              ? ({
+                  onPointerDown: lockWebTabSwipe,
+                  onPointerUp: unlockWebTabSwipe,
+                  onPointerCancel: unlockWebTabSwipe,
+                } as object)
+              : {})}
+          >
+            <GestureDetector gesture={accountsCarouselGesture} touchAction="manipulation">
+              <ScrollView
+                horizontal
+                nestedScrollEnabled
+                directionalLockEnabled
+                snapToInterval={cardWidth + 12}
+                decelerationRate="fast"
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.walletCarousel}
+                style={[
+                  styles.carouselEdgeBleed,
+                  Platform.OS === 'web'
+                    ? ({
+                        scrollSnapType: 'x proximity',
+                        scrollBehavior: 'smooth',
+                        overscrollBehaviorX: 'contain',
+                        WebkitOverflowScrolling: 'touch',
+                      } as object)
+                    : undefined,
+                ]}
+              >
+                {activeAccounts.map((acc) => (
+                  <View
+                    key={acc.id}
+                    ref={(el) => {
+                      accountCardRefs.current[acc.id] = el;
+                    }}
+                    collapsable={false}
+                    style={[
+                      { width: cardWidth },
+                      Platform.OS === 'web'
+                        ? ({ scrollSnapAlign: 'start' } as object)
+                        : undefined,
+                      liftedAccountId === acc.id && { opacity: 0 },
+                    ]}
+                  >
+                    <WalletCard
+                      account={acc}
+                      masked={masked}
+                      fullWidth
+                      onPress={() => openAccountCard(acc.id)}
+                    />
+                  </View>
+                ))}
+              </ScrollView>
+            </GestureDetector>
+          </View>
         )}
       </View>
   );
@@ -667,7 +696,7 @@ export default function HomeDashboardScreen() {
             ? `${formatPercentage(summary.incomeDeltaPct, 0, true)} vs prior`
             : null
         }
-        onPress={() => router.push('/(tabs)/insights')}
+        onPress={() => router.navigate('/(tabs)/insights')}
       />
     ),
     expenses: (
@@ -680,7 +709,7 @@ export default function HomeDashboardScreen() {
             ? `${formatPercentage(summary.expenseDeltaPct, 0, true)} vs prior`
             : null
         }
-        onPress={() => router.push('/(tabs)/insights')}
+        onPress={() => router.navigate('/(tabs)/insights')}
       />
     ),
     netSavings: (
@@ -692,7 +721,7 @@ export default function HomeDashboardScreen() {
           compact: true,
         })}
         tone={summary.netSavingsMinor >= 0 ? 'accent' : 'expense'}
-        onPress={() => router.push('/(tabs)/insights')}
+        onPress={() => router.navigate('/(tabs)/insights')}
       />
     ),
     savingsRate: (
@@ -710,7 +739,7 @@ export default function HomeDashboardScreen() {
             ? 'income'
             : 'default'
         }
-        onPress={() => router.push('/(tabs)/insights')}
+        onPress={() => router.navigate('/(tabs)/insights')}
       />
     ),
   };
@@ -798,9 +827,9 @@ export default function HomeDashboardScreen() {
             title="Top Spending"
             subtitle={range.label}
             actionLabel="Insights"
-            onAction={() => router.push('/(tabs)/insights')}
+            onAction={() => router.navigate('/(tabs)/insights')}
           />
-          <Card onPress={() => router.push('/(tabs)/insights')} style={{ gap: 14 }}>
+          <Card onPress={() => router.navigate('/(tabs)/insights')} style={{ gap: 14 }}>
             <StackedAllocationBar
               height={8}
               segments={topCategories.map((item, idx) => ({
@@ -862,9 +891,9 @@ export default function HomeDashboardScreen() {
           <SectionHeader
             title="Worth a look"
             actionLabel="All Insights"
-            onAction={() => router.push('/(tabs)/insights')}
+            onAction={() => router.navigate('/(tabs)/insights')}
           />
-          <Card onPress={() => router.push('/(tabs)/insights')} style={{ gap: 8 }}>
+          <Card onPress={() => router.navigate('/(tabs)/insights')} style={{ gap: 8 }}>
             {topInsight.kind !== 'fact' ? (
               <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
                 {topInsight.kind === 'projection' ? 'Projection' : 'Suggestion'}
@@ -973,7 +1002,7 @@ export default function HomeDashboardScreen() {
         <SectionHeader
           title="Recent Activity"
           actionLabel="See All"
-          onAction={() => router.push('/(tabs)/activity')}
+          onAction={() => router.navigate('/(tabs)/activity')}
         />
         {recentTransactions.length === 0 ? (
           <Card>
