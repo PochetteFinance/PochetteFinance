@@ -122,6 +122,7 @@ export default function AssistantScreen() {
   }), [colors.surface, colors.accent, colors.border]);
 
   const [consentSheetOpen, setConsentSheetOpen] = useState(false);
+  const [pendingAdvisorEnable, setPendingAdvisorEnable] = useState(false);
   const [supportingIds, setSupportingIds] = useState<string[] | null>(null);
 
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -178,31 +179,20 @@ export default function AssistantScreen() {
 
   const handleToggleAdvisor = () => {
     haptics.selection();
-    const next = !advisorMode;
-    setAdvisorMode(next);
-
-    if (!next) return;
+    if (advisorMode) {
+      setAdvisorMode(false);
+      return;
+    }
 
     if (!settings.aiConsentGranted) {
-      setMessages((prev) => {
-        const last = prev[prev.length - 1];
-        if (last?.actionPrompt === 'enable_cloud_ai') return prev;
-        return [
-          ...prev,
-          {
-            id: generateId(),
-            role: 'assistant',
-            content:
-              'Advisor mode is online-only and uses Gemini with your synced Supabase finances. Please enable Cloud AI to start using Advisor.',
-            source: 'cloud_advisor',
-            createdAt: new Date().toISOString(),
-            disclaimer: 'Advisor requires Cloud AI consent.',
-            actionPrompt: 'enable_cloud_ai',
-          },
-        ];
-      });
-      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
-    } else if (!signedIn) {
+      setPendingAdvisorEnable(true);
+      setConsentSheetOpen(true);
+      return;
+    }
+
+    setAdvisorMode(true);
+
+    if (!signedIn) {
       setMessages((prev) => {
         const last = prev[prev.length - 1];
         if (last?.actionPrompt === 'sign_in') return prev;
@@ -690,9 +680,16 @@ export default function AssistantScreen() {
       {/* AI Privacy Consent BottomSheet */}
       <BottomSheet
         visible={consentSheetOpen}
-        onClose={() => setConsentSheetOpen(false)}
-        title="AI Assistant Privacy"
-        subtitle="Choose how Pochette answers your questions."
+        onClose={() => {
+          setPendingAdvisorEnable(false);
+          setConsentSheetOpen(false);
+        }}
+        title={pendingAdvisorEnable ? 'Enable Cloud AI for Advisor' : 'AI Assistant Privacy'}
+        subtitle={
+          pendingAdvisorEnable
+            ? 'Online Advisor requires Cloud AI to analyze your synced Supabase finances.'
+            : 'Choose how Pochette answers your questions.'
+        }
         footer={
           cloudConfigured ? (
             <Button
@@ -704,13 +701,27 @@ export default function AssistantScreen() {
                 await updateSettings({ aiConsentGranted: enabled, aiLedgerConsentGranted: enabled });
                 if (enabled) {
                   setMessages((prev) => prev.filter((m) => m.actionPrompt !== 'enable_cloud_ai'));
+                  if (pendingAdvisorEnable) {
+                    setAdvisorMode(true);
+                  }
+                } else {
+                  setAdvisorMode(false);
                 }
+                setPendingAdvisorEnable(false);
                 setConsentSheetOpen(false);
               }}
               fullWidth
             />
           ) : (
-            <Button title="Close" variant="secondary" onPress={() => setConsentSheetOpen(false)} fullWidth />
+            <Button
+              title="Close"
+              variant="secondary"
+              onPress={() => {
+                setPendingAdvisorEnable(false);
+                setConsentSheetOpen(false);
+              }}
+              fullWidth
+            />
           )
         }
       >
