@@ -118,8 +118,10 @@ function RootNavigator() {
             <AndroidStack.Screen
               name="accounts/[id]"
               options={{
-                animation: reducedMotion ? 'none' : 'fade',
-                cardStyleInterpolator: CardStyleInterpolators.forFadeFromCenter,
+                presentation: 'transparentModal',
+                animation: 'none',
+                gestureEnabled: true,
+                cardStyle: { backgroundColor: 'transparent' },
               }}
             />
           </AndroidStack>
@@ -176,8 +178,10 @@ function RootNavigator() {
               <Stack.Screen
                 name="accounts/[id]"
                 options={{
+                  presentation: 'transparentModal',
                   headerShown: false,
-                  animation: reducedMotion || Platform.OS === 'web' ? 'none' : 'fade',
+                  animation: 'none',
+                  contentStyle: { backgroundColor: 'transparent' },
                 }}
               />
               <Stack.Screen

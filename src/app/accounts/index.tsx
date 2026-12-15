@@ -58,10 +58,16 @@ export default function AccountsIndexScreen() {
   const openAccountDetail = (accountId: string) => {
     const node = cardRefs.current[accountId];
     if (node && typeof node.measureInWindow === 'function') {
-      node.measureInWindow((_x: number, y: number) => {
+      node.measureInWindow((x: number, y: number, width: number, height: number) => {
         router.push({
           pathname: '/accounts/[id]',
-          params: { id: accountId, originY: String(Math.max(0, Math.round(y))) },
+          params: {
+            id: accountId,
+            originX: String(Math.round(x)),
+            originY: String(Math.round(y)),
+            originW: String(Math.round(width)),
+            originH: String(Math.round(height)),
+          },
         });
       });
       return;
