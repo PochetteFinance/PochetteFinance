@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -53,6 +53,21 @@ export default function AccountsIndexScreen() {
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [orderOpen, setOrderOpen] = useState(false);
+  const cardRefs = useRef<Record<string, React.ComponentRef<typeof View> | null>>({});
+
+  const openAccountDetail = (accountId: string) => {
+    const node = cardRefs.current[accountId];
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((_x: number, y: number) => {
+        router.push({
+          pathname: '/accounts/[id]',
+          params: { id: accountId, originY: String(Math.max(0, Math.round(y))) },
+        });
+      });
+      return;
+    }
+    router.push({ pathname: '/accounts/[id]', params: { id: accountId } });
+  };
 
   const editingAccountTransactionCount = useMemo(() => {
     if (!editingAccount) return 0;
@@ -252,14 +267,19 @@ export default function AccountsIndexScreen() {
         ) : (
           <View style={isDesktop ? styles.desktopCardsGrid : { gap: SPACING.sm }}>
             {assetAccounts.map((acc) => (
-              <View key={acc.id} style={isDesktop ? styles.desktopCardCell : undefined}>
+              <View
+                key={acc.id}
+                ref={(el) => {
+                  cardRefs.current[acc.id] = el;
+                }}
+                collapsable={false}
+                style={isDesktop ? styles.desktopCardCell : undefined}
+              >
                 <WalletCard
                   account={acc}
                   masked={masked}
                   fullWidth
-                  onPress={() =>
-                    router.push({ pathname: '/accounts/[id]', params: { id: acc.id } })
-                  }
+                  onPress={() => openAccountDetail(acc.id)}
                   onLongPress={() => openEditModal(acc)}
                 />
               </View>
@@ -277,16 +297,21 @@ export default function AccountsIndexScreen() {
           />
           <View style={{ gap: SPACING.sm }}>
             {liabilityAccounts.map((acc) => (
-              <WalletCard
+              <View
                 key={acc.id}
-                account={acc}
-                masked={masked}
-                fullWidth
-                onPress={() =>
-                  router.push({ pathname: '/accounts/[id]', params: { id: acc.id } })
-                }
-                onLongPress={() => openEditModal(acc)}
-              />
+                ref={(el) => {
+                  cardRefs.current[acc.id] = el;
+                }}
+                collapsable={false}
+              >
+                <WalletCard
+                  account={acc}
+                  masked={masked}
+                  fullWidth
+                  onPress={() => openAccountDetail(acc.id)}
+                  onLongPress={() => openEditModal(acc)}
+                />
+              </View>
             ))}
           </View>
         </View>

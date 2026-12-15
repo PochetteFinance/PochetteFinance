@@ -115,6 +115,13 @@ function RootNavigator() {
               name="reports/[monthYear]"
               options={{ animation: 'none' }}
             />
+            <AndroidStack.Screen
+              name="accounts/[id]"
+              options={{
+                animation: reducedMotion ? 'none' : 'fade',
+                cardStyleInterpolator: CardStyleInterpolators.forFadeFromCenter,
+              }}
+            />
           </AndroidStack>
         ) : (
           <DesktopShell>
@@ -164,6 +171,13 @@ function RootNavigator() {
                 name="transaction/[id]"
                 options={{
                   headerShown: false,
+                }}
+              />
+              <Stack.Screen
+                name="accounts/[id]"
+                options={{
+                  headerShown: false,
+                  animation: reducedMotion || Platform.OS === 'web' ? 'none' : 'fade',
                 }}
               />
               <Stack.Screen

@@ -1,22 +1,42 @@
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
+  ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, {
+  FadeInDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft,
   ArrowLeftRight,
+  Eye,
+  EyeOff,
+  MoreHorizontal,
   Pencil,
   Plus,
   Scale,
 } from 'lucide-react-native';
-import { isLiabilityAccount } from '@/types/domain';
-import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
+import { isLiabilityAccount, type AccountType } from '@/types/domain';
+import {
+  useTheme,
+  RADII,
+  SPACING,
+  TYPOGRAPHY,
+  WALLET_CARD_ISSUERS,
+  parseWalletCardStyle,
+} from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { computeAccountBalanceHistory } from '@/services/analytics/engine';
@@ -24,6 +44,7 @@ import { formatMoney, minorToMajorNumber, parseAmountToMinor } from '@/utils/mon
 import { getPeriodRange } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { ChartCard, ScrubLineChart } from '@/components/charts';
+import { WalletIssuerMark } from '@/components/ui/WalletIssuerMark';
 import {
   AccountFormSheet,
   BottomSheet,
@@ -36,7 +57,6 @@ import {
   SegmentedControl,
   TransactionRow,
   UndoBanner,
-  WalletCard,
 } from '@/components/ui';
 
 type HistorySpan = 'month' | 'quarter' | 'year';
@@ -47,15 +67,37 @@ const HISTORY_SPANS: readonly { value: HistorySpan; label: string }[] = [
   { value: 'year', label: 'Year' },
 ];
 
+const ACCOUNT_TYPE_LABELS: Partial<Record<AccountType, string>> = {
+  cash: 'Cash',
+  bank: 'Bank',
+  debit: 'Debit',
+  credit_card: 'Credit Card',
+  savings: 'Savings',
+  loan: 'Loan',
+  investment: 'Investment',
+  other: 'Account',
+};
+
+function splitFormattedAmount(formatted: string): { whole: string; decimals: string } {
+  const match = formatted.match(/^(.+?)([.,]\d{2,3})(\s*[A-Z]{3})?$/);
+  if (!match) return { whole: formatted, decimals: '' };
+  return {
+    whole: match[1],
+    decimals: `${match[2]}${match[3] ?? ''}`,
+  };
+}
+
 export default function AccountDetailScreen() {
-  const { colors } = useTheme();
+  const { colors, reducedMotion } = useTheme();
   const { isDesktop } = useResponsive();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const insets = useSafeAreaInsets();
+  const { id, originY } = useLocalSearchParams<{ id: string; originY?: string }>();
 
   const accounts = useFinanceStore((s) => s.accounts);
   const categories = useFinanceStore((s) => s.categories);
   const transactions = useFinanceStore((s) => s.transactions);
   const settings = useFinanceStore((s) => s.settings);
+  const updateSettings = useFinanceStore((s) => s.updateSettings);
   const updateAccount = useFinanceStore((s) => s.updateAccount);
   const archiveAccount = useFinanceStore((s) => s.archiveAccount);
   const deleteAccount = useFinanceStore((s) => s.deleteAccount);
@@ -67,6 +109,42 @@ export default function AccountDetailScreen() {
     [accounts, id],
   );
 
+  // Smooth card-to-top glide transition from the tapped card's Y origin
+  const initialOffset = useMemo(() => {
+    const parsed = Number(originY);
+    if (!Number.isFinite(parsed) || parsed <= 0) return 72;
+    return Math.min(260, Math.max(36, parsed - 32));
+  }, [originY]);
+
+  const heroTranslateY = useSharedValue(reducedMotion ? 0 : initialOffset);
+  const heroScale = useSharedValue(reducedMotion ? 1 : 0.93);
+  const heroRadius = useSharedValue(reducedMotion ? 0 : 28);
+  const heroOpacity = useSharedValue(reducedMotion ? 1 : 0.85);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      heroTranslateY.value = 0;
+      heroScale.value = 1;
+      heroRadius.value = 0;
+      heroOpacity.value = 1;
+      return;
+    }
+    const springConfig = { damping: 22, stiffness: 205, mass: 0.9 };
+    heroTranslateY.value = withSpring(0, springConfig);
+    heroScale.value = withSpring(1, springConfig);
+    heroRadius.value = withTiming(0, { duration: 300 });
+    heroOpacity.value = withTiming(1, { duration: 220 });
+  }, [reducedMotion, heroTranslateY, heroScale, heroRadius, heroOpacity]);
+
+  const heroAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: heroTranslateY.value },
+      { scale: heroScale.value },
+    ],
+    borderRadius: heroRadius.value,
+    opacity: heroOpacity.value,
+  }));
+
   const [historySpan, setHistorySpan] = useState<HistorySpan>('month');
   const reconcileNoteRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [reconcileOpen, setReconcileOpen] = useState(false);
@@ -74,8 +152,6 @@ export default function AccountDetailScreen() {
   const [reconcileNote, setReconcileNote] = useState('');
   const [reconciling, setReconciling] = useState(false);
   const [reconcileError, setReconcileError] = useState<string | null>(null);
-
-  // Edit account modal state
   const [editOpen, setEditOpen] = useState(false);
 
   const masked = settings.hideBalances;
@@ -108,10 +184,10 @@ export default function AccountDetailScreen() {
   if (!account) {
     return (
       <ScreenContainer>
-        <View style={styles.topBar}>
+        <View style={styles.fallbackTopBar}>
           <Pressable
             onPress={() => router.back()}
-            style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            style={[styles.fallbackIconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
           >
             <ArrowLeft size={18} color={colors.textPrimary} />
           </Pressable>
@@ -126,6 +202,24 @@ export default function AccountDetailScreen() {
       </ScreenContainer>
     );
   }
+
+  const { palette, issuer } = parseWalletCardStyle(account.cardStyle);
+  const isLightHero = palette.isLight;
+  const heroPrimaryText = isLightHero ? palette.text : '#FFFFFF';
+  const heroMutedText = isLightHero ? palette.muted : 'rgba(255,255,255,0.78)';
+  const heroGlassBg = isLightHero ? 'rgba(15,23,42,0.09)' : 'rgba(255,255,255,0.16)';
+  const heroGlassPressed = isLightHero ? 'rgba(15,23,42,0.16)' : 'rgba(255,255,255,0.26)';
+  const heroGlassBorder = isLightHero ? 'rgba(15,23,42,0.10)' : 'rgba(255,255,255,0.18)';
+
+  const formattedBalance = formatMoney(account.currentBalanceMinor, account.currencyCode, { masked });
+  const { whole: balanceWhole, decimals: balanceDecimals } = masked
+    ? { whole: formattedBalance, decimals: '' }
+    : splitFormattedAmount(formattedBalance);
+
+  const typeLabel = ACCOUNT_TYPE_LABELS[account.type] ?? 'Account';
+  const pillLabel = issuer
+    ? `${WALLET_CARD_ISSUERS[issuer].label} · ${account.currencyCode}`
+    : `${palette.label} · ${account.currencyCode}`;
 
   const openReconcile = () => {
     haptics.selection();
@@ -170,182 +264,333 @@ export default function AccountDetailScreen() {
   const previewDelta =
     parsedPreviewTarget !== null ? parsedPreviewTarget - account.currentBalanceMinor : null;
 
+  const actionCircleBg = colors.isDark ? 'rgba(255,255,255,0.12)' : colors.surfaceElevated;
+  const actionCircleBorder = colors.isDark ? 'rgba(255,255,255,0.10)' : colors.border;
+
+  const quickActions = [
+    {
+      key: 'add',
+      label: 'Add money',
+      Icon: Plus,
+      onPress: () => {
+        haptics.light();
+        openTransactionEditor({
+          pathname: '/transaction/new',
+          params: { accountId: account.id },
+        });
+      },
+    },
+    {
+      key: 'move',
+      label: 'Move',
+      Icon: ArrowLeftRight,
+      onPress: () => {
+        haptics.light();
+        openTransactionEditor({
+          pathname: '/transaction/new',
+          params: { accountId: account.id, type: 'transfer' },
+        });
+      },
+    },
+    {
+      key: 'reconcile',
+      label: 'Reconcile',
+      Icon: Scale,
+      onPress: openReconcile,
+    },
+    {
+      key: 'details',
+      label: 'Details',
+      Icon: MoreHorizontal,
+      onPress: openEdit,
+    },
+  ] as const;
+
   return (
-    <ScreenContainer scroll>
-      {/* Top Bar */}
-      <View style={[styles.topBar, isDesktop && { paddingTop: SPACING.md }]}>
-        <Pressable
-          onPress={() => safeGoBack('/accounts')}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Back"
-          style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-        >
-          <ArrowLeft size={18} color={colors.textPrimary} />
-        </Pressable>
+    <View style={[styles.screen, { backgroundColor: colors.background }]}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          paddingBottom: Math.max(insets.bottom, SPACING.lg) + SPACING.xl,
+        }}
+      >
+        {/* Revolut-Style Full-Bleed Animated Account Hero Card */}
+        <Animated.View style={[styles.heroOuter, heroAnimatedStyle]}>
+          <LinearGradient
+            colors={[palette.bg[0], palette.bg[1], palette.bg[2], colors.background]}
+            locations={[0, 0.42, 0.78, 1]}
+            start={{ x: 0.5, y: 0 }}
+            end={{ x: 0.5, y: 1 }}
+            style={[
+              styles.heroGradient,
+              {
+                paddingTop: (isDesktop ? SPACING.lg : insets.top + SPACING.sm),
+              },
+            ]}
+          >
+            <View style={[styles.heroInner, isDesktop && styles.desktopContainer]}>
+              {/* Transparent Overlay Nav Bar */}
+              <View style={styles.heroNavBar}>
+                <Pressable
+                  onPress={() => safeGoBack('/accounts')}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Back"
+                  style={({ pressed }) => [
+                    styles.heroCircleBtn,
+                    {
+                      backgroundColor: pressed ? heroGlassPressed : heroGlassBg,
+                      borderColor: heroGlassBorder,
+                    },
+                  ]}
+                >
+                  <ArrowLeft size={19} color={heroPrimaryText} strokeWidth={2.2} />
+                </Pressable>
 
-        <Text
-          style={[TYPOGRAPHY.headline, { color: colors.textPrimary, flex: 1, textAlign: 'center' }]}
-          numberOfLines={1}
-        >
-          {account.name}
-        </Text>
+                <View style={styles.heroNavRight}>
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      updateSettings({ hideBalances: !masked }).catch(() => {});
+                    }}
+                    hitSlop={10}
+                    accessibilityRole="button"
+                    accessibilityLabel={masked ? 'Show balance' : 'Hide balance'}
+                    style={({ pressed }) => [
+                      styles.heroCircleBtn,
+                      {
+                        backgroundColor: pressed ? heroGlassPressed : heroGlassBg,
+                        borderColor: heroGlassBorder,
+                      },
+                    ]}
+                  >
+                    {masked ? (
+                      <EyeOff size={18} color={heroPrimaryText} strokeWidth={2} />
+                    ) : (
+                      <Eye size={18} color={heroPrimaryText} strokeWidth={2} />
+                    )}
+                  </Pressable>
 
-        <Pressable
-          onPress={openEdit}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel="Edit account"
-          style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-        >
-          <Pencil size={17} color={colors.textPrimary} />
-        </Pressable>
-      </View>
+                  <Pressable
+                    onPress={openEdit}
+                    hitSlop={10}
+                    accessibilityRole="button"
+                    accessibilityLabel="Edit account"
+                    style={({ pressed }) => [
+                      styles.heroCircleBtn,
+                      {
+                        backgroundColor: pressed ? heroGlassPressed : heroGlassBg,
+                        borderColor: heroGlassBorder,
+                      },
+                    ]}
+                  >
+                    <Pencil size={17} color={heroPrimaryText} strokeWidth={2} />
+                  </Pressable>
+                </View>
+              </View>
 
-      {/* Expanded Wallet Card */}
-      <View style={{ marginTop: SPACING.xs }}>
-        <WalletCard account={account} masked={masked} fullWidth />
-      </View>
+              {/* Centered Account Name, Split Hero Balance & Frosted Pill */}
+              <View style={styles.heroCenter}>
+                <View style={styles.heroEyebrowRow}>
+                  {issuer ? (
+                    <View style={styles.issuerMarkWrap}>
+                      <WalletIssuerMark issuer={issuer} small />
+                    </View>
+                  ) : null}
+                  <Text
+                    style={[styles.heroEyebrow, { color: heroMutedText }]}
+                    numberOfLines={1}
+                  >
+                    {account.name} · {typeLabel}
+                  </Text>
+                </View>
 
-      {/* Quick Actions */}
-      <View style={styles.quickActions}>
-        <Pressable
-          onPress={() => {
-            haptics.light();
-            openTransactionEditor({
-              pathname: '/transaction/new',
-              params: { accountId: account.id },
-            });
-          }}
-          style={[styles.actionTile, { backgroundColor: colors.surface, borderColor: colors.border }]}
-        >
-          <Plus size={18} color={colors.accent} strokeWidth={2.2} />
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Record</Text>
-        </Pressable>
+                <Pressable
+                  onPress={() => {
+                    haptics.light();
+                    updateSettings({ hideBalances: !masked }).catch(() => {});
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Toggle balance visibility"
+                  style={styles.heroBalancePressable}
+                >
+                  <Text
+                    style={[styles.heroBalanceWhole, { color: heroPrimaryText }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                  >
+                    {balanceWhole}
+                    {balanceDecimals ? (
+                      <Text style={[styles.heroBalanceDecimals, { color: heroPrimaryText }]}>
+                        {balanceDecimals}
+                      </Text>
+                    ) : null}
+                  </Text>
+                </Pressable>
 
-        <Pressable
-          onPress={() => {
-            haptics.light();
-            openTransactionEditor({
-              pathname: '/transaction/new',
-              params: { accountId: account.id, type: 'transfer' },
-            });
-          }}
-          style={[styles.actionTile, { backgroundColor: colors.surface, borderColor: colors.border }]}
-        >
-          <ArrowLeftRight size={18} color={colors.transfer} strokeWidth={2} />
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Transfer</Text>
-        </Pressable>
+                <Pressable
+                  onPress={openEdit}
+                  accessibilityRole="button"
+                  accessibilityLabel="Account details and card style"
+                  style={({ pressed }) => [
+                    styles.heroPill,
+                    {
+                      backgroundColor: pressed ? heroGlassPressed : heroGlassBg,
+                      borderColor: heroGlassBorder,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.heroPillText, { color: heroPrimaryText }]}>
+                    {pillLabel}
+                  </Text>
+                </Pressable>
+              </View>
 
-        <Pressable
-          onPress={openReconcile}
-          style={[styles.actionTile, { backgroundColor: colors.surface, borderColor: colors.border }]}
-        >
-          <Scale size={18} color={colors.textPrimary} strokeWidth={2} />
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Reconcile</Text>
-        </Pressable>
-      </View>
-
-      {/* Balance History Scrub Chart */}
-      <View style={{ marginTop: SPACING.lg }}>
-        <ChartCard
-          title="Balance History"
-          subtitle={historyRange.label}
-          headerRight={
-            <View style={{ width: 170 }}>
-              <SegmentedControl
-                options={HISTORY_SPANS}
-                value={historySpan}
-                onChange={setHistorySpan}
-                size="sm"
-              />
+              {/* 4 Circular Frosted Action Buttons (Revolut Row) */}
+              <Animated.View
+                entering={reducedMotion ? undefined : FadeInDown.delay(90).duration(260)}
+                style={styles.circleActionsRow}
+              >
+                {quickActions.map(({ key, label, Icon, onPress }) => (
+                  <Pressable
+                    key={key}
+                    onPress={onPress}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    style={({ pressed }) => [
+                      styles.circleActionItem,
+                      pressed && { opacity: 0.78, transform: [{ scale: 0.96 }] },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.circleActionBtn,
+                        {
+                          backgroundColor: actionCircleBg,
+                          borderColor: actionCircleBorder,
+                        },
+                      ]}
+                    >
+                      <Icon size={21} color={colors.textPrimary} strokeWidth={2.1} />
+                    </View>
+                    <Text
+                      style={[styles.circleActionLabel, { color: colors.textPrimary }]}
+                      numberOfLines={1}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </Animated.View>
             </View>
-          }
-          isEmpty={balanceHistory.length === 0}
+          </LinearGradient>
+        </Animated.View>
+
+        {/* Account Information Beneath the Hero Card */}
+        <Animated.View
+          entering={reducedMotion ? undefined : FadeInDown.delay(140).duration(300)}
+          style={[styles.body, isDesktop && styles.desktopContainer]}
         >
-          <ScrubLineChart
-            data={balanceHistory}
-            currencyCode={account.currencyCode}
-            height={160}
-            hideBalances={masked}
-          />
-        </ChartCard>
-      </View>
-
-      {/* Credit Limit Details if credit card */}
-      {account.type === 'credit_card' && account.creditLimitMinor ? (
-        <Card style={{ marginTop: SPACING.md, gap: 6 }}>
-          <View style={styles.creditInfoRow}>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Credit Limit</Text>
-            <Text style={[TYPOGRAPHY.amountMd, { color: colors.textPrimary }]}>
-              {formatMoney(account.creditLimitMinor, account.currencyCode, { masked })}
-            </Text>
-          </View>
-          <View style={styles.creditInfoRow}>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-              Available Credit
-            </Text>
-            <Text style={[TYPOGRAPHY.amountMd, { color: colors.income }]}>
-              {formatMoney(
-                Math.max(0, account.creditLimitMinor + account.currentBalanceMinor),
-                account.currencyCode,
-                { masked },
-              )}
-            </Text>
-          </View>
-        </Card>
-      ) : null}
-
-      {/* Account Transactions */}
-      <View style={{ marginTop: SPACING.xl }}>
-        <SectionHeader
-          title="Account Activity"
-          subtitle={`${accountTransactions.length} ${accountTransactions.length === 1 ? 'transaction' : 'transactions'}`}
-        />
-
-        {accountTransactions.length === 0 ? (
-          <Card>
-            <EmptyState
-              icon="layers"
-              title="No transactions yet"
-              description="Record an expense, income, or transfer on this account."
-              actionLabel="Record Transaction"
-              onAction={() =>
-                openTransactionEditor({
-                  pathname: '/transaction/new',
-                  params: { accountId: account.id },
-                })
-              }
-              style={{ paddingVertical: SPACING.lg }}
+          {/* Balance History Scrub Chart */}
+          <ChartCard
+            title="Balance History"
+            subtitle={historyRange.label}
+            headerRight={
+              <View style={{ width: 170 }}>
+                <SegmentedControl
+                  options={HISTORY_SPANS}
+                  value={historySpan}
+                  onChange={setHistorySpan}
+                  size="sm"
+                />
+              </View>
+            }
+            isEmpty={balanceHistory.length === 0}
+          >
+            <ScrubLineChart
+              data={balanceHistory}
+              currencyCode={account.currencyCode}
+              height={160}
+              hideBalances={masked}
             />
-          </Card>
-        ) : (
-          <Card padding="none" style={{ overflow: 'hidden' }}>
-            {accountTransactions.map((tx, idx) => (
-              <TransactionRow
-                key={tx.id}
-                transaction={tx}
-                category={tx.categoryId ? categoryMap.get(tx.categoryId) : null}
-                account={accountMap.get(tx.accountId)}
-                toAccount={tx.toAccountId ? accountMap.get(tx.toAccountId) : null}
-                baseCurrency={baseCurrency}
-                masked={masked}
-                showDivider={idx < accountTransactions.length - 1}
-                onPress={() =>
-                  router.push({ pathname: '/transaction/[id]', params: { id: tx.id } })
-                }
-                onEdit={() =>
-                  router.push({
-                    pathname: '/transaction/[id]',
-                    params: { id: tx.id, edit: '1' },
-                  })
-                }
-                onDelete={() => deleteTransaction(tx.id).catch(() => {})}
-              />
-            ))}
-          </Card>
-        )}
-      </View>
+          </ChartCard>
+
+          {/* Credit Limit Details if credit card */}
+          {account.type === 'credit_card' && account.creditLimitMinor ? (
+            <Card style={{ marginTop: SPACING.md, gap: 6 }}>
+              <View style={styles.creditInfoRow}>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Credit Limit</Text>
+                <Text style={[TYPOGRAPHY.amountMd, { color: colors.textPrimary }]}>
+                  {formatMoney(account.creditLimitMinor, account.currencyCode, { masked })}
+                </Text>
+              </View>
+              <View style={styles.creditInfoRow}>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                  Available Credit
+                </Text>
+                <Text style={[TYPOGRAPHY.amountMd, { color: colors.income }]}>
+                  {formatMoney(
+                    Math.max(0, account.creditLimitMinor + account.currentBalanceMinor),
+                    account.currencyCode,
+                    { masked },
+                  )}
+                </Text>
+              </View>
+            </Card>
+          ) : null}
+
+          {/* Account Transactions */}
+          <View style={{ marginTop: SPACING.xl }}>
+            <SectionHeader
+              title="Account Activity"
+              subtitle={`${accountTransactions.length} ${accountTransactions.length === 1 ? 'transaction' : 'transactions'}`}
+            />
+
+            {accountTransactions.length === 0 ? (
+              <Card>
+                <EmptyState
+                  icon="layers"
+                  title="No transactions yet"
+                  description="Record an expense, income, or transfer on this account."
+                  actionLabel="Record Transaction"
+                  onAction={() =>
+                    openTransactionEditor({
+                      pathname: '/transaction/new',
+                      params: { accountId: account.id },
+                    })
+                  }
+                  style={{ paddingVertical: SPACING.lg }}
+                />
+              </Card>
+            ) : (
+              <Card padding="none" style={{ overflow: 'hidden', borderRadius: RADII.xl }}>
+                {accountTransactions.map((tx, idx) => (
+                  <TransactionRow
+                    key={tx.id}
+                    transaction={tx}
+                    category={tx.categoryId ? categoryMap.get(tx.categoryId) : null}
+                    account={accountMap.get(tx.accountId)}
+                    toAccount={tx.toAccountId ? accountMap.get(tx.toAccountId) : null}
+                    baseCurrency={baseCurrency}
+                    masked={masked}
+                    showDivider={idx < accountTransactions.length - 1}
+                    onPress={() =>
+                      router.push({ pathname: '/transaction/[id]', params: { id: tx.id } })
+                    }
+                    onEdit={() =>
+                      router.push({
+                        pathname: '/transaction/[id]',
+                        params: { id: tx.id, edit: '1' },
+                      })
+                    }
+                    onDelete={() => deleteTransaction(tx.id).catch(() => {})}
+                  />
+                ))}
+              </Card>
+            )}
+          </View>
+        </Animated.View>
+      </ScrollView>
 
       <UndoBanner aboveDock={false} />
 
@@ -451,19 +696,40 @@ export default function AccountDetailScreen() {
           });
         }}
       />
-    </ScreenContainer>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  topBar: {
+  screen: {
+    flex: 1,
+  },
+  heroOuter: {
+    overflow: 'hidden',
+  },
+  heroGradient: {
+    paddingBottom: SPACING.lg,
+  },
+  heroInner: {
+    paddingHorizontal: SPACING.md,
+  },
+  desktopContainer: {
+    width: '100%',
+    maxWidth: 820,
+    alignSelf: 'center',
+  },
+  heroNavBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: SPACING.sm,
-    gap: SPACING.sm,
+    marginBottom: SPACING.xl,
   },
-  iconBtn: {
+  heroNavRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  heroCircleBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
@@ -471,19 +737,95 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  quickActions: {
-    flexDirection: 'row',
+  heroCenter: {
+    alignItems: 'center',
+    paddingVertical: SPACING.sm,
     gap: 10,
-    marginTop: SPACING.md,
   },
-  actionTile: {
-    flex: 1,
-    minHeight: 60,
-    borderRadius: RADII.md,
-    borderWidth: 1,
+  heroEyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    maxWidth: '90%',
+  },
+  issuerMarkWrap: {
+    opacity: 0.92,
+  },
+  heroEyebrow: {
+    fontSize: 15,
+    fontWeight: '500',
+    letterSpacing: -0.1,
+  },
+  heroBalancePressable: {
+    paddingHorizontal: SPACING.sm,
+  },
+  heroBalanceWhole: {
+    fontSize: 48,
+    fontWeight: '800',
+    letterSpacing: -1.6,
+    lineHeight: 56,
+    fontVariant: ['tabular-nums'],
+    textAlign: 'center',
+  },
+  heroBalanceDecimals: {
+    fontSize: 26,
+    fontWeight: '700',
+    letterSpacing: -0.6,
+    fontVariant: ['tabular-nums'],
+  },
+  heroPill: {
+    marginTop: 4,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  heroPillText: {
+    fontSize: 14,
+    fontWeight: '600',
+    letterSpacing: -0.1,
+  },
+  circleActionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    alignItems: 'flex-start',
+    marginTop: SPACING.xl + 6,
+    paddingHorizontal: SPACING.xs,
+  },
+  circleActionItem: {
+    alignItems: 'center',
+    width: 76,
+    gap: 8,
+  },
+  circleActionBtn: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+  },
+  circleActionLabel: {
+    fontSize: 12.5,
+    fontWeight: '500',
+    textAlign: 'center',
+  },
+  body: {
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.xs,
+  },
+  fallbackTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: SPACING.sm,
+  },
+  fallbackIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   creditInfoRow: {
     flexDirection: 'row',
