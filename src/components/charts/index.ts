@@ -6,6 +6,10 @@ export {
   type IncomeExpenseBarChartProps,
 } from './IncomeExpenseBarChart';
 export {
+  MonthlyComparisonChart,
+  type MonthlyComparisonChartProps,
+} from './MonthlyComparisonChart';
+export {
   NetSavingsBarChart,
   type NetSavingsBarChartProps,
 } from './NetSavingsBarChart';

@@ -5,9 +5,11 @@ import type {
   HeatmapDay,
   IncomeExpenseBarPoint,
   MerchantBreakdownItem,
+  MonthlyComparisonPoint,
   PeriodSummary,
   TimeSeriesPoint,
   VehicleAnalyticsSummary,
+  YearlyMonthlyComparison,
 } from '@/types/analytics';
 import {
   isLiabilityAccount,
@@ -1417,4 +1419,111 @@ export function spendingPatterns(transactions: readonly Transaction[], range: Da
     cursor.setDate(cursor.getDate() + 1);
   }
   return { weekdays, rolling };
+}
+
+const MONTH_SHORT_LABELS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+] as const;
+
+const MONTH_FULL_LABELS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+] as const;
+
+function computeSignedDelta(current: number, previous: number): {
+  deltaMinor: number | null;
+  deltaPct: number | null;
+} {
+  if (current === 0 && previous === 0) {
+    return { deltaMinor: null, deltaPct: null };
+  }
+  const deltaMinor = current - previous;
+  const deltaPct = previous === 0 ? null : (deltaMinor / Math.abs(previous)) * 100;
+  return { deltaMinor, deltaPct };
+}
+
+/**
+ * Computes all 12 calendar months (Jan–Dec) for `year` with income, expenses,
+ * net savings, and month-over-month deltas (including Jan vs prior-year Dec).
+ * Strictly excludes transfers, adjustments, deleted, excluded, and unconverted transactions.
+ */
+export function computeYearlyMonthlyComparison(
+  transactions: readonly Transaction[],
+  baseCurrency: string,
+  year: number,
+  now = new Date(),
+): YearlyMonthlyComparison {
+  const prevDecStartMs = new Date(year - 1, 11, 1, 0, 0, 0, 0).getTime();
+  const yearStartMs = new Date(year, 0, 1, 0, 0, 0, 0).getTime();
+  const yearEndMs = new Date(year, 11, 31, 23, 59, 59, 999).getTime();
+
+  let prevDecIncome = 0;
+  let prevDecExpense = 0;
+  const incomeByMonth = new Array<number>(12).fill(0);
+  const expenseByMonth = new Array<number>(12).fill(0);
+  let hasAnyData = false;
+
+  for (const tx of transactions) {
+    if (!isReportableTransaction(tx)) continue;
+    if (tx.type !== 'income' && tx.type !== 'expense') continue;
+    const d = new Date(tx.occurredAt);
+    const ts = d.getTime();
+    if (ts < prevDecStartMs || ts > yearEndMs) continue;
+
+    const baseAmt = getTransactionBaseAmountMinor(tx, baseCurrency);
+    if (baseAmt === null) continue;
+
+    if (ts < yearStartMs) {
+      if (tx.type === 'income') prevDecIncome += baseAmt;
+      else prevDecExpense += baseAmt;
+      continue;
+    }
+
+    const mIdx = d.getMonth();
+    if (mIdx < 0 || mIdx > 11) continue;
+    if (tx.type === 'income') incomeByMonth[mIdx] += baseAmt;
+    else expenseByMonth[mIdx] += baseAmt;
+    if (baseAmt !== 0) hasAnyData = true;
+  }
+
+  const nowYear = now.getFullYear();
+  const nowMonth = now.getMonth();
+
+  const months: MonthlyComparisonPoint[] = [];
+  for (let mIdx = 0; mIdx < 12; mIdx++) {
+    const incomeMinor = incomeByMonth[mIdx];
+    const expenseMinor = expenseByMonth[mIdx];
+    const savingsMinor = incomeMinor - expenseMinor;
+
+    const prevIncome = mIdx === 0 ? prevDecIncome : incomeByMonth[mIdx - 1];
+    const prevExpense = mIdx === 0 ? prevDecExpense : expenseByMonth[mIdx - 1];
+    const prevSavings = prevIncome - prevExpense;
+
+    const expDelta = computeSignedDelta(expenseMinor, prevExpense);
+    const incDelta = computeSignedDelta(incomeMinor, prevIncome);
+    const savDelta = computeSignedDelta(savingsMinor, prevSavings);
+
+    const isFuture = year > nowYear || (year === nowYear && mIdx > nowMonth);
+
+    months.push({
+      key: `${year}-${String(mIdx + 1).padStart(2, '0')}`,
+      monthIndex: mIdx,
+      shortLabel: MONTH_SHORT_LABELS[mIdx],
+      fullLabel: MONTH_FULL_LABELS[mIdx],
+      incomeMinor,
+      expenseMinor,
+      savingsMinor,
+      expenseDeltaMinor: expDelta.deltaMinor,
+      expenseDeltaPct: expDelta.deltaPct,
+      incomeDeltaMinor: incDelta.deltaMinor,
+      incomeDeltaPct: incDelta.deltaPct,
+      savingsDeltaMinor: savDelta.deltaMinor,
+      savingsDeltaPct: savDelta.deltaPct,
+      previousMonthLabel: mIdx === 0 ? `Dec ${year - 1}` : MONTH_SHORT_LABELS[mIdx - 1],
+      isFuture,
+    });
+  }
+
+  return { year, months, hasAnyData };
 }

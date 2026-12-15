@@ -52,6 +52,39 @@ export interface IncomeExpenseBarPoint {
   netMinor: number;
 }
 
+export type MonthlyComparisonMetric = 'expense' | 'savings' | 'income';
+
+export interface MonthlyComparisonPoint {
+  /** YYYY-MM */
+  key: string;
+  /** 0..11 */
+  monthIndex: number;
+  /** Short month label e.g. 'Jan' */
+  shortLabel: string;
+  /** Full month label e.g. 'January' */
+  fullLabel: string;
+  incomeMinor: number;
+  expenseMinor: number;
+  savingsMinor: number;
+  /** Month-over-month signed change in minor units vs previous month */
+  expenseDeltaMinor: number | null;
+  expenseDeltaPct: number | null;
+  incomeDeltaMinor: number | null;
+  incomeDeltaPct: number | null;
+  savingsDeltaMinor: number | null;
+  savingsDeltaPct: number | null;
+  /** Comparison month label e.g. 'Dec 2025' or 'May' */
+  previousMonthLabel: string;
+  /** True when the month is strictly after `now`'s month */
+  isFuture: boolean;
+}
+
+export interface YearlyMonthlyComparison {
+  year: number;
+  months: MonthlyComparisonPoint[];
+  hasAnyData: boolean;
+}
+
 export interface BudgetStatus {
   budgetId: string;
   name: string;

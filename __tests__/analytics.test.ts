@@ -10,6 +10,7 @@ import {
   computePeriodSummary,
   computeSpendingHeatmap,
   computeVehicleAnalytics,
+  computeYearlyMonthlyComparison,
 } from '@/services/analytics/engine';
 import type {
   Account,
@@ -605,4 +606,56 @@ test('computeCategoryBreakdown rolls up child subcategory spend into the parent 
   expect(breakdown[0].amountMinor).toBe(5_500);
   expect(breakdown[0].transactionCount).toBe(2);
   expect(breakdown[0].transactionIds).toEqual(['tx_parent', 'tx_child']);
+});
+
+test('computeYearlyMonthlyComparison returns all 12 months with expenses, income, savings, and MoM deltas', () => {
+  const txs: Transaction[] = [
+    // Prior-year Dec to verify January MoM baseline
+    makeTx({ id: 'dec_prev_exp', type: 'expense', amountMinor: 100_000, convertedBaseAmountMinor: 100_000, occurredAt: '2025-12-15T10:00:00.000Z' }),
+    makeTx({ id: 'dec_prev_inc', type: 'income', amountMinor: 200_000, convertedBaseAmountMinor: 200_000, occurredAt: '2025-12-10T10:00:00.000Z' }),
+    // Jan 2026: income 250k, expense 125k => savings +125k (exp +25%, inc +25%, sav +25%)
+    makeTx({ id: 'jan_inc', type: 'income', amountMinor: 250_000, convertedBaseAmountMinor: 250_000, occurredAt: '2026-01-05T10:00:00.000Z' }),
+    makeTx({ id: 'jan_exp', type: 'expense', amountMinor: 125_000, convertedBaseAmountMinor: 125_000, occurredAt: '2026-01-12T10:00:00.000Z' }),
+    // Feb 2026: income 100k, expense 150k => savings -50k (deficit)
+    makeTx({ id: 'feb_inc', type: 'income', amountMinor: 100_000, convertedBaseAmountMinor: 100_000, occurredAt: '2026-02-05T10:00:00.000Z' }),
+    makeTx({ id: 'feb_exp', type: 'expense', amountMinor: 150_000, convertedBaseAmountMinor: 150_000, occurredAt: '2026-02-14T10:00:00.000Z' }),
+    // Ignored: transfer, adjustment, excluded, deleted, unconverted foreign currency
+    makeTx({ id: 'ign_tr', type: 'transfer', amountMinor: 99_000, convertedBaseAmountMinor: 99_000, occurredAt: '2026-02-15T10:00:00.000Z' }),
+    makeTx({ id: 'ign_adj', type: 'adjustment', amountMinor: 88_000, convertedBaseAmountMinor: 88_000, occurredAt: '2026-02-15T10:00:00.000Z' }),
+    makeTx({ id: 'ign_excl', type: 'expense', amountMinor: 77_000, convertedBaseAmountMinor: 77_000, isExcludedFromReports: true, occurredAt: '2026-02-16T10:00:00.000Z' }),
+    makeTx({ id: 'ign_del', type: 'expense', amountMinor: 66_000, convertedBaseAmountMinor: 66_000, deletedAt: '2026-02-17T10:00:00.000Z', occurredAt: '2026-02-16T10:00:00.000Z' }),
+    makeTx({ id: 'ign_fx', type: 'expense', currencyCode: 'EUR', amountMinor: 55_000, convertedBaseAmountMinor: null, occurredAt: '2026-02-16T10:00:00.000Z' }),
+  ];
+
+  const result = computeYearlyMonthlyComparison(txs, 'USD', 2026, NOW);
+  expect(result.year).toBe(2026);
+  expect(result.hasAnyData).toBe(true);
+  expect(result.months).toHaveLength(12);
+
+  const jan = result.months[0];
+  expect(jan.shortLabel).toBe('Jan');
+  expect(jan.previousMonthLabel).toBe('Dec 2025');
+  expect(jan.incomeMinor).toBe(250_000);
+  expect(jan.expenseMinor).toBe(125_000);
+  expect(jan.savingsMinor).toBe(125_000);
+  expect(jan.expenseDeltaMinor).toBe(25_000);
+  expect(jan.expenseDeltaPct).toBeCloseTo(25, 2);
+  expect(jan.savingsDeltaMinor).toBe(25_000);
+  expect(jan.savingsDeltaPct).toBeCloseTo(25, 2);
+  expect(jan.isFuture).toBe(false);
+
+  const feb = result.months[1];
+  expect(feb.shortLabel).toBe('Feb');
+  expect(feb.previousMonthLabel).toBe('Jan');
+  expect(feb.incomeMinor).toBe(100_000);
+  expect(feb.expenseMinor).toBe(150_000);
+  expect(feb.savingsMinor).toBe(-50_000);
+  expect(feb.expenseDeltaMinor).toBe(25_000);
+  expect(feb.expenseDeltaPct).toBeCloseTo(20, 2);
+  expect(feb.savingsDeltaMinor).toBe(-175_000);
+  expect(feb.savingsDeltaPct).toBeCloseTo(-140, 2);
+
+  // July 2026 is after NOW (June 18, 2026)
+  expect(result.months[6].isFuture).toBe(true);
+  expect(result.months[5].isFuture).toBe(false);
 });

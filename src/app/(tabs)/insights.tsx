@@ -32,6 +32,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   AlertTriangle,
   Car,
+  ChevronLeft,
   ChevronRight,
   Store,
   TrendingDown,
@@ -62,6 +63,7 @@ import {
 import {
   ChartCard,
   IncomeExpenseBarChart,
+  MonthlyComparisonChart,
   NetSavingsBarChart,
   ScrubLineChart,
   SpendingDonutChart,
@@ -70,6 +72,7 @@ import {
 import {
   computeAnalyticsBundle,
   computeVehicleAnalytics,
+  computeYearlyMonthlyComparison,
   getTransactionBaseAmountMinor,
 } from '@/services/analytics/engine';
 import { formatMoney, formatPercentage } from '@/utils/money';
@@ -393,6 +396,22 @@ export default function InsightsScreen() {
     visitedIndices.has(idx) || Math.abs(idx - activeTabIdx) <= 1;
 
   const range = useMemo(() => getPeriodRange(preset, offset), [preset, offset]);
+  const rangeStartDate = useMemo(() => new Date(range.startIso), [range.startIso]);
+  const rangeYear = rangeStartDate.getFullYear();
+  const [comparisonYearState, setComparisonYearState] = useState<{
+    baseYear: number;
+    offset: number;
+  }>({ baseYear: rangeYear, offset: 0 });
+  const comparisonYearOffset =
+    comparisonYearState.baseYear === rangeYear ? comparisonYearState.offset : 0;
+  const comparisonYear = rangeYear + comparisonYearOffset;
+  const comparisonInitialMonth =
+    comparisonYear === rangeYear && preset === 'month' ? rangeStartDate.getMonth() : undefined;
+
+  const yearlyComparison = useMemo(
+    () => computeYearlyMonthlyComparison(transactions, settings.baseCurrency, comparisonYear),
+    [comparisonYear, settings.baseCurrency, transactions],
+  );
 
   const bundle = useMemo(
     () =>
@@ -900,6 +919,63 @@ export default function InsightsScreen() {
                         </ChartCard>
                       </View>
                     </View>
+
+                    <ChartCard
+                      title="Monthly Comparison"
+                      subtitle="Compare all 12 months by expenses, savings, or income"
+                      headerRight={
+                        <View
+                          style={[
+                            styles.yearStepper,
+                            { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                          ]}
+                        >
+                          <Pressable
+                            onPress={() => {
+                              haptics.selection();
+                              setComparisonYearState((prev) => ({
+                                baseYear: rangeYear,
+                                offset: (prev.baseYear === rangeYear ? prev.offset : 0) - 1,
+                              }));
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Previous year ${comparisonYear - 1}`}
+                            hitSlop={6}
+                            style={styles.yearStepBtn}
+                          >
+                            <ChevronLeft size={14} color={colors.textSecondary} strokeWidth={2.2} />
+                          </Pressable>
+                          <Text style={[styles.yearStepLabel, { color: colors.textPrimary }]}>
+                            {comparisonYear}
+                          </Text>
+                          <Pressable
+                            onPress={() => {
+                              haptics.selection();
+                              setComparisonYearState((prev) => ({
+                                baseYear: rangeYear,
+                                offset: (prev.baseYear === rangeYear ? prev.offset : 0) + 1,
+                              }));
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Next year ${comparisonYear + 1}`}
+                            hitSlop={6}
+                            style={styles.yearStepBtn}
+                          >
+                            <ChevronRight size={14} color={colors.textSecondary} strokeWidth={2.2} />
+                          </Pressable>
+                        </View>
+                      }
+                      isEmpty={!yearlyComparison.hasAnyData}
+                      emptyTitle={`No ${comparisonYear} activity yet`}
+                      emptyMessage={`Log income or expenses in ${comparisonYear} to compare month-by-month performance.`}
+                    >
+                      <MonthlyComparisonChart
+                        data={yearlyComparison}
+                        currencyCode={base}
+                        hideBalances={masked}
+                        initialMonthIndex={comparisonInitialMonth}
+                      />
+                    </ChartCard>
 
                     {vehicleFleetSummary ? (
                       <Card
@@ -1555,6 +1631,29 @@ const styles = StyleSheet.create({
   desktopTwoCol: { flexDirection: 'row', alignItems: 'stretch', gap: SPACING.md },
   desktopCol: { flex: 1, minWidth: 0 },
   stretchCard: { flex: 1 },
+  yearStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 4,
+    height: 30,
+    gap: 2,
+  },
+  yearStepBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  yearStepLabel: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    paddingHorizontal: 4,
+  },
   vehicleCardRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   vehicleIconBox: {
     width: 42,
