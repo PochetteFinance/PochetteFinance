@@ -11,12 +11,12 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
+  Easing,
   Extrapolation,
   interpolate,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
@@ -47,7 +47,7 @@ import { formatMoney, minorToMajorNumber, parseAmountToMinor } from '@/utils/mon
 import { getPeriodRange } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { ChartCard, ScrubLineChart } from '@/components/charts';
-import { WalletCardPatternLayer } from '@/components/ui/WalletCard';
+import { WalletCard, WalletCardPatternLayer } from '@/components/ui/WalletCard';
 import { WalletIssuerArt } from '@/components/ui/WalletIssuerArt';
 import { WalletIssuerMark } from '@/components/ui/WalletIssuerMark';
 import {
@@ -143,9 +143,8 @@ export default function AccountDetailScreen() {
   const shouldMorph = Boolean(originRect && !isDesktop && !reducedMotion);
   const [morphDone, setMorphDone] = useState(!shouldMorph);
   const [closing, setClosing] = useState(false);
-  const [measuredHeroHeight, setMeasuredHeroHeight] = useState(
-    (isDesktop ? SPACING.lg : insets.top + SPACING.sm) + 340,
-  );
+  const defaultHeroHeight = (isDesktop ? SPACING.lg : insets.top + SPACING.sm) + 360;
+  const heroHeightSV = useSharedValue(defaultHeroHeight);
 
   const progress = useSharedValue(shouldMorph ? 0 : 1);
 
@@ -154,17 +153,32 @@ export default function AccountDetailScreen() {
       progress.set(1);
       return;
     }
-    progress.set(
-      withSpring(
-        1,
-        { damping: 24, stiffness: 210, mass: 0.92 },
-        (finished) => {
-          if (finished) {
-            runOnJS(setMorphDone)(true);
-          }
-        },
-      ),
-    );
+    let cancelled = false;
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        if (cancelled) return;
+        progress.set(
+          withTiming(
+            1,
+            {
+              duration: 520,
+              easing: Easing.bezier(0.22, 1, 0.36, 1),
+            },
+            (finished) => {
+              if (finished) {
+                runOnJS(setMorphDone)(true);
+              }
+            },
+          ),
+        );
+      });
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
   }, [shouldMorph, progress]);
 
   const handleGoBack = useCallback(() => {
@@ -175,11 +189,18 @@ export default function AccountDetailScreen() {
     setClosing(true);
     setMorphDone(false);
     progress.set(
-      withTiming(0, { duration: 210 }, (finished) => {
-        if (finished) {
-          runOnJS(safeGoBack)('/accounts');
-        }
-      }),
+      withTiming(
+        0,
+        {
+          duration: 320,
+          easing: Easing.bezier(0.4, 0, 0.2, 1),
+        },
+        (finished) => {
+          if (finished) {
+            runOnJS(safeGoBack)('/accounts');
+          }
+        },
+      ),
     );
   }, [shouldMorph, closing, progress]);
 
@@ -189,26 +210,30 @@ export default function AccountDetailScreen() {
   const oh = originRect?.h ?? 190;
 
   const backdropAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0, 0.55], [0, 1], Extrapolation.CLAMP),
+    opacity: interpolate(progress.value, [0.05, 0.62], [0, 1], Extrapolation.CLAMP),
   }));
 
   const morphCardAnimatedStyle = useAnimatedStyle(() => ({
     left: interpolate(progress.value, [0, 1], [ox, 0], Extrapolation.CLAMP),
     top: interpolate(progress.value, [0, 1], [oy, 0], Extrapolation.CLAMP),
     width: interpolate(progress.value, [0, 1], [ow, screenWidth], Extrapolation.CLAMP),
-    height: interpolate(progress.value, [0, 1], [oh, measuredHeroHeight], Extrapolation.CLAMP),
+    height: interpolate(progress.value, [0, 1], [oh, heroHeightSV.value], Extrapolation.CLAMP),
     borderRadius: interpolate(progress.value, [0, 1], [RADII.lg, 0], Extrapolation.CLAMP),
   }));
 
   const cardFaceOutStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0, 0.32], [1, 0], Extrapolation.CLAMP),
+    opacity: interpolate(progress.value, [0.08, 0.45], [1, 0], Extrapolation.CLAMP),
+  }));
+
+  const heroDesignInStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0.15, 0.55], [0, 1], Extrapolation.CLAMP),
   }));
 
   const heroContentInStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0.32, 0.95], [0, 1], Extrapolation.CLAMP),
+    opacity: interpolate(progress.value, [0.32, 0.92], [0, 1], Extrapolation.CLAMP),
     transform: [
       {
-        translateY: interpolate(progress.value, [0.32, 1], [16, 0], Extrapolation.CLAMP),
+        translateY: interpolate(progress.value, [0.32, 1], [20, 0], Extrapolation.CLAMP),
       },
     ],
   }));
@@ -218,10 +243,10 @@ export default function AccountDetailScreen() {
   }));
 
   const bodyAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0.42, 1], [0, 1], Extrapolation.CLAMP),
+    opacity: interpolate(progress.value, [0.48, 1], [0, 1], Extrapolation.CLAMP),
     transform: [
       {
-        translateY: interpolate(progress.value, [0.42, 1], [28, 0], Extrapolation.CLAMP),
+        translateY: interpolate(progress.value, [0.48, 1], [44, 0], Extrapolation.CLAMP),
       },
     ],
   }));
@@ -593,8 +618,8 @@ export default function AccountDetailScreen() {
         <View
           onLayout={(e) => {
             const h = Math.round(e.nativeEvent.layout.height);
-            if (h > 100 && Math.abs(h - measuredHeroHeight) > 2) {
-              setMeasuredHeroHeight(h);
+            if (h > 100) {
+              heroHeightSV.set(h);
             }
           }}
           style={[styles.heroOuter, { opacity: morphDone ? 1 : 0 }]}
@@ -716,13 +741,16 @@ export default function AccountDetailScreen() {
         </Animated.View>
       </ScrollView>
 
-      {/* Live Morphing Card Overlay: exact tapped card lifting & transforming into the full-bleed hero */}
+      {/* Live Morphing Card Overlay: exact tapped WalletCard lifting & transforming into the full-bleed hero */}
       {!morphDone && shouldMorph ? (
         <Animated.View
           pointerEvents="none"
           style={[styles.morphOverlay, morphCardAnimatedStyle]}
         >
-          {renderCardDesignLayers()}
+          {/* Full-bleed hero card design expanding in */}
+          <Animated.View style={[StyleSheet.absoluteFill, heroDesignInStyle]}>
+            {renderCardDesignLayers()}
+          </Animated.View>
 
           {/* Bottom fade smoothly blends card into page background as it reaches full-bleed */}
           <Animated.View style={[StyleSheet.absoluteFill, bottomFadeInStyle]}>
@@ -735,19 +763,9 @@ export default function AccountDetailScreen() {
             />
           </Animated.View>
 
-          {/* Compact card face fading out as the card expands */}
-          <Animated.View style={[styles.morphCompactFace, cardFaceOutStyle]}>
-            <View style={styles.morphCompactTop}>
-              <Text style={[styles.morphCompactType, { color: heroMutedText }]}>
-                {typeLabel.toUpperCase()}
-              </Text>
-              <Text style={[styles.morphCompactName, { color: heroPrimaryText }]} numberOfLines={1}>
-                {account.name}
-              </Text>
-            </View>
-            <Text style={[styles.morphCompactBalance, { color: heroPrimaryText }]} numberOfLines={1}>
-              {formattedBalance}
-            </Text>
+          {/* Exact tapped WalletCard lifting off from its list slot and cross-fading into the hero */}
+          <Animated.View style={[StyleSheet.absoluteFill, cardFaceOutStyle]}>
+            <WalletCard account={account} masked={masked} fullWidth />
           </Animated.View>
 
           {/* Full-bleed hero foreground fading & gliding in */}
@@ -978,34 +996,11 @@ const styles = StyleSheet.create({
     position: 'absolute',
     overflow: 'hidden',
     zIndex: 20,
-  },
-  morphCompactFace: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    padding: 20,
-    justifyContent: 'space-between',
-  },
-  morphCompactTop: {
-    gap: 4,
-  },
-  morphCompactType: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.1,
-  },
-  morphCompactName: {
-    fontSize: 19,
-    fontWeight: '700',
-    letterSpacing: -0.3,
-  },
-  morphCompactBalance: {
-    fontSize: 28,
-    fontWeight: '800',
-    letterSpacing: -0.8,
-    fontVariant: ['tabular-nums'],
+    elevation: 16,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.28,
+    shadowRadius: 24,
   },
   body: {
     paddingHorizontal: SPACING.md,

@@ -1,11 +1,11 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { ArrowDownUp, ArrowLeft, Plus } from 'lucide-react-native';
 import {
   isLiabilityAccount,
@@ -53,12 +53,20 @@ export default function AccountsIndexScreen() {
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [orderOpen, setOrderOpen] = useState(false);
+  const [liftedAccountId, setLiftedAccountId] = useState<string | null>(null);
   const cardRefs = useRef<Record<string, React.ComponentRef<typeof View> | null>>({});
+
+  useFocusEffect(
+    useCallback(() => {
+      setLiftedAccountId(null);
+    }, []),
+  );
 
   const openAccountDetail = (accountId: string) => {
     const node = cardRefs.current[accountId];
     if (node && typeof node.measureInWindow === 'function') {
       node.measureInWindow((x: number, y: number, width: number, height: number) => {
+        setLiftedAccountId(accountId);
         router.push({
           pathname: '/accounts/[id]',
           params: {
@@ -279,7 +287,10 @@ export default function AccountsIndexScreen() {
                   cardRefs.current[acc.id] = el;
                 }}
                 collapsable={false}
-                style={isDesktop ? styles.desktopCardCell : undefined}
+                style={[
+                  isDesktop ? styles.desktopCardCell : undefined,
+                  liftedAccountId === acc.id && { opacity: 0 },
+                ]}
               >
                 <WalletCard
                   account={acc}
@@ -309,6 +320,7 @@ export default function AccountsIndexScreen() {
                   cardRefs.current[acc.id] = el;
                 }}
                 collapsable={false}
+                style={liftedAccountId === acc.id ? { opacity: 0 } : undefined}
               >
                 <WalletCard
                   account={acc}
