@@ -175,6 +175,54 @@ export default function AssistantScreen() {
       .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
   }, [supportingIds, transactions]);
 
+  const handleToggleAdvisor = () => {
+    haptics.selection();
+    const next = !advisorMode;
+    setAdvisorMode(next);
+
+    if (!next) return;
+
+    if (!settings.aiConsentGranted) {
+      setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        if (last?.actionPrompt === 'enable_cloud_ai') return prev;
+        return [
+          ...prev,
+          {
+            id: generateId(),
+            role: 'assistant',
+            content:
+              'Advisor mode is online-only and uses Gemini with your synced Supabase finances. Please enable Cloud AI to start using Advisor.',
+            source: 'cloud_advisor',
+            createdAt: new Date().toISOString(),
+            disclaimer: 'Advisor requires Cloud AI consent.',
+            actionPrompt: 'enable_cloud_ai',
+          },
+        ];
+      });
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
+    } else if (!signedIn) {
+      setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        if (last?.actionPrompt === 'sign_in') return prev;
+        return [
+          ...prev,
+          {
+            id: generateId(),
+            role: 'assistant',
+            content:
+              'Sign in to your cloud account so Advisor can read your synced financial data from Supabase.',
+            source: 'cloud_advisor',
+            createdAt: new Date().toISOString(),
+            disclaimer: 'Advisor requires an active Supabase session.',
+            actionPrompt: 'sign_in',
+          },
+        ];
+      });
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
+    }
+  };
+
   const sendQuestion = async (rawQuestion: string) => {
     const question = rawQuestion.trim();
     if (!question || thinking || voice.listening) return;
@@ -528,10 +576,7 @@ export default function AssistantScreen() {
           <View style={styles.modeRow}>
             <Animated.View style={[styles.advisorToggleWrap, advisorPillAnimatedStyle]}>
               <Pressable
-                onPress={() => {
-                  haptics.selection();
-                  setAdvisorMode((prev) => !prev);
-                }}
+                onPress={handleToggleAdvisor}
                 accessibilityRole="switch"
                 accessibilityState={{ checked: advisorMode }}
                 accessibilityLabel="Toggle Online Advisor mode"
@@ -665,6 +710,9 @@ export default function AssistantScreen() {
                 haptics.selection();
                 const enabled = !settings.aiLedgerConsentGranted;
                 await updateSettings({ aiConsentGranted: enabled, aiLedgerConsentGranted: enabled });
+                if (enabled) {
+                  setMessages((prev) => prev.filter((m) => m.actionPrompt !== 'enable_cloud_ai'));
+                }
                 setConsentSheetOpen(false);
               }}
               fullWidth

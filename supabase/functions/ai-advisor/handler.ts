@@ -536,11 +536,11 @@ export function createAdvisorHandler(
       const primaryModel =
         env('GEMINI_ADVISOR_MODEL')?.trim() ||
         env('GEMINI_MODEL')?.trim() ||
-        'gemini-2.5-flash-lite';
+        'gemini-3.5-flash-lite';
       const fallbackRaw =
         env('GEMINI_ADVISOR_FALLBACK_MODELS') ??
         env('GEMINI_FALLBACK_MODELS') ??
-        'gemini-3.5-flash-lite,gemini-3.1-flash-lite';
+        'gemini-3.1-flash-lite,gemini-3.6-flash';
 
       const models = [
         ...new Set([
