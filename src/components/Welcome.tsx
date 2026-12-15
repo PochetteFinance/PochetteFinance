@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from '@/components/Typography';
 import Animated, {
@@ -9,17 +9,30 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Eye, EyeOff } from 'lucide-react-native';
+import { Check, Circle, Eye, EyeOff } from 'lucide-react-native';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Button, InputField, SegmentedControl } from '@/components/ui';
-import { signInWithSupabase, signUpWithSupabase, isSupabaseConfigured, requestPasswordReset, resendSignupConfirmation } from '@/services/sync/supabaseClient';
-import { TYPOGRAPHY, useTheme, getElevation } from '@/theme';
+import {
+  signInWithSupabase,
+  signUpWithSupabase,
+  isSupabaseConfigured,
+  requestPasswordReset,
+  resendSignupConfirmation,
+} from '@/services/sync/supabaseClient';
+import { RADII, SPACING, TYPOGRAPHY, useTheme, getElevation } from '@/theme';
 import { haptics } from '@/utils/haptics';
+import {
+  evaluatePassword,
+  isValidEmail,
+  MIN_PASSWORD_LENGTH,
+} from '@/utils/passwordValidation';
 
 interface WelcomeProps {
   onSignedIn: (email: string) => void;
   onBusyChange?: (busy: boolean) => void;
   userEmail?: string | null;
+  initialMode?: 'signin' | 'signup';
+  previewSignedOut?: boolean;
 }
 
 const DECK_COLORS = ['#B9DDCB', '#308B70', '#102E29'] as const;
@@ -92,12 +105,47 @@ function WelcomeDeckCard({
   );
 }
 
-export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
+function PasswordRequirementRow({
+  met,
+  label,
+  optional,
+}: {
+  met: boolean;
+  label: string;
+  optional?: boolean;
+}) {
+  const { colors } = useTheme();
+  const textColor = met ? colors.income : colors.textSecondary;
+  return (
+    <View style={styles.reqRow}>
+      {met ? (
+        <Check size={13} color={colors.income} strokeWidth={2.6} />
+      ) : (
+        <Circle size={12} color={colors.textTertiary} strokeWidth={2} />
+      )}
+      <Text style={[TYPOGRAPHY.caption, { color: textColor }]}>
+        {label}
+        {optional && !met ? ' (optional)' : ''}
+      </Text>
+    </View>
+  );
+}
+
+export function Welcome({
+  onSignedIn,
+  onBusyChange,
+  userEmail,
+  initialMode = 'signin',
+  previewSignedOut = false,
+}: WelcomeProps) {
   const { colors, reducedMotion, isDark } = useTheme();
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const effectiveUserEmail = previewSignedOut ? null : userEmail;
+  const [mode, setMode] = useState<'signin' | 'signup'>(initialMode);
   const [email, setEmail] = useState('');
+  const [emailTouched, setEmailTouched] = useState(false);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [attemptedSubmit, setAttemptedSubmit] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -106,30 +154,80 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
   const [recovering, setRecovering] = useState(false);
   const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const confirmPasswordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const enabled = isSupabaseConfigured() && !userEmail;
+  const enabled = isSupabaseConfigured() && !effectiveUserEmail;
   const creating = mode === 'signup';
 
-  const activeNotice = userEmail ? '' : notice;
-  const activeConfirm = userEmail ? false : confirm;
+  const activeNotice = effectiveUserEmail ? '' : notice;
+  const activeConfirm = effectiveUserEmail ? false : confirm;
+
+  const passwordEval = useMemo(() => evaluatePassword(password), [password]);
+  const emailValid = isValidEmail(email);
+  const emailError =
+    (emailTouched || attemptedSubmit) && email.trim().length > 0 && !emailValid
+      ? 'Enter a valid email address.'
+      : attemptedSubmit && !email.trim()
+        ? 'Email address is required.'
+        : null;
+
+  const passwordError =
+    creating && attemptedSubmit && !passwordEval.meetsMinimum
+      ? `Use at least ${MIN_PASSWORD_LENGTH} characters with uppercase, lowercase, and a number.`
+      : !creating && attemptedSubmit && !password
+        ? 'Enter your password.'
+        : null;
+
+  const confirmMismatch =
+    creating &&
+    ((confirmPassword.length > 0 && confirmPassword !== password) ||
+      (attemptedSubmit && confirmPassword !== password));
+  const confirmMatched =
+    creating && confirmPassword.length > 0 && confirmPassword === password && passwordEval.meetsMinimum;
+
+  const strengthColor =
+    passwordEval.level <= 1
+      ? colors.expense
+      : passwordEval.level === 2
+        ? colors.warning
+        : passwordEval.level === 3
+          ? colors.accent
+          : colors.income;
 
   useEffect(() => {
-    if (userEmail && confirm) {
-      onSignedIn(userEmail);
+    if (effectiveUserEmail && confirm) {
+      onSignedIn(effectiveUserEmail);
     }
-  }, [userEmail, confirm, onSignedIn]);
+  }, [effectiveUserEmail, confirm, onSignedIn]);
 
   const submit = async () => {
     if (busy) return;
     setConfirm(false);
-    if (!email.trim() || !password || (creating && password.length < 6)) {
-      setNotice(creating ? 'Enter an email and a password of at least 6 characters.' : 'Enter your email and password.');
-      return;
-    }
-    if (creating && password !== confirmPassword) {
+    setAttemptedSubmit(true);
+
+    if (!email.trim() || !emailValid) {
       haptics.error();
-      setNotice('Passwords do not match.');
+      setNotice('Enter a valid email address.');
       return;
     }
+
+    if (creating) {
+      if (!passwordEval.meetsMinimum) {
+        haptics.error();
+        setNotice(
+          `Create a stronger password: at least ${MIN_PASSWORD_LENGTH} characters with uppercase, lowercase, and a number.`,
+        );
+        return;
+      }
+      if (password !== confirmPassword) {
+        haptics.error();
+        setNotice('Passwords do not match.');
+        return;
+      }
+    } else if (!password) {
+      haptics.error();
+      setNotice('Enter your email and password.');
+      return;
+    }
+
     setNotice('');
     setBusy(true);
     onBusyChange?.(true);
@@ -146,6 +244,7 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
         setMode('signin');
         setPassword('');
         setConfirmPassword('');
+        setAttemptedSubmit(false);
       } else {
         haptics.success();
         onSignedIn(result.email ?? email.trim());
@@ -163,9 +262,11 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
     try {
       const result = await resendSignupConfirmation(confirmationEmail);
       setConfirm(result.ok);
-      setNotice(result.ok
-        ? 'If this address still needs confirmation, check your inbox and spam folder.'
-        : result.error ?? 'Could not request another confirmation email.');
+      setNotice(
+        result.ok
+          ? 'If this address still needs confirmation, check your inbox and spam folder.'
+          : result.error ?? 'Could not request another confirmation email.',
+      );
     } finally {
       setBusy(false);
       onBusyChange?.(false);
@@ -175,7 +276,9 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
   const sendResetLink = async () => {
     if (busy) return;
     setConfirm(false);
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+    setAttemptedSubmit(true);
+    if (!emailValid) {
+      haptics.error();
       setNotice('Enter the email address for your account.');
       return;
     }
@@ -185,9 +288,11 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
     try {
       const result = await requestPasswordReset(email);
       setConfirm(result.ok);
-      setNotice(result.ok
-        ? 'If an account exists for this email, a reset link will arrive shortly. Open it on a device with Pochette.'
-        : result.error ?? 'Could not send the reset link. Try again.');
+      setNotice(
+        result.ok
+          ? 'If an account exists for this email, a reset link will arrive shortly. Open it on a device with Pochette.'
+          : result.error ?? 'Could not send the reset link. Try again.',
+      );
     } finally {
       setBusy(false);
       onBusyChange?.(false);
@@ -198,6 +303,7 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
     setRecovering(value);
     setPassword('');
     setConfirmPassword('');
+    setAttemptedSubmit(false);
     setNotice('');
     setConfirm(false);
   };
@@ -215,65 +321,246 @@ export function Welcome({ onSignedIn, onBusyChange, userEmail }: WelcomeProps) {
           />
         ))}
       </View>
-      <Animated.View entering={reducedMotion ? undefined : FadeInDown.duration(380).delay(180)} style={styles.form}>
+      <Animated.View
+        entering={reducedMotion ? undefined : FadeInDown.duration(380).delay(180)}
+        style={styles.form}
+      >
         <Text style={[TYPOGRAPHY.pageTitle, styles.center, { color: colors.textPrimary }]}>
-          {enabled ? recovering ? 'Reset password' : creating ? 'Create your account' : 'Sign in to Pochette' : 'Pochette'}
+          {enabled
+            ? recovering
+              ? 'Reset password'
+              : creating
+                ? 'Create your account'
+                : 'Sign in to Pochette'
+            : 'Pochette'}
         </Text>
         <Text style={[TYPOGRAPHY.body, styles.center, { color: colors.textSecondary }]}>
-          {userEmail ? 'Signed in as ' + userEmail : enabled
-            ? recovering ? 'We’ll email you a link to choose a new password.' : 'Sign in to sync your ledger and use cloud features.'
-            : 'See your balances, track spending and ask questions about your money. Everything starts on this device.'}
+          {effectiveUserEmail
+            ? 'Signed in as ' + effectiveUserEmail
+            : enabled
+              ? recovering
+                ? 'We’ll email you a link to choose a new password.'
+                : creating
+                  ? 'Protect your account with a strong password to sync your ledger privately.'
+                  : 'Sign in to sync your ledger and restore your wallets across devices.'
+              : 'See your balances, track spending and ask questions about your money. Everything starts on this device.'}
         </Text>
-        {enabled && <>
-          {!recovering && <SegmentedControl
-            options={[{ value: 'signin', label: 'Sign in' }, { value: 'signup', label: 'Create account' }]}
-            value={mode}
-            onChange={value => { if (!busy) { setMode(value); setNotice(''); setPassword(''); setConfirmPassword(''); } }}
-          />}
-          <InputField label="Email" placeholder="you@example.com" value={email} onChangeText={setEmail}
-            editable={!busy} autoComplete="email" keyboardType="email-address" autoCapitalize="none" autoCorrect={false}
-            returnKeyType={recovering ? 'send' : 'next'} submitBehavior="submit"
-            onSubmitEditing={recovering ? sendResetLink : () => passwordRef.current?.focus()} />
-          {!recovering && <InputField ref={passwordRef} label="Password" placeholder={creating ? 'At least 6 characters' : 'Password'}
-            editable={!busy} secureTextEntry={!showPassword} value={password} onChangeText={setPassword}
-            autoComplete={creating ? 'new-password' : 'current-password'}
-            returnKeyType={creating ? 'next' : 'go'}
-            submitBehavior={creating ? 'submit' : 'blurAndSubmit'}
-            onSubmitEditing={creating ? () => confirmPasswordRef.current?.focus() : submit}
-            rightElement={
-              <Pressable
-                onPress={() => {
-                  haptics.selection();
-                  setShowPassword((v) => !v);
+        {enabled && (
+          <>
+            {!recovering && (
+              <SegmentedControl
+                options={[
+                  { value: 'signin', label: 'Sign in' },
+                  { value: 'signup', label: 'Create account' },
+                ]}
+                value={mode}
+                onChange={(value) => {
+                  if (!busy) {
+                    setMode(value);
+                    setNotice('');
+                    setPassword('');
+                    setConfirmPassword('');
+                    setAttemptedSubmit(false);
+                  }
                 }}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+              />
+            )}
+
+            <InputField
+              label="Email"
+              placeholder="you@example.com"
+              value={email}
+              onChangeText={(text) => {
+                setEmail(text);
+                if (notice) setNotice('');
+              }}
+              onBlur={() => setEmailTouched(true)}
+              error={emailError}
+              editable={!busy}
+              autoComplete="email"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType={recovering ? 'send' : 'next'}
+              submitBehavior="submit"
+              onSubmitEditing={recovering ? sendResetLink : () => passwordRef.current?.focus()}
+            />
+
+            {!recovering && (
+              <View style={styles.passwordBlock}>
+                <InputField
+                  ref={passwordRef}
+                  label="Password"
+                  placeholder={creating ? 'Create a strong password' : 'Password'}
+                  editable={!busy}
+                  secureTextEntry={!showPassword}
+                  value={password}
+                  onChangeText={(text) => {
+                    setPassword(text);
+                    if (notice) setNotice('');
+                  }}
+                  error={passwordError}
+                  autoComplete={creating ? 'new-password' : 'current-password'}
+                  returnKeyType={creating ? 'next' : 'go'}
+                  submitBehavior={creating ? 'submit' : 'blurAndSubmit'}
+                  onSubmitEditing={creating ? () => confirmPasswordRef.current?.focus() : submit}
+                  rightElement={
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        setShowPassword((v) => !v);
+                      }}
+                      hitSlop={10}
+                      accessibilityRole="button"
+                      accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? (
+                        <EyeOff size={18} color={colors.textTertiary} strokeWidth={2} />
+                      ) : (
+                        <Eye size={18} color={colors.textTertiary} strokeWidth={2} />
+                      )}
+                    </Pressable>
+                  }
+                />
+
+                {creating && (password.length > 0 || attemptedSubmit) && (
+                  <View
+                    style={[
+                      styles.strengthCard,
+                      { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={styles.strengthHeader}>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        Password strength
+                      </Text>
+                      {passwordEval.label ? (
+                        <Text
+                          style={[
+                            TYPOGRAPHY.caption,
+                            { color: strengthColor, fontWeight: '600' },
+                          ]}
+                        >
+                          {passwordEval.label}
+                        </Text>
+                      ) : null}
+                    </View>
+
+                    <View style={styles.strengthTrack} accessible={false}>
+                      {([1, 2, 3, 4] as const).map((bar) => (
+                        <View
+                          key={bar}
+                          style={[
+                            styles.strengthSegment,
+                            {
+                              backgroundColor:
+                                bar <= passwordEval.level ? strengthColor : colors.border,
+                            },
+                          ]}
+                        />
+                      ))}
+                    </View>
+
+                    <View style={styles.reqList}>
+                      <PasswordRequirementRow
+                        met={passwordEval.checks.minLength}
+                        label={`At least ${MIN_PASSWORD_LENGTH} characters`}
+                      />
+                      <PasswordRequirementRow
+                        met={passwordEval.checks.hasUpper && passwordEval.checks.hasLower}
+                        label="Uppercase & lowercase letters"
+                      />
+                      <PasswordRequirementRow
+                        met={passwordEval.checks.hasNumber}
+                        label="At least one number"
+                      />
+                      <PasswordRequirementRow
+                        met={passwordEval.checks.hasSymbol}
+                        label="Special character"
+                        optional
+                      />
+                    </View>
+                  </View>
+                )}
+              </View>
+            )}
+
+            {!recovering && creating && (
+              <View style={styles.confirmBlock}>
+                <InputField
+                  ref={confirmPasswordRef}
+                  label="Confirm password"
+                  placeholder="Re-enter your password"
+                  editable={!busy}
+                  secureTextEntry={!showPassword}
+                  value={confirmPassword}
+                  onChangeText={(text) => {
+                    setConfirmPassword(text);
+                    if (notice) setNotice('');
+                  }}
+                  error={confirmMismatch ? 'Passwords do not match.' : null}
+                  autoComplete="new-password"
+                  onSubmitEditing={submit}
+                  returnKeyType="go"
+                />
+                {confirmMatched ? (
+                  <View style={styles.matchRow}>
+                    <Check size={13} color={colors.income} strokeWidth={2.6} />
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.income }]}>
+                      Passwords match
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            )}
+
+            {!!activeNotice && (
+              <Text
+                accessibilityLiveRegion="polite"
+                style={[
+                  TYPOGRAPHY.callout,
+                  { color: activeConfirm ? colors.accent : colors.expense },
+                ]}
               >
-                {showPassword
-                  ? <EyeOff size={18} color={colors.textTertiary} strokeWidth={2} />
-                  : <Eye size={18} color={colors.textTertiary} strokeWidth={2} />}
-              </Pressable>
-            } />}
-          {!recovering && creating && <InputField ref={confirmPasswordRef} label="Confirm password" placeholder="Re-enter your password"
-            editable={!busy} secureTextEntry={!showPassword} value={confirmPassword} onChangeText={setConfirmPassword}
-            autoComplete="new-password" onSubmitEditing={submit} returnKeyType="go" />}
-          {!!activeNotice && <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.callout, { color: activeConfirm ? colors.accent : colors.expense }]}>{activeNotice}</Text>}
-          <Button title={recovering ? 'Send reset link' : creating ? 'Create account' : 'Sign in'}
-            loading={busy} onPress={recovering ? sendResetLink : submit} fullWidth size="lg" />
-          {!creating && !recovering && confirmationEmail && email.trim() === confirmationEmail && (
-            <Pressable accessibilityRole="button" disabled={busy} onPress={resendConfirmation} style={styles.authLink}>
-              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.accent }]}>Resend confirmation email</Text>
-            </Pressable>
-          )}
-          {!creating && (
-            <Pressable accessibilityRole="button" disabled={busy} onPress={() => toggleRecovery(!recovering)} style={styles.authLink}>
-              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.accent }]}>
-                {recovering ? 'Back to sign in' : 'Forgot password?'}
+                {activeNotice}
               </Text>
-            </Pressable>
-          )}
-        </>}
+            )}
+
+            <Button
+              title={recovering ? 'Send reset link' : creating ? 'Create account' : 'Sign in'}
+              loading={busy}
+              onPress={recovering ? sendResetLink : submit}
+              fullWidth
+              size="lg"
+            />
+
+            {!creating && !recovering && confirmationEmail && email.trim() === confirmationEmail && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={resendConfirmation}
+                style={styles.authLink}
+              >
+                <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.accent }]}>
+                  Resend confirmation email
+                </Text>
+              </Pressable>
+            )}
+
+            {!creating && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => toggleRecovery(!recovering)}
+                style={styles.authLink}
+              >
+                <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.accent }]}>
+                  {recovering ? 'Back to sign in' : 'Forgot password?'}
+                </Text>
+              </Pressable>
+            )}
+          </>
+        )}
       </Animated.View>
     </View>
   );
@@ -287,5 +574,42 @@ const styles = StyleSheet.create({
   face: { flex: 1, padding: 12, borderRadius: 16, justifyContent: 'space-between' },
   form: { gap: 14 },
   center: { textAlign: 'center' },
+  passwordBlock: { gap: 8 },
+  confirmBlock: { gap: 6 },
+  strengthCard: {
+    borderRadius: RADII.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: SPACING.sm + 2,
+    gap: 8,
+  },
+  strengthHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  strengthTrack: {
+    flexDirection: 'row',
+    gap: 5,
+  },
+  strengthSegment: {
+    flex: 1,
+    height: 4,
+    borderRadius: 2,
+  },
+  reqList: {
+    gap: 5,
+    marginTop: 2,
+  },
+  reqRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  matchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginLeft: 2,
+  },
   authLink: { minHeight: 44, alignSelf: 'center', justifyContent: 'center' },
 });

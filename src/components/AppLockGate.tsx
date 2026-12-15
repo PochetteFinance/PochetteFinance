@@ -120,19 +120,23 @@ export function AppLockGate({ children }: AppLockGateProps) {
       if (!active) return;
       setPinConfigured(hasPin);
       setBiometricCap(bio);
+      const isInitialCheck = !didInitialLockCheckRef.current;
+      didInitialLockCheckRef.current = true;
       if (!appLockEnabled) {
         setIsLocked(false);
-        didInitialLockCheckRef.current = false;
         allowVoice(false);
         return;
       }
       const canUnlock = hasPin || (biometricsEnabled && bio.enrolled);
-      if (!didInitialLockCheckRef.current) {
-        didInitialLockCheckRef.current = true;
+      if (isInitialCheck) {
         if (canUnlock) {
           allowVoice(false);
           setIsLocked(true);
         }
+      } else if (canUnlock) {
+        // Enabled during an already-unlocked session (e.g. Onboarding or Security Settings);
+        // keep this session unlocked and enforce lock on next background or cold start.
+        allowVoice(true);
       }
     }).catch(() => { if (active) allowVoice(false); });
 

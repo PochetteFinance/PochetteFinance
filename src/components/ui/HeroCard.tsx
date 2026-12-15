@@ -56,6 +56,23 @@ const TEXTURES: Record<Exclude<HeroCardStyle, 'carbon_classic' | 'blank'>, Image
 
 export const HERO_CARD_PRESETS: readonly HeroCardPreset[] = [
   {
+    id: 'blank',
+    name: 'Default',
+    subtitle: 'Clean minimal · Light & Dark',
+    material: 'minimal',
+    surfaceTone: 'theme',
+    chassisBg: '#0E0F12',
+    outerBorderDark: 'rgba(255, 255, 255, 0.12)',
+    outerBorderLight: 'rgba(15, 23, 42, 0.10)',
+    bevelTop: 'rgba(255, 255, 255, 0.14)',
+    bevelSide: 'rgba(255, 255, 255, 0.06)',
+    bevelBottom: 'rgba(0, 0, 0, 0.35)',
+    sheenColors: ['rgba(255, 255, 255, 0.04)', 'rgba(0, 0, 0, 0.04)'],
+    edgeDepth: 0,
+    netWorthLineColor: '#2D9D78',
+    spendingLineColor: '#71717A',
+  },
+  {
     id: 'carbon_classic',
     name: 'Carbon Weave',
     subtitle: '2×2 twill graphite',
@@ -95,23 +112,6 @@ export const HERO_CARD_PRESETS: readonly HeroCardPreset[] = [
     edgeDepth: 0.9,
     netWorthLineColor: '#34C796',
     spendingLineColor: '#E4E4E7',
-  },
-  {
-    id: 'blank',
-    name: 'Minimal Blank',
-    subtitle: 'Adapts to Light & Dark',
-    material: 'minimal',
-    surfaceTone: 'theme',
-    chassisBg: '#0E0F12',
-    outerBorderDark: 'rgba(255, 255, 255, 0.12)',
-    outerBorderLight: 'rgba(15, 23, 42, 0.10)',
-    bevelTop: 'rgba(255, 255, 255, 0.14)',
-    bevelSide: 'rgba(255, 255, 255, 0.06)',
-    bevelBottom: 'rgba(0, 0, 0, 0.35)',
-    sheenColors: ['rgba(255, 255, 255, 0.04)', 'rgba(0, 0, 0, 0.04)'],
-    edgeDepth: 0,
-    netWorthLineColor: '#2D9D78',
-    spendingLineColor: '#71717A',
   },
   {
     id: 'leather_black',
@@ -337,7 +337,7 @@ export function getHeroCardPreset(cardStyle?: HeroCardStyle): HeroCardPreset {
   if (cardStyle && cardStyle in PRESET_MAP) {
     return PRESET_MAP[cardStyle];
   }
-  return PRESET_MAP.carbon_classic;
+  return PRESET_MAP.blank;
 }
 
 export function resolveHeroCardTone(
@@ -368,7 +368,7 @@ const PADDING_MAP = {
 } as const;
 
 export function HeroCard({
-  cardStyle = 'carbon_classic',
+  cardStyle = 'blank',
   children,
   padding = 'lg',
   style,

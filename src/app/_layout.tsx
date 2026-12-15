@@ -50,9 +50,10 @@ function RootNavigator() {
     if (!isHydrated || inAuthFlow) return;
 
     if (!hasCompletedOnboarding && !inOnboarding) {
+      if (firstSegment !== '(tabs)' && router.canDismiss()) router.dismissAll();
       router.replace('/onboarding');
     }
-  }, [isHydrated, hasCompletedOnboarding, inOnboarding, inAuthFlow]);
+  }, [isHydrated, hasCompletedOnboarding, inOnboarding, inAuthFlow, firstSegment]);
 
   if (!isHydrated) {
     return null;
@@ -297,24 +298,35 @@ export default function RootLayout() {
 
   useEffect(() => {
     const client = getSupabaseClient();
-    if (!client) return;
-    const { data } = client.auth.onAuthStateChange((_event, session) => {
+    const authSub = client?.auth.onAuthStateChange((_event, session) => {
       setVoiceOwner(session?.user.id ?? null);
       setAuthUserId(session?.user.id ?? null);
       useFinanceStore.setState((state) => ({
         syncStatus: { ...state.syncStatus, userEmail: session?.user.email ?? null },
       }));
-    });
+    }).data.subscription;
+    const onUrl = (url: string) => {
+      if (__DEV__ && url.startsWith('pochette://dev-onboarding')) {
+        useFinanceStore.setState((state) => ({
+          settings: { ...state.settings, hasCompletedOnboarding: false },
+        }));
+        setTimeout(() => {
+          router.replace('/onboarding?preview=1' as never);
+        }, 60);
+        return;
+      }
+      if (client) void handleSupabaseAuthUrl(url);
+    };
     Linking.getInitialURL()
       .then((url) => {
-        if (url) void handleSupabaseAuthUrl(url);
+        if (url) onUrl(url);
       })
       .catch(() => {});
     const urlSub = Linking.addEventListener('url', ({ url }) => {
-      void handleSupabaseAuthUrl(url);
+      onUrl(url);
     });
     return () => {
-      data.subscription.unsubscribe();
+      authSub?.unsubscribe();
       urlSub.remove();
     };
   }, []);

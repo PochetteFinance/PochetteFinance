@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text } from '@/components/Typography';
 import Animated, { FadeInRight } from 'react-native-reanimated';
@@ -8,17 +9,32 @@ import {
   ArrowRight,
   BellRing,
   Check,
+  Cloud,
+  EyeOff,
+  Fingerprint,
+  KeyRound,
   Mic,
-  Sparkles,
+  Palette,
+  ScanFace,
+  ShieldCheck,
+  type LucideIcon,
 } from 'lucide-react-native';
-import type { Account, AccountCardIssuer, AccountCardStyle, AccountType, AppearanceMode } from '@/types/domain';
+import type {
+  AccentPreset,
+  Account,
+  AccountCardStyle,
+  AccountType,
+  AppearanceMode,
+  HeroCardStyle,
+} from '@/types/domain';
 import {
-  useTheme,
+  ACCENT_PRESETS,
   RADII,
   SPACING,
   TYPOGRAPHY,
   WALLET_CARD_ISSUERS,
-  formatWalletCardStyle,
+  parseWalletCardStyle,
+  useTheme,
 } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
@@ -26,17 +42,35 @@ import { FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import { parseAmountToMinor } from '@/utils/money';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
+import { OnboardingIntro } from '@/components/OnboardingIntro';
 import { Welcome } from '@/components/Welcome';
 import { isSupabaseConfigured } from '@/services/sync/supabaseClient';
 import {
+  authenticateBiometrics,
+  getBiometricCapability,
+  hasPinConfigured,
+  setAppPin,
+  type BiometricCapability,
+} from '@/services/security/auth';
+import { applyVoicePreferencesAfterOnboarding, getActiveVoiceScope } from '@/voice/preferences';
+import { requestPermission } from '@/voice/speech';
+import { changeInbox } from '@/capture/inbox';
+import {
+  Badge,
+  BottomSheet,
   Button,
   Card,
+  CardStylePicker,
   Divider,
+  HERO_CARD_PRESETS,
+  HeroCard,
   InputField,
   ScreenContainer,
   SegmentedControl,
   WalletCard,
 } from '@/components/ui';
+
+type OnboardingStep = 1 | 2 | 3 | 4 | 5;
 
 const ACCOUNT_TYPES: readonly {
   type: AccountType;
@@ -57,74 +91,82 @@ const APPEARANCE_OPTIONS: readonly { value: AppearanceMode; label: string }[] = 
   { value: 'light', label: 'Light' },
 ];
 
-type CardQuickChoice = {
-  key: string;
-  label: string;
-  style: AccountCardStyle;
-  issuer?: AccountCardIssuer;
-};
-
-const QUICK_CARD_CHOICES: readonly CardQuickChoice[] = [
-  { key: 'jade', label: 'Jade', style: 'jade' },
-  { key: 'obsidian', label: 'Obsidian', style: 'obsidian' },
-  { key: 'royal', label: 'Royal', style: 'royal' },
-  { key: 'ocean', label: 'Ocean', style: 'ocean' },
-  { key: 'silver', label: 'Silver', style: 'silver' },
-  ...(Object.keys(WALLET_CARD_ISSUERS) as AccountCardIssuer[]).map((issuer) => {
-    const preset = WALLET_CARD_ISSUERS[issuer];
-    return {
-      key: issuer,
-      label: preset.label,
-      style: formatWalletCardStyle(preset.color, preset.pattern, issuer),
-      issuer,
-    };
-  }),
-];
+const ACCENT_KEYS: readonly AccentPreset[] = ['jade', 'slate', 'bronze', 'graphite'];
 
 const DEFAULT_WALLET_NAMES = new Set<string>([
   'Main Wallet',
   ...Object.values(WALLET_CARD_ISSUERS).map((p) => p.label),
 ]);
 
-const FEATURE_HIGHLIGHTS = [
-  {
-    key: 'voice',
-    Icon: Mic,
-    title: 'Pochette Voice (“Hey Pochette”)',
-    description: 'Log expenses, check balances, and navigate hands-free—completely offline on this device.',
-  },
-  {
-    key: 'capture',
-    Icon: BellRing,
-    title: 'Smart Capture',
-    description: 'Automatically detect payment alerts and receipts from your approved apps for one-tap review.',
-  },
-  {
-    key: 'insights',
-    Icon: Sparkles,
-    title: 'AI Insights & Private Sync',
-    description: 'Ask Pochette about your spending, customize 12 Overview card finishes, or import backups anytime in Settings.',
-  },
-] as const;
+function ConfigSwitchRow({
+  icon: Icon,
+  title,
+  subtitle,
+  value,
+  onValueChange,
+  disabled,
+}: {
+  icon?: LucideIcon;
+  title: string;
+  subtitle: string;
+  value: boolean;
+  onValueChange: (next: boolean) => void;
+  disabled?: boolean;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={styles.configRow}>
+      {Icon ? (
+        <View style={[styles.configIconWrap, { backgroundColor: colors.accentSoft }]}>
+          <Icon size={18} color={colors.accent} strokeWidth={2} />
+        </View>
+      ) : null}
+      <View style={styles.configCopy}>
+        <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{title}</Text>
+        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>{subtitle}</Text>
+      </View>
+      <Switch
+        accessibilityLabel={title}
+        accessibilityHint={subtitle}
+        value={value}
+        disabled={disabled}
+        onValueChange={onValueChange}
+        trackColor={{ false: colors.borderStrong, true: colors.accent }}
+        thumbColor="#FFFFFF"
+      />
+    </View>
+  );
+}
 
 export default function OnboardingScreen() {
-  const { colors, reducedMotion } = useTheme();
+  const { colors, isDark, reducedMotion } = useTheme();
   const { isDesktop } = useResponsive();
+  const params = useLocalSearchParams<{ preview?: string }>();
+  const isPreview = Boolean(__DEV__ && params.preview === '1');
+
   const completeOnboarding = useFinanceStore((s) => s.completeOnboarding);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   const triggerSync = useFinanceStore((s) => s.triggerSync);
 
   const email = useFinanceStore((s) => s.syncStatus.userEmail);
-  const showLogin = isSupabaseConfigured() && !email;
-  const startedSignedInRef = useRef(Boolean(email));
-  const [step, setStep] = useState<1 | 2 | 3 | 4>(email ? 2 : 1);
+  const showLogin = isSupabaseConfigured() && (!email || isPreview);
+  const [startedSignedIn, setStartedSignedIn] = useState(() => Boolean(email) && !isPreview);
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signup');
+  const [step, setStep] = useState<OnboardingStep>(() => (Boolean(email) && !isPreview ? 3 : 1));
+  const [syncedPreview, setSyncedPreview] = useState(isPreview);
 
-  // If user arrives at onboarding already signed in (e.g. after a cloud reset), ensure we start at step 2
-  useEffect(() => {
-    if (startedSignedInRef.current && email && step === 1) {
-      setStep(2);
+  if (syncedPreview !== isPreview) {
+    setSyncedPreview(isPreview);
+    if (isPreview) {
+      setStartedSignedIn(false);
+      setStep(1);
     }
-  }, [email, step]);
+  }
+
+  const navigateHomeCleanly = () => {
+    if (router.canDismiss()) router.dismissAll();
+    router.replace('/(tabs)' as never);
+  };
 
   const handleSignedInOnboarding = async () => {
     setSubmitting(true);
@@ -142,16 +184,20 @@ export default function OnboardingScreen() {
       if (hasExistingCloudData) {
         await updateSettings({ hasCompletedOnboarding: true });
         haptics.success();
+        navigateHomeCleanly();
       } else {
-        setStep(2);
+        setStep(3);
       }
     } finally {
       setSubmitting(false);
     }
   };
 
+  // Step 3 — Currency
   const [baseCurrency, setBaseCurrency] = useState<string>('USD');
   const [lbpRateInput, setLbpRateInput] = useState<string>('');
+
+  // Step 4 — First Wallet
   const [accountName, setAccountName] = useState<string>('Main Wallet');
   const openingBalanceRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [accountType, setAccountType] = useState<AccountType>('cash');
@@ -159,13 +205,65 @@ export default function OnboardingScreen() {
   const [customStylePicked, setCustomStylePicked] = useState(false);
   const [openingBalance, setOpeningBalance] = useState<string>('');
   const [skipWallet, setSkipWallet] = useState(false);
+
+  // Step 5 — Security, Appearance, Voice, Smart Capture & Sync
+  const [bioCap, setBioCap] = useState<BiometricCapability>({
+    supported: false,
+    enrolled: false,
+    label: 'Biometrics',
+    types: [],
+  });
+  const [biometricsEnabled, setBiometricsEnabled] = useState<boolean>(false);
+  const [pinConfigured, setPinConfigured] = useState<boolean>(false);
+  const [securityHint, setSecurityHint] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pinSheetOpen, setPinSheetOpen] = useState<boolean>(false);
+  const [newPin, setNewPin] = useState<string>('');
+  const [confirmPin, setConfirmPin] = useState<string>('');
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [pinBusy, setPinBusy] = useState<boolean>(false);
+  const confirmPinRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
   const [appearanceMode, setAppearanceMode] = useState<AppearanceMode>('system');
+  const [accentPreset, setAccentPreset] = useState<AccentPreset>('jade');
+  const [heroCardStyle, setHeroCardStyle] = useState<HeroCardStyle>('blank');
+  const [voiceEnabled, setVoiceEnabled] = useState<boolean>(true);
+  const [wakePhrase, setWakePhrase] = useState<boolean>(false);
+  const [spokenReplies, setSpokenReplies] = useState<boolean>(false);
+  const [micHint, setMicHint] = useState<string>('');
+  const [smartCaptureEnabled, setSmartCaptureEnabled] = useState<boolean>(false);
+  const [hideBalances, setHideBalances] = useState<boolean>(false);
+  const [cloudSyncEnabled, setCloudSyncEnabled] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getBiometricCapability(), hasPinConfigured()])
+      .then(([cap, hasPin]) => {
+        if (!active) return;
+        setBioCap(cap);
+        setPinConfigured(hasPin);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleAppearanceChange = (mode: AppearanceMode) => {
     setAppearanceMode(mode);
-    // Live preview theme while onboarding
     updateSettings({ appearanceMode: mode }).catch(() => {});
+  };
+
+  const handleAccentChange = (preset: AccentPreset) => {
+    haptics.selection();
+    setAccentPreset(preset);
+    updateSettings({ accentPreset: preset }).catch(() => {});
+  };
+
+  const handleHeroCardStyleChange = (styleId: HeroCardStyle) => {
+    haptics.selection();
+    setHeroCardStyle(styleId);
+    updateSettings({ heroCardStyle: styleId }).catch(() => {});
   };
 
   const handleSelectAccountType = (type: AccountType) => {
@@ -177,12 +275,101 @@ export default function OnboardingScreen() {
     }
   };
 
-  const handleSelectCardChoice = (choice: CardQuickChoice) => {
-    haptics.selection();
-    setCardStyle(choice.style);
+  const handleCardStyleChange = (nextStyle: AccountCardStyle) => {
+    setCardStyle(nextStyle);
     setCustomStylePicked(true);
-    if (choice.issuer && DEFAULT_WALLET_NAMES.has(accountName.trim())) {
-      setAccountName(choice.label);
+    const parsed = parseWalletCardStyle(nextStyle);
+    if (parsed.issuer && DEFAULT_WALLET_NAMES.has(accountName.trim())) {
+      setAccountName(WALLET_CARD_ISSUERS[parsed.issuer].label);
+    }
+  };
+
+  const handleToggleBiometrics = async (next: boolean) => {
+    setSecurityHint(null);
+    if (!next) {
+      haptics.selection();
+      setBiometricsEnabled(false);
+      return;
+    }
+    if (!bioCap.supported) {
+      haptics.error();
+      setSecurityHint({ ok: false, text: 'Biometric hardware is unavailable on this device.' });
+      return;
+    }
+    if (!bioCap.enrolled) {
+      haptics.error();
+      setSecurityHint({
+        ok: false,
+        text: `Enroll ${bioCap.label} in your device settings first, or set a 6-digit PIN below.`,
+      });
+      return;
+    }
+    const res = await authenticateBiometrics(`Enable ${bioCap.label} for Pochette`, {
+      cancelLabel: 'Cancel',
+    });
+    if (res.success) {
+      haptics.success();
+      setBiometricsEnabled(true);
+      setSecurityHint({
+        ok: true,
+        text: `${bioCap.label} verified — Pochette will lock automatically when you leave the app.`,
+      });
+    } else if (res.error && res.error !== 'Cancelled') {
+      haptics.error();
+      setSecurityHint({ ok: false, text: res.error });
+    }
+  };
+
+  const handleSavePin = async () => {
+    if (pinBusy) return;
+    if (!/^\d{6}$/.test(newPin)) {
+      haptics.error();
+      setPinError('Enter a 6-digit numeric PIN.');
+      return;
+    }
+    if (newPin !== confirmPin) {
+      haptics.error();
+      setPinError('PINs do not match.');
+      return;
+    }
+    setPinBusy(true);
+    setPinError(null);
+    try {
+      await setAppPin(newPin);
+      setPinConfigured(true);
+      setPinSheetOpen(false);
+      setNewPin('');
+      setConfirmPin('');
+      haptics.success();
+      setSecurityHint({
+        ok: true,
+        text: '6-digit App PIN saved — Pochette will require it to unlock.',
+      });
+    } catch {
+      haptics.error();
+      setPinError('Could not save your PIN. Try again.');
+    } finally {
+      setPinBusy(false);
+    }
+  };
+
+  const handleToggleWakePhrase = async (next: boolean) => {
+    haptics.selection();
+    setMicHint('');
+    if (!next) {
+      setWakePhrase(false);
+      return;
+    }
+    if (Platform.OS === 'web') {
+      setWakePhrase(true);
+      return;
+    }
+    const granted = await requestPermission().catch(() => false);
+    if (granted) {
+      setWakePhrase(true);
+    } else {
+      setWakePhrase(false);
+      setMicHint('Allow microphone access in device settings to enable “Hey Pochette.”');
     }
   };
 
@@ -252,17 +439,50 @@ export default function OnboardingScreen() {
         };
       }
 
+      const enableAppLock = biometricsEnabled || pinConfigured;
+
       await completeOnboarding({
         baseCurrency,
         appearanceMode,
+        accentPreset,
+        heroCardStyle,
+        hideBalances,
+        appLockEnabled: enableAppLock,
+        biometricsEnabled,
+        ...(email ? { cloudSyncEnabled } : {}),
         initialAccount,
         initialRates,
       });
+
+      await applyVoicePreferencesAfterOnboarding({
+        enabled: voiceEnabled,
+        wakePhrase: voiceEnabled ? wakePhrase : false,
+        spoken: voiceEnabled ? spokenReplies : false,
+      }).catch(() => {});
+
+      if (smartCaptureEnabled && Platform.OS !== 'web') {
+        const scope = getActiveVoiceScope();
+        if (scope) {
+          await changeInbox(scope, (state) => ({ ...state, enabled: true })).catch(() => {});
+        }
+      }
+
       haptics.success();
+      navigateHomeCleanly();
     } finally {
       setSubmitting(false);
     }
   };
+
+  const handleBack = () => {
+    haptics.selection();
+    if (step === 5) setStep(4);
+    else if (step === 4) setStep(3);
+    else if (step === 3) setStep(showLogin ? 2 : 1);
+    else if (step === 2) setStep(1);
+  };
+
+  const BiometricIcon = bioCap.label.toLowerCase().includes('face') ? ScanFace : Fingerprint;
 
   return (
     <ScreenContainer keyboardAvoiding padded={false} maxWidth={isDesktop ? 560 : undefined}>
@@ -274,385 +494,718 @@ export default function OnboardingScreen() {
           },
         ]}
       >
-        {/* Top progress bar */}
-        {step > 1 && <View style={styles.topBar}>
-          {step === 2 && email ? (
-            <View style={{ width: 38, height: 38 }} />
-          ) : (
-            <Pressable
-              onPress={() => {
-                haptics.selection();
-                setStep((s) => (s === 4 ? 3 : s === 3 ? 2 : 1));
-              }}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-              style={[
-                styles.backBtn,
-                { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
-              ]}
-            >
-              <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
-            </Pressable>
-          )}
-
-          <View style={styles.progressTrack}>
-            {([1, 2, 3, 4] as const).map((idx) => (
-              <View
-                key={idx}
-                style={[
-                  styles.progressSegment,
-                  {
-                    backgroundColor:
-                      idx <= step ? colors.accent : colors.accentSoft,
-                  },
-                ]}
-              />
-            ))}
-          </View>
-
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, width: 38, textAlign: 'right' }]}>
-            {step}/4
-          </Text>
-        </View>}
-
-        <KeyboardAwareScrollView
-          key={step}
-          style={styles.flex}
-          contentContainerStyle={[styles.scrollContent, step === 1 && { flexGrow: 1, justifyContent: 'center' }]}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          {step === 1 ? (
-            <Welcome
-              userEmail={email}
-              onBusyChange={setSubmitting}
-              onSignedIn={() => {
-                void handleSignedInOnboarding();
-              }}
-            />
-          ) : null}
-
-          {step === 2 ? (
-            <Animated.View entering={reducedMotion ? undefined : FadeInRight.duration(220)} style={styles.stepWrap}>
-              <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary }]}>
-                Choose your reporting currency
-              </Text>
-              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 6 }]}>
-                All dashboards, net worth totals, and budgets report in this currency. You can
-                record transactions in any currency anytime.
-              </Text>
-
-              <View style={styles.currencyGrid}>
-                {FEATURED_CURRENCIES.map((code) => {
-                  const info = getCurrencyInfo(code);
-                  const selected = baseCurrency === code;
-                  return (
-                    <Pressable
-                      key={code}
-                      onPress={() => {
-                        haptics.selection();
-                        setBaseCurrency(code);
-                      }}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                      style={[
-                        styles.currencyTile,
-                        {
-                          backgroundColor: selected ? colors.accentSoft : colors.surface,
-                          borderColor: selected ? colors.accent : colors.border,
-                        },
-                      ]}
-                    >
-                      <View style={styles.currencyTop}>
-                        <Text
-                          style={[
-                            TYPOGRAPHY.headline,
-                            { color: selected ? colors.accent : colors.textPrimary },
-                          ]}
-                        >
-                          {info.code}
-                        </Text>
-                        {selected ? (
-                          <Check size={16} color={colors.accent} strokeWidth={2.5} />
-                        ) : (
-                          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                            {info.symbol}
-                          </Text>
-                        )}
-                      </View>
-                      <Text
-                        style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 4 }]}
-                        numberOfLines={1}
-                      >
-                        {info.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              <Card style={{ marginTop: SPACING.lg }}>
-                <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                  Optional USD / LBP rate
-                </Text>
-                <Text
+        {/* Step 1 — Interactive Feature Intro Showcase */}
+        {step === 1 ? (
+          <OnboardingIntro
+            showAccountActions={showLogin}
+            onCreateAccount={() => {
+              setAuthMode('signup');
+              setStep(2);
+            }}
+            onSignIn={() => {
+              setAuthMode('signin');
+              setStep(2);
+            }}
+            onContinueOffline={() => setStep(3)}
+          />
+        ) : (
+          <>
+            {/* Top progress bar for setup steps (2–5) */}
+            <View style={styles.topBar}>
+              {step === 3 && startedSignedIn ? (
+                <View style={{ width: 38, height: 38 }} />
+              ) : (
+                <Pressable
+                  onPress={handleBack}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Back"
                   style={[
-                    TYPOGRAPHY.subheadline,
-                    { color: colors.textSecondary, marginTop: 4, marginBottom: SPACING.sm },
+                    styles.backBtn,
+                    { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
                   ]}
                 >
-                  Pochette never hardcodes or guesses exchange rates. If you track both USD and LBP,
-                  enter your preferred rate below or configure rates later in Settings.
-                </Text>
-                <InputField
-                  label="1 USD equals (LBP)"
-                  placeholder="e.g. 89500 (optional)"
-                  keyboardType="decimal-pad"
-                  value={lbpRateInput}
-                  onChangeText={setLbpRateInput}
-                  rightElement={
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>LBP</Text>
-                  }
-                />
-              </Card>
-            </Animated.View>
-          ) : null}
+                  <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
+                </Pressable>
+              )}
 
-          {step === 3 ? (
-            <Animated.View entering={reducedMotion ? undefined : FadeInRight.duration(220)} style={styles.stepWrap}>
-              <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary }]}>
-                Set up your first wallet
-              </Text>
-              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 6 }]}>
-                Pick a card design and starting balance—you can add more accounts anytime.
-              </Text>
-
-              {/* Live 3D Wallet Card Preview */}
-              <View style={{ marginTop: SPACING.lg }}>
-                <WalletCard account={previewAccount} fullWidth />
+              <View style={styles.progressTrack}>
+                {([2, 3, 4, 5] as const).map((idx) => (
+                  <View
+                    key={idx}
+                    style={[
+                      styles.progressSegment,
+                      {
+                        backgroundColor: idx <= step ? colors.accent : colors.accentSoft,
+                      },
+                    ]}
+                  />
+                ))}
               </View>
 
-              {/* Quick Card Finishes & Provider Presets */}
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.cardChoicesRow}
-                style={styles.cardChoicesScroll}
+              <Text
+                style={[
+                  TYPOGRAPHY.caption,
+                  { color: colors.textTertiary, width: 38, textAlign: 'right' },
+                ]}
               >
-                {QUICK_CARD_CHOICES.map((choice) => {
-                  const active = cardStyle === choice.style;
-                  return (
-                    <Pressable
-                      key={choice.key}
-                      onPress={() => handleSelectCardChoice(choice)}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected: active }}
-                      style={[
-                        styles.typeChip,
-                        {
-                          backgroundColor: active ? colors.accentSoft : colors.surface,
-                          borderColor: active ? colors.accent : colors.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          TYPOGRAPHY.caption,
-                          { color: active ? colors.accent : colors.textPrimary },
-                        ]}
-                      >
-                        {choice.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
+                {step - 1}/4
+              </Text>
+            </View>
 
-              <Card style={{ marginTop: SPACING.md, gap: SPACING.md }}>
-                <InputField
-                  label="Wallet name"
-                  placeholder="e.g. Cash Wallet, Whish, Checking"
-                  value={accountName}
-                  onChangeText={setAccountName}
-                  returnKeyType="next"
-                  submitBehavior="submit"
-                  onSubmitEditing={() => openingBalanceRef.current?.focus()}
+            <KeyboardAwareScrollView
+              key={step}
+              style={styles.flex}
+              contentContainerStyle={[
+                styles.scrollContent,
+                step === 2 && { flexGrow: 1, justifyContent: 'center' },
+              ]}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              {step === 2 ? (
+                <Welcome
+                  key={authMode}
+                  userEmail={email}
+                  initialMode={authMode}
+                  previewSignedOut={isPreview}
+                  onBusyChange={setSubmitting}
+                  onSignedIn={() => {
+                    void handleSignedInOnboarding();
+                  }}
                 />
+              ) : null}
 
-                <View>
-                  <Text
-                    style={[
-                      TYPOGRAPHY.caption,
-                      { color: colors.textSecondary, marginBottom: 8, marginLeft: 2 },
-                    ]}
-                  >
-                    Account type
+              {step === 3 ? (
+                <Animated.View
+                  entering={reducedMotion ? undefined : FadeInRight.duration(220)}
+                  style={styles.stepWrap}
+                >
+                  <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary }]}>
+                    Choose your reporting currency
                   </Text>
-                  <View style={styles.typeRow}>
-                    {ACCOUNT_TYPES.map((item) => {
-                      const active = accountType === item.type;
+                  <Text
+                    style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 6 }]}
+                  >
+                    All dashboards, net worth totals, and budgets report in this currency. You can
+                    record transactions in any currency anytime.
+                  </Text>
+
+                  <View style={styles.currencyGrid}>
+                    {FEATURED_CURRENCIES.map((code) => {
+                      const info = getCurrencyInfo(code);
+                      const selected = baseCurrency === code;
                       return (
                         <Pressable
-                          key={item.type}
-                          onPress={() => handleSelectAccountType(item.type)}
+                          key={code}
+                          onPress={() => {
+                            haptics.selection();
+                            setBaseCurrency(code);
+                          }}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected }}
                           style={[
-                            styles.typeChip,
+                            styles.currencyTile,
                             {
-                              backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                              borderColor: active ? colors.accent : colors.border,
+                              backgroundColor: selected ? colors.accentSoft : colors.surface,
+                              borderColor: selected ? colors.accent : colors.border,
                             },
                           ]}
                         >
-                          <AppIcon
-                            name={item.icon}
-                            size={15}
-                            color={active ? colors.accent : colors.textSecondary}
-                          />
+                          <View style={styles.currencyTop}>
+                            <Text
+                              style={[
+                                TYPOGRAPHY.headline,
+                                { color: selected ? colors.accent : colors.textPrimary },
+                              ]}
+                            >
+                              {info.code}
+                            </Text>
+                            {selected ? (
+                              <Check size={16} color={colors.accent} strokeWidth={2.5} />
+                            ) : (
+                              <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                                {info.symbol}
+                              </Text>
+                            )}
+                          </View>
                           <Text
                             style={[
                               TYPOGRAPHY.caption,
-                              { color: active ? colors.accent : colors.textPrimary },
+                              { color: colors.textSecondary, marginTop: 4 },
                             ]}
+                            numberOfLines={1}
                           >
-                            {item.label}
+                            {info.name}
                           </Text>
                         </Pressable>
                       );
                     })}
                   </View>
-                </View>
 
-                <InputField
-                  ref={openingBalanceRef}
-                  label={`Opening balance (${baseCurrency})`}
-                  placeholder="0.00"
-                  keyboardType="decimal-pad"
-                  value={openingBalance}
-                  onChangeText={setOpeningBalance}
-                  returnKeyType="done"
-                  helperText="Opening balances set your starting point and are never counted as income."
-                  rightElement={
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                      {baseCurrency}
+                  <Card style={{ marginTop: SPACING.lg }}>
+                    <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                      Optional USD / LBP rate
                     </Text>
-                  }
-                />
-              </Card>
+                    <Text
+                      style={[
+                        TYPOGRAPHY.subheadline,
+                        { color: colors.textSecondary, marginTop: 4, marginBottom: SPACING.sm },
+                      ]}
+                    >
+                      Pochette never hardcodes or guesses exchange rates. If you track both USD and
+                      LBP, enter your preferred rate below or configure rates later in Settings.
+                    </Text>
+                    <InputField
+                      label="1 USD equals (LBP)"
+                      placeholder="e.g. 89500 (optional)"
+                      keyboardType="decimal-pad"
+                      value={lbpRateInput}
+                      onChangeText={setLbpRateInput}
+                      rightElement={
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>LBP</Text>
+                      }
+                    />
+                  </Card>
+                </Animated.View>
+              ) : null}
 
-              <View style={{ marginTop: SPACING.lg }}>
-                <Text
-                  style={[
-                    TYPOGRAPHY.caption,
-                    { color: colors.textSecondary, marginBottom: 8, marginLeft: 2 },
-                  ]}
+              {step === 4 ? (
+                <Animated.View
+                  entering={reducedMotion ? undefined : FadeInRight.duration(220)}
+                  style={styles.stepWrap}
                 >
-                  Appearance
-                </Text>
-                <SegmentedControl
-                  options={APPEARANCE_OPTIONS}
-                  value={appearanceMode}
-                  onChange={handleAppearanceChange}
-                />
-              </View>
-            </Animated.View>
-          ) : null}
+                  <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary }]}>
+                    Set up your first wallet
+                  </Text>
+                  <Text
+                    style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 6 }]}
+                  >
+                    Choose a card design and starting balance—you can add more accounts anytime.
+                  </Text>
 
-          {step === 4 ? (
-            <Animated.View entering={reducedMotion ? undefined : FadeInRight.duration(220)} style={styles.stepWrap}>
-              <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary }]}>
-                You’re all set
-              </Text>
-              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 6 }]}>
-                Here’s what you can turn on anytime inside Settings as you use Pochette.
-              </Text>
+                  {/* Live 3D Wallet Card Preview */}
+                  <View style={{ marginTop: SPACING.lg }}>
+                    <WalletCard account={previewAccount} fullWidth />
+                  </View>
 
-              <Card style={{ marginTop: SPACING.lg, paddingVertical: SPACING.xs }}>
-                {FEATURE_HIGHLIGHTS.map(({ key, Icon, title, description }, index) => (
-                  <React.Fragment key={key}>
-                    {index > 0 ? <Divider /> : null}
-                    <View style={styles.featureRow}>
-                      <View style={[styles.featureIconWrap, { backgroundColor: colors.accentSoft }]}>
-                        <Icon size={20} color={colors.accent} strokeWidth={2} />
-                      </View>
-                      <View style={styles.featureCopy}>
-                        <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                          {title}
-                        </Text>
-                        <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                          {description}
-                        </Text>
+                  {/* Clean Miniature Card Picker with Expandable Custom */}
+                  <View style={{ marginTop: SPACING.md }}>
+                    <CardStylePicker
+                      value={cardStyle}
+                      onChange={handleCardStyleChange}
+                      collapsibleCustom
+                    />
+                  </View>
+
+                  <Card style={{ marginTop: SPACING.md, gap: SPACING.md }}>
+                    <InputField
+                      label="Wallet name"
+                      placeholder="e.g. Cash Wallet, Whish, Checking"
+                      value={accountName}
+                      onChangeText={setAccountName}
+                      returnKeyType="next"
+                      submitBehavior="submit"
+                      onSubmitEditing={() => openingBalanceRef.current?.focus()}
+                    />
+
+                    <View>
+                      <Text
+                        style={[
+                          TYPOGRAPHY.caption,
+                          { color: colors.textSecondary, marginBottom: 8, marginLeft: 2 },
+                        ]}
+                      >
+                        Account type
+                      </Text>
+                      <View style={styles.typeRow}>
+                        {ACCOUNT_TYPES.map((item) => {
+                          const active = accountType === item.type;
+                          return (
+                            <Pressable
+                              key={item.type}
+                              onPress={() => handleSelectAccountType(item.type)}
+                              style={[
+                                styles.typeChip,
+                                {
+                                  backgroundColor: active
+                                    ? colors.accentSoft
+                                    : colors.surfaceSubtle,
+                                  borderColor: active ? colors.accent : colors.border,
+                                },
+                              ]}
+                            >
+                              <AppIcon
+                                name={item.icon}
+                                size={15}
+                                color={active ? colors.accent : colors.textSecondary}
+                              />
+                              <Text
+                                style={[
+                                  TYPOGRAPHY.caption,
+                                  { color: active ? colors.accent : colors.textPrimary },
+                                ]}
+                              >
+                                {item.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
                       </View>
                     </View>
-                  </React.Fragment>
-                ))}
-              </Card>
-            </Animated.View>
-          ) : null}
-        </KeyboardAwareScrollView>
 
-        {/* Bottom action dock */}
-        <View style={[styles.footer, { borderTopColor: colors.hairline }]}>
-          {step === 1 ? (
-            <Button
-              title={showLogin ? 'Continue without signing in' : 'Get started'}
-              variant={showLogin ? 'secondary' : 'primary'}
-              disabled={submitting}
-              size="lg"
-              fullWidth
-              onPress={() => setStep(2)}
-              rightElement={<ArrowRight size={18} color={showLogin ? colors.textPrimary : colors.onAccent} strokeWidth={2.2} />}
-            />
-          ) : null}
+                    <InputField
+                      ref={openingBalanceRef}
+                      label={`Opening balance (${baseCurrency})`}
+                      placeholder="0.00"
+                      keyboardType="decimal-pad"
+                      value={openingBalance}
+                      onChangeText={setOpeningBalance}
+                      returnKeyType="done"
+                      helperText="Opening balances set your starting point and are never counted as income."
+                      rightElement={
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                          {baseCurrency}
+                        </Text>
+                      }
+                    />
+                  </Card>
+                </Animated.View>
+              ) : null}
 
-          {step === 2 ? (
-            <Button
-              title="Continue"
-              size="lg"
-              fullWidth
-              onPress={() => setStep(3)}
-              rightElement={<ArrowRight size={18} color={colors.onAccent} strokeWidth={2.2} />}
-            />
-          ) : null}
+              {step === 5 ? (
+                <Animated.View
+                  entering={reducedMotion ? undefined : FadeInRight.duration(220)}
+                  style={styles.stepWrap}
+                >
+                  <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary }]}>
+                    Protect & personalize
+                  </Text>
+                  <Text
+                    style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 6 }]}
+                  >
+                    Lock Pochette with biometrics, pick your theme, and enable hands-free features.
+                    Everything can be adjusted anytime in Settings.
+                  </Text>
 
-          {step === 3 ? (
-            <View style={{ gap: 10 }}>
-              <Button
-                title="Continue"
-                size="lg"
-                fullWidth
-                disabled={submitting}
-                onPress={() => {
-                  setSkipWallet(false);
-                  setStep(4);
-                }}
-                rightElement={<ArrowRight size={18} color={colors.onAccent} strokeWidth={2.2} />}
-              />
-              <Button
-                title="Skip wallet setup for now"
-                variant="ghost"
-                size="sm"
-                fullWidth
-                disabled={submitting}
-                onPress={() => {
-                  setSkipWallet(true);
-                  setStep(4);
-                }}
-              />
+                  {/* Security & Privacy */}
+                  <Card style={{ marginTop: SPACING.lg }}>
+                    <View style={styles.cardTitleRow}>
+                      <ShieldCheck size={16} color={colors.accent} strokeWidth={2.2} />
+                      <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                        Security & Privacy
+                      </Text>
+                    </View>
+
+                    {Platform.OS !== 'web' && bioCap.supported ? (
+                      <>
+                        <Divider style={{ marginVertical: SPACING.xs }} />
+                        <ConfigSwitchRow
+                          icon={BiometricIcon}
+                          title={`${bioCap.label} unlock`}
+                          subtitle={
+                            bioCap.enrolled
+                              ? `Require ${bioCap.label} whenever you return to Pochette.`
+                              : `Enroll ${bioCap.label} in your device settings first to turn this on.`
+                          }
+                          value={biometricsEnabled}
+                          onValueChange={(next) => {
+                            void handleToggleBiometrics(next);
+                          }}
+                        />
+                      </>
+                    ) : null}
+
+                    <Divider style={{ marginVertical: SPACING.xs }} />
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        haptics.selection();
+                        setPinError(null);
+                        setNewPin('');
+                        setConfirmPin('');
+                        setPinSheetOpen(true);
+                      }}
+                      style={({ pressed }) => [
+                        styles.configRow,
+                        { opacity: pressed ? 0.78 : 1 },
+                      ]}
+                    >
+                      <View
+                        style={[styles.configIconWrap, { backgroundColor: colors.accentSoft }]}
+                      >
+                        <KeyRound size={18} color={colors.accent} strokeWidth={2} />
+                      </View>
+                      <View style={styles.configCopy}>
+                        <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
+                          {pinConfigured ? '6-digit App PIN' : 'Set a 6-digit App PIN'}
+                        </Text>
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                          {pinConfigured
+                            ? 'Backup PIN configured. Tap to change.'
+                            : 'Optional numeric lock for extra security or fallback.'}
+                        </Text>
+                      </View>
+                      {pinConfigured ? (
+                        <Badge label="Set" tone="accent" />
+                      ) : (
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
+                          Set PIN
+                        </Text>
+                      )}
+                    </Pressable>
+
+                    {securityHint ? (
+                      <Text
+                        accessibilityLiveRegion="polite"
+                        style={[
+                          TYPOGRAPHY.caption,
+                          {
+                            color: securityHint.ok ? colors.income : colors.expense,
+                            paddingBottom: SPACING.xs,
+                          },
+                        ]}
+                      >
+                        {securityHint.text}
+                      </Text>
+                    ) : null}
+
+                    <Divider style={{ marginVertical: SPACING.xs }} />
+                    <ConfigSwitchRow
+                      icon={EyeOff}
+                      title="Hide balances"
+                      subtitle="Mask totals on screen until you tap to reveal them."
+                      value={hideBalances}
+                      onValueChange={(next) => {
+                        haptics.selection();
+                        setHideBalances(next);
+                      }}
+                    />
+                  </Card>
+
+                  {/* Appearance & Accent */}
+                  <Card style={{ marginTop: SPACING.md, gap: SPACING.md }}>
+                    <View style={styles.cardTitleRow}>
+                      <Palette size={16} color={colors.accent} strokeWidth={2.2} />
+                      <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                        Appearance & Accent
+                      </Text>
+                    </View>
+
+                    <SegmentedControl
+                      options={APPEARANCE_OPTIONS}
+                      value={appearanceMode}
+                      onChange={handleAppearanceChange}
+                    />
+
+                    <View style={styles.accentRow}>
+                      {ACCENT_KEYS.map((key) => {
+                        const preset = ACCENT_PRESETS[key];
+                        const swatchColor = isDark ? preset.dark : preset.light;
+                        const active = accentPreset === key;
+                        return (
+                          <Pressable
+                            key={key}
+                            accessibilityRole="radio"
+                            accessibilityState={{ selected: active }}
+                            onPress={() => handleAccentChange(key)}
+                            style={[
+                              styles.accentTile,
+                              {
+                                backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
+                                borderColor: active ? colors.accent : colors.border,
+                              },
+                            ]}
+                          >
+                            <View style={[styles.accentDot, { backgroundColor: swatchColor }]}>
+                              {active ? <Check size={12} color="#FFFFFF" strokeWidth={2.8} /> : null}
+                            </View>
+                            <Text
+                              style={[
+                                TYPOGRAPHY.caption,
+                                { color: active ? colors.accent : colors.textPrimary },
+                              ]}
+                            >
+                              {preset.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+
+                    <Divider />
+
+                    <View style={{ gap: 8 }}>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginLeft: 2 }]}>
+                        Overview Card finish
+                      </Text>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.heroStyleRow}
+                      >
+                        {HERO_CARD_PRESETS.map((preset) => {
+                          const active = heroCardStyle === preset.id;
+                          return (
+                            <Pressable
+                              key={preset.id}
+                              accessibilityRole="radio"
+                              accessibilityState={{ selected: active }}
+                              onPress={() => handleHeroCardStyleChange(preset.id)}
+                              style={[
+                                styles.heroStyleOption,
+                                {
+                                  backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
+                                  borderColor: active ? colors.accent : colors.border,
+                                },
+                              ]}
+                            >
+                              <HeroCard
+                                cardStyle={preset.id}
+                                padding="none"
+                                compact
+                                style={styles.heroStyleThumb}
+                              >
+                                <View style={styles.heroStyleThumbInner} />
+                              </HeroCard>
+                              <Text
+                                numberOfLines={1}
+                                style={[
+                                  TYPOGRAPHY.caption,
+                                  {
+                                    color: active ? colors.accent : colors.textPrimary,
+                                    fontWeight: active ? '600' : '500',
+                                    fontSize: 11,
+                                  },
+                                ]}
+                              >
+                                {preset.name}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </ScrollView>
+                    </View>
+                  </Card>
+
+                  {/* Pochette Voice */}
+                  <Card style={{ marginTop: SPACING.md }}>
+                    <ConfigSwitchRow
+                      icon={Mic}
+                      title="Pochette Voice"
+                      subtitle="Log expenses, check balances, and navigate offline on this device."
+                      value={voiceEnabled}
+                      onValueChange={(next) => {
+                        haptics.selection();
+                        setVoiceEnabled(next);
+                        if (!next) {
+                          setWakePhrase(false);
+                          setMicHint('');
+                        }
+                      }}
+                    />
+                    {voiceEnabled && Platform.OS !== 'web' ? (
+                      <>
+                        <Divider />
+                        <ConfigSwitchRow
+                          title="“Hey Pochette” wake phrase"
+                          subtitle="Open Voice hands-free while Pochette is open and unlocked."
+                          value={wakePhrase}
+                          onValueChange={(next) => {
+                            void handleToggleWakePhrase(next);
+                          }}
+                        />
+                        {micHint ? (
+                          <Text
+                            accessibilityLiveRegion="polite"
+                            style={[
+                              TYPOGRAPHY.caption,
+                              { color: colors.expense, paddingBottom: SPACING.sm },
+                            ]}
+                          >
+                            {micHint}
+                          </Text>
+                        ) : null}
+                        <Divider />
+                        <ConfigSwitchRow
+                          title="Spoken responses"
+                          subtitle="Read Voice replies aloud when balances are visible."
+                          value={spokenReplies}
+                          onValueChange={(next) => {
+                            haptics.selection();
+                            setSpokenReplies(next);
+                          }}
+                        />
+                      </>
+                    ) : null}
+                  </Card>
+
+                  {/* Smart Capture & Cloud Sync */}
+                  {Platform.OS !== 'web' || email ? (
+                    <Card style={{ marginTop: SPACING.md }}>
+                      {Platform.OS !== 'web' ? (
+                        <ConfigSwitchRow
+                          icon={BellRing}
+                          title="Smart Capture"
+                          subtitle="Enable your local receipt inbox for one-tap payment review. Choose approved apps anytime in Settings."
+                          value={smartCaptureEnabled}
+                          onValueChange={(next) => {
+                            haptics.selection();
+                            setSmartCaptureEnabled(next);
+                          }}
+                        />
+                      ) : null}
+
+                      {Platform.OS !== 'web' && email ? <Divider /> : null}
+
+                      {email ? (
+                        <ConfigSwitchRow
+                          icon={Cloud}
+                          title="Automatic Cloud Sync"
+                          subtitle="Keep your ledger synced across devices when connected."
+                          value={cloudSyncEnabled}
+                          onValueChange={(next) => {
+                            haptics.selection();
+                            setCloudSyncEnabled(next);
+                          }}
+                        />
+                      ) : null}
+                    </Card>
+                  ) : null}
+                </Animated.View>
+              ) : null}
+            </KeyboardAwareScrollView>
+
+            {/* Bottom action dock for Steps 2–5 */}
+            <View style={[styles.footer, { borderTopColor: colors.hairline }]}>
+              {step === 2 ? (
+                <Button
+                  title={showLogin ? 'Continue without signing in' : 'Continue'}
+                  variant={showLogin ? 'secondary' : 'primary'}
+                  disabled={submitting}
+                  size="lg"
+                  fullWidth
+                  onPress={() => setStep(3)}
+                  rightElement={
+                    <ArrowRight
+                      size={18}
+                      color={showLogin ? colors.textPrimary : colors.onAccent}
+                      strokeWidth={2.2}
+                    />
+                  }
+                />
+              ) : null}
+
+              {step === 3 ? (
+                <Button
+                  title="Continue"
+                  size="lg"
+                  fullWidth
+                  onPress={() => setStep(4)}
+                  rightElement={<ArrowRight size={18} color={colors.onAccent} strokeWidth={2.2} />}
+                />
+              ) : null}
+
+              {step === 4 ? (
+                <View style={{ gap: 10 }}>
+                  <Button
+                    title="Continue"
+                    size="lg"
+                    fullWidth
+                    disabled={submitting}
+                    onPress={() => {
+                      setSkipWallet(false);
+                      setStep(5);
+                    }}
+                    rightElement={
+                      <ArrowRight size={18} color={colors.onAccent} strokeWidth={2.2} />
+                    }
+                  />
+                  <Button
+                    title="Skip wallet setup for now"
+                    variant="ghost"
+                    size="sm"
+                    fullWidth
+                    disabled={submitting}
+                    onPress={() => {
+                      setSkipWallet(true);
+                      setStep(5);
+                    }}
+                  />
+                </View>
+              ) : null}
+
+              {step === 5 ? (
+                <Button
+                  title="Start Using Pochette"
+                  size="lg"
+                  fullWidth
+                  loading={submitting}
+                  onPress={() => handleFinish(skipWallet)}
+                />
+              ) : null}
             </View>
-          ) : null}
-
-          {step === 4 ? (
-            <Button
-              title="Start Using Pochette"
-              size="lg"
-              fullWidth
-              loading={submitting}
-              onPress={() => handleFinish(skipWallet)}
-            />
-          ) : null}
-        </View>
+          </>
+        )}
       </View>
+
+      {/* Optional 6-digit PIN setup bottom sheet */}
+      <BottomSheet
+        visible={pinSheetOpen}
+        onClose={() => {
+          if (!pinBusy) setPinSheetOpen(false);
+        }}
+        title={pinConfigured ? 'Change 6-digit PIN' : 'Set a 6-digit PIN'}
+      >
+        <View style={{ gap: SPACING.md }}>
+          <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+            Your PIN is stored encrypted on this device and unlocks Pochette if biometrics are
+            unavailable.
+          </Text>
+          <InputField
+            label="New 6-digit PIN"
+            placeholder="••••••"
+            keyboardType="number-pad"
+            secureTextEntry
+            maxLength={6}
+            value={newPin}
+            onChangeText={(t) => {
+              setNewPin(t.replace(/\D/g, '').slice(0, 6));
+              if (pinError) setPinError(null);
+            }}
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => confirmPinRef.current?.focus()}
+          />
+          <InputField
+            ref={confirmPinRef}
+            label="Confirm 6-digit PIN"
+            placeholder="••••••"
+            keyboardType="number-pad"
+            secureTextEntry
+            maxLength={6}
+            value={confirmPin}
+            onChangeText={(t) => {
+              setConfirmPin(t.replace(/\D/g, '').slice(0, 6));
+              if (pinError) setPinError(null);
+            }}
+            error={pinError}
+            returnKeyType="done"
+            onSubmitEditing={() => {
+              void handleSavePin();
+            }}
+          />
+          <Button
+            title="Save PIN"
+            loading={pinBusy}
+            onPress={() => {
+              void handleSavePin();
+            }}
+            fullWidth
+            size="lg"
+          />
+        </View>
+      </BottomSheet>
     </ScreenContainer>
   );
 }
@@ -717,14 +1270,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  cardChoicesScroll: {
-    marginTop: SPACING.md,
-    marginHorizontal: -SPACING.md,
-  },
-  cardChoicesRow: {
-    paddingHorizontal: SPACING.md,
-    gap: 8,
-  },
   typeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -739,23 +1284,69 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
     borderWidth: 1,
   },
-  featureRow: {
+  cardTitleRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: SPACING.md,
-    paddingVertical: SPACING.md,
+    alignItems: 'center',
+    gap: 8,
+    paddingBottom: SPACING.xs,
   },
-  featureIconWrap: {
-    width: 42,
-    height: 42,
-    borderRadius: RADII.md,
+  accentRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  accentTile: {
+    flexBasis: '22%',
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 2,
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
   },
-  featureCopy: {
+  accentDot: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroStyleRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  heroStyleOption: {
+    width: 88,
+    alignItems: 'center',
+    gap: 5,
+    padding: 6,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+  },
+  heroStyleThumb: {
+    width: '100%',
+  },
+  heroStyleThumbInner: {
+    height: 36,
+  },
+  configRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingVertical: SPACING.sm,
+  },
+  configIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: RADII.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  configCopy: {
     flex: 1,
-    gap: 4,
+    gap: 2,
   },
   footer: {
     paddingHorizontal: SPACING.md,

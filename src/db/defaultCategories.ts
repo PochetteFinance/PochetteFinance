@@ -39,7 +39,7 @@ export const DEFAULT_APP_SETTINGS = {
   baseCurrency: 'USD',
   appearanceMode: 'system' as const,
   accentPreset: 'jade' as const,
-  heroCardStyle: 'carbon_classic' as const,
+  heroCardStyle: 'blank' as const,
   hideBalances: false,
   appLockEnabled: false,
   biometricsEnabled: false,

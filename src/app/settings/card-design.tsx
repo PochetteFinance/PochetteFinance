@@ -49,7 +49,7 @@ export default function CardDesignScreen() {
 
   const [previewMode, setPreviewMode] = useState<PreviewBalanceMode>('available');
 
-  const selectedStyle: HeroCardStyle = settings.heroCardStyle ?? 'carbon_classic';
+  const selectedStyle: HeroCardStyle = settings.heroCardStyle ?? 'blank';
   const activePreset = getHeroCardPreset(selectedStyle);
   const activeTone = resolveHeroCardTone(selectedStyle, isDark);
   const heroIsDark = activeTone === 'dark';

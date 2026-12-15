@@ -88,6 +88,19 @@ function currentScope() {
   const { isHydrated, settings, syncStatus } = useFinanceStore.getState();
   return voiceScope(isHydrated, settings.hasCompletedOnboarding, syncStatus.isConfigured, identity, settings.syncOwnerId);
 }
+export function getActiveVoiceScope() {
+  return currentScope();
+}
+export async function applyVoicePreferencesAfterOnboarding(patch: Partial<VoicePreferences>) {
+  const scope = currentScope();
+  if (!scope) return;
+  load(scope);
+  await pending.get(scope);
+  const current = profiles.getState()[scope] ?? empty;
+  const preferences = { ...current.preferences, ...patch };
+  save(scope, { preferences, entries: preferences.history ? current.entries : [] });
+  await writes.get(scope);
+}
 export async function clearVoiceHistoryForWipe() {
   const scope = currentScope();
   if (!scope) return;

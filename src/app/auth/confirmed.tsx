@@ -28,7 +28,10 @@ export default function ConfirmedEmailScreen() {
     let current = true;
     void attempt.current?.result.then(confirmed => {
       if (!current) return;
-      if (confirmed) router.replace(onboarded ? '/(tabs)' : '/onboarding');
+      if (confirmed) {
+        if (router.canDismiss()) router.dismissAll();
+        router.replace((onboarded ? '/(tabs)' : '/onboarding') as never);
+      }
       else setFailedUrl(url);
     });
     return () => { current = false; };

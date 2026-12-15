@@ -269,6 +269,7 @@ export async function getBiometricCapability(): Promise<BiometricCapability> {
 
 export async function authenticateBiometrics(
   promptMessage = 'Unlock Pochette',
+  options?: { cancelLabel?: string },
 ): Promise<AuthResult> {
   if (Platform.OS === 'web') {
     return { success: false, error: 'Biometric authentication is not supported on Web.' };
@@ -283,10 +284,11 @@ export async function authenticateBiometrics(
       return { success: false, error: `No ${capability.label} enrolled in device settings.` };
     }
 
+    const cancelLabel = options?.cancelLabel ?? 'Use PIN';
     const result = await LocalAuthentication.authenticateAsync({
       promptMessage,
-      cancelLabel: 'Use PIN',
-      fallbackLabel: 'Use PIN',
+      cancelLabel,
+      fallbackLabel: cancelLabel,
       disableDeviceFallback: true,
     });
 

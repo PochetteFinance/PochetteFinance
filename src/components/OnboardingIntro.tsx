@@ -1,0 +1,1487 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
+import Animated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
+import Svg, {
+  ClipPath,
+  Defs,
+  Image as SvgImage,
+  LinearGradient as SvgLinearGradient,
+  Path,
+  Stop,
+} from 'react-native-svg';
+import {
+  ArrowRight,
+  AudioLines,
+  BellRing,
+  Check,
+  Coffee,
+  Sparkles,
+} from 'lucide-react-native';
+import { Text } from '@/components/Typography';
+import { AssistantMark } from '@/components/AssistantMark';
+import { BrandLogo } from '@/components/BrandLogo';
+import { Button, WalletCard } from '@/components/ui';
+import type { Account } from '@/types/domain';
+import { RADII, SPACING, TYPOGRAPHY, formatWalletCardStyle, getElevation, useTheme } from '@/theme';
+import { haptics } from '@/utils/haptics';
+
+const LEATHER_TEXTURE = require('../../assets/images/pochette-leather.jpg');
+
+export interface OnboardingIntroProps {
+  showAccountActions: boolean;
+  onCreateAccount: () => void;
+  onSignIn: () => void;
+  onContinueOffline: () => void;
+}
+
+type SlideId = 'pochette' | 'voice' | 'capture' | 'ai';
+
+const SLIDES: readonly {
+  id: SlideId;
+  title: string;
+  body: string;
+}[] = [
+  {
+    id: 'pochette',
+    title: 'All your wallets, one pochette',
+    body: 'Keep cash, bank accounts, and local cards organized across currencies with your own exchange rates and live net worth.',
+  },
+  {
+    id: 'voice',
+    title: 'Just say “Hey Pochette”',
+    body: 'Log expenses, check balances, and open screens hands-free with fast offline voice recognition right on your device.',
+  },
+  {
+    id: 'capture',
+    title: 'Payments detected automatically',
+    body: 'Smart Capture reads payment alerts from the apps you approve and queues them for one-tap review—without duplicates.',
+  },
+  {
+    id: 'ai',
+    title: 'Ask AI anything about your money',
+    body: 'Get instant spending breakdowns, monthly forecasts, and personalized financial advice grounded in your own ledger.',
+  },
+];
+
+const SAMPLE_TIMESTAMP = '2026-01-01T00:00:00.000Z';
+
+const SAMPLE_GRAPHITE_ACCOUNT: Account = {
+  id: 'intro-graphite',
+  name: 'Savings',
+  type: 'savings',
+  currencyCode: 'USD',
+  openingBalanceMinor: 148000,
+  currentBalanceMinor: 148000,
+  creditLimitMinor: null,
+  icon: 'piggy-bank',
+  cardStyle: formatWalletCardStyle('graphite', 'monolith'),
+  includeInNetWorth: true,
+  isArchived: false,
+  sortOrder: 0,
+  notes: null,
+  createdAt: SAMPLE_TIMESTAMP,
+  updatedAt: SAMPLE_TIMESTAMP,
+  deletedAt: null,
+  version: 1,
+};
+
+const SAMPLE_JADE_ACCOUNT: Account = {
+  id: 'intro-jade',
+  name: 'Main Wallet',
+  type: 'cash',
+  currencyCode: 'USD',
+  openingBalanceMinor: 264050,
+  currentBalanceMinor: 264050,
+  creditLimitMinor: null,
+  icon: 'wallet',
+  cardStyle: formatWalletCardStyle('jade', 'guilloche'),
+  includeInNetWorth: true,
+  isArchived: false,
+  sortOrder: 1,
+  notes: null,
+  createdAt: SAMPLE_TIMESTAMP,
+  updatedAt: SAMPLE_TIMESTAMP,
+  deletedAt: null,
+  version: 1,
+};
+
+const POCHETTE_WIDTH = 296;
+const POCHETTE_HEIGHT = 152;
+const POCHETTE_BODY_PATH =
+  'M 0 18 Q 0 0 18 0 L 92 0 C 112 0 120 26 148 26 C 176 26 184 0 204 0 L 278 0 Q 296 0 296 18 L 296 124 Q 296 152 268 152 L 28 152 Q 0 152 0 124 Z';
+const POCHETTE_STITCH_PATH =
+  'M 9 18 Q 9 9 18 9 L 92 9 C 108 9 116 35 148 35 C 180 35 188 9 204 9 L 278 9 Q 287 9 287 18 L 287 124 Q 287 143 268 143 L 28 143 Q 9 143 9 124 Z';
+const POCHETTE_LIP_HIGHLIGHT =
+  'M 18 1 L 92 1 C 112 1 120 27 148 27 C 176 27 184 1 204 1 L 278 1';
+
+const VOICE_BAR_SPECS = [
+  { min: 8, max: 18, duration: 540 },
+  { min: 12, max: 28, duration: 460 },
+  { min: 14, max: 34, duration: 420 },
+  { min: 10, max: 24, duration: 500 },
+  { min: 8, max: 16, duration: 580 },
+] as const;
+
+const AI_BREAKDOWN = [
+  { label: 'Groceries', amount: '$245', ratio: 0.78, tone: 'accent' as const },
+  { label: 'Dining', amount: '$180', ratio: 0.56, tone: 'income' as const },
+  { label: 'Transport', amount: '$92', ratio: 0.3, tone: 'muted' as const },
+] as const;
+
+const LUXURY_EASE = Easing.bezier(0.16, 1, 0.3, 1);
+
+function LeatherPochetteVisual({ isActive }: { isActive: boolean }) {
+  const { isDark, reducedMotion } = useTheme();
+  const sleeveOpacity = useSharedValue(reducedMotion ? 1 : 0);
+  const sleeveScale = useSharedValue(reducedMotion ? 1 : 0.97);
+  const backProgress = useSharedValue(reducedMotion ? 1 : 0);
+  const frontProgress = useSharedValue(reducedMotion ? 1 : 0);
+  const sheenX = useSharedValue(-280);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      sleeveOpacity.set(1);
+      sleeveScale.set(1);
+      backProgress.set(1);
+      frontProgress.set(1);
+      sheenX.set(-280);
+      return;
+    }
+    if (isActive) {
+      cancelAnimation(sleeveOpacity);
+      cancelAnimation(sleeveScale);
+      cancelAnimation(backProgress);
+      cancelAnimation(frontProgress);
+      cancelAnimation(sheenX);
+
+      sleeveOpacity.set(0);
+      sleeveScale.set(0.97);
+      backProgress.set(0);
+      frontProgress.set(0);
+      sheenX.set(-280);
+
+      // Beat 1: Leather pochette settles smoothly into focus
+      sleeveOpacity.set(withTiming(1, { duration: 420, easing: Easing.out(Easing.quad) }));
+      sleeveScale.set(withTiming(1, { duration: 560, easing: LUXURY_EASE }));
+
+      // Beat 2: Cards draw smoothly out of the sleeve and fan with zero bounce
+      frontProgress.set(withDelay(220, withTiming(1, { duration: 840, easing: LUXURY_EASE })));
+      backProgress.set(withDelay(340, withTiming(1, { duration: 920, easing: LUXURY_EASE })));
+
+      // Beat 3: Occasional slow metallic sheen catching the front card face
+      sheenX.set(
+        withDelay(
+          1350,
+          withRepeat(
+            withSequence(
+              withTiming(300, { duration: 1350, easing: Easing.inOut(Easing.quad) }),
+              withDelay(3600, withTiming(-280, { duration: 0 })),
+            ),
+            -1,
+            false,
+          ),
+        ),
+      );
+    } else {
+      cancelAnimation(sleeveOpacity);
+      cancelAnimation(sleeveScale);
+      cancelAnimation(backProgress);
+      cancelAnimation(frontProgress);
+      cancelAnimation(sheenX);
+      sleeveOpacity.set(0);
+      sleeveScale.set(0.97);
+      backProgress.set(0);
+      frontProgress.set(0);
+      sheenX.set(-280);
+    }
+    return () => {
+      cancelAnimation(sleeveOpacity);
+      cancelAnimation(sleeveScale);
+      cancelAnimation(backProgress);
+      cancelAnimation(frontProgress);
+      cancelAnimation(sheenX);
+    };
+  }, [isActive, reducedMotion, sleeveOpacity, sleeveScale, backProgress, frontProgress, sheenX]);
+
+  const stageAnim = useAnimatedStyle(() => ({
+    opacity: sleeveOpacity.value,
+    transform: [{ scale: sleeveScale.value }],
+  }));
+
+  const backCardAnim = useAnimatedStyle(() => {
+    const p = backProgress.value;
+    return {
+      transform: [
+        { translateY: (1 - p) * 90 },
+        { translateX: -7 * p },
+        { rotate: `${-2.8 * p}deg` },
+        { scale: 0.96 + 0.04 * p },
+      ],
+    };
+  });
+
+  const frontCardAnim = useAnimatedStyle(() => {
+    const p = frontProgress.value;
+    return {
+      transform: [
+        { translateY: (1 - p) * 58 },
+        { translateX: 6 * p },
+        { rotate: `${1.6 * p}deg` },
+        { scale: 0.97 + 0.03 * p },
+      ],
+    };
+  });
+
+  const sheenStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: sheenX.value }, { rotate: '18deg' }],
+  }));
+
+  return (
+    <View style={styles.visualStage}>
+      <Animated.View style={[styles.pochetteStage, stageAnim]}>
+        {/* Back black leather wall behind the cards */}
+        <View
+          style={[
+            styles.pochetteBackWall,
+            getElevation(3, isDark),
+            { backgroundColor: '#0A0A0C', borderColor: 'rgba(255,255,255,0.1)' },
+          ]}
+        />
+
+        {/* Real WalletCard #1 (Graphite Monolith) tucked higher behind */}
+        <Animated.View style={[styles.pochetteCardBack, backCardAnim]} pointerEvents="none">
+          <WalletCard account={SAMPLE_GRAPHITE_ACCOUNT} compact fullWidth />
+        </Animated.View>
+
+        {/* Real WalletCard #2 (Jade Guilloché) peeking proudly out in front */}
+        <Animated.View style={[styles.pochetteCardFront, frontCardAnim]} pointerEvents="none">
+          <View style={styles.cardSheenClip}>
+            <WalletCard account={SAMPLE_JADE_ACCOUNT} compact fullWidth />
+            <Animated.View style={[styles.cardSheenBand, sheenStyle]} pointerEvents="none">
+              <LinearGradient
+                colors={['rgba(255,255,255,0)', 'rgba(255,255,255,0.2)', 'rgba(255,255,255,0)']}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={StyleSheet.absoluteFill}
+              />
+            </Animated.View>
+          </View>
+        </Animated.View>
+
+        {/* Front Stitched Pebbled Black Leather Pochette Sleeve */}
+        <View style={[styles.pochetteSleeveWrap, getElevation(3, isDark)]} pointerEvents="none">
+          <Svg
+            width={POCHETTE_WIDTH}
+            height={POCHETTE_HEIGHT}
+            viewBox={`0 0 ${POCHETTE_WIDTH} ${POCHETTE_HEIGHT}`}
+          >
+            <Defs>
+              <ClipPath id="pochetteLeatherClip">
+                <Path d={POCHETTE_BODY_PATH} />
+              </ClipPath>
+              <SvgLinearGradient id="leatherShading" x1="0" y1="0" x2="0.15" y2="1">
+                <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0.09" />
+                <Stop offset="0.28" stopColor="#000000" stopOpacity="0" />
+                <Stop offset="0.78" stopColor="#000000" stopOpacity="0.28" />
+                <Stop offset="1" stopColor="#000000" stopOpacity="0.56" />
+              </SvgLinearGradient>
+            </Defs>
+
+            {/* Real pebbled black leather grain clipped to curved pochette silhouette */}
+            <SvgImage
+              href={LEATHER_TEXTURE}
+              x={0}
+              y={0}
+              width={POCHETTE_WIDTH}
+              height={POCHETTE_HEIGHT}
+              preserveAspectRatio="xMidYMid slice"
+              clipPath="url(#pochetteLeatherClip)"
+            />
+
+            {/* Subtle 3D pocket lighting & depth vignette */}
+            <Path d={POCHETTE_BODY_PATH} fill="url(#leatherShading)" />
+
+            {/* Burnished top leather edge highlight */}
+            <Path
+              d={POCHETTE_LIP_HIGHLIGHT}
+              fill="none"
+              stroke="rgba(255,255,255,0.22)"
+              strokeWidth={1.2}
+            />
+
+            {/* Recessed stitch crease + tonal matte charcoal saddle stitching */}
+            <Path
+              d={POCHETTE_STITCH_PATH}
+              fill="none"
+              stroke="rgba(0,0,0,0.82)"
+              strokeWidth={2.4}
+              strokeLinecap="round"
+            />
+            <Path
+              d={POCHETTE_STITCH_PATH}
+              fill="none"
+              stroke="rgba(176,180,188,0.44)"
+              strokeWidth={1.15}
+              strokeDasharray="4 3.6"
+              strokeLinecap="round"
+            />
+          </Svg>
+
+          {/* Blind-embossed leather monogram */}
+          <View style={styles.pochetteEmboss}>
+            <AssistantMark size={24} color="rgba(232,236,242,0.34)" />
+            <Text style={styles.pochetteWordmark}>POCHETTE</Text>
+          </View>
+        </View>
+      </Animated.View>
+    </View>
+  );
+}
+
+function AnimatedWaveBar({
+  min,
+  max,
+  duration,
+  active,
+  highlighted,
+  delayMs,
+}: {
+  min: number;
+  max: number;
+  duration: number;
+  active: boolean;
+  highlighted: boolean;
+  delayMs: number;
+}) {
+  const { colors, reducedMotion } = useTheme();
+  const h = useSharedValue((min + max) / 2);
+
+  useEffect(() => {
+    if (reducedMotion || !active) {
+      cancelAnimation(h);
+      h.set((min + max) / 2);
+      return;
+    }
+    h.set(
+      withDelay(
+        delayMs,
+        withRepeat(
+          withSequence(
+            withTiming(max, { duration, easing: Easing.inOut(Easing.ease) }),
+            withTiming(min, { duration, easing: Easing.inOut(Easing.ease) }),
+          ),
+          -1,
+          true,
+        ),
+      ),
+    );
+    return () => cancelAnimation(h);
+  }, [active, delayMs, duration, h, max, min, reducedMotion]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    height: h.value,
+  }));
+
+  return (
+    <Animated.View
+      style={[
+        styles.waveBar,
+        animStyle,
+        { backgroundColor: highlighted ? colors.accent : colors.accentSoft },
+      ]}
+    />
+  );
+}
+
+function VoiceShowcaseVisual({ isActive }: { isActive: boolean }) {
+  const { colors, isDark, reducedMotion } = useTheme();
+  const shadow = getElevation(3, isDark);
+  const orbScale = useSharedValue(1);
+  const transcriptY = useSharedValue(reducedMotion ? 0 : 12);
+  const transcriptOp = useSharedValue(reducedMotion ? 1 : 0);
+  const rowY = useSharedValue(reducedMotion ? 0 : 14);
+  const rowOp = useSharedValue(reducedMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      orbScale.set(1);
+      transcriptY.set(0);
+      transcriptOp.set(1);
+      rowY.set(0);
+      rowOp.set(1);
+      return;
+    }
+    if (isActive) {
+      transcriptY.set(12);
+      transcriptOp.set(0);
+      rowY.set(14);
+      rowOp.set(0);
+
+      transcriptY.set(
+        withDelay(80, withTiming(0, { duration: 340, easing: Easing.out(Easing.cubic) })),
+      );
+      transcriptOp.set(withDelay(80, withTiming(1, { duration: 280 })));
+      rowY.set(
+        withDelay(200, withTiming(0, { duration: 360, easing: Easing.out(Easing.cubic) })),
+      );
+      rowOp.set(withDelay(200, withTiming(1, { duration: 300 })));
+      orbScale.set(
+        withRepeat(
+          withSequence(
+            withTiming(1.03, { duration: 1400, easing: Easing.inOut(Easing.sin) }),
+            withTiming(1, { duration: 1400, easing: Easing.inOut(Easing.sin) }),
+          ),
+          -1,
+          true,
+        ),
+      );
+    } else {
+      cancelAnimation(orbScale);
+      orbScale.set(1);
+      transcriptY.set(12);
+      transcriptOp.set(0);
+      rowY.set(14);
+      rowOp.set(0);
+    }
+    return () => cancelAnimation(orbScale);
+  }, [isActive, orbScale, reducedMotion, rowOp, rowY, transcriptOp, transcriptY]);
+
+  const orbStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: orbScale.value }],
+  }));
+  const transcriptStyle = useAnimatedStyle(() => ({
+    opacity: transcriptOp.value,
+    transform: [{ translateY: transcriptY.value }],
+  }));
+  const rowStyle = useAnimatedStyle(() => ({
+    opacity: rowOp.value,
+    transform: [{ translateY: rowY.value }],
+  }));
+
+  return (
+    <View style={styles.visualStage}>
+      <View
+        style={[
+          styles.voiceDockPanel,
+          shadow,
+          { backgroundColor: colors.surface, borderColor: colors.border },
+        ]}
+      >
+        {/* Authentic VoiceDock Header Strip */}
+        <View style={styles.voiceTopRow}>
+          <Animated.View style={[styles.voiceMicOrb, orbStyle, { backgroundColor: colors.accent }]}>
+            <AudioLines size={20} color={colors.onAccent} strokeWidth={2.2} />
+          </Animated.View>
+          <View style={styles.waveformRow}>
+            {VOICE_BAR_SPECS.map((bar, i) => (
+              <AnimatedWaveBar
+                key={i}
+                min={bar.min}
+                max={bar.max}
+                duration={bar.duration}
+                delayMs={i * 75}
+                active={isActive}
+                highlighted={i === 2 || i === 1 || i === 3}
+              />
+            ))}
+          </View>
+          <View style={[styles.statusChip, { backgroundColor: colors.accentSoft }]}>
+            <View style={[styles.liveDot, { backgroundColor: colors.accent }]} />
+            <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
+              Offline
+            </Text>
+          </View>
+        </View>
+
+        {/* Spoken Command Transcript */}
+        <Animated.View
+          style={[
+            styles.transcriptBubble,
+            transcriptStyle,
+            { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
+            “Hey Pochette”
+          </Text>
+          <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
+            “Spent 12 dollars on coffee from Main Wallet”
+          </Text>
+        </Animated.View>
+
+        {/* Instant Parsed Ledger Confirmation Row */}
+        <Animated.View
+          style={[
+            styles.parsedRow,
+            rowStyle,
+            { backgroundColor: colors.background, borderColor: colors.border },
+          ]}
+        >
+          <View style={[styles.categoryCircle, { backgroundColor: colors.accentSoft }]}>
+            <Coffee size={16} color={colors.accent} strokeWidth={2.2} />
+          </View>
+          <View style={{ flex: 1, gap: 1 }}>
+            <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Coffee</Text>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+              Food & Drink · Main Wallet
+            </Text>
+          </View>
+          <View style={{ alignItems: 'flex-end', gap: 2 }}>
+            <Text style={[TYPOGRAPHY.amountSm, { color: colors.expense }]}>-$12.00</Text>
+            <View style={styles.savedInline}>
+              <Check size={11} color={colors.income} strokeWidth={2.8} />
+              <Text
+                style={[
+                  TYPOGRAPHY.caption,
+                  { color: colors.income, fontSize: 11, fontWeight: '600' },
+                ]}
+              >
+                Saved
+              </Text>
+            </View>
+          </View>
+        </Animated.View>
+      </View>
+    </View>
+  );
+}
+
+function SmartCaptureVisual({ isActive }: { isActive: boolean }) {
+  const { colors, isDark, reducedMotion } = useTheme();
+  const shadow = getElevation(3, isDark);
+  const bannerY = useSharedValue(reducedMotion ? 0 : -16);
+  const bannerOp = useSharedValue(reducedMotion ? 1 : 0);
+  const cardScale = useSharedValue(reducedMotion ? 1 : 0.94);
+  const cardY = useSharedValue(reducedMotion ? 0 : 12);
+  const cardOp = useSharedValue(reducedMotion ? 1 : 0);
+  const btnPulse = useSharedValue(1);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      bannerY.set(0);
+      bannerOp.set(1);
+      cardScale.set(1);
+      cardY.set(0);
+      cardOp.set(1);
+      btnPulse.set(1);
+      return;
+    }
+    if (isActive) {
+      bannerY.set(-16);
+      bannerOp.set(0);
+      cardScale.set(0.95);
+      cardY.set(12);
+      cardOp.set(0);
+
+      bannerY.set(
+        withDelay(60, withTiming(0, { duration: 340, easing: Easing.out(Easing.cubic) })),
+      );
+      bannerOp.set(withDelay(60, withTiming(1, { duration: 260 })));
+
+      cardScale.set(
+        withDelay(170, withTiming(1, { duration: 380, easing: Easing.out(Easing.cubic) })),
+      );
+      cardY.set(
+        withDelay(170, withTiming(0, { duration: 380, easing: Easing.out(Easing.cubic) })),
+      );
+      cardOp.set(withDelay(170, withTiming(1, { duration: 300 })));
+      btnPulse.set(1);
+    } else {
+      cancelAnimation(btnPulse);
+      btnPulse.set(1);
+      bannerY.set(-16);
+      bannerOp.set(0);
+      cardScale.set(0.95);
+      cardY.set(12);
+      cardOp.set(0);
+    }
+    return () => cancelAnimation(btnPulse);
+  }, [bannerOp, bannerY, btnPulse, cardOp, cardScale, cardY, isActive, reducedMotion]);
+
+  const bannerStyle = useAnimatedStyle(() => ({
+    opacity: bannerOp.value,
+    transform: [{ translateY: bannerY.value }],
+  }));
+  const cardStyle = useAnimatedStyle(() => ({
+    opacity: cardOp.value,
+    transform: [{ translateY: cardY.value }, { scale: cardScale.value }],
+  }));
+  const btnStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: btnPulse.value }],
+  }));
+
+  return (
+    <View style={styles.visualStage}>
+      <View style={styles.captureStage}>
+        {/* Incoming Notification Pill sliding in from above */}
+        <Animated.View
+          style={[
+            styles.notifBanner,
+            bannerStyle,
+            getElevation(1, isDark),
+            { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+          ]}
+        >
+          <View style={[styles.notifDot, { backgroundColor: colors.accent }]}>
+            <BellRing size={12} color={colors.onAccent} strokeWidth={2.3} />
+          </View>
+          <Text
+            style={[TYPOGRAPHY.caption, { color: colors.textSecondary, flex: 1 }]}
+            numberOfLines={1}
+          >
+            Card Alert · Paid $25.00 at City Market
+          </Text>
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, fontSize: 11 }]}>
+            now
+          </Text>
+        </Animated.View>
+
+        {/* Native CaptureReviewPrompt-style Popup */}
+        <Animated.View
+          style={[
+            styles.captureCard,
+            cardStyle,
+            shadow,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.captureHeader}>
+            <View style={[styles.markBox, { backgroundColor: colors.surfaceSubtle }]}>
+              <AssistantMark size={18} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                Payment detected
+              </Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                Ready for one-tap review
+              </Text>
+            </View>
+          </View>
+
+          <View
+            style={[
+              styles.captureAmountPanel,
+              { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[TYPOGRAPHY.title2, { color: colors.expense, letterSpacing: -0.6 }]}>
+              -$25.00
+            </Text>
+            <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>City Market</Text>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+              Debit Card · Groceries
+            </Text>
+          </View>
+
+          <View style={styles.captureActions}>
+            <Animated.View
+              style={[styles.capturePrimaryBtn, btnStyle, { backgroundColor: colors.accent }]}
+            >
+              <Check size={14} color={colors.onAccent} strokeWidth={2.6} />
+              <Text style={[TYPOGRAPHY.caption, { color: colors.onAccent, fontWeight: '600' }]}>
+                Review & save
+              </Text>
+            </Animated.View>
+            <View
+              style={[
+                styles.captureSecondaryBtn,
+                { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '500' }]}>
+                Later
+              </Text>
+            </View>
+          </View>
+        </Animated.View>
+      </View>
+    </View>
+  );
+}
+
+function AnimatedBreakdownBar({
+  ratio,
+  color,
+  delayMs,
+  isActive,
+}: {
+  ratio: number;
+  color: string;
+  delayMs: number;
+  isActive: boolean;
+}) {
+  const { colors, reducedMotion } = useTheme();
+  const [trackWidth, setTrackWidth] = useState(0);
+  const progress = useSharedValue(reducedMotion ? ratio : 0);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      progress.set(ratio);
+      return;
+    }
+    if (isActive && trackWidth > 0) {
+      cancelAnimation(progress);
+      progress.set(0);
+      progress.set(
+        withDelay(
+          delayMs,
+          withTiming(ratio, { duration: 640, easing: Easing.out(Easing.cubic) }),
+        ),
+      );
+    } else if (!isActive) {
+      cancelAnimation(progress);
+      progress.set(0);
+    }
+    return () => cancelAnimation(progress);
+  }, [delayMs, isActive, progress, ratio, reducedMotion, trackWidth]);
+
+  const fillStyle = useAnimatedStyle(() => ({
+    width: trackWidth > 0 ? trackWidth * progress.value : 0,
+  }));
+
+  return (
+    <View
+      style={[styles.barTrack, { backgroundColor: colors.surfaceSubtle }]}
+      onLayout={(e) => {
+        const w = e.nativeEvent.layout.width;
+        if (w > 0 && w !== trackWidth) setTrackWidth(w);
+      }}
+    >
+      <Animated.View style={[styles.barFill, fillStyle, { backgroundColor: color }]} />
+    </View>
+  );
+}
+
+function AiShowcaseVisual({ isActive }: { isActive: boolean }) {
+  const { colors, isDark, reducedMotion } = useTheme();
+  const shadow = getElevation(3, isDark);
+  const promptY = useSharedValue(reducedMotion ? 0 : 12);
+  const promptOp = useSharedValue(reducedMotion ? 1 : 0);
+  const replyY = useSharedValue(reducedMotion ? 0 : 14);
+  const replyOp = useSharedValue(reducedMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      promptY.set(0);
+      promptOp.set(1);
+      replyY.set(0);
+      replyOp.set(1);
+      return;
+    }
+    if (isActive) {
+      promptY.set(12);
+      promptOp.set(0);
+      replyY.set(14);
+      replyOp.set(0);
+
+      promptY.set(
+        withDelay(60, withTiming(0, { duration: 320, easing: Easing.out(Easing.cubic) })),
+      );
+      promptOp.set(withDelay(60, withTiming(1, { duration: 240 })));
+      replyY.set(
+        withDelay(170, withTiming(0, { duration: 380, easing: Easing.out(Easing.cubic) })),
+      );
+      replyOp.set(withDelay(170, withTiming(1, { duration: 280 })));
+    } else {
+      promptY.set(12);
+      promptOp.set(0);
+      replyY.set(14);
+      replyOp.set(0);
+    }
+  }, [isActive, promptOp, promptY, reducedMotion, replyOp, replyY]);
+
+  const promptStyle = useAnimatedStyle(() => ({
+    opacity: promptOp.value,
+    transform: [{ translateY: promptY.value }],
+  }));
+  const replyStyle = useAnimatedStyle(() => ({
+    opacity: replyOp.value,
+    transform: [{ translateY: replyY.value }],
+  }));
+
+  return (
+    <View style={styles.visualStage}>
+      <View style={styles.aiStage}>
+        {/* User Prompt Bubble (right-aligned in accent color like assistant.tsx) */}
+        <Animated.View
+          style={[styles.userPromptBubble, promptStyle, { backgroundColor: colors.accent }]}
+        >
+          <Text style={[TYPOGRAPHY.callout, { color: colors.onAccent, fontWeight: '500' }]}>
+            How’s my spending this month?
+          </Text>
+        </Animated.View>
+
+        {/* Pochette AI Advisor Response Card */}
+        <Animated.View
+          style={[
+            styles.aiReplyCard,
+            replyStyle,
+            shadow,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.aiHeader}>
+            <View style={[styles.markBox, { backgroundColor: colors.accentSoft }]}>
+              <AssistantMark size={18} color={colors.accent} />
+            </View>
+            <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, flex: 1 }]}>
+              Pochette AI
+            </Text>
+            <View style={[styles.advisorPill, { backgroundColor: colors.accentSoft }]}>
+              <Sparkles size={11} color={colors.accent} strokeWidth={2.3} />
+              <Text
+                style={[
+                  TYPOGRAPHY.caption,
+                  { color: colors.accent, fontSize: 11, fontWeight: '600' },
+                ]}
+              >
+                Advisor
+              </Text>
+            </View>
+          </View>
+
+          <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>
+            Dining is down 18% from last month. You’re on pace to save $340 this month.
+          </Text>
+
+          {/* Animated Spending Breakdown Bars */}
+          <View style={styles.breakdownList}>
+            {AI_BREAKDOWN.map((item, idx) => {
+              const barColor =
+                item.tone === 'accent'
+                  ? colors.accent
+                  : item.tone === 'income'
+                    ? colors.income
+                    : colors.textTertiary;
+              return (
+                <View key={item.label} style={styles.breakdownRow}>
+                  <View style={styles.breakdownLabels}>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      {item.label}
+                    </Text>
+                    <Text
+                      style={[
+                        TYPOGRAPHY.caption,
+                        { color: colors.textPrimary, fontWeight: '600' },
+                      ]}
+                    >
+                      {item.amount}
+                    </Text>
+                  </View>
+                  <AnimatedBreakdownBar
+                    ratio={item.ratio}
+                    color={barColor}
+                    delayMs={260 + idx * 100}
+                    isActive={isActive}
+                  />
+                </View>
+              );
+            })}
+          </View>
+
+          {/* Follow-up Suggestion Chips */}
+          <View style={styles.aiChipsRow}>
+            <View
+              style={[
+                styles.aiChip,
+                { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontSize: 11 }]}>
+                Monthly forecast
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.aiChip,
+                { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontSize: 11 }]}>
+                Recurring bills
+              </Text>
+            </View>
+          </View>
+        </Animated.View>
+      </View>
+    </View>
+  );
+}
+
+export function OnboardingIntro({
+  showAccountActions,
+  onCreateAccount,
+  onSignIn,
+  onContinueOffline,
+}: OnboardingIntroProps) {
+  const { colors } = useTheme();
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const [slideWidth, setSlideWidth] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const isLast = activeIndex === SLIDES.length - 1;
+
+  const goToSlide = (nextIndex: number) => {
+    const clamped = Math.max(0, Math.min(SLIDES.length - 1, nextIndex));
+    setActiveIndex(clamped);
+    if (slideWidth > 0) {
+      scrollRef.current?.scrollTo({ x: clamped * slideWidth, animated: true });
+    }
+  };
+
+  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (slideWidth <= 0) return;
+    const idx = Math.round(e.nativeEvent.contentOffset.x / slideWidth);
+    if (idx !== activeIndex && idx >= 0 && idx < SLIDES.length) {
+      haptics.selection();
+      setActiveIndex(idx);
+    }
+  };
+
+  return (
+    <View style={styles.root}>
+      {/* Clean Top Brand Header */}
+      <View style={styles.brandBar}>
+        <View style={styles.brandLockup}>
+          <BrandLogo size={30} />
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, letterSpacing: -0.4 }]}>
+            Pochette
+          </Text>
+        </View>
+
+        {!isLast ? (
+          <Pressable
+            onPress={() => {
+              haptics.selection();
+              if (showAccountActions) onCreateAccount();
+              else onContinueOffline();
+            }}
+            hitSlop={10}
+            accessibilityRole="button"
+            style={styles.skipBtn}
+          >
+            <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textSecondary }]}>Skip</Text>
+          </Pressable>
+        ) : (
+          <View style={styles.skipPlaceholder} />
+        )}
+      </View>
+
+      {/* Paged Feature Showcase */}
+      <View
+        style={styles.pagerWrap}
+        onLayout={(e) => {
+          const w = Math.floor(e.nativeEvent.layout.width);
+          if (w > 0 && w !== slideWidth) setSlideWidth(w);
+        }}
+      >
+        {slideWidth > 0 ? (
+          <ScrollView
+            ref={scrollRef}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            onScroll={handleScroll}
+            onMomentumScrollEnd={handleScroll}
+            scrollEventThrottle={16}
+          >
+            {SLIDES.map((slide, idx) => {
+              const isActive = activeIndex === idx;
+              return (
+                <View key={slide.id} style={[styles.slide, { width: slideWidth }]}>
+                  {slide.id === 'pochette' ? (
+                    <LeatherPochetteVisual isActive={isActive} />
+                  ) : slide.id === 'voice' ? (
+                    <VoiceShowcaseVisual isActive={isActive} />
+                  ) : slide.id === 'capture' ? (
+                    <SmartCaptureVisual isActive={isActive} />
+                  ) : (
+                    <AiShowcaseVisual isActive={isActive} />
+                  )}
+
+                  <View style={styles.slideCopy}>
+                    <Text
+                      style={[
+                        TYPOGRAPHY.pageTitle,
+                        styles.centerText,
+                        { color: colors.textPrimary },
+                      ]}
+                    >
+                      {slide.title}
+                    </Text>
+                    <Text
+                      style={[TYPOGRAPHY.body, styles.centerText, { color: colors.textSecondary }]}
+                    >
+                      {slide.body}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+      </View>
+
+      {/* Pagination Dots */}
+      <View style={styles.dotsRow} accessibilityRole="tablist">
+        {SLIDES.map((slide, idx) => {
+          const active = idx === activeIndex;
+          return (
+            <Pressable
+              key={slide.id}
+              onPress={() => {
+                haptics.selection();
+                goToSlide(idx);
+              }}
+              hitSlop={8}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={`Slide ${idx + 1} of ${SLIDES.length}: ${slide.title}`}
+              style={[
+                styles.dot,
+                {
+                  width: active ? 24 : 7,
+                  backgroundColor: active ? colors.accent : colors.borderStrong,
+                },
+              ]}
+            />
+          );
+        })}
+      </View>
+
+      {/* Bottom Action Dock */}
+      <View style={[styles.dock, { borderTopColor: colors.hairline }]}>
+        {!isLast ? (
+          <View style={styles.dockStack}>
+            <Button
+              title="Next"
+              size="lg"
+              fullWidth
+              onPress={() => {
+                haptics.selection();
+                goToSlide(activeIndex + 1);
+              }}
+              rightElement={<ArrowRight size={18} color={colors.onAccent} strokeWidth={2.2} />}
+            />
+            {showAccountActions ? (
+              <Button
+                title="I already have an account"
+                variant="ghost"
+                size="sm"
+                fullWidth
+                onPress={() => {
+                  haptics.selection();
+                  onSignIn();
+                }}
+              />
+            ) : null}
+          </View>
+        ) : showAccountActions ? (
+          <View style={styles.dockStack}>
+            <Button
+              title="Create account"
+              size="lg"
+              fullWidth
+              onPress={() => {
+                haptics.selection();
+                onCreateAccount();
+              }}
+              rightElement={<ArrowRight size={18} color={colors.onAccent} strokeWidth={2.2} />}
+            />
+            <Button
+              title="Sign in"
+              variant="secondary"
+              size="lg"
+              fullWidth
+              onPress={() => {
+                haptics.selection();
+                onSignIn();
+              }}
+            />
+            <Button
+              title="Continue without an account"
+              variant="ghost"
+              size="sm"
+              fullWidth
+              onPress={() => {
+                haptics.selection();
+                onContinueOffline();
+              }}
+            />
+          </View>
+        ) : (
+          <Button
+            title="Get started"
+            size="lg"
+            fullWidth
+            onPress={() => {
+              haptics.selection();
+              onContinueOffline();
+            }}
+            rightElement={<ArrowRight size={18} color={colors.onAccent} strokeWidth={2.2} />}
+          />
+        )}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  brandBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.xs,
+  },
+  brandLockup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  skipBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  skipPlaceholder: {
+    height: 32,
+  },
+  pagerWrap: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  slide: {
+    flex: 1,
+    paddingHorizontal: SPACING.lg,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: SPACING.lg,
+  },
+  visualStage: {
+    width: '100%',
+    maxWidth: 340,
+    minHeight: 266,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  /* Slide 1: Pebbled Black Leather Pochette + Real WalletCards */
+  pochetteStage: {
+    width: POCHETTE_WIDTH,
+    height: 262,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    position: 'relative',
+  },
+  pochetteBackWall: {
+    position: 'absolute',
+    bottom: 8,
+    left: 4,
+    right: 4,
+    height: 162,
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  pochetteCardBack: {
+    position: 'absolute',
+    top: 4,
+    width: 244,
+    zIndex: 2,
+  },
+  pochetteCardFront: {
+    position: 'absolute',
+    top: 44,
+    width: 254,
+    zIndex: 3,
+  },
+  cardSheenClip: {
+    width: '100%',
+    borderRadius: 16,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  cardSheenBand: {
+    position: 'absolute',
+    top: -40,
+    bottom: -40,
+    width: 86,
+  },
+  pochetteSleeveWrap: {
+    width: POCHETTE_WIDTH,
+    height: POCHETTE_HEIGHT,
+    zIndex: 4,
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pochetteEmboss: {
+    position: 'absolute',
+    bottom: 34,
+    alignItems: 'center',
+    gap: 6,
+  },
+  pochetteWordmark: {
+    color: 'rgba(232,236,242,0.34)',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 3.2,
+  },
+
+  /* Slide 2: VoiceDock */
+  voiceDockPanel: {
+    width: '100%',
+    borderRadius: 26,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: SPACING.md,
+    gap: SPACING.sm + 2,
+  },
+  voiceTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  voiceMicOrb: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  waveformRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingLeft: 4,
+    height: 36,
+  },
+  waveBar: {
+    width: 4,
+    borderRadius: 2,
+  },
+  statusChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.pill,
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  transcriptBubble: {
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: SPACING.sm + 4,
+    gap: 4,
+  },
+  parsedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: SPACING.sm + 4,
+    paddingVertical: SPACING.sm + 2,
+  },
+  categoryCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  savedInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+
+  /* Slide 3: Payment Detection (Smart Capture) */
+  captureStage: {
+    width: '100%',
+    gap: 10,
+  },
+  notifBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  notifDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  captureCard: {
+    width: '100%',
+    borderRadius: 24,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: SPACING.md,
+    gap: SPACING.sm + 2,
+  },
+  captureHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  markBox: {
+    width: 36,
+    height: 36,
+    borderRadius: RADII.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  captureAmountPanel: {
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: SPACING.sm + 4,
+    paddingHorizontal: SPACING.md,
+    alignItems: 'center',
+    gap: 2,
+  },
+  captureActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  capturePrimaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: RADII.md,
+  },
+  captureSecondaryBtn: {
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+
+  /* Slide 4: Pochette AI */
+  aiStage: {
+    width: '100%',
+    gap: 10,
+  },
+  userPromptBubble: {
+    alignSelf: 'flex-end',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 18,
+    borderBottomRightRadius: 5,
+  },
+  aiReplyCard: {
+    width: '100%',
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: SPACING.md,
+    gap: SPACING.sm + 2,
+  },
+  aiHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  advisorPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+  },
+  breakdownList: {
+    gap: 7,
+  },
+  breakdownRow: {
+    gap: 4,
+  },
+  breakdownLabels: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  barTrack: {
+    height: 6,
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  barFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  aiChipsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingTop: 2,
+  },
+  aiChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+
+  /* Copy + Dots + Dock */
+  slideCopy: {
+    width: '100%',
+    maxWidth: 360,
+    gap: 10,
+  },
+  centerText: {
+    textAlign: 'center',
+  },
+  dotsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: SPACING.md,
+  },
+  dot: {
+    height: 7,
+    borderRadius: 4,
+  },
+  dock: {
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  dockStack: {
+    gap: 10,
+  },
+});

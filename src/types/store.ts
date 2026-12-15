@@ -163,6 +163,12 @@ export interface FinanceStoreState {
   completeOnboarding: (params: {
     baseCurrency: string;
     appearanceMode: AppSettings['appearanceMode'];
+    accentPreset?: AppSettings['accentPreset'];
+    heroCardStyle?: AppSettings['heroCardStyle'];
+    hideBalances?: boolean;
+    cloudSyncEnabled?: boolean;
+    appLockEnabled?: boolean;
+    biometricsEnabled?: boolean;
     initialAccount?: CreateAccountInput | null;
     initialRates?: { fromCurrency: string; toCurrency: string; rate: number }[];
   }) => Promise<void>;

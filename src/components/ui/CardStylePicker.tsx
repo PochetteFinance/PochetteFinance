@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Check, Wallet } from 'lucide-react-native';
+import { Check, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import type { AccountCardColor, AccountCardIssuer, AccountCardStyle } from '@/types/domain';
 import {
@@ -55,10 +55,16 @@ const FINISH_GROUPS: readonly {
 export interface CardStylePickerProps {
   value: AccountCardStyle;
   onChange: (next: AccountCardStyle) => void;
+  collapsibleCustom?: boolean;
 }
 
-export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
+export function CardStylePicker({
+  value,
+  onChange,
+  collapsibleCustom = false,
+}: CardStylePickerProps) {
   const { colors, isDark } = useTheme();
+  const [customExpanded, setCustomExpanded] = useState(false);
   const selection = parseWalletCardStyle(value);
   const { color: selectedColor, pattern: selectedPattern, palette: activePalette, issuer: selectedIssuer } = selection;
   const showingCardFace = isWalletIssuerPreset(selection);
@@ -66,6 +72,7 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
     WALLET_CARD_PATTERNS.find((p) => p.pattern === selectedPattern)?.label ?? 'Guilloché';
   const miniShadow = getWalletCardShadow(isDark, true);
   const activePalette3D = getWalletCard3DTokens(activePalette, null, isDark);
+  const showCustomControls = !collapsibleCustom || customExpanded;
 
   return (
     <View style={styles.root}>
@@ -81,6 +88,23 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
                 accessibilityLabel={label}
                 accessibilityState={{ checked: active }}
                 onPress={() => {
+                  if (collapsibleCustom) {
+                    haptics.selection();
+                    if (issuer === null) {
+                      if (active) {
+                        setCustomExpanded((prev) => !prev);
+                      } else {
+                        onChange(selectWalletCardIssuer(value, null));
+                        setCustomExpanded(true);
+                      }
+                      return;
+                    }
+                    setCustomExpanded(false);
+                    if (!active || !showingCardFace) {
+                      onChange(selectWalletCardIssuer(value, issuer));
+                    }
+                    return;
+                  }
                   if (active && (!issuer || showingCardFace)) return;
                   haptics.selection();
                   onChange(selectWalletCardIssuer(value, issuer));
@@ -138,8 +162,50 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
                     </View>
                   );
                 })() : (
-                  <View style={[styles.customFace, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
-                    <Wallet size={22} color={colors.textSecondary} />
+                  <View
+                    style={[
+                      styles.issuerChassis,
+                      miniShadow,
+                      {
+                        backgroundColor: activePalette3D.chassisBg,
+                        borderTopColor: activePalette3D.outerBorderTop,
+                        borderLeftColor: activePalette3D.outerBorderSide,
+                        borderRightColor: activePalette3D.outerBorderSide,
+                        borderBottomColor: activePalette3D.outerBorderBottom,
+                      },
+                    ]}
+                  >
+                    <LinearGradient
+                      colors={[activePalette.bg[0], activePalette.bg[1], activePalette.bg[2]]}
+                      locations={[0, 0.55, 1]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={styles.issuerShell}
+                    >
+                      <WalletCardPatternLayer pattern={selectedPattern} palette={activePalette} />
+                      <LinearGradient
+                        pointerEvents="none"
+                        colors={activePalette3D.sheenColors}
+                        locations={activePalette3D.sheenLocations}
+                        start={{ x: 0.06, y: 0 }}
+                        end={{ x: 0.94, y: 1 }}
+                        style={StyleSheet.absoluteFill}
+                      />
+                      <View
+                        pointerEvents="none"
+                        style={[
+                          StyleSheet.absoluteFill,
+                          styles.miniInnerBevel,
+                          {
+                            borderRadius: 8,
+                            borderTopColor: activePalette3D.bevelTop,
+                            borderLeftColor: activePalette3D.bevelSide,
+                            borderRightColor: activePalette3D.bevelSide,
+                            borderBottomColor: activePalette3D.bevelBottom,
+                          },
+                        ]}
+                      />
+                    </LinearGradient>
                   </View>
                 )}
                 <View style={styles.issuerCaption}>
@@ -155,9 +221,50 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
             Tap {WALLET_CARD_ISSUERS[selectedIssuer].label} again to restore its card face.
           </Text>
         ) : null}
+        {collapsibleCustom ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: customExpanded }}
+            onPress={() => {
+              haptics.selection();
+              setCustomExpanded((prev) => !prev);
+            }}
+            style={({ pressed }) => [
+              styles.expandRow,
+              {
+                backgroundColor: colors.background,
+                borderColor: customExpanded ? colors.accent : colors.border,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <LinearGradient
+              colors={[activePalette.bg[0], activePalette.bg[1], activePalette.bg[2]]}
+              locations={[0, 0.55, 1]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.expandSwatch}
+            />
+            <View style={styles.expandCopy}>
+              <Text style={[styles.expandTitle, { color: colors.textPrimary }]}>
+                Customize finish & pattern
+              </Text>
+              <Text style={[styles.expandSub, { color: colors.textSecondary }]} numberOfLines={1}>
+                {activePalette.label} · {activePatternLabel}
+              </Text>
+            </View>
+            {customExpanded ? (
+              <ChevronUp size={18} color={colors.textSecondary} strokeWidth={2} />
+            ) : (
+              <ChevronDown size={18} color={colors.textSecondary} strokeWidth={2} />
+            )}
+          </Pressable>
+        ) : null}
       </View>
 
       {/* Card Finish Groups */}
+      {showCustomControls ? (
+      <>
       <View
         style={[
           styles.sectionCard,
@@ -388,6 +495,8 @@ export function CardStylePicker({ value, onChange }: CardStylePickerProps) {
           })}
         </View>
       </View>
+      </>
+      ) : null}
     </View>
   );
 }
@@ -443,14 +552,6 @@ const styles = StyleSheet.create({
     borderRightWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: 1,
   },
-  customFace: {
-    width: '100%',
-    aspectRatio: WALLET_CARD_ASPECT_RATIO,
-    borderRadius: 9,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   issuerCaption: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -467,6 +568,34 @@ const styles = StyleSheet.create({
   issuerHint: {
     fontSize: 12,
     lineHeight: 17,
+  },
+  expandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 10,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    marginTop: 2,
+  },
+  expandSwatch: {
+    width: 30,
+    height: 20,
+    borderRadius: 5,
+  },
+  expandCopy: {
+    flex: 1,
+    gap: 1,
+  },
+  expandTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 17,
+  },
+  expandSub: {
+    fontSize: 11.5,
+    lineHeight: 15,
   },
   activePill: {
     paddingHorizontal: 8,

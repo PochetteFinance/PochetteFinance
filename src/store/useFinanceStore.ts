@@ -215,7 +215,18 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     }
   },
 
-  completeOnboarding: async ({ baseCurrency, appearanceMode, initialAccount, initialRates }) => {
+  completeOnboarding: async ({
+    baseCurrency,
+    appearanceMode,
+    accentPreset,
+    heroCardStyle,
+    hideBalances,
+    cloudSyncEnabled,
+    appLockEnabled,
+    biometricsEnabled,
+    initialAccount,
+    initialRates,
+  }) => {
     const db = getDatabase();
     await db.init();
 
@@ -224,11 +235,13 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       baseCurrency: base,
       lastUsedCurrency: base,
       appearanceMode,
-      hasCompletedOnboarding: true,
+      ...(accentPreset !== undefined ? { accentPreset } : {}),
+      ...(heroCardStyle !== undefined ? { heroCardStyle } : {}),
+      ...(hideBalances !== undefined ? { hideBalances } : {}),
+      ...(cloudSyncEnabled !== undefined ? { cloudSyncEnabled } : {}),
+      ...(appLockEnabled !== undefined ? { appLockEnabled } : {}),
+      ...(biometricsEnabled !== undefined ? { biometricsEnabled } : {}),
     });
-    if (get().settings.cloudSyncEnabled && get().syncStatus.userEmail) {
-      void syncBaseCurrencyToCloud(base);
-    }
 
     if (initialRates && initialRates.length > 0) {
       for (const r of initialRates) {
@@ -238,12 +251,21 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       }
     }
 
+    let lastUsedAccountId: string | undefined;
+    let lastUsedCurrency = base;
     if (initialAccount && initialAccount.name.trim()) {
       const acc = await get().addAccount(initialAccount);
-      await get().updateSettings({
-        lastUsedAccountId: acc.id,
-        lastUsedCurrency: acc.currencyCode,
-      });
+      lastUsedAccountId = acc.id;
+      lastUsedCurrency = acc.currencyCode;
+    }
+
+    await get().updateSettings({
+      ...(lastUsedAccountId ? { lastUsedAccountId } : {}),
+      lastUsedCurrency,
+      hasCompletedOnboarding: true,
+    });
+    if (get().settings.cloudSyncEnabled && get().syncStatus.userEmail) {
+      void syncBaseCurrencyToCloud(base);
     }
   },
 

@@ -455,7 +455,7 @@ export default function HomeDashboardScreen() {
     [confirmRecurringOccurrence],
   );
 
-  const heroCardStyle = settings.heroCardStyle ?? 'carbon_classic';
+  const heroCardStyle = settings.heroCardStyle ?? 'blank';
   const heroPreset = getHeroCardPreset(heroCardStyle);
   const heroTone = resolveHeroCardTone(heroCardStyle, isDark);
   const heroIsDark = heroTone === 'dark';

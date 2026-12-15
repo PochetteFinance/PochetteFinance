@@ -76,6 +76,7 @@ export default function CloudSyncSettingsScreen() {
           text: 'Signed out. Your offline ledger stays on this device and remains locked to this account.',
         });
       } else {
+        if (router.canDismiss()) router.dismissAll();
         router.replace('/onboarding' as never);
       }
     } finally {

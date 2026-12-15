@@ -139,6 +139,7 @@ export default function AppSettingsScreen() {
       setWipeStep(0);
       setDangerAction(null);
       setWipeConfirmInput('');
+      if (router.canDismiss()) router.dismissAll();
       router.replace('/onboarding' as never);
     } finally {
       setWiping(false);
@@ -252,7 +253,7 @@ export default function AppSettingsScreen() {
             style={({ pressed }) => [styles.cardDesignRow, pressed && { opacity: 0.72 }]}
           >
             <HeroCard
-              cardStyle={settings.heroCardStyle ?? 'carbon_classic'}
+              cardStyle={settings.heroCardStyle ?? 'blank'}
               padding="none"
               compact
               style={styles.cardDesignThumb}
