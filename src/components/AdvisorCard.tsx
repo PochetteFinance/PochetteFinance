@@ -21,6 +21,7 @@ interface AdvisorCardProps {
   report: AdvisorReport;
   masked?: boolean;
   disabled?: boolean;
+  badgeLabel?: string;
   onSelectFollowUp: (prompt: string) => void;
 }
 
@@ -67,6 +68,7 @@ export function AdvisorCard({
   report,
   masked = false,
   disabled = false,
+  badgeLabel = 'On-device analysis',
   onSelectFollowUp,
 }: AdvisorCardProps) {
   const { colors } = useTheme();
@@ -108,7 +110,7 @@ export function AdvisorCard({
                 </Text>
               </View>
               <Text style={[styles.microLabel, { color: colors.textTertiary }]}>
-                On-device analysis
+                {badgeLabel}
               </Text>
             </View>
 

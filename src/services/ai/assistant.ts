@@ -1,5 +1,10 @@
 import { getSupabaseClient } from '@/services/sync/supabaseClient';
-import type { AdvisorScenarioSnapshot, AssistantMessage } from '@/types/analytics';
+import type {
+  AdvisorFollowUpChip,
+  AdvisorReport,
+  AdvisorScenarioSnapshot,
+  AssistantMessage,
+} from '@/types/analytics';
 import {
   answerWithOfflineAdvisor,
   computeAdvisorBaseline,
@@ -73,6 +78,15 @@ export const SUGGESTED_ASSISTANT_PROMPTS: readonly string[] = [
 function supabaseProxyEndpoint(): string | null {
   const url = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, '');
   return url?.startsWith('https://') ? url + '/functions/v1/ai-assistant' : null;
+}
+
+function supabaseAdvisorEndpoint(): string | null {
+  const url = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, '');
+  return url?.startsWith('https://') ? url + '/functions/v1/ai-advisor' : null;
+}
+
+export function isCloudAdvisorConfigured(): boolean {
+  return supabaseAdvisorEndpoint() !== null;
 }
 
 function resolveProxyEndpoint(customEndpoint?: string | null): string | null {
@@ -1027,6 +1041,11 @@ function buildLedgerContext(ctx: AssistantContext) {
   };
 }
 
+export interface AdvisorChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface AskFinancialAssistantParams {
   question: string;
   ctx: AssistantContext;
@@ -1037,15 +1056,207 @@ export interface AskFinancialAssistantParams {
   timeoutMs?: number;
   advisorMode?: boolean;
   previousScenario?: AdvisorScenarioSnapshot | null;
+  history?: readonly AdvisorChatTurn[];
+  syncBeforeAdvisor?: () => Promise<void>;
+}
+
+function buildAdvisorErrorMessage(
+  content: string,
+  now: Date,
+  options?: { disclaimer?: string; actionPrompt?: AssistantMessage['actionPrompt'] },
+): AssistantMessage {
+  return {
+    id: createMessageId(),
+    role: 'assistant',
+    content,
+    source: 'cloud_advisor',
+    createdAt: now.toISOString(),
+    disclaimer: options?.disclaimer,
+    actionPrompt: options?.actionPrompt,
+  };
+}
+
+/**
+ * Strictly online-only AI Advisor backed by Supabase (`ai-advisor` Edge Function + Gemini).
+ * Never falls back to the offline deterministic advisor.
+ */
+export async function askOnlineAdvisor(params: {
+  question: string;
+  baseCurrency: string;
+  consentGranted: boolean;
+  authToken?: string | null;
+  history?: readonly AdvisorChatTurn[];
+  syncBeforeAdvisor?: () => Promise<void>;
+  timeoutMs?: number;
+  now?: Date;
+}): Promise<AssistantMessage> {
+  const {
+    question,
+    baseCurrency,
+    consentGranted,
+    authToken,
+    history = [],
+    syncBeforeAdvisor,
+    timeoutMs = 26_000,
+    now = new Date(),
+  } = params;
+
+  const endpoint = supabaseAdvisorEndpoint();
+  if (!endpoint) {
+    return buildAdvisorErrorMessage(
+      'Online Advisor requires a Supabase connection. Configure your Supabase project to use Advisor mode.',
+      now,
+      { disclaimer: 'Advisor is online-only.' },
+    );
+  }
+
+  if (!consentGranted) {
+    return buildAdvisorErrorMessage(
+      'Advisor mode uses Gemini with your synced Supabase finances to reason through complex plans. Enable Cloud AI in AI Privacy settings to continue.',
+      now,
+      {
+        disclaimer: 'Advisor is online-only and requires Cloud AI consent.',
+        actionPrompt: 'enable_cloud_ai',
+      },
+    );
+  }
+
+  const client = getSupabaseClient();
+  let token = authToken ?? null;
+  if (!token) {
+    const session = await client?.auth.getSession().catch(() => null);
+    token = session?.data.session?.access_token ?? null;
+  }
+
+  if (!token) {
+    return buildAdvisorErrorMessage(
+      'Sign in to your cloud account so Advisor can read your synced financial data from Supabase.',
+      now,
+      {
+        disclaimer: 'Advisor requires an active Supabase session.',
+        actionPrompt: 'sign_in',
+      },
+    );
+  }
+
+  if (syncBeforeAdvisor) {
+    await Promise.race([
+      syncBeforeAdvisor().catch(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, 4000)),
+    ]);
+  }
+
+  const sanitizedHistory = history
+    .slice(-16)
+    .map((h) => ({
+      role: h.role,
+      content: h.content.trim().slice(0, 1000),
+    }))
+    .filter((h) => h.content.length > 0);
+
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    };
+    if (process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY) {
+      headers.apikey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+    }
+
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        question: question.trim(),
+        history: sanitizedHistory,
+        baseCurrency,
+        today,
+      }),
+      signal: controller.signal,
+    });
+
+    if (response.status === 401) {
+      return buildAdvisorErrorMessage(
+        'Your session expired. Sign in again so Advisor can access your synced Supabase finances.',
+        now,
+        { actionPrompt: 'sign_in' },
+      );
+    }
+
+    if (response.status === 429) {
+      return buildAdvisorErrorMessage(
+        'Advisor is busy right now. Please wait a minute and try again.',
+        now,
+      );
+    }
+
+    if (!response.ok) {
+      return buildAdvisorErrorMessage(
+        `Online Advisor could not complete your request (HTTP ${response.status}). Check your connection and try again.`,
+        now,
+        { disclaimer: 'Advisor is online-only.' },
+      );
+    }
+
+    const data = (await response.json()) as {
+      answer?: unknown;
+      report?: unknown;
+      followUps?: unknown;
+      disclaimer?: unknown;
+    };
+
+    const answer = typeof data.answer === 'string' ? data.answer.trim() : '';
+    const report =
+      data.report && typeof data.report === 'object' && !Array.isArray(data.report)
+        ? (data.report as AdvisorReport)
+        : undefined;
+    const followUps = Array.isArray(data.followUps)
+      ? (data.followUps as AdvisorFollowUpChip[]).filter(
+          (f) => f && typeof f.label === 'string' && typeof f.prompt === 'string',
+        )
+      : undefined;
+
+    if (!answer && !report) {
+      return buildAdvisorErrorMessage(
+        'Online Advisor returned an empty response. Please try asking again.',
+        now,
+      );
+    }
+
+    return {
+      id: createMessageId(),
+      role: 'assistant',
+      content: answer || report?.verdictSubtitle || '',
+      source: 'cloud_advisor',
+      createdAt: now.toISOString(),
+      advisorReport: report,
+      followUps: followUps && followUps.length > 0 ? followUps : undefined,
+      disclaimer:
+        typeof data.disclaimer === 'string' && data.disclaimer.trim().length > 0
+          ? data.disclaimer.trim()
+          : 'Analyzed live from your synced Supabase finances using Gemini.',
+    };
+  } catch {
+    return buildAdvisorErrorMessage(
+      'Online Advisor requires an internet connection to reach Supabase and Gemini. Reconnect and try again.',
+      now,
+      { disclaimer: 'Advisor is online-only.' },
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
  * Provider-independent AI financial assistant entry point.
- * - Always works offline using deterministic financial calculations.
- * - Advisor mode and all affordability / forecast queries ALWAYS stay 100% offline on-device.
- * - Only contacts the secure backend proxy when explicit user consent is granted AND an endpoint is configured.
- * - Sends a summary by default and ledger details only when explicitly enabled for the hosted proxy.
- * - Gracefully falls back to the offline engine with an honest notice on network/proxy errors.
+ * - Normal Chat works offline by default, and uses `ai-assistant` Cloud AI when consent is granted.
+ * - Advisor Mode is strictly online-only via Supabase (`ai-advisor`) + Gemini.
  */
 export async function askFinancialAssistant(
   params: AskFinancialAssistantParams,
@@ -1060,17 +1271,27 @@ export async function askFinancialAssistant(
     timeoutMs = 22000,
     advisorMode = false,
     previousScenario = null,
+    history = [],
+    syncBeforeAdvisor,
   } = params;
 
+  if (advisorMode) {
+    return askOnlineAdvisor({
+      question,
+      baseCurrency: ctx.baseCurrency,
+      consentGranted,
+      authToken,
+      history,
+      syncBeforeAdvisor,
+      timeoutMs,
+      now: ctx.now,
+    });
+  }
+
   const offlineReply = answerFinancialQuestionOffline(question, ctx, {
-    advisorMode,
+    advisorMode: false,
     previousScenario,
   });
-
-  // STRICT OFFLINE GUARANTEE: Advisor mode and detected advisor queries NEVER call Cloud AI.
-  if (advisorMode || offlineReply.source === 'offline_advisor') {
-    return offlineReply;
-  }
 
   const endpoint = resolveProxyEndpoint(customEndpoint);
 

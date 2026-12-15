@@ -213,15 +213,19 @@ export interface AdvisorReport {
   scenario?: AdvisorScenarioSnapshot;
 }
 
+export type AdvisorActionPrompt = 'sign_in' | 'enable_cloud_ai';
+
 export interface AssistantMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
-  source: 'offline_engine' | 'cloud_ai' | 'offline_advisor';
+  source: 'offline_engine' | 'cloud_ai' | 'offline_advisor' | 'cloud_advisor';
   createdAt: string;
   supportingTransactionIds?: string[];
   disclaimer?: string;
   advisorReport?: AdvisorReport;
+  followUps?: AdvisorFollowUpChip[];
+  actionPrompt?: AdvisorActionPrompt;
 }
 
 export interface FinanceAnalyticsBundle {

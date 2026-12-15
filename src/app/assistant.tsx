@@ -70,7 +70,9 @@ export default function AssistantScreen() {
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
   const goalContributions = useFinanceStore(s => s.goalContributions);
   const recurringOccurrences = useFinanceStore(s => s.recurringOccurrences);
-  const signedIn = useFinanceStore(s => Boolean(s.syncStatus.userEmail));
+  const syncStatus = useFinanceStore(s => s.syncStatus);
+  const triggerSync = useFinanceStore(s => s.triggerSync);
+  const signedIn = Boolean(syncStatus.userEmail);
   const settings = useFinanceStore((s) => s.settings);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
 
@@ -178,14 +180,20 @@ export default function AssistantScreen() {
     if (!question || thinking || voice.listening) return;
 
     haptics.light();
+    const history = messages.slice(-16).map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
+
     const userMsg: AssistantMessage = {
       id: generateId(),
       role: 'user',
       content: question,
-      source: advisorMode ? 'offline_advisor' : cloudActive ? 'cloud_ai' : 'offline_engine',
+      source: advisorMode ? 'cloud_advisor' : cloudActive ? 'cloud_ai' : 'offline_engine',
       createdAt: new Date().toISOString(),
     };
 
+    const wasDictated = dictated;
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setDictated(false);
@@ -193,18 +201,25 @@ export default function AssistantScreen() {
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 60);
 
     try {
-      const reply = dictated ? answerFinancialQuestionOffline(question, assistantCtx, {
-        advisorMode,
-        previousScenario: lastAdvisorScenario,
-      }) : await askFinancialAssistant({
-        question,
-        ctx: assistantCtx,
-        consentGranted: settings.aiConsentGranted,
-        ledgerConsentGranted: settings.aiLedgerConsentGranted,
-        customEndpoint: settings.aiProviderEndpoint,
-        advisorMode,
-        previousScenario: lastAdvisorScenario,
-      });
+      const reply = !advisorMode && wasDictated
+        ? answerFinancialQuestionOffline(question, assistantCtx, {
+            advisorMode: false,
+            previousScenario: lastAdvisorScenario,
+          })
+        : await askFinancialAssistant({
+            question,
+            ctx: assistantCtx,
+            consentGranted: settings.aiConsentGranted,
+            ledgerConsentGranted: settings.aiLedgerConsentGranted,
+            customEndpoint: settings.aiProviderEndpoint,
+            advisorMode,
+            previousScenario: lastAdvisorScenario,
+            history,
+            syncBeforeAdvisor:
+              advisorMode && signedIn && syncStatus.pendingCount > 0 && !syncStatus.isSyncing
+                ? () => triggerSync()
+                : undefined,
+          });
       setMessages((prev) => [...prev, reply]);
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
     } finally {
@@ -220,7 +235,7 @@ export default function AssistantScreen() {
           title="Ask Pochette"
           subtitle={
             advisorMode
-              ? 'Offline Advisor · On device'
+              ? 'AI Advisor · Online'
               : cloudActive && signedIn
                 ? 'Cloud AI'
                 : 'On-device private assistant'
@@ -257,7 +272,7 @@ export default function AssistantScreen() {
             <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Pochette</Text>
             <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
               {advisorMode
-                ? 'Offline Advisor'
+                ? 'AI Advisor · Online'
                 : cloudActive && signedIn
                   ? 'Cloud AI'
                   : 'On device'}
@@ -341,22 +356,47 @@ export default function AssistantScreen() {
                       <View style={styles.bubbleHeader}>
                         <AssistantMark size={21} />
                         <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>
-                          {msg.source === 'offline_advisor'
-                            ? 'Pochette · Offline Advisor'
-                            : msg.source === 'cloud_ai'
-                              ? 'Pochette · Cloud AI'
-                              : 'Pochette'}
+                          {msg.source === 'cloud_advisor'
+                            ? 'Pochette · Advisor'
+                            : msg.source === 'offline_advisor'
+                              ? 'Pochette · Offline Advisor'
+                              : msg.source === 'cloud_ai'
+                                ? 'Pochette · Cloud AI'
+                                : 'Pochette'}
                         </Text>
                       </View>
                     ) : null}
 
                     {!isUser && msg.advisorReport ? (
-                      <AdvisorCard
-                        report={msg.advisorReport}
-                        masked={settings.hideBalances}
-                        disabled={thinking || voice.listening}
-                        onSelectFollowUp={(prompt) => void sendQuestion(prompt)}
-                      />
+                      <View style={{ gap: SPACING.sm }}>
+                        {msg.source === 'cloud_advisor' &&
+                        msg.content.trim().length > 0 &&
+                        msg.content.trim() !== msg.advisorReport.verdictSubtitle.trim() ? (
+                          <Text
+                            style={[
+                              TYPOGRAPHY.body,
+                              {
+                                color: colors.textPrimary,
+                                lineHeight: 24,
+                                fontVariant: ['tabular-nums'],
+                              },
+                            ]}
+                          >
+                            {msg.content}
+                          </Text>
+                        ) : null}
+                        <AdvisorCard
+                          report={msg.advisorReport}
+                          masked={settings.hideBalances}
+                          disabled={thinking || voice.listening}
+                          badgeLabel={
+                            msg.source === 'cloud_advisor'
+                              ? 'Supabase · Gemini'
+                              : 'On-device analysis'
+                          }
+                          onSelectFollowUp={(prompt) => void sendQuestion(prompt)}
+                        />
+                      </View>
                     ) : (
                       <Text
                         style={[
@@ -371,6 +411,55 @@ export default function AssistantScreen() {
                         {msg.content}
                       </Text>
                     )}
+
+                    {!isUser && !msg.advisorReport && msg.followUps && msg.followUps.length > 0 ? (
+                      <View style={styles.followUpsWrap}>
+                        {msg.followUps.map((chip) => (
+                          <Pressable
+                            key={`${chip.label}-${chip.prompt}`}
+                            disabled={thinking || voice.listening}
+                            onPress={() => void sendQuestion(chip.prompt)}
+                            accessibilityRole="button"
+                            style={({ pressed }) => [
+                              styles.followUpChip,
+                              {
+                                borderColor: colors.border,
+                                backgroundColor: pressed ? colors.accentSoft : colors.surface,
+                              },
+                            ]}
+                          >
+                            <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+                              {chip.label}
+                            </Text>
+                            <ArrowUpRight size={13} color={colors.textSecondary} />
+                          </Pressable>
+                        ))}
+                      </View>
+                    ) : null}
+
+                    {!isUser && msg.actionPrompt ? (
+                      <Pressable
+                        onPress={() => {
+                          haptics.selection();
+                          if (msg.actionPrompt === 'enable_cloud_ai') {
+                            setConsentSheetOpen(true);
+                          } else if (msg.actionPrompt === 'sign_in') {
+                            router.push('/settings' as never);
+                          }
+                        }}
+                        style={[
+                          styles.supportBtn,
+                          { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+                        ]}
+                      >
+                        <ShieldCheck size={14} color={colors.accent} />
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '700' }]}>
+                          {msg.actionPrompt === 'enable_cloud_ai'
+                            ? 'Enable Cloud AI'
+                            : 'Open Cloud Sync Settings'}
+                        </Text>
+                      </Pressable>
+                    ) : null}
 
                     {msg.disclaimer ? (
                       <Text
@@ -409,7 +498,7 @@ export default function AssistantScreen() {
               <View style={[styles.bubbleWrap, styles.bubbleWrapAssistant]}>
                 <View style={[styles.bubble, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}>
                   <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                    Checking your transactions…
+                    {advisorMode ? 'Analyzing your Supabase finances…' : 'Checking your transactions…'}
                   </Text>
                 </View>
               </View>
@@ -445,7 +534,7 @@ export default function AssistantScreen() {
                 }}
                 accessibilityRole="switch"
                 accessibilityState={{ checked: advisorMode }}
-                accessibilityLabel="Toggle Offline Advisor mode"
+                accessibilityLabel="Toggle Online Advisor mode"
                 style={({ pressed }) => [
                   styles.advisorTogglePill,
                   pressed && { opacity: 0.85 },
@@ -481,7 +570,7 @@ export default function AssistantScreen() {
                       },
                     ]}
                   >
-                    {advisorMode ? '· Offline' : 'Off'}
+                    {advisorMode ? '· Online' : 'Off'}
                   </Text>
                 </Animated.View>
               </Pressable>
@@ -551,7 +640,12 @@ export default function AssistantScreen() {
             </Pressable>
           </View>
           <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.caption, { textAlign: 'center', color: voice.error ? colors.expense : colors.textTertiary, marginTop: 10 }]}>
-            {voice.error || (voice.listening ? 'Listening… Tap stop to review.' : 'Dictated questions stay on this device.')}
+            {voice.error ||
+              (voice.listening
+                ? 'Listening… Tap stop to review.'
+                : advisorMode
+                  ? 'Online Advisor · Powered by Supabase & Gemini.'
+                  : 'Dictated questions stay on this device.')}
           </Text>
         </View>
       </KeyboardClearanceView>
@@ -724,4 +818,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   consentBody: { gap: SPACING.md, paddingBottom: SPACING.sm },
+  followUpsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: SPACING.sm,
+  },
+  followUpChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
 });

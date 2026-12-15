@@ -475,36 +475,99 @@ describe('Offline AI Financial Advisor', () => {
     expect(missingFxReply.content).toMatch(/no exchange rate/i);
   });
 
-  it('STRICT OFFLINE GUARANTEE: never calls cloud proxy for advisor queries or advisorMode even when Cloud AI is enabled', async () => {
+  it('Online-only Advisor mode calls Supabase ai-advisor, runs quick-sync, and never falls back to offline advisor', async () => {
     const originalFetch = globalThis.fetch;
+    const originalSupaUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
     const fetchSpy = jest.fn();
     globalThis.fetch = fetchSpy as unknown as typeof fetch;
+    process.env.EXPO_PUBLIC_SUPABASE_URL = 'https://demo.supabase.co';
 
     try {
       const ctx = buildTightBudgetContext();
 
-      // Auto-detected advisor query with Cloud AI enabled
-      const autoReply = await askFinancialAssistant({
-        question: 'Can I afford to buy an item for $200?',
+      // Without Cloud AI consent -> prompts user to enable Cloud AI (never uses offline advisor)
+      const noConsent = await askFinancialAssistant({
+        question: 'I want to go to Italy and sell my laptop',
         ctx,
-        consentGranted: true,
-        customEndpoint: 'https://example.com/ai-proxy',
+        consentGranted: false,
+        advisorMode: true,
       });
-      expect(autoReply.source).toBe('offline_advisor');
+      expect(noConsent.source).toBe('cloud_advisor');
+      expect(noConsent.actionPrompt).toBe('enable_cloud_ai');
       expect(fetchSpy).not.toHaveBeenCalled();
 
-      // Explicit advisorMode with Cloud AI enabled
-      const modeReply = await askFinancialAssistant({
+      // With consent + auth token -> triggers sync and calls /functions/v1/ai-advisor with history
+      const syncMock = jest.fn().mockResolvedValue(undefined);
+      fetchSpy.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          answer: 'That Italy trip works if you sell your laptop for $700.',
+          followUps: [{ label: 'Skip camera', prompt: 'What if I skip the camera?' }],
+          report: {
+            verdict: 'caution',
+            verdictTitle: 'Tight but doable with laptop sale',
+            verdictSubtitle: 'Net trip cost is $800 after selling your laptop.',
+            currencyCode: 'USD',
+            metrics: [{ label: 'NET COST', value: '$800', tone: 'warning' }],
+            pillars: [
+              {
+                id: 'runway',
+                label: 'Cash Runway',
+                status: 'warning',
+                headline: 'Buffer dips briefly',
+                detail: 'Stays positive once laptop proceeds arrive.',
+              },
+            ],
+            recommendations: ['Sell the laptop before booking non-refundable tickets.'],
+            followUps: [],
+          },
+        }),
+      });
+
+      const onlineReply = await askFinancialAssistant({
+        question: 'I want to go to Italy for $1500 and sell my laptop for $700',
+        ctx,
+        consentGranted: true,
+        authToken: 'test-jwt',
+        advisorMode: true,
+        history: [{ role: 'user', content: 'Planning summer travel' }],
+        syncBeforeAdvisor: syncMock,
+      });
+
+      expect(syncMock).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(fetchSpy.mock.calls[0][0]).toBe('https://demo.supabase.co/functions/v1/ai-advisor');
+      const sent = JSON.parse((fetchSpy.mock.calls[0][1] as { body: string }).body) as {
+        question: string;
+        baseCurrency: string;
+        history: { role: string; content: string }[];
+      };
+      expect(sent.baseCurrency).toBe('USD');
+      expect(sent.history).toHaveLength(1);
+      expect(onlineReply.source).toBe('cloud_advisor');
+      expect(onlineReply.advisorReport?.verdict).toBe('caution');
+      expect(onlineReply.followUps).toHaveLength(1);
+
+      // Network failure -> returns honest online-only error (does NOT fall back to offline_advisor)
+      fetchSpy.mockRejectedValueOnce(new Error('Offline'));
+      const offlineErr = await askFinancialAssistant({
         question: 'Where will I be in 3 months?',
         ctx,
         consentGranted: true,
-        customEndpoint: 'https://example.com/ai-proxy',
+        authToken: 'test-jwt',
         advisorMode: true,
       });
-      expect(modeReply.source).toBe('offline_advisor');
-      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(offlineErr.source).toBe('cloud_advisor');
+      expect(offlineErr.advisorReport).toBeUndefined();
+      expect(offlineErr.content).toMatch(/internet connection/i);
     } finally {
       globalThis.fetch = originalFetch;
+      if (originalSupaUrl === undefined) {
+        delete process.env.EXPO_PUBLIC_SUPABASE_URL;
+      } else {
+        process.env.EXPO_PUBLIC_SUPABASE_URL = originalSupaUrl;
+      }
     }
   });
 

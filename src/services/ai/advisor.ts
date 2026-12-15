@@ -55,12 +55,12 @@ export interface AdvisorContext {
 }
 
 export const SUGGESTED_ADVISOR_PROMPTS: readonly string[] = [
-  'Can I afford to buy an item for $200?',
+  'I want to plan a trip to Italy — can I afford it?',
+  'Can I buy a $1,200 laptop if I sell my old one for $400?',
   'Will I make it to the end of the month?',
-  'How much can I safely spend this month?',
   'Forecast my next 3 months',
   'Where is my money leaking?',
-  'Can I afford a $25/month subscription?',
+  'How much can I safely spend this month?',
 ];
 
 const EVERYDAY_SPENDABLE_TYPES: ReadonlySet<AccountType> = new Set([
