@@ -23,7 +23,6 @@ import {
 import type { TransactionType } from '@/types/domain';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
-import { showConfirm } from '@/utils/alert';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import {
   formatMoney,
@@ -38,6 +37,7 @@ import {
   Button,
   CalendarDateField,
   Card,
+  ConfirmDialog,
   Divider,
   EmptyState,
   IconBadge,
@@ -78,6 +78,8 @@ export default function TransactionDetailScreen() {
   const openedInEditMode = edit === '1';
   const [isEditing, setIsEditing] = useState(openedInEditMode);
   const [saving, setSaving] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   // Edit form state initialized from tx
   const [txType, setTxType] = useState<TransactionType>(tx?.type ?? 'expense');
@@ -219,21 +221,22 @@ export default function TransactionDetailScreen() {
   };
 
   const handleDelete = () => {
-    const runDelete = async () => {
+    haptics.selection();
+    setDeleteConfirmOpen(true);
+  };
+
+  const confirmDelete = async () => {
+    setDeleting(true);
+    try {
       haptics.warning();
       await deleteTransaction(tx.id);
+      setDeleteConfirmOpen(false);
       safeGoBack('/(tabs)/activity');
-    };
-
-    showConfirm({
-      title: 'Delete transaction?',
-      message: 'Your account balance will be adjusted automatically. You can undo right after.',
-      confirmLabel: 'Delete',
-      destructive: true,
-      onConfirm: () => {
-        runDelete().catch(() => {});
-      },
-    });
+    } catch {
+      haptics.error();
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleCancelEdit = () => {
@@ -690,6 +693,29 @@ export default function TransactionDetailScreen() {
 
         </View>
       )}
+
+      <ConfirmDialog
+        visible={deleteConfirmOpen}
+        title="Delete transaction?"
+        message="Your account balance will be adjusted automatically. You can undo right after."
+        confirmLabel="Delete"
+        cancelLabel="Keep"
+        destructive
+        loading={deleting}
+        preview={{
+          label: tx.merchant.trim() || category?.name || 'Transaction',
+          sublabel: account?.name,
+          value: formatMoney(
+            tx.type === 'expense' ? -tx.amountMinor : tx.amountMinor,
+            tx.currencyCode,
+            { showSign: tx.type === 'income', masked: settings.hideBalances },
+          ),
+        }}
+        onCancel={() => setDeleteConfirmOpen(false)}
+        onConfirm={() => {
+          confirmDelete().catch(() => {});
+        }}
+      />
     </ScreenContainer>
   );
 }

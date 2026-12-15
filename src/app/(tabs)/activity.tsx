@@ -38,7 +38,6 @@ import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
 import { AnimatedPageTitle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import { showConfirm } from '@/utils/alert';
 import { formatMoney, parseAmountToMinor } from '@/utils/money';
 import { formatRelativeDayHeader, toDateKey } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
@@ -47,6 +46,7 @@ import {
   BottomSheet,
   Button,
   CloudPullToRefresh,
+  ConfirmDialog,
   Divider,
   EmptyState,
   ScreenContainer,
@@ -119,6 +119,8 @@ export default function ActivityScreen() {
   // Bulk selection state
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const baseCurrency = settings.baseCurrency;
   const masked = settings.hideBalances;
@@ -319,24 +321,28 @@ export default function ActivityScreen() {
   }, []);
 
   const handleBulkDelete = useCallback(() => {
-    const ids = Array.from(selectedIds);
-    if (ids.length === 0) return;
+    if (selectedIds.size === 0) return;
+    haptics.selection();
+    setBulkDeleteOpen(true);
+  }, [selectedIds]);
 
-    const execute = async () => {
+  const confirmBulkDelete = useCallback(async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) {
+      setBulkDeleteOpen(false);
+      return;
+    }
+    setBulkDeleting(true);
+    try {
       haptics.warning();
       await deleteTransactionsBulk(ids);
+      setBulkDeleteOpen(false);
       exitSelectionMode();
-    };
-
-    showConfirm({
-      title: `Delete ${ids.length} ${ids.length === 1 ? 'transaction' : 'transactions'}?`,
-      message: 'Account balances will be updated automatically.',
-      confirmLabel: 'Delete',
-      destructive: true,
-      onConfirm: () => {
-        execute().catch(() => {});
-      },
-    });
+    } catch {
+      haptics.error();
+    } finally {
+      setBulkDeleting(false);
+    }
   }, [selectedIds, deleteTransactionsBulk, exitSelectionMode]);
 
   useEffect(() => {
@@ -1361,6 +1367,20 @@ export default function ActivityScreen() {
           </View>
         </View>
       </BottomSheet>
+
+      <ConfirmDialog
+        visible={bulkDeleteOpen}
+        title={`Delete ${selectedIds.size} ${selectedIds.size === 1 ? 'transaction' : 'transactions'}?`}
+        message="Account balances will be updated automatically."
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        destructive
+        loading={bulkDeleting}
+        onCancel={() => setBulkDeleteOpen(false)}
+        onConfirm={() => {
+          confirmBulkDelete().catch(() => {});
+        }}
+      />
     </ScreenContainer>
     </NativeTabSwipeWrapper>
   );

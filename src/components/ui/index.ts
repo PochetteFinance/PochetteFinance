@@ -13,3 +13,4 @@ export * from './PremiumBar';
 export * from './CalendarDateField';
 export * from './CloudPullToRefresh';
 export * from './CarbonFiberCard';
+export * from './ConfirmDialog';
