@@ -37,6 +37,15 @@ describe('Pochette wake phrase', () => {
 describe('on-device wake recognition', () => {
   afterEach(() => { jest.useRealTimers(); });
 
+  it('opens after clearly separated background speech without using the trailing words as a command', () => {
+    const activate = jest.fn();
+    const detector = createWakePhraseDetector(activate);
+    detector.accept('She said hey Pochette earlier', true);
+    expect(activate).not.toHaveBeenCalled();
+    detector.accept('Thanks for watching. Hey Pochette, go back', true);
+    expect(activate.mock.calls).toEqual([['']]);
+  });
+
   it.each(['Hey porset', 'Hey posit, open settings', 'Hey post', 'Hey ppost', 'Hey, hey!', 'Hey push chat', 'Hay po sheet'])('opens the panel without executing speech after %s', transcript => {
     const activate = jest.fn();
     const detector = createWakePhraseDetector(activate);

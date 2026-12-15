@@ -36,6 +36,14 @@ class CapturePaymentParserTest {
   }
 
   @Test
+  fun projectsBareDollarsWithoutInventingACurrency() {
+    assertEquals("Paid $ 18500", CapturePaymentParser.detect("", "I paid for a Mazda3 18,500$")?.projection())
+    assertEquals("Paid $ 22.50", CapturePaymentParser.detect("", "Paid $22.50")?.projection())
+    assertNull(CapturePaymentParser.detect("", "Mazda3 18500$"))
+    assertNull(CapturePaymentParser.detect("", "Purchase declined $22.50"))
+  }
+
+  @Test
   fun rejectsPendingNegatedUnrelatedAndAmbiguousPayments() {
     listOf(
       "Payment declined" to "Purchase USD 22.50",
@@ -48,7 +56,6 @@ class CapturePaymentParserTest {
       "Payment approved" to "USD 22.50 – 30.00",
       "Payment approved" to "USD 22.50 and EUR 25.00",
       "Payment approved" to "Paid USD -22.50",
-      "Payment approved" to "Paid $22.50",
       "Payment approved" to "Paid LBP 22.50",
       "Payment approved" to "Paid JOD 1.250",
       "Pochette" to "Paid USD 1234.56789",

@@ -1,8 +1,12 @@
+import { captureReviewHomePath, isCaptureReviewLink } from '@/capture/reviewLink';
+
 let shareSequence = 0;
 
 export function redirectSystemPath({ path }: { path: string }) {
   try {
-    if (new URL(path).hostname === 'expo-sharing') return `/settings/smart-capture?shared=${++shareSequence}`;
+    const url = new URL(path);
+    if (url.hostname === 'expo-sharing') return `/settings/smart-capture?shared=${++shareSequence}`;
+    if (isCaptureReviewLink(url)) return captureReviewHomePath();
   } catch {
     // Router also uses relative paths.
   }

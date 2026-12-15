@@ -21,6 +21,7 @@ import android.security.keystore.KeyProperties
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Base64
+import androidx.core.app.NotificationCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -41,9 +42,12 @@ class CaptureNotificationService : NotificationListenerService() {
     val owner = CaptureNotifications.approvedOwner(this, event.packageName) ?: return
     if (event.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
     val extras = event.notification.extras ?: return
-    val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-    val body = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
-      ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+    val message = NotificationCompat.MessagingStyle
+      .extractMessagingStyleFromNotification(event.notification)?.messages?.lastOrNull()
+    val title = if (message == null) extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty() else ""
+    val body = if (message != null) message.text?.toString().orEmpty()
+      else (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+        ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
     val occurrence = event.notification.`when`.takeIf { event.postTime - it in 0..172_800_000L } ?: event.postTime
     CaptureNotifications.submit(applicationContext, owner, event.packageName, event.key, event.postTime, occurrence, title, body)
   }
@@ -203,7 +207,7 @@ object CaptureNotifications {
     if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel(CHANNEL, "Smart Capture", NotificationManager.IMPORTANCE_DEFAULT))
     val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return
     launch.action = Intent.ACTION_VIEW
-    launch.data = Uri.parse("pochette://settings/smart-capture")
+    launch.data = Uri.parse("pochette://capture-review")
     val intent = PendingIntent.getActivity(ctx, 381, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     @Suppress("DEPRECATION")
     val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL) else Notification.Builder(ctx)

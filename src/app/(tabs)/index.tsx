@@ -996,7 +996,7 @@ export default function HomeDashboardScreen() {
               <Pressable
                 onPress={() => {
                   haptics.selection();
-                  router.push('/(tabs)/activity');
+                  router.navigate({ pathname: '/(tabs)/activity', params: { focusSearch: String(Date.now()) } });
                 }}
                 hitSlop={8}
                 accessibilityRole="button"

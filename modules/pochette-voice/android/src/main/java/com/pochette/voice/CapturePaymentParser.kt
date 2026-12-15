@@ -91,7 +91,6 @@ internal object CapturePaymentParser {
       "€" -> "EUR"
       "£" -> "GBP"
       "ل.ل", "ل.ل." -> "LBP"
-      "$" -> return null
       else -> label
     }
     val precision = when (code) { "LBP", "JPY" -> 0; "JOD", "KWD" -> 3; else -> 2 }

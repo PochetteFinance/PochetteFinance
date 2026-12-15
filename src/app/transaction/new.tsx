@@ -50,7 +50,8 @@ import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { showAlert, showConfirm } from '@/utils/alert';
 import { useVoicePreferences } from '@/voice/preferences';
 import { acquireCaptureReview, confirmCapture, releaseCaptureReview, useCaptureInbox } from '@/capture/inbox';
-import { candidateMatches, possibleCrossSourceDuplicate, suggestFields, type CaptureWalletUse, type Suggestion } from '@/capture/detect';
+import { candidateMatches, formatCaptureAmount, hasCaptureCurrency, possibleCrossSourceDuplicate, suggestFields, type CaptureWalletUse, type ResolvedSuggestion } from '@/capture/detect';
+import { CaptureCurrencyChoice } from '@/capture/CaptureCurrencyChoice';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import {
@@ -188,12 +189,25 @@ function CapturedTransaction({ id }: { id: string }) {
     return <ScreenContainer><Text style={{ color: colors.textPrimary }}>This capture is unavailable.</Text>
       <Button title="Go back" onPress={() => safeGoBack('/(tabs)')} /></ScreenContainer>;
   }
+  if (!hasCaptureCurrency(item)) {
+    return (
+      <ScreenContainer scroll>
+        <View style={{ gap: SPACING.md }}>
+          <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Review payment</Text>
+          <Text style={[TYPOGRAPHY.display, { color: colors.textPrimary }]}>{formatCaptureAmount(item)}</Text>
+          <CaptureCurrencyChoice item={item} scope={scope}
+            authorized={() => profile.authorized() && !useFinanceStore.getState().settings.hideBalances} />
+          <Button title="Go back" variant="secondary" onPress={() => safeGoBack('/settings/smart-capture')} />
+        </View>
+      </ScreenContainer>
+    );
+  }
   return <TransactionForm key={scope} capture={item} captureScope={scope} captureAuthorized={profile.authorized}
     captureWallet={item.sourceApp ? inbox.wallets[item.sourceApp] : undefined} captureWalletHistory={inbox.walletHistory} />;
 }
 
 function TransactionForm({ capture, captureScope, captureAuthorized, captureWallet, captureWalletHistory }: {
-  capture?: Suggestion;
+  capture?: ResolvedSuggestion;
   captureScope?: string;
   captureAuthorized?: () => boolean;
   captureWallet?: string;
@@ -2596,7 +2610,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                       onPress={() => {
                         haptics.selection();
                         setAccountId(acc.id);
-                        setCurrencyCode(acc.currencyCode);
+                        if (!capture) setCurrencyCode(acc.currencyCode);
                       }}
                       style={[
                         styles.pillOption,
@@ -3304,7 +3318,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         onClose={() => setAccountPickerTarget(null)}
         title={accountPickerTarget === 'to' ? 'Destination Account' : 'Select Account'}
       >
-        <View style={{ gap: 8 }}>
+        <View style={{ gap: SPACING.sm, paddingBottom: SPACING.xs }}>
           {activeAccounts
             .filter((a) => (accountPickerTarget === 'to' ? a.id !== accountId : true))
             .map((acc) => {
@@ -3319,7 +3333,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                       setToAccountId(acc.id);
                     } else {
                       setAccountId(acc.id);
-                      setCurrencyCode(acc.currencyCode);
+                      if (!capture) setCurrencyCode(acc.currencyCode);
                     }
                     setAccountPickerTarget(null);
                   }}
@@ -3986,8 +4000,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    minHeight: 64,
+    gap: SPACING.sm,
     paddingHorizontal: SPACING.md,
-    paddingVertical: 13,
+    paddingVertical: SPACING.sm,
     borderRadius: RADII.md,
     borderWidth: 1,
   },

@@ -6,10 +6,9 @@ import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { Button, Card, InputField, ScreenContainer } from '@/components/ui';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { SPACING, TYPOGRAPHY, useTheme } from '@/theme';
-import { formatMoney } from '@/utils/money';
 import { useVoicePreferences } from '@/voice/preferences';
-import { candidateMatches, detectPayment, possibleCrossSourceDuplicate, type CaptureSource } from '@/capture/detect';
-import { changeInbox, saveCandidate, setCaptureStatus, useCaptureInbox } from '@/capture/inbox';
+import { candidateMatches, detectPaymentDraft, formatCaptureAmount, hasCaptureCurrency, possibleCrossSourceDuplicate, type CaptureSource } from '@/capture/detect';
+import { canReceiveCapture, changeInbox, saveCandidate, setCaptureStatus, useCaptureInbox } from '@/capture/inbox';
 import { consumeNativeAssistant } from '@/components/voice/NativeAssistantListener';
 import { parseAssistantRoute } from '@/voice/assistantHandoff';
 import { clearSharedPayloads, getSharedPayloads } from 'expo-sharing';
@@ -39,10 +38,10 @@ export default function SmartCaptureScreen() {
     if (!items.length) return;
     const payload = items.length === 1 && items[0].shareType === 'text' ? items[0].value : '';
     clearSharedPayloads();
-    const candidate = detectPayment(payload, 'shared');
+    const candidate = detectPaymentDraft(payload, 'shared');
     void (async () => {
       if (!inbox.enabled) setMessage('Enable Smart Capture, then share the receipt again.');
-      else if (!candidate) setMessage('Share one plain-text receipt with a completed payment and currency code.');
+      else if (!candidate) setMessage('Share one plain-text receipt with a completed payment and one amount.');
       else await saveCandidate(scope, candidate);
     })().catch(() => setMessage('Could not import this shared receipt.'));
   }, [scope, hidden, inbox, shared, authorized]);
@@ -52,7 +51,7 @@ export default function SmartCaptureScreen() {
     consumed.current = token;
     const incoming = consumeNativeAssistant(token) as { action?: string; inputs?: { receipt?: unknown } } | undefined;
     if (incoming?.action !== 'capture-receipt' || typeof incoming.inputs?.receipt !== 'string') return;
-    const candidate = detectPayment(incoming.inputs.receipt, 'shortcut');
+    const candidate = detectPaymentDraft(incoming.inputs.receipt, 'shortcut');
     void (async () => {
       if (!inbox.enabled) setMessage('Enable Smart Capture, then run the shortcut again.');
       else if (!candidate) setMessage('The shortcut did not supply a clear completed payment.');
@@ -97,6 +96,17 @@ export default function SmartCaptureScreen() {
                 })} />
             </Card>
             {message ? <Text accessibilityRole="alert" style={{ color: colors.textSecondary }}>{message}</Text> : null}
+            {inbox?.enabled && !canReceiveCapture(inbox.items) && (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                Your inbox is full. Review or ignore a receipt to make room for new captures.
+              </Text>
+            )}
+            {inbox?.enabled && Platform.OS === 'android' && (
+              <CaptureSources key={scope} scope={scope} wallets={inbox.wallets} authorized={authorized} />
+            )}
+            {inbox?.enabled && Platform.OS === 'ios' && (
+              <AppleCaptureSetup key={scope} scope={scope} authorized={authorized} />
+            )}
             {!!inbox?.items.length && <View style={styles.actions}>
               <Button title="All receipts" size="sm" variant={sourceFilter === 'all' ? 'primary' : 'secondary'} onPress={() => setSourceFilter('all')} />
               {Array.from(new Set(inbox.items.map(item => item.source))).map(source => (
@@ -110,12 +120,12 @@ export default function SmartCaptureScreen() {
               const actionable = inbox.enabled && (item.status === 'pending' || item.status === 'deferred');
               return (
                 <Card key={item.id} style={styles.card}>
-                  <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>{item.merchant ?? (item.kind === 'refund' ? 'Refund' : 'Payment')} · {formatMoney(item.amountMinor, item.currency)}</Text>
+                  <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>{item.merchant ?? (item.kind === 'refund' ? 'Refund' : 'Payment')} · {formatCaptureAmount(item)}</Text>
                   <Text style={{ color: colors.textSecondary }}>{sourceLabels[item.source]} · {item.status}</Text>
                   {duplicate && actionable && <Text style={{ color: colors.textSecondary }}>Possible duplicate. Review before saving.</Text>}
                   {actionable && (
                     <View style={styles.actions}>
-                      <Button title="Review transaction" size="sm" onPress={() => {
+                      <Button title={hasCaptureCurrency(item) ? 'Review transaction' : 'Choose currency'} size="sm" onPress={() => {
                         if (profile.authorized()) router.push({ pathname: '/transaction/new', params: { capture: item.id } } as Href);
                       }} />
                       {item.status !== 'deferred' && <Button title="Later" size="sm" variant="secondary" disabled={busy} onPress={() => void perform(() => setCaptureStatus(scope, item.id, 'deferred'))} />}
@@ -131,12 +141,6 @@ export default function SmartCaptureScreen() {
                 await iosCapture?.discard(scope);
                 await changeInbox(scope, current => ({ ...current, items: [], walletHistory: [] }));
               })} />}
-            {inbox?.enabled && Platform.OS === 'android' && (
-              <CaptureSources key={scope} scope={scope} wallets={inbox.wallets} authorized={authorized} />
-            )}
-            {inbox?.enabled && Platform.OS === 'ios' && (
-              <AppleCaptureSetup key={scope} scope={scope} authorized={authorized} />
-            )}
             {inbox?.enabled && <Button title={manual ? 'Hide paste receipt' : 'Paste a receipt'} variant="secondary"
               onPress={() => { setManual(!manual); if (manual) setRaw(''); }} />}
             {inbox?.enabled && manual && (
@@ -144,9 +148,9 @@ export default function SmartCaptureScreen() {
                 <InputField label="Paste a payment receipt" placeholder="Paid USD 24.50 at the grocery store" multiline
                   maxLength={3500} value={raw} onChangeText={setRaw} />
                 <Button title="Detect payment" disabled={busy || !raw.trim()} onPress={() => void perform(async () => {
-                  const candidate = detectPayment(raw, 'paste');
+                  const candidate = detectPaymentDraft(raw, 'paste');
                   setRaw('');
-                  if (!candidate) { setMessage('No clear completed payment found. Include one amount and its currency code.'); return; }
+                  if (!candidate) { setMessage('No clear completed payment found. Include one amount with a currency code or symbol.'); return; }
                   await saveCandidate(scope, candidate);
                 })} />
               </Card>

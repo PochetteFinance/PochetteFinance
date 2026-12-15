@@ -192,7 +192,7 @@ export async function listen(callbacks: Callbacks, wakePhrase = false) {
       interimResults: true,
       continuous: wakePhrase,
       maxAlternatives: wakePhrase ? 3 : 1,
-      contextualStrings: wakePhrase ? ['Hey Pochette'] : undefined,
+      contextualStrings: wakePhrase ? ['Hey Pochette', 'Pochette'] : undefined,
       androidAudioFocus: !wakePhrase,
       recordingOptions: { persist: false },
       volumeChangeEventOptions: { enabled: !wakePhrase, intervalMillis: 85 },

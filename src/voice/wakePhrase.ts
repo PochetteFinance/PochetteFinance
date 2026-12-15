@@ -6,6 +6,9 @@ const greeting = /^(?:hey+|hay)[\s,.!?]*$/i;
 const repeatedGreeting = /^(?:hey+|hay)[\s,.!?]+(?:hey+|hay)[\s,.!?]*$/i;
 const shortWakeAttempt = /^(?:hey+|hay)[\s,]+[a-z]{2,12}(?:[\s-]+[a-z]{2,8})?[\s,.!?]*$/i;
 const repeatWindowMs = 4000;
+// Some recognizers attach surrounding speech before a pause. Only the exact
+// phrase can wake from inside the transcript, and it cannot supply a command.
+const wakeAfterPause = /[.!?;:]\s+hey[\s,]+poch[eé]tte\b/i;
 
 export function commandAfterWakePhrase(transcript: string): string | undefined {
   let command = transcript.trim();
@@ -60,14 +63,16 @@ export function createWakePhraseDetector(
       const command = commandAfterWakePhrase(text);
       const wakeOnly = wakeOnlyPrefix.test(text.trim());
       const now = Date.now();
-      const matches = (value: string) => commandAfterWakePhrase(value) !== undefined || wakeOnlyPrefix.test(value.trim());
+      const noisyPhrase = wakeAfterPause.test(text);
+      const matches = (value: string) => commandAfterWakePhrase(value) !== undefined ||
+        wakeOnlyPrefix.test(value.trim()) || wakeAfterPause.test(value);
       const splitPhrase = now < greetingUntil && matches('hey ' + text);
       const alternativePhrase = alternatives.some(value => matches(value) ||
         (now < greetingUntil && matches('hey ' + value)));
       if (final) {
         clearProvisional();
         if (command !== undefined) wake(command);
-        else if (wakeOnly || splitPhrase || alternativePhrase || repeatedGreeting.test(text.trim())) wake('');
+        else if (wakeOnly || noisyPhrase || splitPhrase || alternativePhrase || repeatedGreeting.test(text.trim())) wake('');
         else if (greeting.test(text.trim()) || shortWakeAttempt.test(text.trim())) {
           const elapsed = retries.lastHey === null ? Infinity : now - retries.lastHey;
           // Two short greetings also cover cases where the name is repeatedly
@@ -81,7 +86,7 @@ export function createWakePhraseDetector(
           retries.lastHey = null;
           greetingUntil = [text, ...alternatives].some(value => greeting.test(value.trim())) ? now + 2200 : 0;
         }
-      } else if (command !== undefined || wakeOnly || splitPhrase || alternativePhrase) {
+      } else if (command !== undefined || wakeOnly || noisyPhrase || splitPhrase || alternativePhrase) {
         clearTimeout(timer);
         provisional = true;
         timer = setTimeout(finish, delay);

@@ -1,14 +1,15 @@
 import { useEffect, useEffectEvent } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
+import { useGlobalSearchParams } from 'expo-router';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { useVoicePreferences } from '@/voice/preferences';
-import { detectPayment, readAppleCapture, type Candidate } from './detect';
+import { detectPaymentDraft, readAppleCapture, type CaptureDraft } from './detect';
 import { canReceiveCapture, changeInbox, saveCandidate, useCaptureInbox } from './inbox';
 import { androidCapture, iosCapture } from './native';
 
 const native = iosCapture ?? androidCapture;
 
-async function pendingCandidates(owner: string): Promise<{ id: string; candidate: Candidate | null }[]> {
+async function pendingCandidates(owner: string): Promise<{ id: string; candidate: CaptureDraft | null }[]> {
   if (iosCapture) {
     const queue = await iosCapture.pendingCaptures(owner);
     return queue.map(event => ({ id: 'apple-' + event.id, candidate: readAppleCapture(event.candidateJson) }));
@@ -16,12 +17,13 @@ async function pendingCandidates(owner: string): Promise<{ id: string; candidate
   const queue = await androidCapture?.pendingCaptures?.(owner) ?? [];
   return queue.map(event => {
     const candidate = Date.now() - event.posted <= 48 * 60 * 60 * 1000
-      ? detectPayment(event.payment, 'notification', event.posted) : null;
+      ? detectPaymentDraft(event.payment, 'notification', event.posted) : null;
     return { id: 'notification-' + event.id, candidate: candidate && { ...candidate, sourceApp: event.app || undefined } };
   });
 }
 
 export function CaptureDelivery() {
+  const { captureReview } = useGlobalSearchParams<{ captureReview?: string }>();
   const { scope, authorized } = useVoicePreferences();
   const enabled = useCaptureInbox(state => scope ? state[scope]?.enabled : undefined);
   const hasSpace = useCaptureInbox(state => scope && state[scope] ? canReceiveCapture(state[scope].items) : false);
@@ -65,9 +67,11 @@ export function CaptureDelivery() {
 
     const events = native.addListener?.('onCaptureChange', () => void drain());
     const states = AppState.addEventListener('change', state => { if (state === 'active') void drain(); });
+    // On Android, the notification shade can take focus without changing AppState.
+    const focus = Platform.OS === 'android' ? AppState.addEventListener('focus', () => void drain()) : undefined;
     void drain();
-    return () => { ended = true; events?.remove(); states.remove(); };
-  }, [scope, enabled, hidden, hasSpace]);
+    return () => { ended = true; events?.remove(); states.remove(); focus?.remove(); };
+  }, [scope, enabled, hidden, hasSpace, captureReview]);
 
   return null;
 }

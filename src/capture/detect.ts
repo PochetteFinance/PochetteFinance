@@ -1,5 +1,5 @@
 import { CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
-import { parseAmountToMinor } from '@/utils/money';
+import { formatMoney, parseAmountToMinor } from '@/utils/money';
 import type { Account, Category, Transaction } from '@/types/domain';
 
 export type CaptureSource = 'paste' | 'shortcut' | 'notification' | 'shared' | 'ios-notification' | 'ios-message' | 'ios-email' | 'ios-apple-pay';
@@ -15,7 +15,25 @@ export type Candidate = {
   sourceApp?: string;
   referenceHash?: string;
 };
-export type Suggestion = Candidate & { id: string; ledgerId: string; status: 'pending' | 'deferred' | 'ignored' | 'confirmed' };
+export type CaptureDraft = Candidate | (Omit<Candidate, 'amountMinor'> & { currency: '$'; amountMinor?: never });
+type ReviewState = { id: string; ledgerId: string; status: 'pending' | 'deferred' | 'ignored' | 'confirmed' };
+export type Suggestion = CaptureDraft & ReviewState;
+export type ResolvedSuggestion = Candidate & ReviewState;
+export const DOLLAR_CURRENCIES = ['USD', 'CAD', 'AUD'] as const;
+export type DollarCurrency = typeof DOLLAR_CURRENCIES[number];
+export const hasCaptureCurrency = <T extends CaptureDraft>(draft: T): draft is T & Candidate =>
+  typeof draft.amountMinor === 'number';
+
+export function resolveCaptureDollar(draft: CaptureDraft, currency: DollarCurrency): Candidate | null {
+  if (hasCaptureCurrency(draft) || !DOLLAR_CURRENCIES.includes(currency)) return null;
+  const amountMinor = parseAmountToMinor(draft.amount, currency);
+  if (!amountMinor || !Number.isSafeInteger(amountMinor)) return null;
+  return { ...draft, currency, amountMinor };
+}
+
+export function formatCaptureAmount(draft: CaptureDraft) {
+  return hasCaptureCurrency(draft) ? formatMoney(draft.amountMinor, draft.currency) : '$' + draft.amount;
+}
 export type CaptureWalletUse = { sourceApp: string; transactionId: string };
 
 const excluded = /(?<!\p{L})(?:otp|passcode|verification code|pin code|cvv|password|declined|failed|pending|pre.?authorization|authorization only|authorization hold|cancelled|canceled|reversed|reversal|unpaid|payment due|offer|promo(?:tion)?|insufficient funds|not (?:paid|received|charged)|refusé|échoué|annulé|en attente)(?!\p{L})|رمز التحقق|مرفوض|فشلت|قيد الانتظار|تم إلغاء|عرض خاص/iu;
@@ -29,7 +47,7 @@ const directions = [
 const secondary = /\b(?:available balance|remaining balance|balance|credit limit|tax(?:es)?|shipping|exchange rate|points|solde|tva)\b|الرصيد|الضريبة/iu;
 const number = '\\d(?:[\\d.,٬٫\u00a0\u202f ]*\\d)?';
 const code = '(?:' + Object.keys(CURRENCIES).join('|') + '|(?:US|CA|AU)\\$|\\$|€|£|ل\\.ل\\.?)';
-const money = new RegExp('(?:(' + code + ')\\s*(' + number + ')|(' + number + ')\\s*(' + code + '))(?=$|[^\\p{L}\\d])', 'giu');
+const money = new RegExp('(?<![\\p{L}\\d.,+−-])(?:(' + code + ')\\s*(' + number + ')|(' + number + ')\\s*(' + code + '))(?=$|[^\\p{L}\\d])', 'giu');
 
 function decimal(input: string, currency: string) {
   let value = input.replace(/٬/g, ',').replace(/٫/g, '.').replace(/[\u00a0\u202f]/g, ' ');
@@ -57,32 +75,40 @@ function decimal(input: string, currency: string) {
 export const merchantKey = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 export function detectPayment(raw: string, source: CaptureSource, receivedAt = Date.now()): Candidate | null {
+  const draft = detectPaymentDraft(raw, source, receivedAt);
+  return draft && hasCaptureCurrency(draft) ? draft : null;
+}
+
+export function detectPaymentDraft(raw: string, source: CaptureSource, receivedAt = Date.now()): CaptureDraft | null {
   if (!raw.trim() || raw.length > 3500 || excluded.test(raw.normalize('NFKC'))) return null;
   const body = normalizePaymentText(raw);
   const primary = body.slice(0, body.search(secondary) < 0 ? body.length : body.search(secondary));
   const signal = directions.find(([, , pattern]) => pattern.test(primary));
   if (!signal || nonPayment.test(primary)) return null;
-  const sums = [...primary.matchAll(money)].filter(match => !/[\p{L}\d.,+−-]/u.test(primary[match.index - 1] ?? ''));
+  const sums = [...primary.matchAll(money)];
   if (sums.length !== 1) return null;
   const item = sums[0];
   const label = (item[1] ?? item[4]).toUpperCase();
   // A dollar sign alone could be USD, CAD, AUD, or another dollar currency.
   const currency = ({ 'US$': 'USD', 'CA$': 'CAD', 'AU$': 'AUD', '€': 'EUR', '£': 'GBP', 'ل.ل': 'LBP', 'ل.ل.': 'LBP' } as Record<string, string>)[label] ?? label;
-  if (!Object.prototype.hasOwnProperty.call(CURRENCIES, currency)) return null;
-  const amount = decimal(item[2] ?? item[3], currency);
-  const amountMinor = amount && parseAmountToMinor(amount, currency);
+  if (currency !== '$' && !Object.prototype.hasOwnProperty.call(CURRENCIES, currency)) return null;
+  // Supported dollar currencies all use two decimal places. Validate the amount before review.
+  const precisionCurrency = currency === '$' ? DOLLAR_CURRENCIES[0] : currency;
+  const amount = decimal(item[2] ?? item[3], precisionCurrency);
+  const amountMinor = amount && parseAmountToMinor(amount, precisionCurrency);
   if (!amount || !amountMinor || !Number.isSafeInteger(amountMinor)) return null;
   const tail = primary.slice(item.index + item[0].length);
   if (/^\s*[-\u2212\u2013\u2014]\s*\d/u.test(tail)) return null;
   const merchantText = tail.match(/^\s+(?:at|from|chez|عند|لدى)\s+([\p{L}\p{M}][\p{L}\p{M} &'’.-]{0,47})/iu)?.[1]
     .split(/\s+(?:on|using|with|card|ref|le|avec|في|بتاريخ)\b/iu)[0].replace(/[ .-]+$/, '').trim();
-  return { amount, amountMinor, currency, kind: signal[0], direction: signal[1], merchant: merchantText || undefined, receivedAt, source };
+  const fields = { amount, kind: signal[0], direction: signal[1], merchant: merchantText || undefined, receivedAt, source };
+  return currency === '$' ? { ...fields, currency } : { ...fields, currency, amountMinor };
 }
 
 const normalizePaymentText = (raw: string) => raw.normalize('NFKC')
   .replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) % 16)).replace(/https?:\/\/\S+/gi, ' ');
 
-export function candidateMatches(candidate: Candidate, transaction: Transaction) {
+export function candidateMatches(candidate: CaptureDraft, transaction: Transaction) {
   return Boolean(candidate.merchant && !transaction.deletedAt && transaction.type === candidate.direction &&
     transaction.amountMinor === candidate.amountMinor && transaction.currencyCode === candidate.currency &&
     merchantKey(transaction.merchant) === merchantKey(candidate.merchant) &&
@@ -165,12 +191,14 @@ export function readAppleCapture(json: string, now = Date.now()): Candidate | nu
 const samePaymentValues = (a: Candidate, b: Candidate) =>
   a.amountMinor === b.amountMinor && a.currency === b.currency && a.direction === b.direction;
 
-export function sameCaptureReference(a: Candidate, b: Candidate) {
+export function sameCaptureReference(a: CaptureDraft, b: CaptureDraft) {
+  if (!hasCaptureCurrency(a) || !hasCaptureCurrency(b)) return false;
   return Boolean(a.referenceHash && a.referenceHash === b.referenceHash && samePaymentValues(a, b) &&
     Math.abs(a.receivedAt - b.receivedAt) < 24 * 60 * 60 * 1000);
 }
 
-export function possibleCrossSourceDuplicate(a: Candidate, b: Candidate) {
+export function possibleCrossSourceDuplicate(a: CaptureDraft, b: CaptureDraft) {
+  if (!hasCaptureCurrency(a) || !hasCaptureCurrency(b)) return false;
   if (a.source === b.source && a.sourceApp === b.sourceApp) return false;
   const merchant = a.merchant && merchantKey(a.merchant);
   return Boolean(merchant && b.merchant && merchant === merchantKey(b.merchant) &&

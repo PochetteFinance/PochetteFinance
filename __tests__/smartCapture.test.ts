@@ -2,10 +2,23 @@
 import { describe, expect, test } from '@jest/globals';
 import { performance } from 'node:perf_hooks';
 import { runInNewContext } from 'node:vm';
-import { detectApplePayment, detectPayment, possibleCrossSourceDuplicate, readAppleCapture, sameCaptureReference, suggestFields } from '@/capture/detect';
+import { detectApplePayment, detectPayment, detectPaymentDraft, hasCaptureCurrency, possibleCrossSourceDuplicate, readAppleCapture, resolveCaptureDollar, sameCaptureReference, suggestFields } from '@/capture/detect';
 import type { Account, Category, Transaction } from '@/types/domain';
 
 describe('Smart Capture extraction', () => {
+  test('bare dollars require a currency choice and a payment cue', () => {
+    const input = 'I paid for a Mazda3 18,500$';
+    const draft = detectPaymentDraft(input, 'notification')!;
+    expect(draft).toMatchObject({ amount: '18500', currency: '$' });
+    expect(hasCaptureCurrency(draft)).toBe(false);
+    expect(resolveCaptureDollar(draft, 'CAD')).toMatchObject({ amountMinor: 1850000, currency: 'CAD' });
+    expect(detectPaymentDraft('Paid $ 18500', 'notification')).toMatchObject({ amount: '18500', currency: '$' });
+    expect(detectPayment(input, 'notification')).toBeNull();
+    expect(detectPaymentDraft('Mazda3 18500$', 'notification')).toBeNull();
+    expect(detectPaymentDraft('Purchase declined $25', 'notification')).toBeNull();
+    expect(detectPaymentDraft('Paid CA$25', 'notification')).toMatchObject({ currency: 'CAD', amountMinor: 2500 });
+  });
+
   test('the bundled Shortcuts detector runs the shared rules without React Native', () => {
     const { buildDetector } = require('../plugins/smartCaptureDetector.js');
     const sandbox: { pochetteDetectApplePayment?: typeof detectApplePayment } = {};

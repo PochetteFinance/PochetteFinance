@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Image, Linking, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { AppState, Image, Keyboard, Linking, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Check, ChevronRight, Search, Smartphone } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
@@ -8,11 +8,17 @@ import { getNotificationPermissionStatus, requestNotificationPermission, type No
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { formatMoney } from '@/utils/money';
-import { forgetCaptureApp, setCaptureWallet } from './inbox';
+import { clearCaptureDollar, forgetCaptureApp, setCaptureWallet, useCaptureInbox } from './inbox';
 import { androidCapture, type CaptureApp } from './native';
 
 const native = androidCapture;
 const pageSize = 24;
+const suggestedPaymentApps = new Set([
+  'money.whish.android',
+  'com.tedmob.omt',
+  'com.google.android.apps.walletnfcrel',
+  'com.paypal.android.p2pmobile',
+]);
 
 export function CaptureSources({ scope, wallets, authorized }: {
   scope: string;
@@ -24,6 +30,7 @@ export function CaptureSources({ scope, wallets, authorized }: {
   const tileWidth = width >= 350 && fontScale < 1.65 ? '48%' : '100%';
   const accounts = useFinanceStore(state => state.accounts);
   const hideBalances = useFinanceStore(state => state.settings.hideBalances);
+  const dollarCurrencies = useCaptureInbox(state => state[scope]?.dollarCurrencies);
   const [apps, setApps] = useState<CaptureApp[]>([]);
   const [permission, setPermission] = useState(false);
   const [approved, setApproved] = useState<string[]>([]);
@@ -35,6 +42,10 @@ export function CaptureSources({ scope, wallets, authorized }: {
   const [icons, setIcons] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const closeAppPicker = () => {
+    Keyboard.dismiss();
+    setSheet(undefined);
+  };
 
   useFocusEffect(useCallback(() => {
     if (!native?.listCaptureApps) return;
@@ -68,16 +79,21 @@ export function CaptureSources({ scope, wallets, authorized }: {
     finally { setBusy(false); }
   }
 
-  const choose = async (id: string) => {
-    if (!native?.configureCapture || !permission || !native.capturePermission?.()) return;
-    const removing = approved.includes(id);
-    const next = removing ? approved.filter(app => app !== id) : [...approved, id];
-    if (next.length > 15) { setError('Remove a source before approving another.'); return; }
+  const configureApps = async (next: string[]) => {
+    if (!native?.configureCapture || !permission || !native.capturePermission?.()) return false;
+    if (next.length > 15) { setError('Remove a source before approving more apps.'); return false; }
     await native.configureCapture(scope, next);
     setApproved(native.captureApps?.(scope) ?? []);
-    if (removing) await forgetCaptureApp(scope, id);
+    return true;
   };
 
+  const choose = async (id: string) => {
+    const removing = approved.includes(id);
+    const next = removing ? approved.filter(app => app !== id) : [...approved, id];
+    if (await configureApps(next) && removing) await forgetCaptureApp(scope, id);
+  };
+
+  const suggestions = apps.filter(app => suggestedPaymentApps.has(app.id) && !approved.includes(app.id));
   const active = accounts.filter(account => !account.deletedAt && !account.isArchived);
   const walletPreview = active.find(account => account.id === walletDraft);
   const query = search.trim().toLocaleLowerCase();
@@ -122,7 +138,7 @@ export function CaptureSources({ scope, wallets, authorized }: {
       <Text style={{ color: colors.textSecondary }}>
         {!native?.listCaptureApps ? 'Update the Android build to detect payment notifications.'
           : !permission ? 'Android grants notification access at the system level. Pochette reads only payment apps you approve.'
-          : approved.length ? 'Pochette looks for completed payments from these apps.'
+          : approved.length ? 'Payment alerts need visible text. If an alert only uses $, you can choose the currency during review.'
           : 'Choose the payment apps you want Pochette to check.'}
       </Text>
       {!!native?.listCaptureApps && !permission && (
@@ -147,6 +163,17 @@ export function CaptureSources({ scope, wallets, authorized }: {
               </Pressable>
             );
           })}
+          {suggestions.length > 0 && (
+            <View style={styles.suggestions}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                {suggestions.map(app => app.label).join(', ')}
+              </Text>
+              <Button title={suggestions.length === 1 ? 'Approve suggested app' : 'Approve suggested apps'}
+                variant="secondary" size="sm" disabled={busy} onPress={() => void run(async () => {
+                  await configureApps([...approved, ...suggestions.map(app => app.id)]);
+                })} />
+            </View>
+          )}
           <Button title={approved.length ? 'Manage payment apps' : 'Choose payment apps'}
             variant={approved.length ? 'secondary' : 'primary'} onPress={() => { setSearch(''); setVisibleCount(pageSize); setSheet('apps'); }} />
           {!!approved.length && alerts !== 'granted' && alerts !== 'unsupported' && (
@@ -158,7 +185,7 @@ export function CaptureSources({ scope, wallets, authorized }: {
           )}
           <BottomSheet visible={sheet === 'apps'} title="Payment apps"
             subtitle="Select the apps that send your payment alerts."
-            onClose={() => setSheet(undefined)} stickyFooter
+            onClose={closeAppPicker} stickyFooter
             headerContent={<View style={styles.pickerSearch}>
               <InputField accessibilityLabel="Find an installed app" placeholder="Search installed apps"
                 value={search} onChangeText={value => { setSearch(value); setVisibleCount(pageSize); }} autoCorrect={false}
@@ -167,7 +194,7 @@ export function CaptureSources({ scope, wallets, authorized }: {
                 {approved.length} selected
               </Text>}
             </View>}
-            footer={<Button title="Done" disabled={busy} onPress={() => setSheet(undefined)} />}>
+            footer={<Button title="Done" disabled={busy} onPress={closeAppPicker} />}>
             {!!visibleApps.length && <View style={styles.pickerList}>
               {visibleApps.map(app => pickerRow(app, approved.includes(app.id)))}
             </View>}
@@ -180,10 +207,15 @@ export function CaptureSources({ scope, wallets, authorized }: {
           </BottomSheet>
           {sheet && sheet !== 'apps' && (
             <BottomSheet visible title="Payment wallet" subtitle={sheet.label} onClose={() => setSheet(undefined)} stickyFooter
+              contentStyle={styles.walletSheet}
               footer={<Button title="Save wallet setting" disabled={busy || (!!walletDraft && !walletPreview)}
                 onPress={() => void run(async () => { await setCaptureWallet(scope, sheet.id, walletDraft); setSheet(undefined); })} />}>
+              {!!dollarCurrencies?.[sheet.id] && (
+                <Button title={`Reset $ currency (${dollarCurrencies[sheet.id]})`} size="sm" variant="secondary"
+                  disabled={busy} onPress={() => void run(() => clearCaptureDollar(scope, sheet.id).then(() => {}))} />
+              )}
               <View style={[styles.groupRows, { borderColor: colors.border }]}>
-                <Pressable style={rowStyle} accessibilityRole="radio" accessibilityState={{ checked: !walletDraft, disabled: busy }}
+                <Pressable style={state => [...rowStyle(state), styles.automaticWallet]} accessibilityRole="radio" accessibilityState={{ checked: !walletDraft, disabled: busy }}
                   disabled={busy} onPress={() => setWalletDraft(undefined)}>
                   <View style={styles.rowCopy}>
                     <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Automatic</Text>
@@ -233,6 +265,7 @@ export function CaptureSources({ scope, wallets, authorized }: {
 
 const styles = StyleSheet.create({
   card: { gap: SPACING.sm },
+  suggestions: { gap: SPACING.xs, alignItems: 'flex-start', paddingHorizontal: SPACING.sm, paddingVertical: SPACING.xs },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingHorizontal: SPACING.sm, borderRadius: RADII.md, gap: SPACING.sm },
   rowCopy: { flex: 1, gap: SPACING.xxs },
   groupRows: { borderWidth: StyleSheet.hairlineWidth, borderRadius: RADII.md, overflow: 'hidden' },
@@ -243,7 +276,9 @@ const styles = StyleSheet.create({
   appIcon: { width: 35, height: 35, borderRadius: RADII.xs, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   appImage: { width: '100%', height: '100%' },
   check: { width: 22, height: 22, borderRadius: RADII.pill, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  walletGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: SPACING.sm },
-  walletTile: { padding: SPACING.xs, gap: SPACING.xs, borderRadius: RADII.md, borderWidth: 1 },
+  walletSheet: { gap: SPACING.md, paddingBottom: SPACING.lg },
+  automaticWallet: { minHeight: 60, paddingHorizontal: SPACING.md, paddingVertical: SPACING.sm },
+  walletGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: SPACING.md },
+  walletTile: { padding: SPACING.sm, gap: SPACING.sm, borderRadius: RADII.md, borderWidth: 1 },
   walletTileDetails: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xxs },
 });

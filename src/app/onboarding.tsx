@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text } from '@/components/Typography';
 import Animated, { FadeInRight } from 'react-native-reanimated';
-import { router } from 'expo-router';
 import {
   ArrowLeft,
   ArrowRight,
@@ -81,7 +80,6 @@ export default function OnboardingScreen() {
       if (hasExistingCloudData) {
         await updateSettings({ hasCompletedOnboarding: true });
         haptics.success();
-        router.replace('/(tabs)');
       } else {
         setStep(2);
       }
@@ -146,7 +144,6 @@ export default function OnboardingScreen() {
         initialRates,
       });
       haptics.success();
-      router.replace('/(tabs)');
     } finally {
       setSubmitting(false);
     }

@@ -50,8 +50,6 @@ function RootNavigator() {
 
     if (!hasCompletedOnboarding && !inOnboarding) {
       router.replace('/onboarding');
-    } else if (hasCompletedOnboarding && inOnboarding) {
-      router.replace('/(tabs)');
     }
   }, [isHydrated, hasCompletedOnboarding, inOnboarding, inAuthFlow]);
 
@@ -97,7 +95,9 @@ function RootNavigator() {
               },
             }}
           >
-            <AndroidStack.Screen name="onboarding" options={{ gestureEnabled: false }} />
+            <AndroidStack.Protected guard={!hasCompletedOnboarding}>
+              <AndroidStack.Screen name="onboarding" options={{ gestureEnabled: false }} />
+            </AndroidStack.Protected>
             <AndroidStack.Screen
               name="transaction/new"
               options={{
@@ -139,14 +139,16 @@ function RootNavigator() {
                   contentStyle: { backgroundColor: colors.background },
                 }}
               />
-              <Stack.Screen
-                name="onboarding"
-                options={{
-                  headerShown: false,
-                  gestureEnabled: false,
-                  animation: reducedMotion ? 'none' : 'fade',
-                }}
-              />
+              <Stack.Protected guard={!hasCompletedOnboarding}>
+                <Stack.Screen
+                  name="onboarding"
+                  options={{
+                    headerShown: false,
+                    gestureEnabled: false,
+                    animation: reducedMotion ? 'none' : 'fade',
+                  }}
+                />
+              </Stack.Protected>
               <Stack.Screen
                 name="transaction/new"
                 dangerouslySingular

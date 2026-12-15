@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { Text, TextInput } from '@/components/Typography';
 import { useVisibleCategories } from '@/components/CategoryPicker';
-import { router } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
@@ -83,6 +83,15 @@ export default function ActivityScreen() {
   const bottomInset = useSafeAreaInsets().bottom;
   const { isDesktop } = useResponsive();
   const searchInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const { focusSearch } = useLocalSearchParams<{ focusSearch?: string }>();
+  useFocusEffect(useCallback(() => {
+    if (!focusSearch) return;
+    const timer = setTimeout(() => {
+      searchInputRef.current?.focus();
+      router.setParams({ focusSearch: undefined });
+    }, 160);
+    return () => clearTimeout(timer);
+  }, [focusSearch]));
   const { colors, isDark } = useTheme();
   const transactions = useFinanceStore((s) => s.transactions);
   const accounts = useFinanceStore((s) => s.accounts);

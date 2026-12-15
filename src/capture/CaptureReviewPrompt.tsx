@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
-import { AppState, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { router, useSegments, type Href } from 'expo-router';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { AppState, Keyboard, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { router, useGlobalSearchParams, useSegments, type Href } from 'expo-router';
 import { X } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useKeyboardFrame } from '@/components/KeyboardAwareScrollView';
@@ -9,61 +9,78 @@ import { AssistantMark } from '@/components/AssistantMark';
 import { Button } from '@/components/ui';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
-import { formatMoney } from '@/utils/money';
 import { useVoicePreferences } from '@/voice/preferences';
-import { candidateMatches, possibleCrossSourceDuplicate, suggestFields } from './detect';
+import { candidateMatches, formatCaptureAmount, hasCaptureCurrency, possibleCrossSourceDuplicate, suggestFields } from './detect';
 import { setCaptureStatus, useCaptureInbox } from './inbox';
+import { CaptureCurrencyChoice } from './CaptureCurrencyChoice';
 
 export const captureInboxRoute = '/settings/smart-capture' as Href;
 const reviewPath = '/transaction/new';
+const isAppActive = () => AppState.currentState === 'active';
+const emptyReceiptIds: ReadonlySet<string> = new Set();
 
 export function CaptureReviewPrompt() {
   const [segment, tab]: readonly string[] = useSegments();
+  const { captureReview } = useGlobalSearchParams<{ captureReview?: string }>();
   const { scope, authorized } = useVoicePreferences();
-  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
-  const [pausedScope, setPausedScope] = useState<string | null>(null);
+  const [paused, setPaused] = useState<{ scope: string; request?: string; ids: ReadonlySet<string> }>();
   const hidden = useFinanceStore(state => state.settings.hideBalances);
   const keyboard = Boolean(useKeyboardFrame());
 
-  useEffect(() => {
+  const subscribeToAppState = useCallback((notify: () => void) => {
     const listener = AppState.addEventListener('change', state => {
-      setAppActive(state === 'active');
-      if (state === 'background') setPausedScope(null);
+      if (state === 'background') setPaused(undefined);
+      notify();
     });
     return () => listener.remove();
   }, []);
+  const appActive = useSyncExternalStore(subscribeToAppState, isAppActive);
 
-  if (!scope || pausedScope === scope || !appActive || hidden || keyboard || segment !== '(tabs)' || tab === 'add') return null;
-  return <PendingCapturePrompt key={scope} scope={scope} authorized={authorized} pause={() => setPausedScope(scope)} />;
+  useEffect(() => {
+    if (captureReview) Keyboard.dismiss();
+  }, [captureReview]);
+
+  // Let captures arrive during setup, too.
+  const canShowHere = (segment === '(tabs)' && tab !== 'add') ||
+    (segment === 'settings' && tab === 'smart-capture');
+  if (!scope || !appActive || hidden || keyboard || !canShowHere || !authorized()) return null;
+  return <PendingCapturePrompt key={scope} scope={scope} authorized={authorized}
+    pausedIds={paused?.scope === scope && (!captureReview || paused.request === captureReview) ? paused.ids : emptyReceiptIds}
+    pause={(ids) => setPaused({ scope, request: captureReview, ids: new Set(ids) })} />;
 }
 
-function PendingCapturePrompt({ scope, authorized, pause }: {
+function PendingCapturePrompt({ scope, authorized, pausedIds, pause }: {
   scope: string;
   authorized: () => boolean;
-  pause: () => void;
+  pausedIds: ReadonlySet<string>;
+  pause: (ids: string[]) => void;
 }) {
   const { colors, isDark, reducedMotion } = useTheme();
   const inbox = useCaptureInbox(state => state[scope]);
   const accounts = useFinanceStore(state => state.accounts);
   const categories = useFinanceStore(state => state.categories);
   const transactions = useFinanceStore(state => state.transactions);
-  const item = inbox?.enabled ? inbox.items.find(entry =>
-    (entry.source === 'notification' || entry.source.startsWith('ios-')) && entry.status === 'pending') : undefined;
+  const pending = inbox?.enabled ? inbox.items.filter(entry =>
+    (entry.source === 'notification' || entry.source.startsWith('ios-')) && entry.status === 'pending') : [];
+  const item = pending.find(entry => !pausedIds.has(entry.id));
   if (!item || !inbox) return null;
 
   const preferredWallet = item.sourceApp ? inbox.wallets[item.sourceApp] : undefined;
-  const proposed = suggestFields(item, accounts, categories, transactions, preferredWallet, inbox.walletHistory);
-  const wallet = accounts.find(entry => entry.id === proposed.accountId)?.name;
-  const category = categories.find(entry => entry.id === (proposed.subcategoryId ?? proposed.categoryId))?.name;
+  const resolved = hasCaptureCurrency(item);
+  const proposed = resolved ? suggestFields(item, accounts, categories, transactions, preferredWallet, inbox.walletHistory) : undefined;
+  const wallet = accounts.find(entry => entry.id === proposed?.accountId)?.name;
+  const category = categories.find(entry => entry.id === (proposed?.subcategoryId ?? proposed?.categoryId))?.name;
   const duplicate = transactions.some(entry => candidateMatches(item, entry)) ||
     inbox.items.some(other => other.id !== item.id && other.status !== 'ignored' && possibleCrossSourceDuplicate(item, other));
   const incoming = item.direction === 'income';
   const title = item.kind === 'refund' ? 'Refund detected' : incoming ? 'Money received' : 'Payment detected';
   const openInbox = () => act('inbox');
+  const mayReview = () => authorized() && !useFinanceStore.getState().settings.hideBalances;
 
   function act(next: 'review' | 'inbox' | 'later' | 'ignore') {
-    if (!item || !authorized() || useFinanceStore.getState().settings.hideBalances) return;
-    pause();
+    if (!item || !mayReview()) return;
+    // Existing receipts stay in the inbox after closing. New ones can still prompt.
+    pause(pending.map(entry => entry.id));
     if (next === 'review') {
       router.navigate({ pathname: reviewPath, params: { capture: item.id } } as Href);
     } else if (next === 'inbox') {
@@ -94,10 +111,11 @@ function PendingCapturePrompt({ scope, authorized, pause }: {
               </Pressable>
             </View>
             <View style={styles.amountGroup}>
-              <Text style={[TYPOGRAPHY.display, { color: colors.textPrimary }]}>{formatMoney(item.amountMinor, item.currency)}</Text>
+              <Text style={[TYPOGRAPHY.display, { color: colors.textPrimary }]}>{formatCaptureAmount(item)}</Text>
+              {resolved && <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>{item.currency}</Text>}
               {!!item.merchant && <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textSecondary }]}>{item.merchant}</Text>}
             </View>
-            <View style={[styles.details, { borderTopColor: colors.border }]}>
+            {resolved ? <View style={[styles.details, { borderTopColor: colors.border }]}>
               <View style={styles.detailRow}>
                 <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Wallet</Text>
                 <Text style={[styles.detailValue, TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
@@ -108,12 +126,12 @@ function PendingCapturePrompt({ scope, authorized, pause }: {
                 <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Category</Text>
                 <Text style={[styles.detailValue, TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{category}</Text>
               </View>}
-            </View>
+            </View> : <CaptureCurrencyChoice key={item.id} item={item} scope={scope} authorized={mayReview} />}
             {duplicate && <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
               Review this possible duplicate before saving.
             </Text>}
             <View style={styles.footer}>
-              <Button title="Review transaction" onPress={() => act('review')} />
+              {resolved && <Button title="Review transaction" onPress={() => act('review')} />}
               <View style={styles.actions}>
                 <Button title="Later" variant="ghost" onPress={() => act('later')} />
                 <Button title="Ignore" variant="ghost" onPress={() => act('ignore')} />
