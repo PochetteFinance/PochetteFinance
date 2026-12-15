@@ -1,5 +1,6 @@
+import { openAccountDetailFromNode } from '@/utils/openAccountDetail';
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -17,7 +18,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import {
   AlertTriangle,
   Check,
@@ -291,6 +292,18 @@ export default function HomeDashboardScreen() {
   const [periodPreset, setPeriodPreset] = useState<SelectablePeriodPreset>('month');
   const [periodOffset, setPeriodOffset] = useState(0);
   const [hasConfirmedOnce, setHasConfirmedOnce] = useState(false);
+  const [liftedAccountId, setLiftedAccountId] = useState<string | null>(null);
+  const accountCardRefs = useRef<Record<string, React.ComponentRef<typeof View> | null>>({});
+
+  useFocusEffect(
+    useCallback(() => {
+      setLiftedAccountId(null);
+    }, []),
+  );
+
+  const openAccountCard = (accountId: string) => {
+    openAccountDetailFromNode(accountId, accountCardRefs.current[accountId], setLiftedAccountId);
+  };
 
   const baseCurrency = settings.baseCurrency;
   const masked = settings.hideBalances;
@@ -521,14 +534,22 @@ export default function HomeDashboardScreen() {
         ) : isDesktop ? (
           <View style={styles.desktopAccountsGrid}>
             {activeAccounts.map((acc) => (
-              <View key={acc.id} style={styles.desktopAccountCell}>
+              <View
+                key={acc.id}
+                ref={(el) => {
+                  accountCardRefs.current[acc.id] = el;
+                }}
+                collapsable={false}
+                style={[
+                  styles.desktopAccountCell,
+                  liftedAccountId === acc.id && { opacity: 0 },
+                ]}
+              >
                 <WalletCard
                   account={acc}
                   masked={masked}
                   fullWidth
-                  onPress={() =>
-                    router.push({ pathname: '/accounts/[id]', params: { id: acc.id } })
-                  }
+                  onPress={() => openAccountCard(acc.id)}
                 />
               </View>
             ))}
@@ -543,16 +564,24 @@ export default function HomeDashboardScreen() {
             style={styles.carouselEdgeBleed}
           >
             {activeAccounts.map((acc) => (
-              <WalletCard
+              <View
                 key={acc.id}
-                account={acc}
-                masked={masked}
-                fullWidth
-                style={{ width: cardWidth }}
-                onPress={() =>
-                  router.push({ pathname: '/accounts/[id]', params: { id: acc.id } })
-                }
-              />
+                ref={(el) => {
+                  accountCardRefs.current[acc.id] = el;
+                }}
+                collapsable={false}
+                style={[
+                  { width: cardWidth },
+                  liftedAccountId === acc.id && { opacity: 0 },
+                ]}
+              >
+                <WalletCard
+                  account={acc}
+                  masked={masked}
+                  fullWidth
+                  onPress={() => openAccountCard(acc.id)}
+                />
+              </View>
             ))}
           </ScrollView>
         )}

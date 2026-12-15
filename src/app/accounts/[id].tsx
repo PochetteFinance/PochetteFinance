@@ -121,7 +121,7 @@ export default function AccountDetailScreen() {
     [accounts, id],
   );
 
-  // Exact starting rect of the tapped card from Accounts list
+  // Exact starting rect of the tapped card (falls back to a centered card rect when opened from a button)
   const originRect = useMemo(() => {
     const x = Number(originX);
     const y = Number(originY);
@@ -137,10 +137,16 @@ export default function AccountDetailScreen() {
     ) {
       return { x, y, w, h };
     }
-    return null;
-  }, [originX, originY, originW, originH]);
+    const fallbackW = Math.max(260, screenWidth - 32);
+    return {
+      x: 16,
+      y: 220,
+      w: fallbackW,
+      h: Math.round(fallbackW / 1.6),
+    };
+  }, [originX, originY, originW, originH, screenWidth]);
 
-  const shouldMorph = Boolean(originRect && !isDesktop && !reducedMotion);
+  const shouldMorph = !isDesktop && !reducedMotion;
   const [morphDone, setMorphDone] = useState(!shouldMorph);
   const [closing, setClosing] = useState(false);
   const defaultHeroHeight = (isDesktop ? SPACING.lg : insets.top + SPACING.sm) + 360;

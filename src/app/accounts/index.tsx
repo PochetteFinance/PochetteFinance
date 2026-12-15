@@ -5,7 +5,8 @@ import {
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
-import { router, useFocusEffect } from 'expo-router';
+import { openAccountDetailFromNode } from '@/utils/openAccountDetail';
+import { useFocusEffect } from 'expo-router';
 import { ArrowDownUp, ArrowLeft, Plus } from 'lucide-react-native';
 import {
   isLiabilityAccount,
@@ -63,24 +64,7 @@ export default function AccountsIndexScreen() {
   );
 
   const openAccountDetail = (accountId: string) => {
-    const node = cardRefs.current[accountId];
-    if (node && typeof node.measureInWindow === 'function') {
-      node.measureInWindow((x: number, y: number, width: number, height: number) => {
-        setLiftedAccountId(accountId);
-        router.push({
-          pathname: '/accounts/[id]',
-          params: {
-            id: accountId,
-            originX: String(Math.round(x)),
-            originY: String(Math.round(y)),
-            originW: String(Math.round(width)),
-            originH: String(Math.round(height)),
-          },
-        });
-      });
-      return;
-    }
-    router.push({ pathname: '/accounts/[id]', params: { id: accountId } });
+    openAccountDetailFromNode(accountId, cardRefs.current[accountId], setLiftedAccountId);
   };
 
   const editingAccountTransactionCount = useMemo(() => {
