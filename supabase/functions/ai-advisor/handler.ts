@@ -4,6 +4,7 @@ import {
   fetchFinancialBaseline,
   runAdvisorTool,
 } from './supabaseData.ts';
+import { createDailyLimiter } from '../_shared/rateLimit.ts';
 
 const headers = {
   'Access-Control-Allow-Origin': '*',
@@ -430,6 +431,7 @@ export function createAdvisorHandler(
 ) {
   const cooldowns = new Map<string, { until: number; status: number }>();
   const buckets = new Map<string, { count: number; until: number }>();
+  const checkDailyLimit = createDailyLimiter();
 
   return async (req: Request): Promise<Response> => {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
@@ -511,6 +513,14 @@ export function createAdvisorHandler(
       const bucket = buckets.get(user.id) ?? { count: 0, until: nowMs + 60_000 };
       if (bucket.count >= perMinLimit || buckets.size >= 5000) {
         return reply(429, { error: 'Try again in a minute.' });
+      }
+      const daily = checkDailyLimit(user.id, env('AI_DAILY_LIMIT'), nowMs);
+      if (!daily.allowed) {
+        return reply(429, {
+          error: `Daily AI limit reached (${daily.limit} requests/day). Resets at midnight UTC.`,
+          dailyLimit: daily.limit,
+          remaining: 0,
+        });
       }
       bucket.count++;
       buckets.set(user.id, bucket);

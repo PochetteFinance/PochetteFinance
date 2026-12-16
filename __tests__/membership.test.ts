@@ -2,6 +2,7 @@ import { canSyncMembership, canUseProMembership, setMembershipBillingEnabled, us
 import { expect, jest, test } from '@jest/globals';
 import { monthlyEquivalent, previewPrices, subscriptionOffer, yearlySavings } from '../src/membership/offer';
 import { membershipGate } from '../supabase/functions/_shared/membership';
+import { createDailyLimiter, DEFAULT_AI_DAILY_LIMIT } from '../supabase/functions/_shared/rateLimit';
 
 const monthly = {
   subscriptionPeriod: 'P1M', priceString: '€3,99', defaultOption: null, price: 3.99, currencyCode: 'EUR',
@@ -44,6 +45,24 @@ const config: Record<string, string> = {
   RC_PRO_ENTITLEMENT_ID: 'entlPro',
 };
 
+test('enforces daily AI request limit per user and resets on next UTC day', () => {
+  expect(DEFAULT_AI_DAILY_LIMIT).toBe(15);
+  const check = createDailyLimiter(15);
+  const day1 = Date.UTC(2026, 11, 16, 10, 0, 0);
+  const day2 = Date.UTC(2026, 11, 17, 0, 0, 1);
+
+  for (let i = 0; i < 15; i += 1) {
+    const res = check('user-1', undefined, day1);
+    expect(res.allowed).toBe(true);
+    expect(res.remaining).toBe(14 - i);
+  }
+  expect(check('user-1', undefined, day1)).toEqual({ allowed: false, limit: 15, remaining: 0 });
+  // Different user has their own quota
+  expect(check('user-2', undefined, day1)).toEqual({ allowed: true, limit: 15, remaining: 14 });
+  // Resets on next UTC day
+  expect(check('user-1', undefined, day2)).toEqual({ allowed: true, limit: 15, remaining: 14 });
+});
+
 test.each([
   ['entlPro', Date.now() + 3600000, 200],
   ['entlPro', 123, 403],
@@ -77,6 +96,24 @@ test('caches active Pro entitlement within TTL and never caches 403', async () =
   expect(await deniedGate('owner')).toBe(403);
   expect(await deniedGate('owner')).toBe(403);
   expect(sendDenied).toHaveBeenCalledTimes(2);
+});
+
+test('enforces daily AI request limit per user and resets on next UTC day', () => {
+  expect(DEFAULT_AI_DAILY_LIMIT).toBe(15);
+  const check = createDailyLimiter(15);
+  const day1 = Date.UTC(2026, 11, 16, 10, 0, 0);
+  const day2 = Date.UTC(2026, 11, 17, 0, 0, 1);
+
+  for (let i = 0; i < 15; i += 1) {
+    const res = check('user-1', undefined, day1);
+    expect(res.allowed).toBe(true);
+    expect(res.remaining).toBe(14 - i);
+  }
+  expect(check('user-1', undefined, day1)).toEqual({ allowed: false, limit: 15, remaining: 0 });
+  // Different user has their own quota
+  expect(check('user-2', undefined, day1)).toEqual({ allowed: true, limit: 15, remaining: 14 });
+  // Resets on next UTC day
+  expect(check('user-1', undefined, day2)).toEqual({ allowed: true, limit: 15, remaining: 14 });
 });
 
 test.each([

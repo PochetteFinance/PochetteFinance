@@ -33,7 +33,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
   },
   {
     title: '6. Pochette AI & Financial Insights',
-    body: 'Voice dictation remains on your device. If you opt in to Cloud AI or AI ledger access, typed prompts and relevant financial summaries or transaction history are sent to the configured AI provider to generate responses. AI answers may contain inaccuracies and should always be verified independently.',
+    body: 'Voice dictation remains on your device. If you opt in to Cloud AI or AI ledger access, typed prompts and relevant financial summaries or transaction history are sent to the configured AI provider to generate responses. Cloud AI usage on Pochette Pro is subject to a fair-use daily limit (currently 15 requests per day, resetting at midnight UTC). AI answers may contain inaccuracies and should always be verified independently.',
   },
   {
     title: '7. Optional Cloud Sync & Account Responsibility',

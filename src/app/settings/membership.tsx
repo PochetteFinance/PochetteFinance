@@ -92,7 +92,7 @@ export default function Membership() {
                   {paidPlan === 'pro' && offer.trial
                     ? `7 days free, then ${offer.price} per ${interval}. Cancel at least 24 hours before the trial ends to avoid a charge. `
                     : ''}
-                  Renews automatically until canceled in {store}. Cloud AI requires internet and your permission.
+                  Renews automatically until canceled in {store}.{paidPlan === 'pro' ? ' Pro includes up to 15 Cloud AI requests per day (requires internet and your permission).' : ''}
                 </Text>
               </>
             ) : !billingEnabled ? (
@@ -110,7 +110,7 @@ export default function Membership() {
                     : (prices?.[interval]?.price
                       ? `${prices[interval].price} per ${interval}. `
                       : '')}
-                  Subscriptions are billed through the App Store or Google Play and can be canceled anytime.
+                  Subscriptions are billed through the App Store or Google Play and can be canceled anytime.{paidPlan === 'pro' ? ' Pro includes up to 15 Cloud AI requests per day.' : ''}
                 </Text>
               </>
             ) : (

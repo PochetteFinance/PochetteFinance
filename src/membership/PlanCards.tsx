@@ -85,7 +85,7 @@ const plans: Record<MembershipPlan, {
     benefits: [
       { title: 'Everything in Plus', Icon: Cloud },
       { title: 'Pochette Voice and Smart Capture', Icon: Mic },
-      { title: 'Cloud AI and AI Advisor', Icon: MessageCircle },
+      { title: 'Cloud AI and AI Advisor (15/day)', Icon: MessageCircle },
     ],
   },
 };
