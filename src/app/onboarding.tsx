@@ -189,9 +189,9 @@ export default function OnboardingScreen() {
     }
   }
 
-  const navigateHomeCleanly = () => {
+  const navigateHomeCleanly = (promptFirstExpense = false) => {
     if (router.canDismiss()) router.dismissAll();
-    router.replace('/(tabs)' as never);
+    router.replace((promptFirstExpense ? '/(tabs)?firstExpense=1' : '/(tabs)') as never);
   };
 
   const handleSignedInOnboarding = async () => {
@@ -216,7 +216,7 @@ export default function OnboardingScreen() {
           acceptedTermsAt: new Date().toISOString(),
         });
         haptics.success();
-        navigateHomeCleanly();
+        navigateHomeCleanly(false);
       } else {
         setStep(3);
       }
@@ -506,7 +506,7 @@ export default function OnboardingScreen() {
         if (router.canDismiss()) router.dismissAll();
         router.replace({ pathname: '/settings/membership', params: { plan: reviewPlan, interval: membershipInterval } });
       } else {
-        navigateHomeCleanly();
+        navigateHomeCleanly(true);
       }
     } finally {
       setSubmitting(false);

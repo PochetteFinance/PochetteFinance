@@ -23,7 +23,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   AlertTriangle,
   Check,
@@ -306,8 +306,10 @@ export default function HomeDashboardScreen() {
   const [balanceMode, setBalanceMode] = useState<BalanceMode>('available');
   const [periodPreset, setPeriodPreset] = useState<SelectablePeriodPreset>('month');
   const [periodOffset, setPeriodOffset] = useState(0);
+  const { firstExpense } = useLocalSearchParams<{ firstExpense?: string }>();
   const [hasConfirmedOnce, setHasConfirmedOnce] = useState(false);
-  const [firstExpenseDismissed, setFirstExpenseDismissed] = useState(false);
+  const [firstExpenseOpen, setFirstExpenseOpen] = useState(false);
+  const firstExpenseShownRef = useRef(false);
   const [liftedAccountId, setLiftedAccountId] = useState<string | null>(null);
   const accountCardRefs = useRef<Record<string, React.ComponentRef<typeof View> | null>>({});
 
@@ -1048,14 +1050,20 @@ export default function HomeDashboardScreen() {
       </View>
   );
 
-  const firstExpensePrompt =
-    recentTransactions.length === 0 && !firstExpenseDismissed ? (
-      <FirstExpensePrompt
-        canUsePro={canUsePro}
-        onOpenVoice={() => openVoice({ listen: true })}
-        onDismiss={() => setFirstExpenseDismissed(true)}
-      />
-    ) : null;
+  useEffect(() => {
+    if (
+      firstExpense === '1' &&
+      !firstExpenseShownRef.current &&
+      recentTransactions.length === 0
+    ) {
+      firstExpenseShownRef.current = true;
+      const timer = setTimeout(() => {
+        setFirstExpenseOpen(true);
+      }, 350);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [firstExpense, recentTransactions.length]);
 
   return (
     <NativeTabSwipeWrapper currentTab="index">
@@ -1090,7 +1098,6 @@ export default function HomeDashboardScreen() {
           <View style={styles.desktopColumns}>
             <View style={styles.desktopPrimaryCol}>
               {heroCard}
-              {firstExpensePrompt}
               {accountsSection}
               {recentActivitySection}
             </View>
@@ -1162,7 +1169,6 @@ export default function HomeDashboardScreen() {
               {askCard}
             </>
           )}
-          {firstExpensePrompt}
           {accountsSection}
 
           <PeriodSelector
@@ -1196,6 +1202,12 @@ export default function HomeDashboardScreen() {
 
       <UndoBanner aboveDock />
     </ScreenContainer>
+    <FirstExpensePrompt
+      visible={firstExpenseOpen && recentTransactions.length === 0}
+      canUsePro={canUsePro}
+      onOpenVoice={() => openVoice({ listen: true })}
+      onClose={() => setFirstExpenseOpen(false)}
+    />
     </NativeTabSwipeWrapper>
   );
 }

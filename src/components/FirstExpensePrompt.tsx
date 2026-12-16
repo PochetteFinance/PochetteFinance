@@ -1,17 +1,18 @@
 import React from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
-import { Coffee, Fuel, Mic, Plus, ShoppingCart, Sparkles, X } from 'lucide-react-native';
+import { Coffee, Fuel, Mic, Plus, ShoppingCart, Sparkles } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
-import { Button } from '@/components/ui';
+import { BottomSheet, Button } from '@/components/ui';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { openScreen } from '@/utils/openScreen';
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
 
 interface FirstExpensePromptProps {
+  visible: boolean;
   canUsePro: boolean;
   onOpenVoice: () => void;
-  onDismiss: () => void;
+  onClose: () => void;
 }
 
 const STARTERS = [
@@ -21,157 +22,131 @@ const STARTERS = [
 ] as const;
 
 export function FirstExpensePrompt({
+  visible,
   canUsePro,
   onOpenVoice,
-  onDismiss,
+  onClose,
 }: FirstExpensePromptProps) {
   const { colors } = useTheme();
   const isNativeMobile = Platform.OS !== 'web';
 
   return (
-    <View
-      style={[
-        styles.card,
-        {
-          backgroundColor: colors.surface,
-          borderColor: colors.borderStrong,
-        },
-      ]}
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      title="Log your first expense"
+      scrollable={false}
     >
-      <View style={styles.headerRow}>
-        <View style={styles.headerCopy}>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-            Log your first expense
-          </Text>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 2 }]}>
-            Pick a quick starter or enter anything — takes 5 seconds.
-          </Text>
+      <View style={styles.body}>
+        <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+          Pick a quick starter or enter anything — takes 5 seconds.
+        </Text>
+
+        <View style={styles.chipsRow}>
+          {STARTERS.map(({ label, merchant, categoryId, Icon }) => (
+            <Pressable
+              key={label}
+              accessibilityRole="button"
+              accessibilityLabel={`Log ${label}`}
+              onPress={() => {
+                haptics.selection();
+                onClose();
+                openTransactionEditor({
+                  pathname: '/transaction/new',
+                  params: { type: 'expense', merchant, categoryId },
+                });
+              }}
+              style={({ pressed }) => [
+                styles.chip,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Icon size={15} color={colors.textPrimary} strokeWidth={2} />
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{label}</Text>
+            </Pressable>
+          ))}
         </View>
+
+        <Button
+          title="Log an expense"
+          onPress={() => {
+            haptics.medium();
+            onClose();
+            openTransactionEditor('/transaction/new');
+          }}
+          leftElement={<Plus size={17} color={colors.onAccent} strokeWidth={2.3} />}
+          fullWidth
+        />
+
+        {isNativeMobile && (
+          <View style={styles.altRow}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                haptics.selection();
+                onClose();
+                if (canUsePro) onOpenVoice();
+                else openScreen('/settings/membership?plan=pro');
+              }}
+              style={({ pressed }) => [
+                styles.altBtn,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Mic size={14} color={colors.textSecondary} strokeWidth={2} />
+              <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary }]}>
+                Try Voice
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                haptics.selection();
+                onClose();
+                openScreen(canUsePro ? '/settings/smart-capture' : '/settings/membership?plan=pro');
+              }}
+              style={({ pressed }) => [
+                styles.altBtn,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Sparkles size={14} color={colors.textSecondary} strokeWidth={2} />
+              <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary }]}>
+                Smart Capture
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Dismiss first expense prompt"
-          hitSlop={10}
           onPress={() => {
             haptics.selection();
-            onDismiss();
+            onClose();
           }}
-          style={({ pressed }) => [
-            styles.closeBtn,
-            { backgroundColor: colors.surfaceSubtle, opacity: pressed ? 0.6 : 1 },
-          ]}
+          style={({ pressed }) => [styles.laterBtn, pressed && { opacity: 0.6 }]}
         >
-          <X size={15} color={colors.textTertiary} strokeWidth={2} />
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>Maybe later</Text>
         </Pressable>
       </View>
-
-      <View style={styles.chipsRow}>
-        {STARTERS.map(({ label, merchant, categoryId, Icon }) => (
-          <Pressable
-            key={label}
-            accessibilityRole="button"
-            accessibilityLabel={`Log ${label}`}
-            onPress={() => {
-              haptics.selection();
-              openTransactionEditor({
-                pathname: '/transaction/new',
-                params: { type: 'expense', merchant, categoryId },
-              });
-            }}
-            style={({ pressed }) => [
-              styles.chip,
-              {
-                backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Icon size={14} color={colors.textPrimary} strokeWidth={2} />
-            <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textPrimary }]}>{label}</Text>
-          </Pressable>
-        ))}
-      </View>
-
-      <Button
-        title="Log an expense"
-        onPress={() => {
-          haptics.medium();
-          openTransactionEditor('/transaction/new');
-        }}
-        leftElement={<Plus size={17} color={colors.onAccent} strokeWidth={2.3} />}
-        fullWidth
-      />
-
-      {isNativeMobile && (
-        <View style={styles.altRow}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              haptics.selection();
-              if (canUsePro) onOpenVoice();
-              else openScreen('/settings/membership?plan=pro');
-            }}
-            style={({ pressed }) => [
-              styles.altBtn,
-              {
-                backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Mic size={14} color={colors.textSecondary} strokeWidth={2} />
-            <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary }]}>
-              Try Voice
-            </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              haptics.selection();
-              openScreen(canUsePro ? '/settings/smart-capture' : '/settings/membership?plan=pro');
-            }}
-            style={({ pressed }) => [
-              styles.altBtn,
-              {
-                backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Sparkles size={14} color={colors.textSecondary} strokeWidth={2} />
-            <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary }]}>
-              Smart Capture
-            </Text>
-          </Pressable>
-        </View>
-      )}
-    </View>
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderRadius: RADII.lg,
-    borderWidth: 1,
-    padding: SPACING.md,
-    gap: 12,
-    marginTop: SPACING.md,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  headerCopy: {
-    flex: 1,
-  },
-  closeBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
+  body: {
+    gap: SPACING.md,
+    paddingBottom: SPACING.xs,
   },
   chipsRow: {
     flexDirection: 'row',
@@ -179,12 +154,15 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   chip: {
+    flex: 1,
+    minWidth: 96,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 7,
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: RADII.pill,
+    paddingVertical: 11,
+    borderRadius: RADII.md,
     borderWidth: 1,
   },
   altRow: {
@@ -197,8 +175,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 9,
+    paddingVertical: 10,
     borderRadius: RADII.md,
     borderWidth: 1,
+  },
+  laterBtn: {
+    alignSelf: 'center',
+    paddingVertical: 4,
+    paddingHorizontal: 12,
   },
 });
