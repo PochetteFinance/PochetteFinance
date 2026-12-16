@@ -35,13 +35,17 @@ import {
 import {
   isSupabaseConfigured,
 } from '@/services/sync/supabaseClient';
+import { resetCloudLedger } from '@/services/sync/syncEngine';
 import { Welcome } from '@/components/Welcome';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { formatFullDate, formatTime } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 
 export default function CloudSyncSettingsScreen() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
+  const dangerRed = isDark ? '#FF453A' : '#DC2626';
+  const dangerSoft = isDark ? 'rgba(255, 69, 58, 0.16)' : 'rgba(220, 38, 38, 0.11)';
+  const dangerBtnBg = isDark ? '#E53935' : '#DC2626';
   const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle(860);
   const router = useRouter();
@@ -57,6 +61,8 @@ export default function CloudSyncSettingsScreen() {
 
   const userEmail = syncStatus.userEmail;
   const [authBusy, setAuthBusy] = useState(false);
+  const [cloudWipeBusy, setCloudWipeBusy] = useState(false);
+  const [cloudWipeSheetOpen, setCloudWipeSheetOpen] = useState(false);
   const [syncOnSignIn, setSyncOnSignIn] = useState(true);
   const [signOutSheetOpen, setSignOutSheetOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -91,6 +97,31 @@ export default function CloudSyncSettingsScreen() {
     setFeedback(null);
     haptics.light();
     await triggerSync({ fullPull: true });
+  };
+
+  const handleDeleteCloudCopyOnly = async () => {
+    setCloudWipeBusy(true);
+    setFeedback(null);
+    try {
+      const res = await resetCloudLedger({ baseCurrency: settings.baseCurrency });
+      if (!res.ok) {
+        setFeedback({ ok: false, text: res.error || 'Could not remove cloud copy. Check your connection and try again.' });
+        return;
+      }
+      await updateSettings({
+        cloudSyncEnabled: false,
+        lastSyncedAt: null,
+        ...(res.ledgerEpoch != null ? { syncEpoch: res.ledgerEpoch } : {}),
+      });
+      setCloudWipeSheetOpen(false);
+      haptics.success();
+      setFeedback({
+        ok: true,
+        text: 'Cloud copy deleted. Automatic Sync is off, and your data on this device is intact.',
+      });
+    } finally {
+      setCloudWipeBusy(false);
+    }
   };
 
   const lastSyncedLabel = syncStatus.lastSyncedAt ?? settings.lastSyncedAt;
@@ -254,15 +285,42 @@ export default function CloudSyncSettingsScreen() {
 
             <Card style={styles.cardBody}>
               <View style={styles.headerLine}>
-                <View style={[styles.iconBox, { backgroundColor: colors.expenseSoft }]}>
-                  <RotateCcw size={19} color={colors.expense} strokeWidth={1.9} />
+                <View style={[styles.iconBox, { backgroundColor: dangerSoft }]}>
+                  <CloudOff size={19} color={dangerRed} strokeWidth={1.9} />
+                </View>
+                <View style={styles.copyCol}>
+                  <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                    Delete Cloud Copy Only
+                  </Text>
+                  <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                    Erase your synced data from the cloud and turn off Automatic Sync while keeping everything on this device.
+                  </Text>
+                </View>
+              </View>
+              <Button
+                title="Remove Cloud Data (Keep Local)"
+                variant="secondary"
+                disabled={syncStatus.isSyncing || cloudWipeBusy}
+                loading={cloudWipeBusy}
+                onPress={() => {
+                  haptics.warning();
+                  setCloudWipeSheetOpen(true);
+                }}
+                fullWidth
+              />
+            </Card>
+
+            <Card style={styles.cardBody}>
+              <View style={styles.headerLine}>
+                <View style={[styles.iconBox, { backgroundColor: dangerSoft }]}>
+                  <RotateCcw size={19} color={dangerRed} strokeWidth={1.9} />
                 </View>
                 <View style={styles.copyCol}>
                   <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
                     Start Fresh or Delete Account
                   </Text>
                   <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                    Reset all cloud and local data across every device, clear this device only, or permanently delete your account.
+                    Reset all cloud and local data across every device, or permanently delete your account.
                   </Text>
                 </View>
               </View>
@@ -320,6 +378,47 @@ export default function CloudSyncSettingsScreen() {
           </KeyboardAwareScrollView>
         )}
       </CloudPullToRefresh>
+
+      {/* Delete Cloud Copy Only Modal */}
+      <Modal
+        visible={cloudWipeSheetOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!cloudWipeBusy) setCloudWipeSheetOpen(false);
+        }}
+      >
+        <View style={[styles.modalScrim, { backgroundColor: colors.scrim }]}>
+          <View style={[styles.modalCard, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.title2, { color: dangerRed }]}>Delete Cloud Copy?</Text>
+            <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, marginTop: SPACING.xs }]}>
+              This erases all synced data from your cloud account and turns off Automatic Sync. Your local accounts, transactions, and settings on this device will stay completely untouched.
+            </Text>
+            <View style={[styles.btnRow, { marginTop: SPACING.md }]}>
+              <Button
+                title="Cancel"
+                variant="secondary"
+                disabled={cloudWipeBusy}
+                onPress={() => setCloudWipeSheetOpen(false)}
+                style={styles.flexBtn}
+              />
+              <Pressable
+                accessibilityRole="button"
+                disabled={cloudWipeBusy}
+                onPress={() => void handleDeleteCloudCopyOnly()}
+                style={({ pressed }) => [
+                  styles.dangerConfirmBtn,
+                  { backgroundColor: dangerBtnBg, opacity: cloudWipeBusy || pressed ? 0.72 : 1 },
+                ]}
+              >
+                <Text style={[TYPOGRAPHY.callout, { color: '#FFFFFF', fontWeight: '600' }]}>
+                  {cloudWipeBusy ? 'Deleting...' : 'Delete Cloud Copy'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Sign Out Options Modal */}
       <Modal
@@ -405,6 +504,14 @@ const styles = StyleSheet.create({
   },
   btnRow: { flexDirection: 'row', gap: SPACING.xs },
   flexBtn: { flex: 1 },
+  dangerConfirmBtn: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: RADII.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
   modalScrim: {
     flex: 1,
     justifyContent: 'center',
