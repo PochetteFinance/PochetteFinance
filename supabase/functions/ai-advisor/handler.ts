@@ -506,9 +506,10 @@ export function createAdvisorHandler(
       }
 
       const nowMs = Date.now();
+      const perMinLimit = Math.max(1, Number(env('AI_ADVISOR_RATE_LIMIT_PER_MIN')) || 12);
       for (const [id, item] of buckets) if (item.until <= nowMs) buckets.delete(id);
       const bucket = buckets.get(user.id) ?? { count: 0, until: nowMs + 60_000 };
-      if (bucket.count >= 30 || buckets.size >= 5000) {
+      if (bucket.count >= perMinLimit || buckets.size >= 5000) {
         return reply(429, { error: 'Try again in a minute.' });
       }
       bucket.count++;

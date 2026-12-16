@@ -64,6 +64,21 @@ test('outages and incomplete configuration deny paid access after rollout', asyn
   expect(send).toHaveBeenCalledTimes(1);
 });
 
+test('caches active Pro entitlement within TTL and never caches 403', async () => {
+  const sendActive = jest.fn(async () =>
+    Response.json({ items: [{ entitlement_id: 'entlPro', expires_at: Date.now() + 3600000 }] }));
+  const gate = membershipGate(k => config[k], sendActive);
+  expect(await gate('owner')).toBe(200);
+  expect(await gate('owner')).toBe(200);
+  expect(sendActive).toHaveBeenCalledTimes(1);
+
+  const sendDenied = jest.fn(async () => Response.json({ items: [] }));
+  const deniedGate = membershipGate(k => config[k], sendDenied);
+  expect(await deniedGate('owner')).toBe(403);
+  expect(await deniedGate('owner')).toBe(403);
+  expect(sendDenied).toHaveBeenCalledTimes(2);
+});
+
 test.each([
   ['free', false, false],
   ['plus', true, false],
