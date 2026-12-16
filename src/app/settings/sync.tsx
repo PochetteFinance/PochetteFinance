@@ -57,6 +57,7 @@ export default function CloudSyncSettingsScreen() {
 
   const userEmail = syncStatus.userEmail;
   const [authBusy, setAuthBusy] = useState(false);
+  const [syncOnSignIn, setSyncOnSignIn] = useState(true);
   const [signOutSheetOpen, setSignOutSheetOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -114,7 +115,7 @@ export default function CloudSyncSettingsScreen() {
             keyboardShouldPersistTaps="handled"
             automaticallyAdjustKeyboardInsets
             contentContainerStyle={[styles.content, desktopContentStyle]}
-            showsVerticalScrollIndicator={isDesktop}
+            showsVerticalScrollIndicator={false}
             {...scrollProps}
           >
         {/* Status Banner */}
@@ -274,23 +275,43 @@ export default function CloudSyncSettingsScreen() {
             </Card>
           </>
         ) : (
-          <Welcome
-            onSignedIn={async () => {
-              if (!canSyncMembership()) {
-                setFeedback({ ok: true, text: 'Signed in. Cloud sync is included in Plus and Pro.' });
-                return;
-              }
-              await updateSettings({ cloudSyncEnabled: true });
-              setFeedback({ ok: true, text: 'Signed in. Syncing with cloud...' });
-              await triggerSync({ fullPull: true });
-              const err = useFinanceStore.getState().syncStatus.lastError;
-              setFeedback(
-                err
-                  ? { ok: false, text: err }
-                  : { ok: true, text: 'Signed in and synced with your cloud account.' },
-              );
-            }}
-          />
+          <>
+            {canSync && (
+              <Card style={styles.cardBody}>
+                <View style={styles.switchRow}>
+                  <View style={styles.copyCol}>
+                    <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
+                      Sync across devices after sign-in
+                    </Text>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      Turn off if you want to sign in without syncing your local ledger yet.
+                    </Text>
+                  </View>
+                  <Switch
+                    value={syncOnSignIn}
+                    onValueChange={(val) => {
+                      haptics.selection();
+                      setSyncOnSignIn(val);
+                    }}
+                    trackColor={{ false: colors.borderStrong, true: colors.accent }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
+              </Card>
+            )}
+            <Welcome
+              onSignedIn={async () => {
+                const shouldSync = syncOnSignIn && canSyncMembership();
+                await updateSettings({ cloudSyncEnabled: shouldSync });
+                if (shouldSync) {
+                  void triggerSync({ fullPull: true });
+                }
+                haptics.success();
+                if (router.canDismiss()) router.dismissAll();
+                router.replace('/(tabs)' as never);
+              }}
+            />
+          </>
         )}
 
         <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
