@@ -88,6 +88,7 @@ const IOS_TAB_SCROLL_EDGE_APPEARANCE = {
 };
 
 const TAB_ORDER = ['index', 'activity', 'insights', 'more'] as const;
+const INSIGHTS_INDEX = TAB_ORDER.indexOf('insights');
 const TAB_TRIGGERS = [
   { type: 'internal', name: 'index', href: '/(tabs)' },
   { type: 'internal', name: 'activity', href: '/(tabs)/activity' },
@@ -202,6 +203,14 @@ function SwipeableTabs() {
       last: Math.min(TAB_ORDER.length - 1, Math.max(loaded.last, index + 1)),
     });
   }
+  const isWeb = Platform.OS === 'web';
+  const [visitedWebTabs, setVisitedWebTabs] = useState<string[]>(() => [TAB_ORDER[index]]);
+  const activeTabName = TAB_ORDER[index];
+  if ((isDesktop || isWeb) && !visitedWebTabs.includes(activeTabName)) {
+    setVisitedWebTabs((prev) =>
+      prev.includes(activeTabName) ? prev : [...prev, activeTabName],
+    );
+  }
   const progress = useSharedValue(index);
   const activeIndex = useSharedValue(index);
   const pageWidthSV = useSharedValue(pageWidth);
@@ -209,6 +218,7 @@ function SwipeableTabs() {
   const dragActivationX = useSharedValue(0);
   const destination = useSharedValue(index);
   const webSwipeLocked = useSharedValue(false);
+  const reducedMotionSV = useSharedValue(reducedMotion);
   const blurTarget = useRef<React.ComponentRef<typeof View>>(null);
 
   useEffect(() => {
@@ -227,28 +237,33 @@ function SwipeableTabs() {
   }, [navigation, state.routes]);
 
   useLayoutEffect(() => {
-    pageWidthSV.set(pageWidth);
-  }, [pageWidth, pageWidthSV]);
-
-  useLayoutEffect(() => {
     activeIndex.set(index);
+    reducedMotionSV.set(reducedMotion);
     if (reducedMotion) progress.set(index);
     else if (destination.get() !== index) progress.set(withSpring(index, PAGE_SPRING));
     destination.set(index);
-  }, [activeIndex, destination, index, progress, reducedMotion]);
+  }, [activeIndex, destination, index, progress, reducedMotion, reducedMotionSV]);
+
+  useLayoutEffect(() => {
+    pageWidthSV.set(pageWidth);
+  }, [pageWidth, pageWidthSV]);
 
   const commit = useCallback((next: number) => {
     if (Platform.OS === 'web' && isWebTabSwipeLocked()) return;
-    if (next === index) return;
     haptics.selection();
     navigateTab(TAB_TRIGGERS[next].href);
-  }, [index]);
+  }, []);
 
   const swipe = useMemo(() => Gesture.Pan()
-    // Insights handles its own swipes, including outward swipes at its ends.
-    .enabled(!isDesktop && TAB_ORDER[index] !== 'insights')
     .activeOffsetX([-24, 24])
     .failOffsetY([-12, 12])
+    .onTouchesDown((_, stateManager) => {
+      'worklet';
+      // Insights handles its own swipes, including outward swipes at its ends.
+      if (activeIndex.value === INSIGHTS_INDEX) {
+        stateManager.fail();
+      }
+    })
     .onStart(({ translationX }) => {
       'worklet';
       if (webSwipeLocked.value) return;
@@ -258,10 +273,10 @@ function SwipeableTabs() {
     })
     .onUpdate(({ translationX }) => {
       'worklet';
-      const w = pageWidthSV.value;
-      if (reducedMotion || w <= 0 || webSwipeLocked.value) return;
+      const width = pageWidthSV.value;
+      if (reducedMotionSV.value || width <= 0 || webSwipeLocked.value) return;
       const current = activeIndex.value;
-      const next = dragStart.value - (translationX - dragActivationX.value) / w;
+      const next = dragStart.value - (translationX - dragActivationX.value) / width;
       const first = Math.max(0, current - 1);
       const last = Math.min(TAB_ORDER.length - 1, current + 1);
       progress.set(Math.max(first, Math.min(last, next)));
@@ -270,26 +285,67 @@ function SwipeableTabs() {
       'worklet';
       const current = activeIndex.value;
       if (webSwipeLocked.value) {
-        progress.set(reducedMotion ? current : withSpring(current, PAGE_SPRING));
+        progress.set(reducedMotionSV.value ? current : withSpring(current, PAGE_SPRING));
         return;
       }
-      const w = pageWidthSV.value;
-      const left = translationX < -w * 0.18 || (translationX < -32 && velocityX < -400);
-      const right = translationX > w * 0.18 || (translationX > 32 && velocityX > 400);
+      const width = pageWidthSV.value;
+      const left = translationX < -width * 0.18 || (translationX < -32 && velocityX < -400);
+      const right = translationX > width * 0.18 || (translationX > 32 && velocityX > 400);
       const next = Math.max(0, Math.min(TAB_ORDER.length - 1, current + (left ? 1 : right ? -1 : 0)));
       destination.set(next);
-      progress.set(reducedMotion ? next : withSpring(next, PAGE_SPRING));
+      progress.set(reducedMotionSV.value ? next : withSpring(next, PAGE_SPRING));
       if (next !== current) scheduleOnRN(commit, next);
     })
     .onFinalize((_, success) => {
       'worklet';
       const current = activeIndex.value;
-      if (!success) progress.set(reducedMotion ? current : withSpring(current, PAGE_SPRING));
-    }), [activeIndex, commit, destination, dragActivationX, dragStart, index, isDesktop, pageWidthSV, progress, reducedMotion, webSwipeLocked]);
+      if (!success && current !== INSIGHTS_INDEX) {
+        progress.set(reducedMotionSV.value ? current : withSpring(current, PAGE_SPRING));
+      }
+    }), [activeIndex, commit, destination, dragActivationX, dragStart, pageWidthSV, progress, reducedMotionSV, webSwipeLocked]);
 
   const trackStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: -pageWidthSV.value * progress.value }],
   }));
+
+  if (isDesktop || isWeb) {
+    return (
+      <NavigationContent>
+        {activeRoute?.name === 'add' ? <Redirect href="/transaction/new" /> : null}
+        <View style={[styles.scene, { backgroundColor: colors.background }]}>
+          {TAB_ORDER.map((name, page) => {
+            if (!visitedWebTabs.includes(name)) return null;
+            const route = routes.find((item) => item.name === name);
+            if (!route) return null;
+            const focused = index === page;
+            return (
+              <View
+                key={name}
+                style={[styles.desktopScene, !focused && styles.desktopSceneHidden]}
+                pointerEvents={focused ? 'auto' : 'none'}
+                aria-hidden={!focused}
+                accessibilityElementsHidden={!focused}
+                importantForAccessibility={focused ? 'auto' : 'no-hide-descendants'}
+              >
+                {descriptors[route.key]?.render()}
+              </View>
+            );
+          })}
+          {!isDesktop && (
+            <FloatingDock
+              state={state}
+              navigation={navigation}
+              navigateToTab={(key) => {
+                const route = state.routes.find(item => item.key === key);
+                const trigger = TAB_TRIGGERS.find(item => item.name === route?.name);
+                if (trigger) router.replace(trigger.href);
+              }}
+            />
+          )}
+        </View>
+      </NavigationContent>
+    );
+  }
 
   const pager = (
     <TabSwipeGestureProvider value={swipe}>
@@ -298,7 +354,10 @@ function SwipeableTabs() {
           style={styles.viewport}
           onLayout={({ nativeEvent }) => {
             const width = nativeEvent.layout.width;
-            if (width > 0) setPageWidth(width);
+            if (width > 0) {
+              pageWidthSV.set(width);
+              setPageWidth(width);
+            }
           }}
         >
           <Animated.View
@@ -333,18 +392,6 @@ function SwipeableTabs() {
     </TabSwipeGestureProvider>
   );
 
-  if (isDesktop) {
-    const activeDesktopRoute = routes.find((item) => item.name === TAB_ORDER[index]) ?? activeRoute;
-    return (
-      <NavigationContent>
-        {activeRoute?.name === 'add' ? <Redirect href="/transaction/new" /> : null}
-        <View style={[styles.scene, { backgroundColor: colors.background }]}>
-          {activeDesktopRoute ? descriptors[activeDesktopRoute.key]?.render() : null}
-        </View>
-      </NavigationContent>
-    );
-  }
-
   return (
     <NavigationContent>
       {activeRoute?.name === 'add' ? <Redirect href="/transaction/new" /> : null}
@@ -377,6 +424,8 @@ export default function TabsLayout() {
 
 const styles = StyleSheet.create({
   scene: { flex: 1, minHeight: 0 },
+  desktopScene: { flex: 1, minHeight: 0 },
+  desktopSceneHidden: { display: 'none' },
   viewport: { flex: 1, minHeight: 0, overflow: 'hidden' },
   track: { flex: 1, flexDirection: 'row' },
   iosNativeTabBar: {

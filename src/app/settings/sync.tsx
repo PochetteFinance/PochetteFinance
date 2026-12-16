@@ -23,6 +23,7 @@ import {
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
+import { canSyncMembership, useMembershipAccess } from '@/membership/access';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import {
   Badge,
@@ -44,6 +45,7 @@ export default function CloudSyncSettingsScreen() {
   const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle(860);
   const router = useRouter();
+  const { canSync } = useMembershipAccess();
 
   const settings = useFinanceStore((s) => s.settings);
   const syncStatus = useFinanceStore((s) => s.syncStatus);
@@ -186,12 +188,12 @@ export default function CloudSyncSettingsScreen() {
                     Automatic Sync
                   </Text>
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    Save on this device first. When enabled, sync live across devices, on startup, and on reconnect.
+                    {canSync ? 'Save on this device first and sync across devices when enabled.' : 'Cloud sync is included in Plus and Pro.'}
                   </Text>
                 </View>
                 <Switch
-                  value={settings.cloudSyncEnabled}
-                  disabled={syncStatus.isSyncing}
+                  value={canSync && settings.cloudSyncEnabled}
+                  disabled={!canSync || syncStatus.isSyncing}
                   onValueChange={async (val) => {
                     haptics.selection();
                     await updateSettings({ cloudSyncEnabled: val });
@@ -228,8 +230,8 @@ export default function CloudSyncSettingsScreen() {
 
               <View style={styles.btnRow}>
                 <Button
-                  title="Sync Now"
-                  onPress={handleSyncNow}
+                  title={canSync ? "Sync Now" : "View plans"}
+                  onPress={canSync ? handleSyncNow : () => router.navigate('/settings/membership')}
                   loading={syncStatus.isSyncing}
                   leftElement={<RefreshCw size={15} color={colors.onAccent} />}
                   style={styles.flexBtn}
@@ -274,6 +276,10 @@ export default function CloudSyncSettingsScreen() {
         ) : (
           <Welcome
             onSignedIn={async () => {
+              if (!canSyncMembership()) {
+                setFeedback({ ok: true, text: 'Signed in. Cloud sync is included in Plus and Pro.' });
+                return;
+              }
               await updateSettings({ cloudSyncEnabled: true });
               setFeedback({ ok: true, text: 'Signed in. Syncing with cloud...' });
               await triggerSync({ fullPull: true });

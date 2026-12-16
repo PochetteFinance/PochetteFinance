@@ -43,6 +43,11 @@ import { parseAmountToMinor } from '@/utils/money';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
 import { OnboardingIntro } from '@/components/OnboardingIntro';
+import { BillingPeriodPicker } from '@/membership/BillingPeriodPicker';
+import { MembershipPlanPicker, type MembershipPlan } from '@/membership/PlanCards';
+import { previewPrices, type BillingInterval, type PaidPlan } from '@/membership/offer';
+import { billingEnabled } from '@/membership/store';
+import { canSyncMembership, useMembershipAccess, useMembershipStore } from '@/membership/access';
 import { Welcome } from '@/components/Welcome';
 import {
   CURRENT_TERMS_VERSION,
@@ -76,7 +81,7 @@ import {
   WalletCard,
 } from '@/components/ui';
 
-type OnboardingStep = 1 | 2 | 3 | 4 | 5;
+type OnboardingStep = 1 | 2 | 3 | 4 | 5 | 6;
 
 const ACCOUNT_TYPES: readonly {
   type: AccountType;
@@ -146,6 +151,7 @@ function ConfigSwitchRow({
 
 export default function OnboardingScreen() {
   const { colors, isDark, reducedMotion } = useTheme();
+  const { canSync, canUsePro } = useMembershipAccess();
   const { isDesktop } = useResponsive();
   const params = useLocalSearchParams<{ preview?: string }>();
   const isPreview = Boolean(__DEV__ && params.preview === '1');
@@ -159,6 +165,14 @@ export default function OnboardingScreen() {
   const showLogin = isSupabaseConfigured() && (!email || isPreview);
   const [startedSignedIn, setStartedSignedIn] = useState(() => Boolean(email) && !isPreview);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signup');
+  const [membershipPlan, setMembershipPlan] = useState<MembershipPlan>('free');
+  const [membershipInterval, setMembershipInterval] = useState<BillingInterval>('month');
+  const offers = useMembershipStore(state => state.offers);
+  const membershipInfo = useMembershipStore(state => state.info);
+  const hasPaidMembership = !!(membershipInfo?.entitlements.active.plus || membershipInfo?.entitlements.active.pro);
+  const paidPlan = membershipPlan === 'free' ? undefined : membershipPlan;
+  const membershipPrices = billingEnabled ? offers : previewPrices;
+  const selectedOffer = paidPlan ? offers[paidPlan]?.[membershipInterval] : undefined;
   const [step, setStep] = useState<OnboardingStep>(() => (Boolean(email) && !isPreview ? 3 : 1));
   const [termsAccepted, setTermsAccepted] = useState<boolean>(
     () => !isPreview && existingTermsVersion === CURRENT_TERMS_VERSION,
@@ -183,8 +197,10 @@ export default function OnboardingScreen() {
   const handleSignedInOnboarding = async () => {
     setSubmitting(true);
     try {
-      await updateSettings({ cloudSyncEnabled: true });
-      await triggerSync({ fullPull: true });
+      if (canSyncMembership()) {
+        await updateSettings({ cloudSyncEnabled: true });
+        await triggerSync({ fullPull: true });
+      }
       const latest = useFinanceStore.getState();
       const hasExistingCloudData =
         latest.accounts.length > 0 ||
@@ -420,7 +436,7 @@ export default function OnboardingScreen() {
     };
   }, [accountName, accountType, baseCurrency, cardStyle, openingBalance]);
 
-  const handleFinish = async (skipAccount: boolean) => {
+  const handleFinish = async (skipAccount: boolean, reviewPlan?: PaidPlan) => {
     setSubmitting(true);
     try {
       const initialRates: { fromCurrency: string; toCurrency: string; rate: number }[] = [];
@@ -467,7 +483,7 @@ export default function OnboardingScreen() {
         biometricsEnabled,
         acceptedTermsVersion: CURRENT_TERMS_VERSION,
         acceptedTermsAt: new Date().toISOString(),
-        ...(email ? { cloudSyncEnabled } : {}),
+        ...(email ? { cloudSyncEnabled: canSync && cloudSyncEnabled } : {}),
         initialAccount,
         initialRates,
       });
@@ -478,7 +494,7 @@ export default function OnboardingScreen() {
         spoken: voiceEnabled ? spokenReplies : false,
       }).catch(() => {});
 
-      if (smartCaptureEnabled && Platform.OS !== 'web') {
+      if (canUsePro && smartCaptureEnabled && Platform.OS !== 'web') {
         const scope = getActiveVoiceScope();
         if (scope) {
           await changeInbox(scope, (state) => ({ ...state, enabled: true })).catch(() => {});
@@ -486,7 +502,12 @@ export default function OnboardingScreen() {
       }
 
       haptics.success();
-      navigateHomeCleanly();
+      if (reviewPlan) {
+        if (router.canDismiss()) router.dismissAll();
+        router.replace({ pathname: '/settings/membership', params: { plan: reviewPlan, interval: membershipInterval } });
+      } else {
+        navigateHomeCleanly();
+      }
     } finally {
       setSubmitting(false);
     }
@@ -494,7 +515,8 @@ export default function OnboardingScreen() {
 
   const handleBack = () => {
     haptics.selection();
-    if (step === 5) setStep(4);
+    if (step === 6) setStep(5);
+    else if (step === 5) setStep(4);
     else if (step === 4) setStep(3);
     else if (step === 3) setStep(showLogin ? 2 : 1);
     else if (step === 2) setStep(1);
@@ -551,7 +573,7 @@ export default function OnboardingScreen() {
               )}
 
               <View style={styles.progressTrack}>
-                {([2, 3, 4, 5] as const).map((idx) => (
+                {([2, 3, 4, 5, 6] as const).map((idx) => (
                   <View
                     key={idx}
                     style={[
@@ -570,7 +592,7 @@ export default function OnboardingScreen() {
                   { color: colors.textTertiary, width: 38, textAlign: 'right' },
                 ]}
               >
-                {step - 1}/4
+                {step - 1}/5
               </Text>
             </View>
 
@@ -1012,7 +1034,7 @@ export default function OnboardingScreen() {
                   </Card>
 
                   {/* Pochette Voice */}
-                  <Card style={{ marginTop: SPACING.md }}>
+                  {canUsePro && <Card style={{ marginTop: SPACING.md }}>
                     <ConfigSwitchRow
                       icon={Mic}
                       title="Pochette Voice"
@@ -1061,12 +1083,12 @@ export default function OnboardingScreen() {
                         />
                       </>
                     ) : null}
-                  </Card>
+                  </Card>}
 
                   {/* Smart Capture & Cloud Sync */}
-                  {Platform.OS !== 'web' || email ? (
+                  {(canUsePro && Platform.OS !== 'web') || (canSync && email) ? (
                     <Card style={{ marginTop: SPACING.md }}>
-                      {Platform.OS !== 'web' ? (
+                      {canUsePro && Platform.OS !== 'web' ? (
                         <ConfigSwitchRow
                           icon={BellRing}
                           title="Smart Capture"
@@ -1079,9 +1101,9 @@ export default function OnboardingScreen() {
                         />
                       ) : null}
 
-                      {Platform.OS !== 'web' && email ? <Divider /> : null}
+                      {canUsePro && Platform.OS !== 'web' && canSync && email ? <Divider /> : null}
 
-                      {email ? (
+                      {canSync && email ? (
                         <ConfigSwitchRow
                           icon={Cloud}
                           title="Automatic Cloud Sync"
@@ -1097,6 +1119,36 @@ export default function OnboardingScreen() {
                   ) : null}
                 </Animated.View>
               ) : null}
+              {step === 6 && (
+                <Animated.View entering={reducedMotion ? undefined : FadeInRight.duration(220)} style={[styles.stepWrap, { gap: SPACING.md }]}>
+                  <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary }]}>Your membership</Text>
+                  <MembershipPlanPicker
+                    plan={membershipPlan}
+                    onChange={setMembershipPlan}
+                    status={paidPlan && !billingEnabled ? 'USD preview' : undefined}
+                    prices={hasPaidMembership ? undefined : membershipPrices}
+                    interval={membershipInterval}
+                    preview={!billingEnabled}
+                  />
+                  {paidPlan && !hasPaidMembership && (
+                    <>
+                      <BillingPeriodPicker
+                        interval={membershipInterval}
+                        plan={paidPlan}
+                        onChange={setMembershipInterval}
+                        prices={membershipPrices[paidPlan]}
+                        preview={!billingEnabled}
+                      />
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        {paidPlan === 'pro' && selectedOffer?.trial
+                          ? '7 days free for eligible subscribers. Review the terms before starting your trial.'
+                          : billingEnabled ? 'Store pricing and trial eligibility appear when available.'
+                            : 'Prices are shown in USD for preview.'}
+                      </Text>
+                    </>
+                  )}
+                </Animated.View>
+              )}
             </KeyboardAwareScrollView>
 
             {/* Bottom action dock for Steps 2–5 */}
@@ -1158,15 +1210,31 @@ export default function OnboardingScreen() {
                 </View>
               ) : null}
 
-              {step === 5 ? (
-                <Button
-                  title="Start Using Pochette"
-                  size="lg"
-                  fullWidth
-                  loading={submitting}
-                  onPress={() => handleFinish(skipWallet)}
-                />
-              ) : null}
+              {step === 5 && <Button title="Continue" size="lg" fullWidth onPress={() => setStep(6)} />}
+
+              {step === 6 && (
+                <View style={{ gap: 8 }}>
+                  {paidPlan && selectedOffer && !hasPaidMembership && (
+                    <Button
+                      title={paidPlan === 'plus' ? 'Review Plus' : 'Review Pro'}
+                      size="lg"
+                      fullWidth
+                      loading={submitting}
+                      disabled={submitting}
+                      onPress={() => handleFinish(skipWallet, paidPlan)}
+                    />
+                  )}
+                  <Button
+                    title={hasPaidMembership ? 'Finish setup' : 'Continue with Free'}
+                    variant={selectedOffer && !hasPaidMembership ? 'secondary' : 'primary'}
+                    disabled={submitting}
+                    size="lg"
+                    fullWidth
+                    loading={submitting}
+                    onPress={() => handleFinish(skipWallet)}
+                  />
+                </View>
+              )}
             </View>
           </>
         )}

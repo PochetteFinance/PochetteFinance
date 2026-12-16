@@ -8,6 +8,7 @@ private func installedVoices() -> [AVSpeechSynthesisVoice] {
   AVSpeechSynthesisVoice.speechVoices().filter {
     $0.language.hasPrefix("en-") && $0.identifier.hasPrefix("com.apple.")
   }.sorted {
+    if $0.quality != $1.quality { return $0.quality.rawValue > $1.quality.rawValue }
     if $0.language != $1.language {
       if $0.language == "en-US" { return true }
       if $1.language == "en-US" { return false }

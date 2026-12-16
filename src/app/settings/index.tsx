@@ -39,7 +39,7 @@ import { androidCapture, iosCapture } from '@/capture/native';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { AccentPreset, AppearanceMode } from '@/types/domain';
 import { BrandLogo } from '@/components/BrandLogo';
-import { HeroCard, getHeroCardPreset } from '@/components/ui';
+import { Card, HeroCard, getHeroCardPreset } from '@/components/ui';
 import { haptics } from '@/utils/haptics';
 
 const APPEARANCE_OPTIONS: { value: AppearanceMode; label: string; icon: typeof Sun }[] = [
@@ -169,6 +169,16 @@ export default function AppSettingsScreen() {
         contentContainerStyle={[styles.content, desktopContentStyle]}
         showsVerticalScrollIndicator={isDesktop}
       >
+        <Card style={{ marginBottom: SPACING.lg }}>
+          <Pressable accessibilityRole="button" onPress={() => openScreen('/settings/membership')} style={styles.cardDesignRow}>
+            <BrandLogo size={32} />
+            <View style={styles.rowCopy}>
+              <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Membership</Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Free, Plus, and Pro</Text>
+            </View>
+            <ChevronRight size={18} color={colors.textTertiary} />
+          </Pressable>
+        </Card>
         {/* Appearance */}
         <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
           Appearance

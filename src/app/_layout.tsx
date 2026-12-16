@@ -20,6 +20,8 @@ import { subscribeToRealtimeSync } from '@/services/sync/syncEngine';
 import { AppLoadingScreen } from '@/components/AppLoadingScreen';
 import { AppLockGate } from '@/components/AppLockGate';
 import { EndOfMonthReportPopup } from '@/components/reports/EndOfMonthReportPopup';
+import { useMembership } from '@/membership/store';
+import { useMembershipAccess } from '@/membership/access';
 import { VoiceDockProvider } from '@/components/voice/VoiceDock';
 import { NativeAssistantListener } from '@/components/voice/NativeAssistantListener';
 import { CaptureDelivery } from '@/capture/CaptureDelivery';
@@ -32,6 +34,7 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 export const unstable_settings = { anchor: '(tabs)' };
 
 function RootNavigator() {
+  const { canUseCloud: canUsePro } = useMembership();
   const { colors, isDark, reducedMotion } = useTheme();
   const isHydrated = useFinanceStore((s) => s.isHydrated);
   const hasCompletedOnboarding = useFinanceStore((s) => s.settings.hasCompletedOnboarding);
@@ -73,11 +76,10 @@ function RootNavigator() {
   };
   return (
     <ThemeProvider value={navigationTheme}>
-      <AppLockGate>
         <VoiceDockProvider>
-        {hasCompletedOnboarding && <NativeAssistantListener />}
-        {hasCompletedOnboarding && Platform.OS !== 'web' && <><CaptureDelivery /><CaptureReviewPrompt /></>}
-        {hasCompletedOnboarding && Platform.OS === 'ios' && <CaptureNotificationLink />}
+        {canUsePro && hasCompletedOnboarding && <NativeAssistantListener />}
+        {canUsePro && hasCompletedOnboarding && Platform.OS !== 'web' && <><CaptureDelivery /><CaptureReviewPrompt /></>}
+        {canUsePro && hasCompletedOnboarding && Platform.OS === 'ios' && <CaptureNotificationLink />}
         <StatusBar style={isDark ? 'light' : 'dark'} />
         {Platform.OS === 'android' ? (
           <AndroidStack
@@ -100,6 +102,7 @@ function RootNavigator() {
             <AndroidStack.Protected guard={!hasCompletedOnboarding}>
               <AndroidStack.Screen name="onboarding" options={{ gestureEnabled: false }} />
             </AndroidStack.Protected>
+            <AndroidStack.Screen name="settings/membership" options={{ gestureEnabled: false }} />
             <AndroidStack.Screen
               name="transaction/new"
               options={{
@@ -218,7 +221,6 @@ function RootNavigator() {
         )}
         <EndOfMonthReportPopup />
         </VoiceDockProvider>
-      </AppLockGate>
     </ThemeProvider>
   );
 }
@@ -249,15 +251,17 @@ function ThemedRootContainer({ fontsReady }: { fontsReady: boolean }) {
   return (
     <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.background }]}>
       <SafeAreaProvider style={[styles.root, { backgroundColor: colors.background }]}>
-        {appReady && revealApp ? <RootNavigator /> : null}
-        {fontsReady && !loadingDone ? (
-          <AppLoadingScreen
-            isReady={appReady}
-            onReadyToDisplay={handleLoadingDisplay}
-            onExitStart={handleExitStart}
-            onFinish={handleLoadingFinish}
-          />
-        ) : null}
+        <AppLockGate>
+          {appReady && revealApp ? <RootNavigator /> : null}
+          {fontsReady && !loadingDone ? (
+            <AppLoadingScreen
+              isReady={appReady}
+              onReadyToDisplay={handleLoadingDisplay}
+              onExitStart={handleExitStart}
+              onFinish={handleLoadingFinish}
+            />
+          ) : null}
+        </AppLockGate>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
@@ -275,6 +279,7 @@ export default function RootLayout() {
   const appearanceMode = useFinanceStore((s) => s.settings.appearanceMode);
   const accentPreset = useFinanceStore((s) => s.settings.accentPreset);
   const cloudSyncEnabled = useFinanceStore((s) => s.settings.cloudSyncEnabled);
+  const { canSync } = useMembershipAccess();
   const isHydrated = useFinanceStore((s) => s.isHydrated);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
   const initialMotion = useReducedMotion();
@@ -333,7 +338,7 @@ export default function RootLayout() {
 
   // Supabase Realtime subscription for live cross-device updates & instant cloud reset propagation
   useEffect(() => {
-    if (!isHydrated || !cloudSyncEnabled || !authUserId) return;
+    if (!canSync || !isHydrated || !cloudSyncEnabled || !authUserId) return;
     let debounceTimer: ReturnType<typeof setTimeout> | undefined;
     let needsFullPull = false;
 
@@ -356,7 +361,7 @@ export default function RootLayout() {
       clearTimeout(debounceTimer);
       unsubscribe();
     };
-  }, [authUserId, cloudSyncEnabled, isHydrated]);
+  }, [authUserId, canSync, cloudSyncEnabled, isHydrated]);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {

@@ -8,6 +8,10 @@ export interface LegalSection {
 
 export const TERMS_SECTIONS: readonly LegalSection[] = [
   {
+    title: 'Optional paid memberships',
+    body: 'Plus and Pro renew monthly or yearly based on the billing period and price shown by your store. Eligible trials convert to paid subscriptions unless canceled before renewal. Manage or cancel in your store account. Deleting Pochette or your account does not cancel a subscription. Pochette Free has no subscription fee.',
+  },
+  {
     title: '1. Acceptance of Terms',
     body: 'By accessing or using Pochette on mobile or web, you agree to these Terms & Conditions and our Privacy Policy. If you do not agree, do not use the application.',
   },
@@ -42,6 +46,10 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 ];
 
 export const PRIVACY_SECTIONS: readonly LegalSection[] = [
+  {
+    title: 'Membership and billing',
+    body: 'When store billing is enabled, RevenueCat processes your Pochette account ID, store purchase information and device metadata to verify access and restore purchases. Apple or Google handles checkout. We do not send your ledger to RevenueCat.',
+  },
   {
     title: 'Data on your device',
     body: 'Pochette saves your ledger on your device, or in your browser on the web. You can track your finances offline without creating an account or connecting a bank.',

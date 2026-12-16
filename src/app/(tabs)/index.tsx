@@ -43,6 +43,7 @@ import { getGoalCurrentMinor } from '@/utils/goals';
 import { formatShortDate, getPeriodRange } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { AssistantMark } from '@/components/AssistantMark';
+import { useMembershipAccess } from '@/membership/access';
 import { useOpenVoice } from '@/components/voice/VoiceDock';
 import { ScrubLineChart } from '@/components/charts';
 import {
@@ -286,6 +287,7 @@ const UpcomingRecurringRow = React.memo(function UpcomingRecurringRow({
 });
 
 export default function HomeDashboardScreen() {
+  const { canUsePro } = useMembershipAccess();
   const openVoice = useOpenVoice();
   const { colors, isDark } = useTheme();
   const accounts = useFinanceStore((s) => s.accounts);
@@ -563,7 +565,7 @@ export default function HomeDashboardScreen() {
       </HeroCard>
   );
 
-  const askCard = (
+  const askCard = canUsePro && (
       <View style={[styles.ask, (isDesktop || isWideLayout) && { marginTop: 0 }, { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}>
         <Pressable accessibilityRole="button"
           onPress={() => { haptics.selection(); router.push('/assistant'); }}

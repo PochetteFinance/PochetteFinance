@@ -3,6 +3,7 @@ import { AppState, Platform } from 'react-native';
 import * as Linking from 'expo-linking';
 import * as SecureStore from 'expo-secure-store';
 import { create } from 'zustand';
+import { canUseProMembership, useMembershipAccess } from '@/membership/access';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { isQuickVoiceLink, VoiceAccess, voiceScope } from './access';
 import { androidCapture, iosCapture } from '@/capture/native';
@@ -24,7 +25,7 @@ export interface VoicePreferences {
 }
 
 const defaults: VoicePreferences = {
-  enabled: true, spoken: false, autoListen: true, wakePhrase: false, wakeOnHey: false, haptics: true, speed: 1, autoSave: false, history: false,
+  enabled: true, spoken: false, autoListen: true, wakePhrase: false, wakeOnHey: false, haptics: true, speed: 0.95, autoSave: false, history: false,
 };
 type Profile = { preferences: VoicePreferences; entries: string[] };
 const profiles = create<Record<string, Profile>>(() => ({}));
@@ -129,14 +130,15 @@ export function onQuickVoice(listener: () => void) {
 }
 
 export function useVoicePreferences() {
+  const { canUsePro } = useMembershipAccess();
   const access = useContext(VoiceAccess);
   const owner = useSyncExternalStore(subscribe, getIdentity, getIdentity);
   const scope = useFinanceStore(({ isHydrated, settings, syncStatus }) =>
     voiceScope(isHydrated, settings.hasCompletedOnboarding, syncStatus.isConfigured, owner, settings.syncOwnerId));
-  const visibleScope = access.unlocked ? scope : null;
+  const visibleScope = canUsePro && access.unlocked ? scope : null;
   const profile = profiles(state => visibleScope ? state[visibleScope] : undefined);
   useEffect(() => { if (visibleScope) load(visibleScope); }, [visibleScope]);
-  const authorized = () => Boolean(visibleScope && visibleScope === currentScope() && access.check() && AppState.currentState === 'active');
+  const authorized = () => Boolean(canUseProMembership() && visibleScope && visibleScope === currentScope() && access.check() && AppState.currentState === 'active');
   function change(update: (current: Profile) => Profile) {
     if (!visibleScope || !authorized()) return;
     const current = profiles.getState()[visibleScope];

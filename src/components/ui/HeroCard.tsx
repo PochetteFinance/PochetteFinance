@@ -502,7 +502,7 @@ export function HeroCard({
         {preset.image ? (
           <Image
             source={preset.image}
-            resizeMode="cover"
+            resizeMode={preset.material === 'leather' ? 'stretch' : 'cover'}
             fadeDuration={0}
             style={styles.textureImage}
           />

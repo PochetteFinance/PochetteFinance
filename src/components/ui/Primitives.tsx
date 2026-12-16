@@ -95,7 +95,7 @@ export function ScreenContainer({
             { paddingBottom: bottomPad },
             contentContainerStyle,
           ]}
-          showsVerticalScrollIndicator={isDesktop}
+          showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           {...scrollProps}
           refreshControl={
@@ -754,6 +754,8 @@ export interface SegmentOption<T extends string> {
 export interface SegmentedControlProps<T extends string> {
   options: readonly SegmentOption<T>[];
   value: T | null;
+  pill?: boolean;
+  disabled?: boolean;
   onChange: (value: T) => void;
   size?: 'sm' | 'md';
   onDarkSurface?: boolean;
@@ -765,6 +767,8 @@ export function SegmentedControl<T extends string>({
   options,
   value,
   onChange,
+  pill = false,
+  disabled = false,
   size = 'md',
   onDarkSurface = false,
   onLightSurface = false,
@@ -807,7 +811,8 @@ export function SegmentedControl<T extends string>({
       style={[
         styles.segmentedContainer,
         {
-          height,
+          height: pill ? 46 : height,
+          borderRadius: pill ? 999 : RADII.md,
           backgroundColor: onDarkSurface
             ? 'rgba(255, 255, 255, 0.08)'
             : onLightSurface
@@ -831,6 +836,7 @@ export function SegmentedControl<T extends string>({
             styles.segmentedIndicator,
             {
               width: segmentWidth,
+              borderRadius: pill ? 999 : RADII.sm,
               top: inset,
               bottom: inset,
               left: inset,
@@ -858,6 +864,7 @@ export function SegmentedControl<T extends string>({
         return (
           <Pressable
             key={opt.value}
+            disabled={disabled}
             onPress={() => {
               if (!active) {
                 haptics.selection();
@@ -866,7 +873,7 @@ export function SegmentedControl<T extends string>({
             }}
             accessibilityRole="tab"
             accessibilityLabel={opt.label}
-            accessibilityState={{ selected: active }}
+            accessibilityState={{ selected: active, disabled }}
             style={styles.segmentedTab}
           >
             <SelectionLabel

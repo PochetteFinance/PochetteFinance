@@ -2,4 +2,6 @@
 // No service role, database access, tools, prompt logs or conversation storage.
 import { createHandler } from "./handler.ts";
 
-Deno.serve(createHandler((name) => Deno.env.get(name)));
+import { membershipGate } from "../_shared/membership.ts";
+const env = (name: string) => Deno.env.get(name);
+Deno.serve(createHandler(env, fetch, membershipGate(env)));

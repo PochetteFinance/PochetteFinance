@@ -2,4 +2,6 @@
 // using their Bearer JWT. No service_role, no conversation storage, strictly read-only.
 import { createAdvisorHandler } from "./handler.ts";
 
-Deno.serve(createAdvisorHandler((name) => Deno.env.get(name)));
+import { membershipGate } from "../_shared/membership.ts";
+const env = (name: string) => Deno.env.get(name);
+Deno.serve(createAdvisorHandler(env, fetch, membershipGate(env)));

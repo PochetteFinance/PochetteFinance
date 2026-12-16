@@ -19,9 +19,12 @@ export default function RootHtml({ children }: { children: React.ReactNode }) {
             __html: `
               html, body, #root {
                 height: 100%;
+                height: 100dvh;
+                width: 100%;
                 margin: 0;
                 padding: 0;
                 overflow: hidden;
+                overscroll-behavior: none;
                 overscroll-behavior-x: none;
                 background-color: #000000;
                 -webkit-font-smoothing: antialiased;
@@ -43,19 +46,14 @@ export default function RootHtml({ children }: { children: React.ReactNode }) {
               input:focus-visible, textarea:focus-visible {
                 outline: none;
               }
+              * {
+                scrollbar-width: none;
+                -ms-overflow-style: none;
+              }
               ::-webkit-scrollbar {
-                width: 8px;
-                height: 8px;
-              }
-              ::-webkit-scrollbar-track {
-                background: transparent;
-              }
-              ::-webkit-scrollbar-thumb {
-                background: rgba(128, 128, 140, 0.28);
-                border-radius: 999px;
-              }
-              ::-webkit-scrollbar-thumb:hover {
-                background: rgba(128, 128, 140, 0.45);
+                display: none;
+                width: 0;
+                height: 0;
               }
             `,
           }}

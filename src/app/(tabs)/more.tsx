@@ -17,6 +17,7 @@ import {
   ChevronRight,
   Cloud,
   Coins,
+  CreditCard,
   Download,
   FileBarChart2,
   Mic,
@@ -83,6 +84,7 @@ export default function MoreHubScreen() {
     { id: 'backup', label: 'Backup & export', route: '/settings/backup', icon: Download },
   ];
   const profile: HubRowItem[] = [
+    { id: 'membership', label: 'Membership', detail: 'Free, Plus, and Pro', route: '/settings/membership', icon: CreditCard },
     { id: 'sync', label: syncStatus.userEmail || (syncStatus.isConfigured ? 'Sign in' : 'Cloud sync'),
       detail: syncStatus.userEmail ? 'Account' : undefined, route: '/settings/sync', icon: Cloud },
     { id: 'voice', label: 'Pochette Voice', detail: 'Settings & help', route: '/settings/voice', icon: Mic },

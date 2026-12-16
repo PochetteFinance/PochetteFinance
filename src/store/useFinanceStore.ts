@@ -1,3 +1,4 @@
+import { canSyncMembership } from '@/membership/access';
 import { create } from 'zustand';
 import type {
   Account,
@@ -209,6 +210,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       patch.baseCurrency &&
       patch.baseCurrency.toUpperCase() !== prev.baseCurrency.toUpperCase() &&
       next.cloudSyncEnabled &&
+      canSyncMembership() &&
       get().syncStatus.userEmail
     ) {
       void syncBaseCurrencyToCloud(next.baseCurrency);
@@ -268,7 +270,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       lastUsedCurrency,
       hasCompletedOnboarding: true,
     });
-    if (get().settings.cloudSyncEnabled && get().syncStatus.userEmail) {
+    if (canSyncMembership() && get().settings.cloudSyncEnabled && get().syncStatus.userEmail) {
       void syncBaseCurrencyToCloud(base);
     }
   },
@@ -2058,7 +2060,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
   triggerSync: async (options?: { fullPull?: boolean }) => {
     const state = get();
-    if (state.syncStatus.isSyncing) return;
+    if (!canSyncMembership() || state.syncStatus.isSyncing) return;
 
     set((s) => ({
       syncStatus: {

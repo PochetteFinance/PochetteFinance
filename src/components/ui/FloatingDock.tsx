@@ -315,7 +315,7 @@ export function FloatingDock({ state, navigateToTab, emitter, navigation, blurTa
         boxShadow: isDark ? '0 5px 18px rgba(0,0,0,0.33)' : '0 4px 18px rgba(0,0,0,0.13)',
       }]}>
         <GlassSurface drag={drag} blurTarget={blurTarget} blurTargetKey={blurTargetKey} />
-        <GestureDetector gesture={pan} touchAction="pan-y">
+        <GestureDetector gesture={pan} touchAction="none">
           <Animated.View collapsable={false} style={styles.track} onLayout={e => width.set(e.nativeEvent.layout.width)}>
             <Animated.View pointerEvents="none" style={[styles.pill, {
               boxShadow: isDark ? '0 2px 6px rgba(0,0,0,0.22)' : '0 2px 5px rgba(0,0,0,0.08)',

@@ -1,0 +1,85 @@
+import { canSyncMembership, canUseProMembership, setMembershipBillingEnabled, useMembershipStore } from '../src/membership/access';
+import { expect, jest, test } from '@jest/globals';
+import { monthlyEquivalent, previewPrices, subscriptionOffer, yearlySavings } from '../src/membership/offer';
+import { membershipGate } from '../supabase/functions/_shared/membership';
+
+const monthly = {
+  subscriptionPeriod: 'P1M', priceString: '€3,99', defaultOption: null, price: 3.99, currencyCode: 'EUR',
+  introPrice: { price: 0, period: 'P1W', cycles: 1 },
+} as unknown as Parameters<typeof subscriptionOffer>[1];
+
+test('only an eligible seven day offer advertises a trial', () => {
+  expect(subscriptionOffer('month', monthly, true)).toMatchObject({ price: '€3,99', trial: true });
+  expect(subscriptionOffer('month', monthly, false)?.trial).toBe(false);
+  expect(subscriptionOffer('month', { ...monthly, subscriptionPeriod: 'P1Y' }, true)).toBeNull();
+  expect(subscriptionOffer('year', { ...monthly, subscriptionPeriod: 'P1Y', priceString: '$39.99' }, true)).toMatchObject({ price: '$39.99', trial: true });
+  expect(subscriptionOffer('year', monthly, true)).toBeNull();
+  expect(subscriptionOffer('month', { ...monthly, introPrice: null }, true)?.trial).toBe(false);
+});
+
+test('Play displays the actual recurring price after a free offer', () => {
+  const defaultOption = {
+    freePhase: { billingPeriod: { iso8601: 'P7D' } },
+    fullPricePhase: { billingPeriod: { iso8601: 'P1M' }, price: { formatted: '$4.99', amountMicros: 4_990_000, currencyCode: 'USD' } },
+  } as unknown as typeof monthly.defaultOption;
+  expect(subscriptionOffer('month', { ...monthly, defaultOption }, false)).toMatchObject({ price: '$4.99', trial: true });
+  expect(subscriptionOffer('year', { ...monthly, defaultOption }, false)).toBeNull();
+});
+
+test('annual monthly equivalents use the annual total and format the store currency', () => {
+  expect(monthlyEquivalent(previewPrices.plus.year, 'en-US')).toBe('$2.50');
+  expect(monthlyEquivalent(previewPrices.pro.year, 'en-US')).toBe('$4.17');
+  expect(monthlyEquivalent({ ...previewPrices.pro.year, currency: 'JPY', amountMicros: 12_000_000_000 }, 'en-US')).toBe('¥1,000');
+});
+
+test('annual savings compare twelve monthly payments against the yearly price in the same currency', () => {
+  expect(yearlySavings(previewPrices.plus.month, previewPrices.plus.year, 'en-US')).toBe('$5.89');
+  expect(yearlySavings(previewPrices.pro.month, previewPrices.pro.year, 'en-US')).toBe('$9.89');
+  expect(yearlySavings(previewPrices.plus.month, { ...previewPrices.plus.year, currency: 'EUR' })).toBeUndefined();
+  expect(yearlySavings(previewPrices.plus.month, { ...previewPrices.plus.year, amountMicros: 50_000_000 })).toBeUndefined();
+});
+
+const config: Record<string, string> = {
+  POCHETTE_REQUIRE_PLUS: 'true', RC_SECRET_KEY: 'secret', RC_PROJECT_ID: 'project',
+  RC_PRO_ENTITLEMENT_ID: 'entlPro',
+};
+
+test.each([
+  ['entlPro', Date.now() + 3600000, 200],
+  ['entlPro', 123, 403],
+  ['entlPlus', null, 403],
+  ['entlPro', undefined, 403],
+] as const)('checks entitlement %s expiration %s', async (id, expiration, expected) => {
+  const send = jest.fn(async (_url: RequestInfo | URL, _options?: RequestInit) =>
+    Response.json({ items: [{ entitlement_id: id, expires_at: expiration }] }));
+  expect(await membershipGate(k => config[k], send)('owner')).toBe(expected);
+  expect(send.mock.calls[0][0]).toBe('https://api.revenuecat.com/v2/projects/project/customers/owner/active_entitlements');
+});
+
+test('outages and incomplete configuration deny paid access after rollout', async () => {
+  const send = jest.fn(async () => { throw new Error('offline'); });
+  expect(await membershipGate(k => config[k], send)('owner')).toBe(503);
+  expect(await membershipGate(k => k === 'POCHETTE_REQUIRE_PLUS' ? 'true' : undefined, send)('owner')).toBe(503);
+  expect(await membershipGate(() => undefined, send)('owner')).toBe(200);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ['free', false, false],
+  ['plus', true, false],
+  ['pro', true, true],
+] as const)('applies %s access when billing is enabled', (tier, sync, pro) => {
+  const previous = useMembershipStore.getState().info;
+  try {
+    setMembershipBillingEnabled(true);
+    const active = tier === 'free' ? {} : { [tier]: {} };
+    const info = { entitlements: { active } } as NonNullable<typeof previous>;
+    useMembershipStore.setState({ info });
+    expect(canSyncMembership()).toBe(sync);
+    expect(canUseProMembership()).toBe(pro);
+  } finally {
+    useMembershipStore.setState({ info: previous });
+    setMembershipBillingEnabled(false);
+  }
+});
+

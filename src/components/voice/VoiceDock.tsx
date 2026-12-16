@@ -21,13 +21,16 @@ import type { Reply } from '@/voice/engine';
 type VoiceRequest = { listen: boolean };
 const OpenVoice = createContext((_options?: VoiceRequest) => openScreen('/voice'));
 export const useOpenVoice = () => useContext(OpenVoice);
+const VoicePreview = createContext((_playing: boolean) => {});
+export const useSetVoicePreview = () => useContext(VoicePreview);
 const mobile = Platform.OS === 'ios' || Platform.OS === 'android';
 const micSize = 48;
 
 export function VoiceDockProvider({ children }: { children: ReactNode }) {
   const profile = useVoicePreferences();
   const [segment, subpage]: readonly string[] = useSegments();
-  const blocked = segment === 'voice' || segment === 'assistant' || segment === 'assistant-action' || segment === 'onboarding' ||
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const blocked = previewPlaying || segment === 'voice' || segment === 'assistant' || segment === 'assistant-action' || segment === 'onboarding' ||
     segment === 'reset-password' || segment === 'auth' || (segment === 'settings' && subpage === 'voice-practice') ||
     (segment === 'transaction' && subpage === 'new');
   const [request, setRequest] = useState<(VoiceRequest & { scope: string | null })>();
@@ -45,7 +48,7 @@ export function VoiceDockProvider({ children }: { children: ReactNode }) {
 
   return (
     <OpenVoice.Provider value={open}>
-      {children}
+      <VoicePreview.Provider value={setPreviewPlaying}>{children}</VoicePreview.Provider>
       {show ? <VoiceDock key={profile.scope} profile={profile} available={!blocked} tab={segment === '(tabs)'}
         showLauncher={!(segment === 'settings' && subpage === 'voice')}
         request={request?.scope === profile.scope ? request : undefined} consume={consume} />

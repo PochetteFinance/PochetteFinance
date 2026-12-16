@@ -7,6 +7,7 @@ import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { Button, Card, InputField, ScreenContainer } from '@/components/ui';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { useMembershipAccess } from '@/membership/access';
 import { useVoicePreferences } from '@/voice/preferences';
 import { candidateMatches, formatCaptureAmount, hasCaptureCurrency, possibleCrossSourceDuplicate, type CaptureSource } from '@/capture/detect';
 import { importReceiptDraft } from '@/capture/importReceipt';
@@ -21,6 +22,7 @@ import { AppleCaptureSetup } from '@/capture/AppleCaptureSetup';
 
 export default function SmartCaptureScreen() {
   const { colors } = useTheme();
+  const { canUsePro } = useMembershipAccess();
   const profile = useVoicePreferences();
   const inbox = useCaptureInbox(state => profile.scope ? state[profile.scope] : undefined);
   const hidden = useFinanceStore(state => state.settings.hideBalances);
@@ -84,7 +86,12 @@ export default function SmartCaptureScreen() {
     <ScreenContainer scroll cloudRefresh={false}>
       <ResponsiveHeader title="Smart Capture" backFallback="/settings" maxWidth={640} />
       <View style={styles.content}>
-        {!scope || hidden ? (
+        {!canUsePro ? (
+          <Card style={styles.card}>
+            <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Smart Capture is included in Pro</Text>
+            <Button title="View Pro" onPress={() => openScreen('/settings/membership?plan=pro')} />
+          </Card>
+        ) : !scope || hidden ? (
           <Card><Text style={{ color: colors.textSecondary }}>{hidden ? 'Turn off Hide Balances to review receipts.' : 'Unlock Pochette to open your inbox.'}</Text></Card>
         ) : (
           <>

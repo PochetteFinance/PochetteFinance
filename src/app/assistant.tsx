@@ -1,3 +1,4 @@
+import { useMembershipAccess } from '@/membership/access';
 import { openScreen } from '@/utils/openScreen';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -42,6 +43,7 @@ import type { AdvisorScenarioSnapshot, AssistantMessage } from '@/types/analytic
 import {
   BottomSheet,
   Button,
+  ScreenContainer,
   Card,
   Divider,
   TransactionRow,
@@ -58,6 +60,21 @@ import { generateId } from '@/utils/id';
 import { haptics } from '@/utils/haptics';
 
 export default function AssistantScreen() {
+  const { canUsePro } = useMembershipAccess();
+  const { colors } = useTheme();
+  if (canUsePro) return <AssistantChat />;
+  return (
+    <ScreenContainer scroll cloudRefresh={false} maxWidth={600}>
+      <ResponsiveHeader title="Ask Pochette" backFallback="/(tabs)" />
+      <View style={{ gap: 12, marginTop: 20 }}>
+        <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary }]}>AI is included in Pochette Pro</Text>
+        <Button title="View Pro" onPress={() => openScreen('/settings/membership?plan=pro')} />
+      </View>
+    </ScreenContainer>
+  );
+}
+
+function AssistantChat() {
   const { colors, reducedMotion, isDark, accentPreset } = useTheme();
   const { isDesktop } = useResponsive();
 

@@ -232,7 +232,10 @@ class PochetteVoiceModule : Module() {
     tts.voices.orEmpty().filter {
       it.locale.language == "en" && !it.isNetworkConnectionRequired &&
         TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
-    }.sortedWith(compareByDescending<Voice> { it.locale == Locale.US }.thenByDescending { it.quality }.thenBy { it.name })
+    }.sortedWith(compareByDescending<Voice> { it.quality }
+      .thenByDescending { it.locale == Locale.getDefault() }
+      .thenByDescending { it.locale == Locale.US }
+      .thenBy { it.name })
   }.getOrDefault(emptyList())
 
   private fun requestFocus(): Boolean {

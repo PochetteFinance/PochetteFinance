@@ -7,12 +7,12 @@ import { AudioLines, BookOpen, Check, ChevronRight, LayoutGrid, Mic, MicOff, typ
 import { Text } from '@/components/Typography';
 import { BottomSheet, Card, Divider } from '@/components/ui';
 import { VoiceAccessNotice } from '@/components/voice/VoiceAccessNotice';
-import { useOpenVoice } from '@/components/voice/VoiceDock';
+import { useOpenVoice, useSetVoicePreview } from '@/components/voice/VoiceDock';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { RADII, TYPOGRAPHY, useTheme } from '@/theme';
 import { useVoicePreferences } from '@/voice/preferences';
-import { downloadOfflineEnglishModel, getCapabilities, requestPermission } from '@/voice/speech';
+import { downloadOfflineEnglishModel, getCapabilities, requestPermission, speak, stopSpeaking } from '@/voice/speech';
 import { clearWakeCheck, startWakeCheck, useWakeCheck } from '@/voice/wakeCheck';
 
 type Capabilities = Awaited<ReturnType<typeof getCapabilities>>;
@@ -163,8 +163,38 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
   const active = accounts.filter(a => !a.deletedAt && !a.isArchived);
   const wallets = [{ name: 'Ask when needed' }, ...active.map(a => ({ id: a.id, name: a.name + ' · ' + a.currencyCode }))];
   const currencies = [{ name: 'Use account currency' }, ...Array.from(new Set(active.map(a => a.currencyCode)), id => ({ id, name: id }))];
+  const setPreviewingInDock = useSetVoicePreview();
+  const [previewing, setPreviewing] = useState(false);
+  function updatePreview(playing: boolean) {
+    setPreviewingInDock(playing);
+    setPreviewing(playing);
+  }
+  const [previewError, setPreviewError] = useState(false);
+  useFocusEffect(useCallback(() => () => {
+    stopSpeaking();
+    setPreviewingInDock(false);
+    setPreviewing(false);
+    setPreviewError(false);
+  }, [setPreviewingInDock]));
+
+  async function previewVoice() {
+    if (previewing) {
+      stopSpeaking();
+      updatePreview(false);
+      return;
+    }
+    setPreviewError(false);
+    updatePreview(true);
+    try {
+      await speak('Hi, I am Pochette. Tell me what you spent, and I can help you record it.', prefs.voiceId, prefs.speed, () => updatePreview(false));
+    } catch {
+      updatePreview(false);
+      setPreviewError(true);
+    }
+  }
+
   const voices = [{ name: 'Automatic' }, ...(device?.voices ?? [])];
-  const speeds = [0.75, 0.9, 1, 1.1, 1.25, 1.5].map(rate => ({ name: rate + '×', id: String(rate) }));
+  const speeds = [0.75, 0.9, 0.95, 1, 1.1, 1.25, 1.5].map(rate => ({ name: rate + '×', id: String(rate) }));
   const status = !device ? 'Checking offline speech…' : !device.available ? 'Typed commands only'
     : !device.permission ? 'Microphone access needed' : device.reason ? 'Offline speech check' : 'Offline speech ready';
   const engineSubtitle = device?.reason ?? (device?.available
@@ -237,8 +267,11 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
               <Row title="Haptic feedback" value={prefs.haptics} onToggle={haptics => update({ haptics })} />
               {!!device?.voices.length && <Row title="Spoken responses" subtitle="Reads replies aloud, including amounts when visible."
                 value={prefs.spoken} onToggle={spoken => update({ spoken })} />}
-              {!!device?.voices.length && prefs.spoken && picker('Offline voice', voices, prefs.voiceId, voiceId => update({ voiceId }))}
-              {!!device?.voices.length && prefs.spoken && picker('Speech speed', speeds, String(prefs.speed), rate => update({ speed: Number(rate) }))}
+              {!!device?.voices.length && picker('Offline voice', voices, prefs.voiceId, voiceId => update({ voiceId }))}
+              {!!device?.voices.length && picker('Speech speed', speeds, String(prefs.speed), rate => update({ speed: Number(rate) }))}
+              {!!device?.voices.length && <Row icon={AudioLines} title={previewing ? 'Stop preview' : 'Preview voice'}
+                subtitle={previewError ? 'Could not play this voice. Try another installed voice.' : 'Hear a sample with your current voice and speed.'}
+                onPress={() => void previewVoice()} />}
               {device && (!device.available || !device.voices.length) && <Row title="English speech resources"
                 subtitle={Platform.OS === 'android'
                   ? 'Android 13 or later needs an on-device speech service. Check offline speech languages and install an English voice in text-to-speech settings.'

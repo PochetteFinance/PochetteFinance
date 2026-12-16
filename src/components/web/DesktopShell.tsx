@@ -1,5 +1,5 @@
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import {
   Platform,
   Pressable,
@@ -59,17 +59,6 @@ function isEditableElement(target: EventTarget | null): boolean {
 export function DesktopShell({ children }: { children: React.ReactNode }) {
   const { isDesktop } = useResponsive();
   const { colors, isDark } = useTheme();
-  const pathname = usePathname();
-  const segments = useSegments() as string[];
-
-  const settings = useFinanceStore((s) => s.settings);
-  const updateSettings = useFinanceStore((s) => s.updateSettings);
-  const syncStatus = useFinanceStore((s) => s.syncStatus);
-  const triggerSync = useFinanceStore((s) => s.triggerSync);
-  const monthlyReports = useFinanceStore((s) => s.monthlyReports);
-
-  const unseenReportCount = monthlyReports.filter((r) => !r.isSeen && !r.isEmpty).length;
-  const isOnboarding = segments[0] === 'onboarding';
 
   // Sync browser document background & theme-color with active app theme on web
   useEffect(() => {
@@ -83,9 +72,33 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
     }
   }, [colors.background, isDark]);
 
+  if (!isDesktop) {
+    return <>{children}</>;
+  }
+
+  return <DesktopShellLayout>{children}</DesktopShellLayout>;
+}
+
+function DesktopShellLayout({ children }: { children: React.ReactNode }) {
+  const { colors, isDark } = useTheme();
+  const pathname = usePathname();
+  const segments = useSegments() as string[];
+
+  const settings = useFinanceStore((s) => s.settings);
+  const updateSettings = useFinanceStore((s) => s.updateSettings);
+  const syncStatus = useFinanceStore((s) => s.syncStatus);
+  const triggerSync = useFinanceStore((s) => s.triggerSync);
+  const monthlyReports = useFinanceStore((s) => s.monthlyReports);
+
+  const unseenReportCount = useMemo(
+    () => monthlyReports.filter((r) => !r.isSeen && !r.isEmpty).length,
+    [monthlyReports],
+  );
+  const isOnboarding = segments[0] === 'onboarding';
+
   // Global desktop keyboard shortcuts (when no input is focused)
   useEffect(() => {
-    if (!isDesktop || isOnboarding || typeof window === 'undefined') return;
+    if (isOnboarding || typeof window === 'undefined') return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (isEditableElement(event.target)) return;
@@ -103,9 +116,9 @@ export function DesktopShell({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isDesktop, isOnboarding, pathname]);
+  }, [isOnboarding, pathname]);
 
-  if (!isDesktop || isOnboarding) {
+  if (isOnboarding) {
     return <>{children}</>;
   }
 

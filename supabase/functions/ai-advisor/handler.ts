@@ -426,6 +426,7 @@ function buildConversationContents(
 export function createAdvisorHandler(
   env: (name: string) => string | undefined,
   send: FetchLike = fetch,
+  authorize?: (id: string) => Promise<number>,
 ) {
   const cooldowns = new Map<string, { until: number; status: number }>();
   const buckets = new Map<string, { count: number; until: number }>();
@@ -471,6 +472,10 @@ export function createAdvisorHandler(
       if (!user?.id || user.is_anonymous) {
         return reply(401, { error: 'Sign in first.' });
       }
+
+      const access = await authorize?.(user.id);
+      if (access === 403) return reply(403, { error: 'Pochette Pro required.' });
+      if (authorize && access !== 200) return reply(503, { error: 'Membership verification unavailable.' });
 
       let input: unknown;
       try {

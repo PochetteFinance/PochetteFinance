@@ -1,0 +1,48 @@
+1
+00:00:00,160 --> 00:00:01,372
+Hey, Pochette!
+
+2
+00:00:01,880 --> 00:00:03,860
+I spent five dollars on coffee.
+
+3
+00:00:04,410 --> 00:00:06,134
+Actually, make that six.
+
+4
+00:00:06,580 --> 00:00:07,810
+Confirm expense.
+
+5
+00:00:08,290 --> 00:00:10,367
+Where did my money go this month?
+
+6
+00:00:11,040 --> 00:00:13,090
+You spent twelve hundred dollars.
+
+7
+00:00:13,370 --> 00:00:15,118
+Almost half went to rent.
+
+8
+00:00:16,030 --> 00:00:17,420
+Cash in dollars.
+
+9
+00:00:17,760 --> 00:00:19,444
+Savings in euros.
+
+10
+00:00:20,320 --> 00:00:22,077
+See it all in one place.
+
+11
+00:00:23,580 --> 00:00:24,630
+Pochette.
+
+12
+00:00:24,920 --> 00:00:27,052
+Your money, in your own words.
+

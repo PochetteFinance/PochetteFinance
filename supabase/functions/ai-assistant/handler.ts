@@ -43,7 +43,7 @@ async function readInput(req: Request): Promise<unknown> {
 const privateFields =
   /^(notes?|password|email|access_token|refresh_token|accountNumber|cardNumber|iban|userId|ownerId|deviceId|receiptUri)$/i;
 
-export function createHandler(env: (name: string) => string | undefined, send = fetch) {
+export function createHandler(env: (name: string) => string | undefined, send = fetch, authorize?: (id: string) => Promise<number>) {
   // Best effort per warm worker. Set project-wide quotas at the provider too.
   const cooldowns = new Map<string, { until: number; status: number }>();
   const buckets = new Map<string, { count: number; until: number }>();
@@ -107,6 +107,10 @@ export function createHandler(env: (name: string) => string | undefined, send = 
           provider: 'policy_guard',
         });
       }
+      const access = await authorize?.(user.id);
+      if (access === 403) return reply(403, { error: 'Pochette Pro required.' });
+      if (authorize && access !== 200) return reply(503, { error: 'Membership verification unavailable.' });
+
       const gemini = env('GEMINI_API_KEY')?.trim();
       const openai = env('OPENAI_API_KEY')?.trim();
       if (!gemini && !openai) return reply(503, { error: 'Cloud AI is not configured.' });
