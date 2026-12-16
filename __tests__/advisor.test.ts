@@ -594,4 +594,122 @@ describe('Offline AI Financial Advisor', () => {
     expect(emptyReply.source).toBe('offline_advisor');
     expect(emptyReply.content).toMatch(/ledger is currently empty/i);
   });
+
+  it('surfaces spending velocity, MoM category spikes, merchant drivers, anomalies, and savings rate in diagnostics', () => {
+    const ctx: AssistantContext = {
+      ...buildHealthyContext(),
+      transactions: [
+        // June income
+        makeTx({ id: 'inc_jun', type: 'income', amountMinor: 400_000, accountId: 'acc_checking', occurredAt: '2026-06-01T09:00:00.000Z' }),
+        // Repeated Starbucks visits driving merchant concentration + Food MoM spike vs May
+        makeTx({ id: 'sb_1', type: 'expense', amountMinor: 12_000, accountId: 'acc_checking', categoryId: 'cat_food', merchant: 'Starbucks', occurredAt: '2026-06-02T09:00:00.000Z' }),
+        makeTx({ id: 'sb_2', type: 'expense', amountMinor: 12_000, accountId: 'acc_checking', categoryId: 'cat_food', merchant: 'Starbucks', occurredAt: '2026-06-05T09:00:00.000Z' }),
+        makeTx({ id: 'sb_3', type: 'expense', amountMinor: 12_000, accountId: 'acc_checking', categoryId: 'cat_food', merchant: 'Starbucks', occurredAt: '2026-06-09T09:00:00.000Z' }),
+        // Large one-off outlier in Shopping (>2.5x median & >=25% of variable spend)
+        makeTx({ id: 'outlier_1', type: 'expense', amountMinor: 65_000, accountId: 'acc_checking', categoryId: 'cat_shopping', merchant: 'Apple Store', occurredAt: '2026-06-11T16:00:00.000Z' }),
+        // Prior month (May) history with lower spending pace
+        makeTx({ id: 'inc_may', type: 'income', amountMinor: 400_000, accountId: 'acc_checking', occurredAt: '2026-05-01T09:00:00.000Z' }),
+        makeTx({ id: 'exp_may_food', type: 'expense', amountMinor: 20_000, accountId: 'acc_checking', categoryId: 'cat_food', merchant: 'Bistro', occurredAt: '2026-05-10T12:00:00.000Z' }),
+        makeTx({ id: 'exp_may_shop', type: 'expense', amountMinor: 15_000, accountId: 'acc_checking', categoryId: 'cat_shopping', merchant: 'Target', occurredAt: '2026-05-18T12:00:00.000Z' }),
+      ],
+      budgets: [
+        makeBudget({ id: 'b_overall', name: 'Monthly Budget', categoryId: null, amountMinor: 150_000 }),
+      ],
+    };
+
+    const baseline = computeAdvisorBaseline(ctx);
+    expect(baseline.signals.velocityDeltaPct).not.toBeNull();
+    expect(baseline.signals.velocityDeltaPct!).toBeGreaterThan(50);
+    expect(baseline.signals.categorySpikes.length).toBeGreaterThan(0);
+    expect(baseline.signals.categorySpikes[0].categoryName).toBe('Shopping');
+    expect(baseline.signals.anomalies.length).toBe(1);
+    expect(baseline.signals.anomalies[0].label).toBe('Apple Store');
+    expect(baseline.signals.topMerchants[0].merchant).toBe('Apple Store');
+    expect(baseline.signals.budgetPaceRisks.some((b) => b.name === 'Monthly Budget')).toBe(true);
+    expect(baseline.signals.projectedSavingsRatePct).not.toBeNull();
+
+    const diag = answerFinancialQuestionOffline('Where is my money leaking?', ctx);
+    expect(diag.source).toBe('offline_advisor');
+    expect(diag.advisorReport).toBeDefined();
+    expect(diag.advisorReport!.pillars.some((p) => p.label === 'Spending Anomaly' && p.headline.includes('Apple Store'))).toBe(true);
+    expect(diag.advisorReport!.pillars.some((p) => p.label === 'Budget Pace Alert')).toBe(true);
+    expect(diag.advisorReport!.metrics.some((m) => m.label === 'Savings Rate')).toBe(true);
+    // Structured output: direct answer first, data-backed bullets, and concrete Next step
+    expect(diag.content).toContain('• ');
+    expect(diag.content).toContain('Next step:');
+  });
+
+  it('evaluates trade-in / sale offset purchases using net cash cost and confirms sale timing', () => {
+    const ctx = buildHealthyContext();
+    const reply = answerFinancialQuestionOffline(
+      'Can I buy a $1,200 laptop if I sell my old one for $400?',
+      ctx,
+    );
+
+    expect(reply.source).toBe('offline_advisor');
+    expect(reply.advisorReport).toBeDefined();
+    expect(reply.advisorReport!.verdict).not.toBe('high_risk');
+    expect(reply.advisorReport!.verdictSubtitle).toContain('$800.00');
+    expect(reply.advisorReport!.verdictSubtitle).toContain('$1,200.00 minus $400.00');
+    expect(reply.advisorReport!.metrics.some((m) => m.label === 'Net Cost' && m.value === '$800.00')).toBe(true);
+    expect(reply.advisorReport!.recommendations.some((r) => /Confirm the \$400\.00 sale/i.test(r))).toBe(true);
+    expect(reply.content).toContain('Next step:');
+  });
+
+  it('handles 22 million Lebanese pounds (LBP) accurately and never treats LBP as USD', () => {
+    const lbpRates: ExchangeRate[] = [
+      {
+        id: 'fx_usd_lbp',
+        fromCurrency: 'USD',
+        toCurrency: 'LBP',
+        rate: 89500,
+        rateDate: '2026-06-15',
+        source: 'manual',
+        updatedAt: '2026-06-15T00:00:00.000Z',
+      },
+    ];
+    const ctxWithRate: AssistantContext = {
+      ...buildHealthyContext(),
+      exchangeRates: lbpRates,
+    };
+
+    // 22,000,000 LBP / 89,500 = $245.81 USD -> easily safe on $5,000 checking!
+    const lbpReply = answerFinancialQuestionOffline(
+      'Can I buy a phone for 22 million Lebanese pounds?',
+      ctxWithRate,
+    );
+    expect(lbpReply.source).toBe('offline_advisor');
+    expect(lbpReply.advisorReport).toBeDefined();
+    expect(lbpReply.advisorReport!.verdict).toBe('safe');
+    expect(lbpReply.advisorReport!.verdictSubtitle).toContain('$245.81');
+    expect(lbpReply.advisorReport!.verdictSubtitle).not.toContain('$22,000,000');
+    // Comfortable one-off purchase should not attach a multi-month horizon chart
+    expect(lbpReply.advisorReport!.horizon).toBeUndefined();
+
+    // "22M LL" shorthand also converts as LBP
+    const llReply = answerFinancialQuestionOffline('Can I afford 22M LL for headphones?', ctxWithRate);
+    expect(llReply.advisorReport?.verdict).toBe('safe');
+    expect(llReply.advisorReport?.verdictSubtitle).toContain('$245.81');
+
+    // Without an LBP exchange rate, MUST report missing FX rate honestly (never treat as $22M!)
+    const noRateReply = answerFinancialQuestionOffline(
+      'Can I buy a phone for 22 million Lebanese pounds?',
+      buildHealthyContext(),
+    );
+    expect(noRateReply.source).toBe('offline_advisor');
+    expect(noRateReply.advisorReport).toBeUndefined();
+    expect(noRateReply.content).toMatch(/no exchange rate.*LBP/i);
+  });
+
+  it('only attaches multi-month horizon when relevant (omits on safe_to_spend and simple safe purchases)', () => {
+    const ctx = buildHealthyContext();
+    const safeToSpend = answerFinancialQuestionOffline('How much can I safely spend this month?', ctx);
+    expect(safeToSpend.advisorReport?.horizon).toBeUndefined();
+
+    const simpleBuy = answerFinancialQuestionOffline('Can I afford headphones for $100?', ctx);
+    expect(simpleBuy.advisorReport?.horizon).toBeUndefined();
+
+    const forecast = answerFinancialQuestionOffline('Forecast my next 3 months', ctx);
+    expect(forecast.advisorReport?.horizon?.length).toBe(4);
+  });
 });

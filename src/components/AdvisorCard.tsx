@@ -64,23 +64,43 @@ function getVerdictMeta(verdict: AdvisorVerdict, colors: ThemeColors) {
   }
 }
 
+/**
+ * Only display the multi-month cash outlook when the user's question genuinely
+ * involves a multi-month timeline (forecast, recurring bill, installments, delay)
+ * or when a cash shortfall is projected. Avoids cluttering simple answers.
+ */
+function shouldShowHorizon(report: AdvisorReport): boolean {
+  const horizon = report.horizon;
+  if (!horizon || horizon.length < 2) return false;
+
+  if (horizon.some((pt) => pt.shortfall)) return true;
+
+  const sc = report.scenario;
+  if (sc) {
+    if (sc.kind === 'forecast' || sc.kind === 'recurring') return true;
+    if ((sc.installments ?? 1) > 1 || (sc.delayMonths ?? 0) > 0) return true;
+    if (sc.kind === 'income_what_if' && sc.frequency === 'monthly') return true;
+    return false;
+  }
+
+  // Cloud advisor reports without a local scenario snapshot: show only when
+  // the report is explicitly about a multi-month forecast/timeline/recurring plan.
+  const combinedText = `${report.verdictTitle} ${report.verdictSubtitle} ${report.pillars.map((p) => p.label).join(' ')}`;
+  return /\b(forecast|outlook|trajectory|horizon|next \d+ months?|multi-month|months? ahead|installments?|split into|recurring|\/mo|\/month|\/yr|\/year)\b/i.test(
+    combinedText,
+  );
+}
+
 export function AdvisorCard({
   report,
   masked = false,
   disabled = false,
-  badgeLabel = 'On-device analysis',
   onSelectFollowUp,
 }: AdvisorCardProps) {
   const { colors } = useTheme();
   const verdictMeta = getVerdictMeta(report.verdict, colors);
   const VerdictIcon = verdictMeta.Icon;
-
-  const maxAbsHorizon = report.horizon
-    ? Math.max(
-        1,
-        ...report.horizon.map((h) => Math.abs(h.projectedEndBalanceMinor)),
-      )
-    : 1;
+  const showHorizon = shouldShowHorizon(report);
 
   return (
     <View style={styles.outer}>
@@ -93,281 +113,311 @@ export function AdvisorCard({
           },
         ]}
       >
-        {/* Executive Verdict Header with subtle left accent bar */}
-        <View style={styles.heroWrap}>
-          <View style={[styles.heroAccentBar, { backgroundColor: verdictMeta.fg }]} />
-          <View style={styles.heroContent}>
-            <View style={styles.heroTopRow}>
-              <View style={[styles.statusPill, { backgroundColor: verdictMeta.bg }]}>
-                <VerdictIcon size={12} color={verdictMeta.fg} strokeWidth={2.3} />
-                <Text
-                  style={[
-                    styles.microCaps,
-                    { color: verdictMeta.fg, fontWeight: '700' },
-                  ]}
-                >
-                  {verdictMeta.label}
-                </Text>
-              </View>
-              <Text style={[styles.microLabel, { color: colors.textTertiary }]}>
-                {badgeLabel}
+        {/* 1. Verdict Header Banner */}
+        <View
+          style={[
+            styles.verdictBanner,
+            {
+              backgroundColor: colors.surfaceSubtle,
+              borderBottomColor: colors.hairline,
+            },
+          ]}
+        >
+          <View style={styles.verdictTopRow}>
+            <View style={[styles.statusPill, { backgroundColor: verdictMeta.bg }]}>
+              <VerdictIcon size={13} color={verdictMeta.fg} strokeWidth={2.3} />
+              <Text style={[styles.statusLabel, { color: verdictMeta.fg }]}>
+                {verdictMeta.label}
               </Text>
             </View>
+          </View>
 
-            <Text
-              style={[
-                styles.heroTitle,
-                { color: colors.textPrimary },
-              ]}
-            >
-              {report.verdictTitle}
-            </Text>
+          <Text style={[styles.heroTitle, { color: colors.textPrimary }]}>
+            {report.verdictTitle}
+          </Text>
 
-            <Text
-              style={[
-                TYPOGRAPHY.subheadline,
-                {
-                  color: colors.textSecondary,
-                  lineHeight: 20.5,
-                  marginTop: 4,
-                  fontVariant: ['tabular-nums'],
-                },
-              ]}
-            >
+          {report.verdictSubtitle ? (
+            <Text style={[styles.heroSubtitle, { color: colors.textSecondary }]}>
               {report.verdictSubtitle}
             </Text>
-          </View>
+          ) : null}
         </View>
 
-        {/* Key Numbers Strip — borderless, hairline-separated */}
-        {report.metrics.length > 0 ? (
-          <View
-            style={[
-              styles.metricsRow,
-              { borderTopColor: colors.hairline, borderBottomColor: colors.hairline },
-            ]}
-          >
-            {report.metrics.map((m, idx) => {
-              const fg =
-                m.tone === 'neutral' ? colors.textPrimary : getToneColor(m.tone, colors);
-              return (
-                <View
-                  key={m.label}
-                  style={[
-                    styles.metricCol,
-                    idx > 0 && {
-                      borderLeftWidth: StyleSheet.hairlineWidth,
-                      borderLeftColor: colors.hairline,
-                    },
-                  ]}
-                >
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.microCaps, { color: colors.textTertiary }]}
-                  >
-                    {m.label}
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.metricValue,
-                      { color: fg },
-                    ]}
-                  >
-                    {masked && !m.value.endsWith('d') ? '••••' : m.value}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-        ) : null}
-
-        {/* Editorial Impact Breakdown — clean hairline rows */}
-        <View style={styles.section}>
-          {report.pillars.map((pillar, idx) => {
-            const dotColor = getToneColor(pillar.status, colors);
-            return (
-              <View
-                key={`${pillar.id}-${pillar.label}`}
-                style={[
-                  styles.pillarItem,
-                  idx > 0 && {
-                    borderTopWidth: StyleSheet.hairlineWidth,
-                    borderTopColor: colors.hairline,
-                    paddingTop: 12,
-                  },
-                ]}
-              >
-                <View style={styles.pillarMetaRow}>
-                  <View style={styles.pillarLabelWrap}>
-                    <View style={[styles.statusDot, { backgroundColor: dotColor }]} />
-                    <Text
-                      style={[
-                        styles.microCaps,
-                        { color: colors.textSecondary, fontWeight: '600' },
-                      ]}
-                    >
-                      {pillar.label}
-                    </Text>
-                  </View>
-
-                  {pillar.beforeValue && pillar.afterValue ? (
-                    <View style={styles.deltaWrap}>
-                      <Text
-                        style={[
-                          styles.deltaText,
-                          { color: colors.textTertiary },
-                        ]}
-                      >
-                        {masked ? '••' : pillar.beforeValue}
-                      </Text>
-                      <ArrowRight size={10} color={colors.textTertiary} />
-                      <Text
-                        style={[
-                          styles.deltaText,
-                          {
-                            color:
-                              pillar.status === 'neutral' ? colors.textPrimary : dotColor,
-                            fontWeight: '700',
-                          },
-                        ]}
-                      >
-                        {masked ? '••' : pillar.afterValue}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-
-                <Text
-                  style={[
-                    styles.pillarHeadline,
-                    { color: colors.textPrimary },
-                  ]}
-                >
-                  {pillar.headline}
-                </Text>
-
-                {typeof pillar.progressPct === 'number' ? (
-                  <View
-                    style={[
-                      styles.progressTrack,
-                      { backgroundColor: colors.hairline },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.progressFill,
-                        {
-                          backgroundColor: dotColor,
-                          width: `${Math.min(100, Math.max(4, pillar.progressPct))}%`,
-                        },
-                      ]}
-                    />
-                  </View>
-                ) : null}
-
-                <Text
-                  style={[
-                    styles.pillarDetail,
-                    { color: colors.textSecondary },
-                  ]}
-                >
-                  {pillar.detail}
-                </Text>
-              </View>
-            );
-          })}
-        </View>
-
-        {/* Visual Multi-Month Cash Horizon Mini Bar Chart */}
-        {report.horizon && report.horizon.length > 0 ? (
-          <View
-            style={[
-              styles.horizonSection,
-              { borderTopColor: colors.hairline },
-            ]}
-          >
-            <Text style={[styles.microCaps, { color: colors.textTertiary }]}>
-              PROJECTED CASH HORIZON
-            </Text>
-            <View style={styles.barsRow}>
-              {report.horizon.map((pt, idx) => {
-                const ratio = Math.abs(pt.projectedEndBalanceMinor) / maxAbsHorizon;
-                const barHeight = Math.max(6, Math.round(ratio * 34));
-                const barColor = pt.shortfall
-                  ? colors.expense
-                  : idx === 0
-                    ? colors.accent
-                    : colors.income;
+        <View style={styles.body}>
+          {/* 2. Key Numbers Grid */}
+          {report.metrics.length > 0 ? (
+            <View style={styles.metricsGrid}>
+              {report.metrics.slice(0, 3).map((m) => {
+                const fg =
+                  m.tone === 'neutral' ? colors.textPrimary : getToneColor(m.tone, colors);
                 return (
-                  <View key={`${pt.monthLabel}-${idx}`} style={styles.barCol}>
+                  <View
+                    key={m.label}
+                    style={[
+                      styles.metricTile,
+                      {
+                        backgroundColor: colors.surfaceSubtle,
+                        borderColor: colors.hairline,
+                      },
+                    ]}
+                  >
                     <Text
                       numberOfLines={1}
-                      style={[
-                        styles.barAmount,
-                        { color: pt.shortfall ? colors.expense : colors.textPrimary },
-                      ]}
+                      style={[styles.metricLabel, { color: colors.textTertiary }]}
                     >
-                      {formatMoney(pt.projectedEndBalanceMinor, report.currencyCode, {
-                        compact: true,
-                        masked,
-                      })}
+                      {m.label}
                     </Text>
-                    <View style={styles.barTrackArea}>
-                      <View
-                        style={[
-                          styles.barVisual,
-                          {
-                            height: barHeight,
-                            backgroundColor: barColor,
-                            opacity: pt.shortfall ? 0.9 : idx === 0 ? 0.95 : 0.65,
-                          },
-                        ]}
-                      />
-                    </View>
-                    <Text style={[styles.microLabel, { color: colors.textTertiary }]}>
-                      {pt.monthLabel}
+                    <Text
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                      style={[styles.metricValue, { color: fg }]}
+                    >
+                      {masked && !m.value.endsWith('d') ? '••••' : m.value}
                     </Text>
                   </View>
                 );
               })}
             </View>
-          </View>
-        ) : null}
+          ) : null}
 
-        {/* Numbered Next Steps */}
-        {report.recommendations.length > 0 ? (
-          <View
-            style={[
-              styles.stepsSection,
-              { borderTopColor: colors.hairline },
-            ]}
-          >
-            <Text style={[styles.microCaps, { color: colors.textTertiary, marginBottom: 6 }]}>
-              RECOMMENDED NEXT STEPS
-            </Text>
-            {report.recommendations.map((rec, idx) => (
-              <View key={idx} style={styles.stepRow}>
-                <Text style={[styles.stepNum, { color: colors.textTertiary }]}>
-                  {idx + 1}.
-                </Text>
-                <Text style={[styles.stepText, { color: colors.textPrimary }]}>
-                  {rec}
-                </Text>
+          {/* 3. Organized Key Breakdown */}
+          {report.pillars.length > 0 ? (
+            <View style={styles.sectionBlock}>
+              <Text style={[styles.sectionHeader, { color: colors.textTertiary }]}>
+                KEY BREAKDOWN
+              </Text>
+              <View
+                style={[
+                  styles.pillarsCard,
+                  {
+                    borderColor: colors.hairline,
+                    backgroundColor: colors.background,
+                  },
+                ]}
+              >
+                {report.pillars.map((pillar, idx) => {
+                  const dotColor = getToneColor(pillar.status, colors);
+                  return (
+                    <View
+                      key={`${pillar.id}-${pillar.label}-${idx}`}
+                      style={[
+                        styles.pillarItem,
+                        idx > 0 && {
+                          borderTopWidth: StyleSheet.hairlineWidth,
+                          borderTopColor: colors.hairline,
+                        },
+                      ]}
+                    >
+                      <View style={styles.pillarMetaRow}>
+                        <View style={styles.pillarLabelWrap}>
+                          <View style={[styles.statusDot, { backgroundColor: dotColor }]} />
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.pillarLabel, { color: colors.textSecondary }]}
+                          >
+                            {pillar.label}
+                          </Text>
+                        </View>
+
+                        {pillar.beforeValue && pillar.afterValue ? (
+                          <View
+                            style={[
+                              styles.deltaBadge,
+                              { backgroundColor: colors.surfaceSubtle },
+                            ]}
+                          >
+                            <Text style={[styles.deltaText, { color: colors.textTertiary }]}>
+                              {masked ? '••' : pillar.beforeValue}
+                            </Text>
+                            <ArrowRight size={10} color={colors.textTertiary} />
+                            <Text
+                              style={[
+                                styles.deltaText,
+                                {
+                                  color:
+                                    pillar.status === 'neutral' ? colors.textPrimary : dotColor,
+                                  fontWeight: '700',
+                                },
+                              ]}
+                            >
+                              {masked ? '••' : pillar.afterValue}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+
+                      <Text style={[styles.pillarHeadline, { color: colors.textPrimary }]}>
+                        {pillar.headline}
+                      </Text>
+
+                      {typeof pillar.progressPct === 'number' ? (
+                        <View
+                          style={[
+                            styles.progressTrack,
+                            { backgroundColor: colors.hairline },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.progressFill,
+                              {
+                                backgroundColor: dotColor,
+                                width: `${Math.min(100, Math.max(4, pillar.progressPct))}%`,
+                              },
+                            ]}
+                          />
+                        </View>
+                      ) : null}
+
+                      {pillar.detail ? (
+                        <Text style={[styles.pillarDetail, { color: colors.textSecondary }]}>
+                          {pillar.detail}
+                        </Text>
+                      ) : null}
+                    </View>
+                  );
+                })}
               </View>
-            ))}
-          </View>
-        ) : null}
+            </View>
+          ) : null}
 
-        {/* Subtle Transparency Note when data is sparse */}
-        {report.assumptionNote ? (
-          <Text style={[styles.assumptionNote, { color: colors.textTertiary }]}>
-            {report.assumptionNote}
-          </Text>
-        ) : null}
+          {/* 4. Clean Month-by-Month Outlook (only when multi-month/shortfall is relevant) */}
+          {showHorizon && report.horizon ? (
+            <View style={styles.sectionBlock}>
+              <Text style={[styles.sectionHeader, { color: colors.textTertiary }]}>
+                CASH OUTLOOK
+              </Text>
+              <View
+                style={[
+                  styles.outlookTable,
+                  {
+                    backgroundColor: colors.surfaceSubtle,
+                    borderColor: colors.hairline,
+                  },
+                ]}
+              >
+                {report.horizon.map((pt, idx) => {
+                  const netPositive = pt.projectedNetSavingsMinor >= 0;
+                  return (
+                    <View
+                      key={`${pt.monthLabel}-${idx}`}
+                      style={[
+                        styles.outlookRow,
+                        idx > 0 && {
+                          borderTopWidth: StyleSheet.hairlineWidth,
+                          borderTopColor: colors.hairline,
+                        },
+                      ]}
+                    >
+                      <View style={styles.outlookMonthCol}>
+                        <View
+                          style={[
+                            styles.statusDot,
+                            {
+                              backgroundColor: pt.shortfall
+                                ? colors.expense
+                                : idx === 0
+                                  ? colors.accent
+                                  : colors.income,
+                            },
+                          ]}
+                        />
+                        <Text style={[styles.outlookMonth, { color: colors.textPrimary }]}>
+                          {pt.monthLabel}
+                        </Text>
+                        {pt.shortfall ? (
+                          <View
+                            style={[
+                              styles.shortfallPill,
+                              { backgroundColor: colors.expenseSoft },
+                            ]}
+                          >
+                            <Text style={[styles.shortfallText, { color: colors.expense }]}>
+                              Shortfall
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+
+                      <View style={styles.outlookValuesCol}>
+                        <Text
+                          style={[
+                            styles.outlookNet,
+                            { color: netPositive ? colors.income : colors.expense },
+                          ]}
+                        >
+                          {masked
+                            ? '••'
+                            : formatMoney(pt.projectedNetSavingsMinor, report.currencyCode, {
+                                showSign: true,
+                                compact: true,
+                              })}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.outlookBalance,
+                            { color: pt.shortfall ? colors.expense : colors.textPrimary },
+                          ]}
+                        >
+                          {formatMoney(pt.projectedEndBalanceMinor, report.currencyCode, {
+                            masked,
+                          })}
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+
+          {/* 5. Actionable Next Steps */}
+          {report.recommendations.length > 0 ? (
+            <View
+              style={[
+                styles.stepsBox,
+                {
+                  backgroundColor: colors.surfaceSubtle,
+                  borderColor: colors.hairline,
+                },
+              ]}
+            >
+              <Text style={[styles.sectionHeader, { color: colors.textTertiary }]}>
+                NEXT STEPS
+              </Text>
+              <View style={styles.stepsList}>
+                {report.recommendations.map((rec, idx) => (
+                  <View key={idx} style={styles.stepRow}>
+                    <View
+                      style={[
+                        styles.stepBadge,
+                        { backgroundColor: colors.accentSoft },
+                      ]}
+                    >
+                      <Text style={[styles.stepNum, { color: colors.accent }]}>
+                        {idx + 1}
+                      </Text>
+                    </View>
+                    <Text style={[styles.stepText, { color: colors.textPrimary }]}>
+                      {rec}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ) : null}
+
+          {/* 6. Subtle Assumption Note */}
+          {report.assumptionNote ? (
+            <Text style={[styles.assumptionNote, { color: colors.textTertiary }]}>
+              {report.assumptionNote}
+            </Text>
+          ) : null}
+        </View>
       </View>
 
-      {/* Clean Follow-Up Chips — outside the card so the brief stays pure */}
+      {/* Follow-Up Chips */}
       {report.followUps.length > 0 ? (
         <View style={styles.followUpsWrap}>
           {report.followUps.map((chip) => (
@@ -388,7 +438,12 @@ export function AdvisorCard({
                 },
               ]}
             >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+              <Text
+                style={[
+                  TYPOGRAPHY.caption,
+                  { color: colors.textPrimary, fontWeight: '600' },
+                ]}
+              >
                 {chip.label}
               </Text>
               <ArrowUpRight size={13} color={colors.textTertiary} />
@@ -408,78 +463,90 @@ const styles = StyleSheet.create({
   brief: {
     borderRadius: RADII.lg,
     borderWidth: 1,
+    overflow: 'hidden',
+  },
+  verdictBanner: {
     paddingHorizontal: 16,
-    paddingVertical: 16,
+    paddingTop: 14,
+    paddingBottom: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 6,
   },
-  heroWrap: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  heroAccentBar: {
-    width: 3.5,
-    borderRadius: 2,
-    marginVertical: 2,
-  },
-  heroContent: {
-    flex: 1,
-    minWidth: 0,
-  },
-  heroTopRow: {
+  verdictTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
   },
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 999,
   },
-  microCaps: {
+  statusLabel: {
     fontSize: 10.5,
-    letterSpacing: 0.55,
+    letterSpacing: 0.6,
+    fontWeight: '700',
+  },
+  heroTitle: {
+    fontSize: 17.5,
+    lineHeight: 23,
+    fontWeight: '700',
+    letterSpacing: -0.25,
+    marginTop: 2,
+  },
+  heroSubtitle: {
+    fontSize: 14,
+    lineHeight: 20.5,
+    fontVariant: ['tabular-nums'],
+  },
+  body: {
+    padding: 16,
+    gap: 16,
+  },
+  metricsGrid: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  metricTile: {
+    flex: 1,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    gap: 4,
+  },
+  metricLabel: {
+    fontSize: 10.5,
+    letterSpacing: 0.4,
     textTransform: 'uppercase',
     fontWeight: '600',
   },
-  microLabel: {
-    fontSize: 11,
-    fontWeight: '500',
-  },
-  heroTitle: {
-    fontSize: 18,
-    lineHeight: 24,
-    fontWeight: '700',
-    letterSpacing: -0.25,
-    marginTop: 8,
-  },
-  metricsRow: {
-    flexDirection: 'row',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    marginTop: 14,
-    paddingVertical: 12,
-  },
-  metricCol: {
-    flex: 1,
-    alignItems: 'center',
-    paddingHorizontal: 6,
-    gap: 3,
-  },
   metricValue: {
-    fontSize: 16,
-    lineHeight: 21,
+    fontSize: 15.5,
+    lineHeight: 20,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
   },
-  section: {
-    marginTop: 14,
-    gap: 12,
+  sectionBlock: {
+    gap: 8,
+  },
+  sectionHeader: {
+    fontSize: 10.5,
+    letterSpacing: 0.7,
+    fontWeight: '700',
+  },
+  pillarsCard: {
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
   },
   pillarItem: {
-    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    gap: 5,
   },
   pillarMetaRow: {
     flexDirection: 'row',
@@ -490,20 +557,30 @@ const styles = StyleSheet.create({
   pillarLabelWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 7,
+    flex: 1,
+    minWidth: 0,
   },
   statusDot: {
     width: 7,
     height: 7,
     borderRadius: 3.5,
   },
-  deltaWrap: {
+  pillarLabel: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  deltaBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 999,
   },
   deltaText: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontVariant: ['tabular-nums'],
   },
   pillarHeadline: {
@@ -511,95 +588,119 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
-    marginTop: 1,
   },
   pillarDetail: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 13.5,
+    lineHeight: 19.5,
     fontVariant: ['tabular-nums'],
   },
   progressTrack: {
-    height: 4,
-    borderRadius: 2,
+    height: 5,
+    borderRadius: 3,
     overflow: 'hidden',
-    marginVertical: 4,
+    marginVertical: 3,
   },
   progressFill: {
     height: '100%',
-    borderRadius: 2,
+    borderRadius: 3,
   },
-  horizonSection: {
-    marginTop: 16,
-    paddingTop: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    gap: 10,
+  outlookTable: {
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
   },
-  barsRow: {
+  outlookRow: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     gap: 8,
   },
-  barCol: {
-    flex: 1,
+  outlookMonthCol: {
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 8,
   },
-  barAmount: {
-    fontSize: 11.5,
+  outlookMonth: {
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  shortfallPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  shortfallText: {
+    fontSize: 10.5,
     fontWeight: '700',
+  },
+  outlookValuesCol: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  outlookNet: {
+    fontSize: 12.5,
+    fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
-  barTrackArea: {
-    height: 36,
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
+  outlookBalance: {
+    fontSize: 14,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+    minWidth: 72,
+    textAlign: 'right',
   },
-  barVisual: {
-    width: '56%',
-    maxWidth: 34,
-    borderRadius: 5,
+  stepsBox: {
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+    gap: 10,
   },
-  stepsSection: {
-    marginTop: 16,
-    paddingTop: 14,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    gap: 6,
+  stepsList: {
+    gap: 9,
   },
   stepRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 7,
+    gap: 9,
+  },
+  stepBadge: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
   },
   stepNum: {
-    fontSize: 12.5,
-    lineHeight: 19,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '700',
     fontVariant: ['tabular-nums'],
-    width: 14,
   },
   stepText: {
     flex: 1,
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 13.5,
+    lineHeight: 20,
     fontVariant: ['tabular-nums'],
   },
   assumptionNote: {
-    fontSize: 11,
-    lineHeight: 16,
-    marginTop: 12,
+    fontSize: 11.5,
+    lineHeight: 16.5,
   },
   followUpsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 7,
+    gap: 8,
   },
   followUpChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 999,
     borderWidth: 1,
   },

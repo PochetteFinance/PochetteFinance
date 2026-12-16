@@ -84,13 +84,14 @@ const BALANCE_MODE_OPTIONS: readonly { value: BalanceMode; label: string }[] = [
 ];
 
 const RECURRING_ROW_HEIGHT = 64;
-const RECURRING_CARD_HEIGHT = RECURRING_ROW_HEIGHT * 3 + StyleSheet.hairlineWidth * 2;
+const RECURRING_EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
 
 interface UpcomingRecurringRowProps {
   rule: RecurringRule;
   masked: boolean;
   showDivider: boolean;
   animateEnter: boolean;
+  isStaged?: boolean;
   onCommitConfirm: (rule: RecurringRule) => void;
 }
 
@@ -99,11 +100,11 @@ const UpcomingRecurringRow = React.memo(function UpcomingRecurringRow({
   masked,
   showDivider,
   animateEnter,
+  isStaged = false,
   onCommitConfirm,
 }: UpcomingRecurringRowProps) {
-  const { colors, isDark, reducedMotion } = useTheme();
+  const { colors, reducedMotion } = useTheme();
   const [confirmed, setConfirmed] = useState(false);
-  const [exiting, setExiting] = useState(false);
   const committedRef = useRef(false);
   const pendingCommitRef = useRef(false);
   const ruleRef = useRef(rule);
@@ -111,7 +112,7 @@ const UpcomingRecurringRow = React.memo(function UpcomingRecurringRow({
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const fullRowHeight = RECURRING_ROW_HEIGHT + (showDivider ? StyleSheet.hairlineWidth : 0);
-  const confirmedFill = isDark ? '#1F7A5C' : '#127A58';
+  const confirmedFill = colors.accent;
 
   useEffect(() => {
     ruleRef.current = rule;
@@ -121,18 +122,29 @@ const UpcomingRecurringRow = React.memo(function UpcomingRecurringRow({
     onCommitRef.current = onCommitConfirm;
   }, [onCommitConfirm]);
 
+  const shouldAnimateMount = animateEnter && !isStaged && !reducedMotion;
   const confirmProgress = useSharedValue(0);
   const pillScale = useSharedValue(1);
   const checkScale = useSharedValue(1);
-  const rowOpacity = useSharedValue(animateEnter && !reducedMotion ? 0 : 1);
+  const rowOpacity = useSharedValue(shouldAnimateMount ? 0 : 1);
   const rowTranslateX = useSharedValue(0);
-  const rowMaxHeight = useSharedValue(fullRowHeight);
+  const rowTranslateY = useSharedValue(shouldAnimateMount ? 16 : 0);
+  const rowScale = useSharedValue(shouldAnimateMount ? 0.985 : 1);
+  const rowHeight = useSharedValue(fullRowHeight);
 
   useEffect(() => {
-    if (animateEnter && !reducedMotion) {
-      rowOpacity.set(withTiming(1, { duration: 180, easing: Easing.out(Easing.cubic) }));
+    if (!pendingCommitRef.current) {
+      rowHeight.set(fullRowHeight);
     }
-  }, [animateEnter, reducedMotion, rowOpacity]);
+  }, [fullRowHeight, rowHeight]);
+
+  useEffect(() => {
+    if (shouldAnimateMount) {
+      rowOpacity.set(withTiming(1, { duration: 280, easing: Easing.out(Easing.cubic) }));
+      rowTranslateY.set(withTiming(0, { duration: 320, easing: RECURRING_EASE_OUT }));
+      rowScale.set(withTiming(1, { duration: 280, easing: RECURRING_EASE_OUT }));
+    }
+  }, [shouldAnimateMount, rowOpacity, rowTranslateY, rowScale]);
 
   useEffect(() => {
     return () => {
@@ -149,7 +161,7 @@ const UpcomingRecurringRow = React.memo(function UpcomingRecurringRow({
   }, []);
 
   const handlePress = () => {
-    if (confirmed || pendingCommitRef.current) return;
+    if (confirmed || pendingCommitRef.current || isStaged) return;
     pendingCommitRef.current = true;
     haptics.success();
     setConfirmed(true);
@@ -157,38 +169,39 @@ const UpcomingRecurringRow = React.memo(function UpcomingRecurringRow({
     if (reducedMotion) {
       confirmProgress.set(1);
     } else {
-      confirmProgress.set(withTiming(1, { duration: 150, easing: Easing.out(Easing.cubic) }));
+      confirmProgress.set(withTiming(1, { duration: 180, easing: Easing.out(Easing.cubic) }));
       pillScale.set(
         withSequence(
-          withTiming(0.96, { duration: 45, easing: Easing.out(Easing.quad) }),
-          withTiming(1.015, { duration: 100, easing: Easing.out(Easing.cubic) }),
-          withTiming(1, { duration: 90, easing: Easing.out(Easing.cubic) }),
+          withTiming(0.95, { duration: 50, easing: Easing.out(Easing.quad) }),
+          withTiming(1.02, { duration: 110, easing: Easing.out(Easing.cubic) }),
+          withTiming(1, { duration: 100, easing: Easing.out(Easing.cubic) }),
         ),
       );
       checkScale.set(
         withSequence(
-          withTiming(0.68, { duration: 40 }),
-          withTiming(1, { duration: 140, easing: Easing.out(Easing.back(1.5)) }),
+          withTiming(0.65, { duration: 40 }),
+          withTiming(1, { duration: 150, easing: Easing.out(Easing.back(1.5)) }),
         ),
       );
     }
 
-    const exitDelay = reducedMotion ? 200 : 280;
-    const exitDuration = reducedMotion ? 100 : 200;
+    const exitDelay = reducedMotion ? 180 : 260;
+    const exitDuration = reducedMotion ? 120 : 300;
 
     const startExitTimer = setTimeout(() => {
-      rowMaxHeight.set(fullRowHeight);
-      setExiting(true);
       rowOpacity.set(
-        withTiming(0, { duration: exitDuration - 20, easing: Easing.out(Easing.cubic) }),
+        withTiming(0, {
+          duration: Math.max(90, exitDuration - 70),
+          easing: Easing.out(Easing.cubic),
+        }),
       );
       if (!reducedMotion) {
         rowTranslateX.set(
-          withTiming(10, { duration: exitDuration - 20, easing: Easing.out(Easing.cubic) }),
+          withTiming(14, { duration: exitDuration - 50, easing: Easing.out(Easing.cubic) }),
         );
       }
-      rowMaxHeight.set(
-        withTiming(0, { duration: exitDuration, easing: Easing.inOut(Easing.cubic) }),
+      rowHeight.set(
+        withTiming(0, { duration: exitDuration, easing: RECURRING_EASE_OUT }),
       );
     }, exitDelay);
 
@@ -222,13 +235,23 @@ const UpcomingRecurringRow = React.memo(function UpcomingRecurringRow({
   }));
 
   const rowAnimStyle = useAnimatedStyle(() => ({
+    height: rowHeight.value,
+    overflow: 'hidden' as const,
     opacity: rowOpacity.value,
-    transform: [{ translateX: rowTranslateX.value }],
-    ...(exiting ? { maxHeight: rowMaxHeight.value, overflow: 'hidden' as const } : {}),
+    transform: [
+      { translateX: rowTranslateX.value },
+      { translateY: rowTranslateY.value },
+      { scale: rowScale.value },
+    ],
   }));
 
   return (
-    <Animated.View style={rowAnimStyle}>
+    <Animated.View
+      style={rowAnimStyle}
+      pointerEvents={isStaged ? 'none' : 'auto'}
+      accessibilityElementsHidden={isStaged}
+      importantForAccessibility={isStaged ? 'no-hide-descendants' : 'auto'}
+    >
       <View style={styles.recurringRow}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text
@@ -264,7 +287,7 @@ const UpcomingRecurringRow = React.memo(function UpcomingRecurringRow({
             <Animated.View style={checkAnimStyle}>
               <Check
                 size={13}
-                color={confirmed ? '#FFFFFF' : colors.accent}
+                color={confirmed ? colors.onAccent : colors.accent}
                 strokeWidth={2.5}
               />
             </Animated.View>
@@ -272,7 +295,7 @@ const UpcomingRecurringRow = React.memo(function UpcomingRecurringRow({
               style={[
                 TYPOGRAPHY.caption,
                 {
-                  color: confirmed ? '#FFFFFF' : colors.accent,
+                  color: confirmed ? colors.onAccent : colors.accent,
                   fontWeight: '600',
                 },
               ]}
@@ -429,7 +452,7 @@ export default function HomeDashboardScreen() {
       recurringRules
         .filter((r) => !r.deletedAt && !r.isPaused)
         .sort((a, b) => a.nextDueDate.localeCompare(b.nextDueDate))
-        .slice(0, 3),
+        .slice(0, 4),
     [recurringRules],
   );
 
@@ -927,6 +950,11 @@ export default function HomeDashboardScreen() {
         </View>
       ) : null;
 
+  const visibleRecurringCount = Math.min(upcomingRecurring.length, 3);
+  const recurringCardHeight =
+    visibleRecurringCount * RECURRING_ROW_HEIGHT +
+    Math.max(0, visibleRecurringCount - 1) * StyleSheet.hairlineWidth;
+
   const recurringSection = upcomingRecurring.length > 0 ? (
         <View style={isDesktop ? styles.desktopSection : styles.section}>
           <SectionHeader
@@ -934,7 +962,7 @@ export default function HomeDashboardScreen() {
             actionLabel="Manage"
             onAction={() => router.push('/recurring')}
           />
-          <Card padding="none" style={styles.recurringCard}>
+          <Card padding="none" style={[styles.recurringCard, { height: recurringCardHeight }]}>
             {upcomingRecurring.map((rule, idx) => (
               <UpcomingRecurringRow
                 key={`${rule.id}:${rule.nextDueDate}`}
@@ -942,6 +970,7 @@ export default function HomeDashboardScreen() {
                 masked={masked}
                 showDivider={idx < upcomingRecurring.length - 1}
                 animateEnter={hasConfirmedOnce}
+                isStaged={idx >= 3}
                 onCommitConfirm={handleCommitRecurringConfirm}
               />
             ))}
@@ -1338,7 +1367,6 @@ const styles = StyleSheet.create({
   },
   insightTitle: { flexShrink: 1 },
   recurringCard: {
-    height: RECURRING_CARD_HEIGHT,
     overflow: 'hidden',
   },
   recurringRow: {

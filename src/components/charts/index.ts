@@ -8,6 +8,7 @@ export {
 export {
   MonthlyComparisonChart,
   type MonthlyComparisonChartProps,
+  type MonthlyComparisonViewMode,
 } from './MonthlyComparisonChart';
 export {
   NetSavingsBarChart,

@@ -1147,7 +1147,7 @@ export async function askOnlineAdvisor(params: {
   if (syncBeforeAdvisor) {
     await Promise.race([
       syncBeforeAdvisor().catch(() => undefined),
-      new Promise<void>((resolve) => setTimeout(resolve, 4000)),
+      new Promise<void>((resolve) => setTimeout(resolve, 1500)),
     ]);
   }
 

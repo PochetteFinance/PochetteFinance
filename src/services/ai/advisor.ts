@@ -96,6 +96,66 @@ export interface DayRunwaySimulation {
   upcomingIncome: ScheduledEvent[];
 }
 
+export interface AdvisorCategorySpike {
+  categoryId: string;
+  categoryName: string;
+  amountMinor: number;
+  previousAmountMinor: number;
+  deltaMinor: number;
+  deltaPct: number;
+  sharePct: number;
+}
+
+export interface AdvisorMerchantDriver {
+  merchant: string;
+  amountMinor: number;
+  transactionCount: number;
+  sharePct: number;
+}
+
+export interface AdvisorSpendingAnomaly {
+  transactionId: string;
+  label: string;
+  categoryName: string | null;
+  amountMinor: number;
+  dateKey: string;
+  shareOfVariablePct: number;
+  ratioToMedian: number;
+}
+
+export interface AdvisorBudgetPaceRisk {
+  budgetId: string;
+  name: string;
+  currencyCode: string;
+  utilizationPct: number;
+  projectedUtilizationPct: number;
+  paceGapPct: number;
+  remainingMinor: number;
+  daysRemaining: number;
+  health: 'healthy' | 'approaching' | 'exceeded';
+}
+
+export interface AdvisorFinancialSignals {
+  currentDailyVariableMinor: number;
+  historicalDailyVariableMinor: number;
+  /** % change of current daily variable spend vs prior 2-month daily pace; null if insufficient history */
+  velocityDeltaPct: number | null;
+  projectedMonthIncomeMinor: number;
+  projectedMonthExpenseMinor: number;
+  projectedMonthNetMinor: number;
+  projectedSavingsRatePct: number | null;
+  lastMonthExpenseMinor: number;
+  /** % change of projected month-end total expense vs last month's full expense */
+  projectedVsLastMonthPct: number | null;
+  monthElapsedPct: number;
+  fixedToIncomePct: number | null;
+  goalFundingGapMinor: number;
+  categorySpikes: AdvisorCategorySpike[];
+  topMerchants: AdvisorMerchantDriver[];
+  anomalies: AdvisorSpendingAnomaly[];
+  budgetPaceRisks: AdvisorBudgetPaceRisk[];
+}
+
 export interface AdvisorBaseline {
   asOf: Date;
   baseCurrency: string;
@@ -128,6 +188,7 @@ export interface AdvisorBaseline {
   thisMonthBundle: FinanceAnalyticsBundle;
   activeGoals: SavingsGoal[];
   baselineHorizon: AdvisorHorizonPoint[];
+  signals: AdvisorFinancialSignals;
 }
 
 function createMessageId(): string {
@@ -436,6 +497,79 @@ function projectMultiMonthHorizon(params: {
   return points;
 }
 
+function detectVariableSpendingAnomalies(
+  transactions: readonly Transaction[],
+  categories: readonly Category[],
+  startIso: string,
+  endIso: string,
+  baseCurrency: string,
+): AdvisorSpendingAnomaly[] {
+  const startMs = new Date(startIso).getTime();
+  const endMs = new Date(endIso).getTime();
+  const categoryNameById = new Map(categories.map((c) => [c.id, c.name]));
+
+  const items: { tx: Transaction; amountMinor: number }[] = [];
+  let totalVarMinor = 0;
+
+  for (const tx of transactions) {
+    if (tx.deletedAt != null || tx.isExcludedFromReports) continue;
+    if (tx.type !== 'expense' || tx.recurringId != null) continue;
+    const ts = new Date(tx.occurredAt).getTime();
+    if (ts < startMs || ts > endMs) continue;
+    const amt = getTransactionBaseAmountMinor(tx, baseCurrency);
+    if (amt === null || amt <= 0) continue;
+    items.push({ tx, amountMinor: amt });
+    totalVarMinor += amt;
+  }
+
+  if (items.length < 3 || totalVarMinor <= 0) return [];
+
+  const sortedAmounts = items.map((i) => i.amountMinor).sort((a, b) => a - b);
+  const mid = Math.floor(sortedAmounts.length / 2);
+  const median =
+    sortedAmounts.length % 2 === 1
+      ? sortedAmounts[mid]
+      : Math.round((sortedAmounts[mid - 1] + sortedAmounts[mid]) / 2);
+
+  if (median <= 0) return [];
+
+  const anomalies: AdvisorSpendingAnomaly[] = [];
+  for (const { tx, amountMinor } of items) {
+    const ratio = amountMinor / median;
+    const sharePct = (amountMinor / totalVarMinor) * 100;
+    if (ratio >= 2.5 && sharePct >= 25) {
+      const categoryName = tx.categoryId ? (categoryNameById.get(tx.categoryId) ?? null) : null;
+      const merchant = tx.merchant?.trim();
+      const label =
+        merchant && merchant.toLowerCase() !== 'merchant'
+          ? merchant
+          : (categoryName ?? 'Large one-off expense');
+      anomalies.push({
+        transactionId: tx.id,
+        label,
+        categoryName,
+        amountMinor,
+        dateKey: toDateKey(new Date(tx.occurredAt)),
+        shareOfVariablePct: Number(sharePct.toFixed(1)),
+        ratioToMedian: Number(ratio.toFixed(1)),
+      });
+    }
+  }
+
+  return anomalies.sort((a, b) => b.amountMinor - a.amountMinor).slice(0, 2);
+}
+
+function formatAdvisorMessageContent(report: AdvisorReport): string {
+  const lines: string[] = [`${report.verdictTitle} — ${report.verdictSubtitle}`];
+  for (const pillar of report.pillars.slice(0, 4)) {
+    lines.push(`• ${pillar.label}: ${pillar.headline}`);
+  }
+  if (report.recommendations.length > 0) {
+    lines.push(`Next step: ${report.recommendations[0]}`);
+  }
+  return lines.join('\n');
+}
+
 function buildAssumptionNote(baseline: AdvisorBaseline): string | undefined {
   const notes: string[] = [];
   if (baseline.usedOtherFallback) {
@@ -548,6 +682,7 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
   let histExpenseSum = 0;
   let histNetSum = 0;
   let activeHistMonths = 0;
+  let lastMonthExpenseMinor = 0;
 
   if (thisMonthBundle.summary.incomeMinor > 0 || thisMonthBundle.summary.expenseMinor > 0) {
     activeHistMonths += 1;
@@ -559,6 +694,10 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
   for (let offset = -1; offset >= -2; offset -= 1) {
     const r = getPeriodRange('month', offset, undefined, undefined, now);
     const cf = summarizeCashflowInRange(ctx.transactions, r.startIso, r.endIso, cur);
+
+    if (offset === -1) {
+      lastMonthExpenseMinor = cf.expenseMinor;
+    }
 
     if (cf.incomeMinor > 0 || cf.expenseMinor > 0) {
       activeHistMonths += 1;
@@ -685,6 +824,117 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
     monthsAhead: 3,
   });
 
+  const monthElapsedPct = Number(((elapsedDays / totalDaysInMonth) * 100).toFixed(1));
+  const velocityDeltaPct =
+    histDailyVar > 0 && elapsedDays >= 2
+      ? Number((((currentDailyVar - histDailyVar) / histDailyVar) * 100).toFixed(1))
+      : null;
+  const projectedSavingsRatePct =
+    projectedCurrentMonthIncome > 0
+      ? Number(((projectedCurrentMonthNet / projectedCurrentMonthIncome) * 100).toFixed(1))
+      : null;
+  const projectedVsLastMonthPct =
+    lastMonthExpenseMinor > 0
+      ? Number(
+          (((projectedCurrentMonthExpense - lastMonthExpenseMinor) / lastMonthExpenseMinor) * 100).toFixed(1),
+        )
+      : null;
+  const fixedToIncomePct =
+    expectedMonthlyIncomeMinor > 0
+      ? Number(((monthlyRecurringExpenseMinor / expectedMonthlyIncomeMinor) * 100).toFixed(1))
+      : null;
+  const monthlyTrajectory = expectedMonthlyIncomeMinor - expectedMonthlyExpenseMinor;
+  const goalFundingGapMinor = Math.max(
+    0,
+    requiredGoalMonthlyMinor - Math.max(0, monthlyTrajectory),
+  );
+
+  const categorySpikes: AdvisorCategorySpike[] = thisMonthBundle.categoryBreakdown
+    .filter(
+      (c) =>
+        c.previousAmountMinor > 0 &&
+        c.deltaPct !== null &&
+        c.deltaPct >= 20 &&
+        c.amountMinor - c.previousAmountMinor >= 2_500,
+    )
+    .map((c) => ({
+      categoryId: c.categoryId,
+      categoryName: c.categoryName,
+      amountMinor: c.amountMinor,
+      previousAmountMinor: c.previousAmountMinor,
+      deltaMinor: c.amountMinor - c.previousAmountMinor,
+      deltaPct: Number((c.deltaPct ?? 0).toFixed(1)),
+      sharePct: Number(c.sharePct.toFixed(1)),
+    }))
+    .sort((a, b) => b.deltaMinor - a.deltaMinor)
+    .slice(0, 3);
+
+  const topMerchants: AdvisorMerchantDriver[] = thisMonthBundle.merchants
+    .filter((m) => m.merchant.trim().length > 0 && m.merchant.trim().toLowerCase() !== 'merchant')
+    .slice(0, 3)
+    .map((m) => ({
+      merchant: m.merchant.trim(),
+      amountMinor: m.amountMinor,
+      transactionCount: m.transactionCount,
+      sharePct: Number(m.sharePct.toFixed(1)),
+    }));
+
+  const anomalies = detectVariableSpendingAnomalies(
+    ctx.transactions,
+    ctx.categories,
+    monthRange.startIso,
+    monthRange.endIso,
+    cur,
+  );
+
+  const budgetPaceRisks: AdvisorBudgetPaceRisk[] = thisMonthBundle.budgetStatuses
+    .map((b) => {
+      const projectedSpend =
+        elapsedDays > 0 ? Math.round((b.spentMinor / elapsedDays) * totalDaysInMonth) : b.spentMinor;
+      const projectedUtilizationPct =
+        b.effectiveLimitMinor > 0
+          ? Number(((projectedSpend / b.effectiveLimitMinor) * 100).toFixed(1))
+          : 0;
+      const paceGapPct = Number((b.utilizationPct - monthElapsedPct).toFixed(1));
+      return {
+        budgetId: b.budgetId,
+        name: b.name,
+        currencyCode: b.currencyCode,
+        utilizationPct: Number(b.utilizationPct.toFixed(1)),
+        projectedUtilizationPct,
+        paceGapPct,
+        remainingMinor: b.remainingMinor,
+        daysRemaining: b.daysRemaining,
+        health: b.health,
+      };
+    })
+    .filter(
+      (b) =>
+        b.health === 'exceeded' ||
+        b.health === 'approaching' ||
+        (elapsedDays >= 5 && b.projectedUtilizationPct >= 105 && b.paceGapPct >= 12),
+    )
+    .sort((a, b) => b.projectedUtilizationPct - a.projectedUtilizationPct);
+
+  const signals: AdvisorFinancialSignals = {
+    currentDailyVariableMinor: Math.round(currentDailyVar),
+    historicalDailyVariableMinor: Math.round(histDailyVar),
+    velocityDeltaPct,
+    projectedMonthIncomeMinor: projectedCurrentMonthIncome,
+    projectedMonthExpenseMinor: projectedCurrentMonthExpense,
+    projectedMonthNetMinor: projectedCurrentMonthNet,
+    projectedSavingsRatePct,
+    lastMonthExpenseMinor,
+    projectedVsLastMonthPct,
+    monthElapsedPct,
+    fixedToIncomePct,
+    goalFundingGapMinor,
+    categorySpikes,
+    topMerchants,
+    anomalies,
+    budgetPaceRisks,
+  };
+
   return {
     asOf: now,
     baseCurrency: cur,
@@ -717,6 +967,7 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
     thisMonthBundle,
     activeGoals,
     baselineHorizon,
+    signals,
   };
 }
 
@@ -808,6 +1059,13 @@ const CURRENCY_TOKEN_MAP: Record<string, string> = {
   pound: 'GBP',
   pounds: 'GBP',
   lbp: 'LBP',
+  ll: 'LBP',
+  'l.l': 'LBP',
+  'l.l.': 'LBP',
+  'lebanese pound': 'LBP',
+  'lebanese pounds': 'LBP',
+  'lebanese lira': 'LBP',
+  'lebanese liras': 'LBP',
   lira: 'TRY',
   '₺': 'TRY',
   try: 'TRY',
@@ -834,16 +1092,26 @@ interface ExtractedAmount {
   rawMatch: string;
 }
 
+function normalizeCurrencyToken(raw: string, defaultCurrency: string): string {
+  const key = raw.trim().toLowerCase().replace(/\s+/g, ' ');
+  return CURRENCY_TOKEN_MAP[key] ?? defaultCurrency;
+}
+
 function extractMoneyFromText(text: string, defaultCurrency: string): ExtractedAmount | null {
   const currencyPrefixRegex =
-    /(\$|€|£|¥|₺|\b(?:USD|EUR|GBP|LBP|AED|SAR|CAD|AUD|CHF|JPY|TRY|EGP|JOD|KWD)\b)\s*(\d[\d,]*(?:\.\d+)?)\s*(k)?\b/i;
+    /(\$|€|£|¥|₺|\b(?:USD|EUR|GBP|LBP|LL|L\.L\.?|AED|SAR|CAD|AUD|CHF|JPY|TRY|EGP|JOD|KWD)\b)\s*(\d[\d,]*(?:\.\d+)?)\s*(million|mil|thousand|m|k)?\b/i;
   const currencySuffixRegex =
-    /\b(\d[\d,]*(?:\.\d+)?)\s*(k)?\s*(\$|€|£|¥|₺|\b(?:dollars?|bucks?|usd|euros?|eur|pounds?|gbp|lbp|aed|dirhams?|sar|riyals?|cad|aud|chf|jpy|yen|try|lira|egp|jod|kwd)\b)/i;
+    /\b(\d[\d,]*(?:\.\d+)?)\s*(million|mil|thousand|m|k)?\s*(\$|€|£|¥|₺|\b(?:lebanese\s+pounds?|lebanese\s+liras?|l\.l\.?|ll|lbp|dollars?|bucks?|usd|euros?|eur|pounds?|gbp|aed|dirhams?|sar|riyals?|cad|aud|chf|jpy|yen|try|lira|egp|jod|kwd)\b)/i;
 
-  const normalizeNum = (numStr: string, hasK?: string): string => {
+  const normalizeNum = (numStr: string, multiplier?: string): string => {
     const clean = numStr.replace(/,/g, '');
-    if (hasK && hasK.toLowerCase() === 'k') {
-      const val = Number.parseFloat(clean) * 1000;
+    const mult = multiplier?.toLowerCase();
+    if (mult === 'k' || mult === 'thousand') {
+      const val = Number.parseFloat(clean) * 1_000;
+      return Number.isFinite(val) ? String(val) : clean;
+    }
+    if (mult === 'm' || mult === 'mil' || mult === 'million') {
+      const val = Number.parseFloat(clean) * 1_000_000;
       return Number.isFinite(val) ? String(val) : clean;
     }
     return clean;
@@ -851,8 +1119,7 @@ function extractMoneyFromText(text: string, defaultCurrency: string): ExtractedA
 
   const prefixMatch = text.match(currencyPrefixRegex);
   if (prefixMatch) {
-    const token = prefixMatch[1].toLowerCase();
-    const cur = CURRENCY_TOKEN_MAP[token] ?? defaultCurrency;
+    const cur = normalizeCurrencyToken(prefixMatch[1], defaultCurrency);
     const normalized = normalizeNum(prefixMatch[2], prefixMatch[3]);
     const minor = parseAmountToMinor(normalized, cur);
     if (minor !== null && minor > 0) {
@@ -862,8 +1129,7 @@ function extractMoneyFromText(text: string, defaultCurrency: string): ExtractedA
 
   const suffixMatch = text.match(currencySuffixRegex);
   if (suffixMatch) {
-    const token = suffixMatch[3].toLowerCase();
-    const cur = CURRENCY_TOKEN_MAP[token] ?? defaultCurrency;
+    const cur = normalizeCurrencyToken(suffixMatch[3], defaultCurrency);
     const normalized = normalizeNum(suffixMatch[1], suffixMatch[2]);
     const minor = parseAmountToMinor(normalized, cur);
     if (minor !== null && minor > 0) {
@@ -872,7 +1138,7 @@ function extractMoneyFromText(text: string, defaultCurrency: string): ExtractedA
   }
 
   const contextualNumRegex =
-    /\b(?:for|costs?|costing|priced at|worth|afford|spend|spending|buy|buying|purchase|save|saving|put|pay|paying|try|around|about|bonus|raise|earn|earning|make|making|getting)\s+(?:an?\s+[\w\s]{1,28}?\s+for\s+)?(\d[\d,]*(?:\.\d+)?)\s*(k)?\b(?!\s*(?:months?|mos?|weeks?|days?|years?|payments?|installments?|x|times|%))/i;
+    /\b(?:for|costs?|costing|priced at|worth|afford|spend|spending|buy|buying|purchase|save|saving|put|pay|paying|try|around|about|bonus|raise|earn|earning|make|making|getting)\s+(?:an?\s+[\w\s]{1,28}?\s+for\s+)?(\d[\d,]*(?:\.\d+)?)\s*(million|mil|thousand|m|k)?\b(?!\s*(?:months?|mos?|weeks?|days?|years?|payments?|installments?|x|times|%))/i;
   const ctxMatch = text.match(contextualNumRegex);
   if (ctxMatch) {
     const normalized = normalizeNum(ctxMatch[1], ctxMatch[2]);
@@ -883,7 +1149,7 @@ function extractMoneyFromText(text: string, defaultCurrency: string): ExtractedA
   }
 
   const standaloneRegex =
-    /\b(\d[\d,]*(?:\.\d+)?)\s*(k)?\b(?!\s*(?:months?|mos?|weeks?|days?|years?|payments?|installments?|x|times|%))/gi;
+    /\b(\d[\d,]*(?:\.\d+)?)\s*(million|mil|thousand|m|k)?\b(?!\s*(?:months?|mos?|weeks?|days?|years?|payments?|installments?|x|times|%))/gi;
   let match: RegExpExecArray | null;
   while ((match = standaloneRegex.exec(text)) !== null) {
     const normalized = normalizeNum(match[1], match[2]);
@@ -894,6 +1160,32 @@ function extractMoneyFromText(text: string, defaultCurrency: string): ExtractedA
   }
 
   return null;
+}
+
+interface ExtractedOffsetIncome {
+  amountMinor: number;
+  currencyCode: string;
+  strippedText: string;
+}
+
+function extractOffsetIncomeFromText(
+  text: string,
+  defaultCurrency: string,
+): ExtractedOffsetIncome | null {
+  const offsetClauseRegex =
+    /(?:,?\s*(?:if\s+i\s+|after\s+|by\s+|and\s+|with\s+(?:a\s+)?)?(?:sell(?:ing)?(?:\s+my)?(?:\s+old)?(?:\s+[\w'-]+){0,3}\s+for|trade[- ]?in(?:\s+(?:of|for|worth))?|rebate(?:\s+of)?|cashback(?:\s+of)?|offset(?:\s+by)?)\s+)([^?.!]+)/i;
+  const match = text.match(offsetClauseRegex);
+  if (!match || !match[1]) return null;
+
+  const extracted = extractMoneyFromText(match[1], defaultCurrency);
+  if (!extracted) return null;
+
+  const strippedText = text.replace(match[0], ' ').replace(/\s+/g, ' ').trim();
+  return {
+    amountMinor: extracted.amountMinor,
+    currencyCode: extracted.currencyCode,
+    strippedText,
+  };
 }
 
 function detectFrequency(q: string): 'once' | 'weekly' | 'biweekly' | 'monthly' | 'yearly' {
@@ -1010,6 +1302,8 @@ export type ParsedAdvisorIntent =
       type: 'purchase';
       amountMinor: number;
       currencyCode: string;
+      offsetIncomeMinor?: number;
+      offsetCurrencyCode?: string;
       itemLabel?: string;
       categoryId: string | null;
       categoryName: string | null;
@@ -1176,7 +1470,9 @@ export function parseAdvisorIntent(
   }
 
   // 6. Future forecast
-  const extracted = extractMoneyFromText(q, ctx.baseCurrency);
+  const offsetIncome = extractOffsetIncomeFromText(q, ctx.baseCurrency);
+  const purchaseSearchText = offsetIncome ? offsetIncome.strippedText : q;
+  const extracted = extractMoneyFromText(purchaseSearchText, ctx.baseCurrency);
   const hasPurchaseVerb =
     /\b(buy|buying|purchase|afford|spend|spending|cost|item|subscription|subscribe|membership|split|installment|payment|get|getting)\b/i.test(
       lower,
@@ -1246,6 +1542,8 @@ export function parseAdvisorIntent(
       type: 'purchase',
       amountMinor: extracted.amountMinor,
       currencyCode: extracted.currencyCode,
+      offsetIncomeMinor: offsetIncome?.amountMinor,
+      offsetCurrencyCode: offsetIncome?.currencyCode,
       itemLabel,
       categoryId: matchedCat?.categoryId ?? null,
       categoryName: matchedCat?.categoryName ?? null,
@@ -1610,10 +1908,34 @@ function evaluatePurchaseScenario(
     };
   }
 
+  let offsetBaseMinor = 0;
+  if (intent.offsetIncomeMinor && intent.offsetIncomeMinor > 0) {
+    const convertedOffset = convertToBase(
+      intent.offsetIncomeMinor,
+      intent.offsetCurrencyCode ?? intent.currencyCode,
+      cur,
+      ctx.exchangeRates,
+    );
+    if (convertedOffset === null) {
+      return {
+        id: createMessageId(),
+        role: 'assistant',
+        source: 'offline_advisor',
+        createdAt: now.toISOString(),
+        content: `No exchange rate is saved for ${intent.offsetCurrencyCode ?? intent.currencyCode} → ${cur}, so I can't convert the ${formatMoney(intent.offsetIncomeMinor, intent.offsetCurrencyCode ?? intent.currencyCode)} trade-in/sale offset. Add a rate in Settings → Currencies or ask in ${cur}.`,
+      };
+    }
+    offsetBaseMinor = convertedOffset;
+  }
+
+  const netCostBaseMinor = Math.max(0, amountBaseMinor - offsetBaseMinor);
   const installments = intent.installments && intent.installments >= 2 ? intent.installments : 1;
   const delayMonths = intent.delayMonths && intent.delayMonths >= 1 ? intent.delayMonths : 0;
-  const perInstallmentMinor = Math.ceil(amountBaseMinor / installments);
-  const immediateCashImpactMinor = delayMonths === 0 ? perInstallmentMinor : 0;
+  const perInstallmentMinor = Math.ceil(netCostBaseMinor / installments);
+  const immediateCashImpactMinor =
+    delayMonths === 0 ? (installments === 1 ? amountBaseMinor : perInstallmentMinor) : 0;
+  const immediateOffsetIncomeMinor =
+    delayMonths === 0 && installments === 1 ? offsetBaseMinor : 0;
 
   const startingCash = intent.includeSavingsAccounts
     ? baseline.spendableCashMinor + baseline.protectedSavingsMinor
@@ -1633,6 +1955,7 @@ function evaluatePurchaseScenario(
     now,
     startingCashMinor: startingCash,
     extraPurchaseTodayMinor: immediateCashImpactMinor,
+    extraIncomeTodayMinor: immediateOffsetIncomeMinor,
     projectedDailyVariableMinor: baseline.projectedDailyVariableMinor,
     scheduledEvents: scheduledThisMonth,
     monthEndDay: baseline.totalDaysInMonth,
@@ -1745,14 +2068,14 @@ function evaluatePurchaseScenario(
   const budgetEval = evaluateBudgetPillar(
     baseline,
     ctx,
-    immediateCashImpactMinor > 0 ? immediateCashImpactMinor : perInstallmentMinor,
+    perInstallmentMinor,
     intent.categoryId,
     intent.categoryName,
     false,
   );
 
   // Pillar 3: Savings Path & Goals Impact
-  const goalEval = computeGoalDelaySummary(baseline, ctx, amountBaseMinor, 0);
+  const goalEval = computeGoalDelaySummary(baseline, ctx, netCostBaseMinor, 0);
   const savingsPillar: AdvisorPillar = {
     id: 'savings',
     label: 'Savings & Goals',
@@ -1782,14 +2105,18 @@ function evaluatePurchaseScenario(
     verdict = 'caution';
   }
 
-  const actionPhrase = formatActionPhrase(intent.itemLabel, amountBaseMinor, cur);
-  const subjectTitle = formatSubjectTitle(intent.itemLabel, amountBaseMinor, cur);
+  const actionPhrase = formatActionPhrase(intent.itemLabel, netCostBaseMinor, cur);
+  const subjectTitle = formatSubjectTitle(intent.itemLabel, netCostBaseMinor, cur);
+  const offsetDesc =
+    offsetBaseMinor > 0
+      ? ` (${formatMoney(amountBaseMinor, cur)} minus ${formatMoney(offsetBaseMinor, cur)} sale/trade-in)`
+      : '';
   const modifierDesc =
     delayMonths > 0
-      ? ` in ${formatMonthLong(now.getFullYear(), now.getMonth() + delayMonths)}`
+      ? `${offsetDesc} in ${formatMonthLong(now.getFullYear(), now.getMonth() + delayMonths)}`
       : installments > 1
-        ? ` split into ${installments} × ${formatMoney(perInstallmentMinor, cur)}`
-        : '';
+        ? `${offsetDesc} split into ${installments} × ${formatMoney(perInstallmentMinor, cur)}`
+        : offsetDesc;
 
   const verdictTitle =
     verdict === 'high_risk'
@@ -1821,46 +2148,59 @@ function evaluatePurchaseScenario(
 
   // Actionable CFO Next Steps
   const recommendations: string[] = [];
+  if (offsetBaseMinor > 0) {
+    recommendations.push(
+      `Confirm the ${formatMoney(offsetBaseMinor, cur)} sale/trade-in before buying so you aren't temporarily short ${formatMoney(offsetBaseMinor, cur)} in cash.`,
+    );
+  }
   if (verdict !== 'safe' && delayMonths === 0) {
-    const earliest = findEarliestSafeMonth(baseline, amountBaseMinor);
+    const earliest = findEarliestSafeMonth(baseline, netCostBaseMinor);
     if (earliest) {
       recommendations.push(
         `Wait until ${earliest.label} — buy outright with ~${formatMoney(earliest.projectedEndMinor, cur)} projected left over.`,
       );
-    } else if (amountBaseMinor > baseline.safeToSpendMinor) {
+    } else if (netCostBaseMinor > baseline.safeToSpendMinor) {
       // Dedicated weekly savings plan
       const weeklyTarget = Math.max(
         1_000,
-        Math.round(Math.max(baseline.avgMonthlySavingsMinor * 0.35, amountBaseMinor / 8) / 4),
+        Math.round(Math.max(baseline.avgMonthlySavingsMinor * 0.35, netCostBaseMinor / 8) / 4),
       );
-      const weeksNeeded = Math.max(2, Math.ceil(amountBaseMinor / weeklyTarget));
+      const weeksNeeded = Math.max(2, Math.ceil(netCostBaseMinor / weeklyTarget));
       recommendations.push(
         `Build a mini-fund: set aside ~${formatMoney(weeklyTarget, cur)}/week for ${weeksNeeded} weeks to buy it debt-free.`,
       );
     }
   }
-  if (verdict === 'high_risk' && installments === 1 && amountBaseMinor >= 5_000) {
-    const threeSplit = Math.ceil(amountBaseMinor / 3);
+  if (verdict === 'high_risk' && installments === 1 && netCostBaseMinor >= 5_000) {
+    const threeSplit = Math.ceil(netCostBaseMinor / 3);
     if (threeSplit <= baseline.cashSafeToSpendMinor) {
       recommendations.push(
         `Split into 3 payments of ${formatMoney(threeSplit, cur)} to stay cash-positive through ${baseline.monthEndLabel}.`,
       );
     }
   }
-  if (verdict !== 'safe' && baseline.thisMonthBundle.categoryBreakdown.length > 0) {
-    const topCat = baseline.thisMonthBundle.categoryBreakdown[0];
-    const trim20 = Math.round(topCat.amountMinor * 0.2);
-    if (trim20 > 0) {
+  if (verdict !== 'safe') {
+    const topSpike = baseline.signals.categorySpikes[0];
+    if (topSpike) {
       recommendations.push(
-        `Offset the cost by trimming ${topCat.categoryName} by 20% (~${formatMoney(trim20, cur)}/mo freed).`,
+        `Trim ${topSpike.categoryName} back toward last month's level (+${formatMoney(topSpike.deltaMinor, cur)} vs prior month) to fund this faster.`,
       );
+    } else if (baseline.thisMonthBundle.categoryBreakdown.length > 0) {
+      const topCat = baseline.thisMonthBundle.categoryBreakdown[0];
+      const trim20 = Math.round(topCat.amountMinor * 0.2);
+      if (trim20 > 0) {
+        recommendations.push(
+          `Offset the cost by trimming ${topCat.categoryName} by 20% (~${formatMoney(trim20, cur)}/mo freed).`,
+        );
+      }
     }
   }
   if (verdict === 'safe') {
+    const effectiveImmediateOutflow = Math.max(0, immediateCashImpactMinor - immediateOffsetIncomeMinor);
     const newDailySafe = Math.max(
       0,
       Math.floor(
-        Math.max(0, baseline.safeToSpendMinor - immediateCashImpactMinor) /
+        Math.max(0, baseline.safeToSpendMinor - effectiveImmediateOutflow) /
           baseline.remainingDaysInclusive,
       ),
     );
@@ -1926,33 +2266,32 @@ function evaluatePurchaseScenario(
       {
         label: 'Safe Limit',
         value: formatMoney(baseline.safeToSpendMinor, cur),
-        tone: amountBaseMinor <= baseline.safeToSpendMinor ? 'good' : 'warning',
+        tone: netCostBaseMinor <= baseline.safeToSpendMinor ? 'good' : 'warning',
       },
-      {
-        label: 'Days Left',
-        value: `${baseline.remainingDaysInclusive}d`,
-        tone: 'neutral',
-      },
+      offsetBaseMinor > 0
+        ? {
+            label: 'Net Cost',
+            value: formatMoney(netCostBaseMinor, cur),
+            tone: netCostBaseMinor <= baseline.safeToSpendMinor ? 'good' : 'warning',
+          }
+        : {
+            label: 'Days Left',
+            value: `${baseline.remainingDaysInclusive}d`,
+            tone: 'neutral',
+          },
     ],
     pillars: [runwayPillar, budgetEval.pillar, savingsPillar],
-    horizon,
+    ...(delayMonths > 0 || installments > 1 || anyFutureShortfall ? { horizon } : {}),
     recommendations: recommendations.slice(0, 3),
     followUps: followUps.slice(0, 4),
     assumptionNote: buildAssumptionNote(baseline),
     scenario,
   };
 
-  const summaryText = [
-    `${verdictTitle} — ${verdictSubtitle}`,
-    `• ${runwayPillar.label}: ${runwayPillar.headline}`,
-    `• ${budgetEval.pillar.label}: ${budgetEval.pillar.headline}`,
-    `• ${savingsPillar.label}: ${savingsPillar.headline}`,
-  ].join('\n');
-
   return {
     id: createMessageId(),
     role: 'assistant',
-    content: summaryText,
+    content: formatAdvisorMessageContent(report),
     source: 'offline_advisor',
     createdAt: now.toISOString(),
     advisorReport: report,
@@ -2018,6 +2357,12 @@ function evaluateRecurringScenario(
         ? 'warning'
         : 'good';
 
+  const newRecurringTotalMinor = baseline.monthlyRecurringExpenseMinor + monthlyCostMinor;
+  const fixedPctAfter =
+    baseline.expectedMonthlyIncomeMinor > 0
+      ? Number(((newRecurringTotalMinor / baseline.expectedMonthlyIncomeMinor) * 100).toFixed(0))
+      : null;
+
   const runwayPillar: AdvisorPillar = {
     id: 'runway',
     label: 'Monthly Cash Flow',
@@ -2028,7 +2373,9 @@ function evaluateRecurringScenario(
         : anyShortfall
           ? `Triggers a cash shortfall by ${horizon.find((h) => h.shortfall)!.monthLabel}`
           : `Leaves ${formatMoney(monthlySurplusAfter, cur)}/mo in surplus`,
-    detail: `Raises fixed recurring bills from ${formatMoney(baseline.monthlyRecurringExpenseMinor, cur)}/mo to ${formatMoney(baseline.monthlyRecurringExpenseMinor + monthlyCostMinor, cur)}/mo.`,
+    detail: `Raises fixed recurring bills from ${formatMoney(baseline.monthlyRecurringExpenseMinor, cur)}/mo to ${formatMoney(newRecurringTotalMinor, cur)}/mo${
+      fixedPctAfter !== null ? ` (${fixedPctAfter}% of expected income)` : ''
+    }.`,
     beforeValue: `${formatMoney(monthlySurplusBefore, cur)}/mo`,
     afterValue: `${formatMoney(monthlySurplusAfter, cur)}/mo`,
   };
@@ -2072,14 +2419,33 @@ function evaluateRecurringScenario(
         : 'Sustainable monthly commitment';
   const verdictSubtitle = `${label} adds ${formatMoney(monthlyCostMinor, cur)}/mo (${formatMoney(yearlyCostMinor, cur)}/year) to your fixed bills.`;
 
+  const topExistingSub = ctx.recurringRules
+    .filter((r) => r.deletedAt == null && !r.isPaused && r.type === 'expense' && r.isSubscription)
+    .map((r) => ({
+      title: r.title,
+      monthly:
+        convertToBase(
+          normalizeRecurringToMonthlyMinor(r.amountMinor, r.frequency, r.customIntervalDays),
+          r.currencyCode,
+          cur,
+          ctx.exchangeRates,
+        ) ?? 0,
+    }))
+    .filter((s) => s.monthly > 0)
+    .sort((a, b) => b.monthly - a.monthly)[0];
+
   const recommendations: string[] = [];
   if (verdict !== 'safe') {
     recommendations.push(
-      `Swap rather than stack: pausing an existing subscription frees ${formatMoney(monthlyCostMinor, cur)}/mo cleanly.`,
+      topExistingSub
+        ? `Swap rather than stack: pausing ${topExistingSub.title} (${formatMoney(topExistingSub.monthly, cur)}/mo) offsets part or all of this ${formatMoney(monthlyCostMinor, cur)}/mo bill.`
+        : `Swap rather than stack: pausing an existing subscription frees ${formatMoney(monthlyCostMinor, cur)}/mo cleanly.`,
     );
   }
   recommendations.push(
-    `Fixed recurring commitments would reach ${formatMoney(baseline.monthlyRecurringExpenseMinor + monthlyCostMinor, cur)}/mo.`,
+    `Fixed recurring commitments would reach ${formatMoney(newRecurringTotalMinor, cur)}/mo${
+      fixedPctAfter !== null ? ` (${fixedPctAfter}% of expected income)` : ''
+    }.`,
   );
 
   const report: AdvisorReport = {
@@ -2118,7 +2484,7 @@ function evaluateRecurringScenario(
     role: 'assistant',
     source: 'offline_advisor',
     createdAt: now.toISOString(),
-    content: `${verdictTitle} — ${verdictSubtitle}`,
+    content: formatAdvisorMessageContent(report),
     advisorReport: report,
   };
 }
@@ -2129,10 +2495,15 @@ function evaluateSafeToSpendScenario(
 ): AssistantMessage {
   const now = baseline.asOf;
   const cur = baseline.baseCurrency;
+  const { signals } = baseline;
 
   const extraSavings = intent.includeSavingsAccounts ? baseline.protectedSavingsMinor : 0;
   const safeNow = Math.max(0, baseline.safeToSpendMinor + extraSavings);
   const dailySafe = Math.max(0, Math.floor(safeNow / baseline.remainingDaysInclusive));
+  const budgetCapped =
+    baseline.overallBudget !== null &&
+    baseline.safeToSpendMinor < baseline.cashSafeToSpendMinor &&
+    !intent.includeSavingsAccounts;
 
   const verdict: AdvisorVerdict =
     baseline.runway.firstNegativeDateKey !== null
@@ -2148,12 +2519,26 @@ function evaluateSafeToSpendScenario(
         ? `Tight margin — ${formatMoney(safeNow, cur)} safe ceiling`
         : `${formatMoney(safeNow, cur)} safe to spend`;
 
+  const velocityNote =
+    signals.velocityDeltaPct !== null && Math.abs(signals.velocityDeltaPct) >= 15
+      ? ` Current daily burn (${formatMoney(signals.currentDailyVariableMinor, cur)}/day) is ${
+          signals.velocityDeltaPct > 0
+            ? `${formatPercentage(signals.velocityDeltaPct, 0)} faster`
+            : `${formatPercentage(Math.abs(signals.velocityDeltaPct), 0)} slower`
+        } than your prior 2-month pace.`
+      : '';
+
   const verdictSubtitle =
     verdict === 'high_risk'
-      ? `Your current spending pace and upcoming bills already push everyday cash negative before ${baseline.monthEndLabel}.`
-      : `You can spend up to ${formatMoney(safeNow, cur)} extra (~${formatMoney(dailySafe, cur)}/day over ${baseline.remainingDaysInclusive} days) without touching savings or missing bills.`;
+      ? `Your current spending pace (~${formatMoney(baseline.projectedDailyVariableMinor, cur)}/day) and upcoming bills already push everyday cash negative before ${baseline.monthEndLabel}.${velocityNote}`
+      : `You can spend up to ${formatMoney(safeNow, cur)} extra (~${formatMoney(dailySafe, cur)}/day over ${baseline.remainingDaysInclusive} days)${
+          budgetCapped ? ', capped by your monthly budget,' : ''
+        } without touching savings or missing bills.${velocityNote}`;
 
   const nextBill = baseline.runway.upcomingBills[0];
+  const overallBudgetPaceRisk = baseline.overallBudget
+    ? signals.budgetPaceRisks.find((r) => r.budgetId === baseline.overallBudget!.budgetId) ?? null
+    : null;
   const pillars: AdvisorPillar[] = [
     {
       id: 'runway',
@@ -2168,7 +2553,8 @@ function evaluateSafeToSpendScenario(
       status:
         baseline.overallBudget?.health === 'exceeded'
           ? 'danger'
-          : baseline.overallBudget?.health === 'approaching'
+          : baseline.overallBudget?.health === 'approaching' ||
+              (overallBudgetPaceRisk !== null && overallBudgetPaceRisk.projectedUtilizationPct >= 105)
             ? 'warning'
             : baseline.overallBudget
               ? 'good'
@@ -2177,7 +2563,11 @@ function evaluateSafeToSpendScenario(
         ? `${formatMoney(Math.max(0, baseline.overallBudget.remainingMinor), baseline.overallBudget.currencyCode)} left in ${baseline.overallBudget.name}`
         : 'No overall monthly budget set',
       detail: baseline.overallBudget
-        ? `Currently at ${formatPercentage(baseline.overallBudget.utilizationPct, 0)} of your ${formatMoney(baseline.overallBudget.effectiveLimitMinor, baseline.overallBudget.currencyCode)} cap.`
+        ? `At ${formatPercentage(baseline.overallBudget.utilizationPct, 0)} of your ${formatMoney(baseline.overallBudget.effectiveLimitMinor, baseline.overallBudget.currencyCode)} cap with ${formatPercentage(signals.monthElapsedPct, 0)} of ${baseline.monthLabel} elapsed${
+            overallBudgetPaceRisk && overallBudgetPaceRisk.projectedUtilizationPct >= 105
+              ? ` (pacing toward ${formatPercentage(overallBudgetPaceRisk.projectedUtilizationPct, 0)})`
+              : ''
+          }.`
         : 'Add an overall monthly budget in More → Budgets for tighter guardrails.',
       progressPct: baseline.overallBudget
         ? Math.min(140, Math.round(baseline.overallBudget.utilizationPct))
@@ -2185,18 +2575,58 @@ function evaluateSafeToSpendScenario(
     },
     {
       id: 'savings',
-      label: 'Protected Savings',
-      status: baseline.protectedSavingsMinor > 0 ? 'good' : 'neutral',
+      label: 'Savings & Pace',
+      status:
+        signals.projectedSavingsRatePct !== null && signals.projectedSavingsRatePct < 0
+          ? 'warning'
+          : baseline.protectedSavingsMinor > 0 || (signals.projectedSavingsRatePct ?? 0) >= 15
+            ? 'good'
+            : 'neutral',
       headline:
-        baseline.protectedSavingsMinor > 0
-          ? `${formatMoney(baseline.protectedSavingsMinor, cur)} kept untouched in savings`
-          : `Average monthly savings: ${formatMoney(baseline.avgMonthlySavingsMinor, cur)}/mo`,
+        signals.projectedSavingsRatePct !== null
+          ? `Projected ${formatPercentage(signals.projectedSavingsRatePct, 0)} savings rate (${formatMoney(signals.projectedMonthNetMinor, cur)} net)`
+          : baseline.protectedSavingsMinor > 0
+            ? `${formatMoney(baseline.protectedSavingsMinor, cur)} kept untouched in savings`
+            : `Average monthly savings: ${formatMoney(baseline.avgMonthlySavingsMinor, cur)}/mo`,
       detail:
-        baseline.requiredGoalMonthlyMinor > 0
-          ? `Active savings goals need ~${formatMoney(baseline.requiredGoalMonthlyMinor, cur)}/mo to hit target dates.`
-          : 'Savings accounts are excluded from everyday safe-to-spend by default.',
+        baseline.protectedSavingsMinor > 0
+          ? `${formatMoney(baseline.protectedSavingsMinor, cur)} in savings stays protected.${
+              baseline.requiredGoalMonthlyMinor > 0
+                ? ` Active goals need ~${formatMoney(baseline.requiredGoalMonthlyMinor, cur)}/mo to hit target dates.`
+                : ''
+            }`
+          : baseline.requiredGoalMonthlyMinor > 0
+            ? `Active savings goals need ~${formatMoney(baseline.requiredGoalMonthlyMinor, cur)}/mo to hit target dates.`
+            : 'Savings accounts are excluded from everyday safe-to-spend by default.',
     },
   ];
+
+  const recommendations: string[] = [];
+  if (verdict === 'high_risk') {
+    const neededDailyCut = Math.max(
+      100,
+      Math.ceil(Math.abs(baseline.runway.lowestBalanceMinor) / baseline.remainingDaysInclusive),
+    );
+    recommendations.push(
+      `Cut discretionary spend by ~${formatMoney(neededDailyCut, cur)}/day over the next ${baseline.remainingDaysInclusive} days to avoid running short before ${baseline.monthEndLabel}.`,
+    );
+  } else {
+    recommendations.push(
+      `Cap extra discretionary spend at ${formatMoney(dailySafe, cur)}/day for the next ${baseline.remainingDaysInclusive} days to protect your ${formatMoney(baseline.runway.endingCashMinor, cur)} month-end balance.`,
+    );
+  }
+  if (signals.categorySpikes.length > 0) {
+    const spike = signals.categorySpikes[0];
+    recommendations.push(
+      `Watch ${spike.categoryName} (${formatMoney(spike.amountMinor, cur)}, +${formatPercentage(spike.deltaPct, 0)} vs last month) — it's your biggest pressure point.`,
+    );
+  } else if (safeNow >= 5_000) {
+    recommendations.push(
+      `Test a purchase right away: ask "Can I afford ${formatMoney(Math.round(safeNow * 0.5), cur)}?"`,
+    );
+  } else {
+    recommendations.push('Stick to essentials until your next paycheck lands.');
+  }
 
   const report: AdvisorReport = {
     verdict,
@@ -2209,13 +2639,7 @@ function evaluateSafeToSpendScenario(
       { label: `${baseline.monthEndLabel} Est.`, value: formatMoney(baseline.runway.endingCashMinor + extraSavings, cur), tone: baseline.runway.endingCashMinor >= 0 ? 'good' : 'danger' },
     ],
     pillars,
-    horizon: baseline.baselineHorizon,
-    recommendations: [
-      `Keeping variable spend under ${formatMoney(baseline.projectedDailyVariableMinor, cur)}/day protects your ${formatMoney(baseline.runway.endingCashMinor, cur)} month-end balance.`,
-      ...(safeNow >= 5_000
-        ? [`Test a purchase right away: ask "Can I afford ${formatMoney(Math.round(safeNow * 0.5), cur)}?"`]
-        : ['Stick to essentials until your next paycheck lands.']),
-    ],
+    recommendations: recommendations.slice(0, 3),
     followUps: [
       { label: '3-month forecast', prompt: 'Forecast my next 3 months' },
       { label: 'Where is money leaking?', prompt: 'Where is my money leaking?' },
@@ -2235,7 +2659,7 @@ function evaluateSafeToSpendScenario(
     role: 'assistant',
     source: 'offline_advisor',
     createdAt: now.toISOString(),
-    content: `${verdictTitle} — ${verdictSubtitle}`,
+    content: formatAdvisorMessageContent(report),
     advisorReport: report,
   };
 }
@@ -2246,13 +2670,10 @@ function evaluateForecastScenario(
 ): AssistantMessage {
   const now = baseline.asOf;
   const cur = baseline.baseCurrency;
+  const { signals } = baseline;
 
-  const projectedMonthIncome =
-    baseline.thisMonthBundle.summary.incomeMinor + baseline.runway.upcomingIncomeMinor;
-  const projectedMonthExpense =
-    baseline.thisMonthBundle.summary.expenseMinor +
-    baseline.runway.upcomingBillsMinor +
-    baseline.runway.projectedVariableMinor;
+  const projectedMonthIncome = signals.projectedMonthIncomeMinor;
+  const projectedMonthExpense = signals.projectedMonthExpenseMinor;
 
   const horizon = projectMultiMonthHorizon({
     now,
@@ -2272,6 +2693,10 @@ function evaluateForecastScenario(
   const lastPoint = horizon[horizon.length - 1];
   const monthlyTrajectory =
     baseline.expectedMonthlyIncomeMinor - baseline.expectedMonthlyExpenseMinor;
+  const trajectorySavingsRatePct =
+    baseline.expectedMonthlyIncomeMinor > 0
+      ? Number(((monthlyTrajectory / baseline.expectedMonthlyIncomeMinor) * 100).toFixed(0))
+      : null;
 
   const verdict: AdvisorVerdict =
     baseline.runway.firstNegativeDateKey !== null || firstShortfall
@@ -2289,14 +2714,30 @@ function evaluateForecastScenario(
         ? 'Tight runway ahead — watch daily pace'
         : 'Healthy trajectory ahead';
 
+  const triggerText = baseline.runway.triggerBill
+    ? ` triggered by ${baseline.runway.triggerBill.title} (${formatMoney(baseline.runway.triggerBill.amountMinor, cur)} on ${formatDateKeyShort(baseline.runway.triggerBill.dateKey)})`
+    : '';
+
   const verdictSubtitle =
     verdict === 'high_risk'
-      ? `At ~${formatMoney(baseline.projectedDailyVariableMinor, cur)}/day plus scheduled bills, liquid cash dips negative unless spending slows.`
-      : `Projected to finish ${baseline.monthLabel} at ${formatMoney(horizon[0].projectedEndBalanceMinor, cur)} and reach ${formatMoney(lastPoint.projectedEndBalanceMinor, cur)} by ${lastPoint.monthLabel}.`;
+      ? `At ~${formatMoney(baseline.projectedDailyVariableMinor, cur)}/day plus scheduled bills${triggerText}, liquid cash dips negative unless spending slows.`
+      : `Projected to finish ${baseline.monthLabel} at ${formatMoney(horizon[0].projectedEndBalanceMinor, cur)} and reach ${formatMoney(lastPoint.projectedEndBalanceMinor, cur)} by ${lastPoint.monthLabel}${
+          trajectorySavingsRatePct !== null ? ` (~${trajectorySavingsRatePct}% monthly savings rate)` : ''
+        }.`;
 
   const exceededBudgets = baseline.budgetStatuses.filter((b) => b.health === 'exceeded');
   const approachingBudgets = baseline.budgetStatuses.filter((b) => b.health === 'approaching');
+  const earlyPaceRisk = signals.budgetPaceRisks.find((b) => b.health === 'healthy') ?? null;
   const nextBill = baseline.runway.upcomingBills[0];
+
+  const velocitySnippet =
+    signals.velocityDeltaPct !== null && Math.abs(signals.velocityDeltaPct) >= 12
+      ? ` Daily variable burn (${formatMoney(signals.currentDailyVariableMinor, cur)}/day) is ${
+          signals.velocityDeltaPct > 0
+            ? `+${formatPercentage(signals.velocityDeltaPct, 0)}`
+            : `-${formatPercentage(Math.abs(signals.velocityDeltaPct), 0)}`
+        } vs your 2-month average.`
+      : '';
 
   const pillars: AdvisorPillar[] = [
     {
@@ -2308,9 +2749,9 @@ function evaluateForecastScenario(
           ? 'warning'
           : 'good',
       headline: baseline.runway.firstNegativeDateKey
-        ? `Dips negative on ${formatDateKeyShort(baseline.runway.firstNegativeDateKey)}`
+        ? `Dips negative on ${formatDateKeyShort(baseline.runway.firstNegativeDateKey)} (${formatMoney(Math.abs(baseline.runway.lowestBalanceMinor), cur)} short)`
         : `Ends ${baseline.monthEndLabel} at ${formatMoney(baseline.runway.endingCashMinor, cur)}`,
-      detail: `${baseline.runway.upcomingBills.length} bill${baseline.runway.upcomingBills.length === 1 ? '' : 's'} due (${formatMoney(baseline.runway.upcomingBillsMinor, cur)}${nextBill ? `, next: ${nextBill.title}` : ''}), ${formatMoney(baseline.runway.upcomingIncomeMinor, cur)} income due, and ~${formatMoney(baseline.runway.projectedVariableMinor, cur)} projected variable spend.`,
+      detail: `${baseline.runway.upcomingBills.length} bill${baseline.runway.upcomingBills.length === 1 ? '' : 's'} due (${formatMoney(baseline.runway.upcomingBillsMinor, cur)}${nextBill ? `, next: ${nextBill.title} on ${formatDateKeyShort(nextBill.dateKey)}` : ''}), ${formatMoney(baseline.runway.upcomingIncomeMinor, cur)} income due, and ~${formatMoney(baseline.runway.projectedVariableMinor, cur)} projected variable spend.${velocitySnippet}`,
     },
     {
       id: 'forecast',
@@ -2318,9 +2759,9 @@ function evaluateForecastScenario(
       status: firstShortfall ? 'danger' : monthlyTrajectory < 0 ? 'warning' : 'good',
       headline:
         monthlyTrajectory >= 0
-          ? `Growing ~${formatMoney(monthlyTrajectory, cur)}/month`
+          ? `Growing ~${formatMoney(monthlyTrajectory, cur)}/month${trajectorySavingsRatePct !== null ? ` (${trajectorySavingsRatePct}% savings rate)` : ''}`
           : `Shrinking ~${formatMoney(Math.abs(monthlyTrajectory), cur)}/month`,
-      detail: `Expected income (${formatMoney(baseline.expectedMonthlyIncomeMinor, cur)}/mo) vs recurring + variable spend (${formatMoney(baseline.expectedMonthlyExpenseMinor, cur)}/mo).`,
+      detail: `Expected income (${formatMoney(baseline.expectedMonthlyIncomeMinor, cur)}/mo) vs recurring (${formatMoney(baseline.monthlyRecurringExpenseMinor, cur)}/mo) + variable spend (${formatMoney(Math.max(0, baseline.expectedMonthlyExpenseMinor - baseline.monthlyRecurringExpenseMinor), cur)}/mo).`,
       beforeValue: formatMoney(baseline.spendableCashMinor, cur),
       afterValue: formatMoney(lastPoint.projectedEndBalanceMinor, cur),
     },
@@ -2328,39 +2769,62 @@ function evaluateForecastScenario(
       id: 'budget',
       label: 'Budgets & Goals',
       status:
-        exceededBudgets.length > 0
-          ? 'danger'
-          : approachingBudgets.length > 0
+        exceededBudgets.length > 0 || signals.goalFundingGapMinor > 0
+          ? exceededBudgets.length > 0
+            ? 'danger'
+            : 'warning'
+          : approachingBudgets.length > 0 || earlyPaceRisk !== null
             ? 'warning'
             : 'good',
       headline:
         exceededBudgets.length > 0
-          ? `${exceededBudgets.length} budget${exceededBudgets.length === 1 ? '' : 's'} over limit`
+          ? `${exceededBudgets.length} budget${exceededBudgets.length === 1 ? '' : 's'} over limit (${exceededBudgets[0].name})`
           : approachingBudgets.length > 0
-            ? `${approachingBudgets.length} budget${approachingBudgets.length === 1 ? '' : 's'} near limit`
-            : baseline.budgetStatuses.length > 0
-              ? `All ${baseline.budgetStatuses.length} active budgets healthy`
-              : `${baseline.activeGoals.length} active savings goal${baseline.activeGoals.length === 1 ? '' : 's'}`,
+            ? `${approachingBudgets.length} budget${approachingBudgets.length === 1 ? '' : 's'} near limit (${approachingBudgets[0].name})`
+            : earlyPaceRisk
+              ? `${earlyPaceRisk.name} pacing toward ${formatPercentage(earlyPaceRisk.projectedUtilizationPct, 0)}`
+              : baseline.budgetStatuses.length > 0
+                ? `All ${baseline.budgetStatuses.length} active budgets healthy`
+                : `${baseline.activeGoals.length} active savings goal${baseline.activeGoals.length === 1 ? '' : 's'}`,
       detail:
         baseline.requiredGoalMonthlyMinor > 0
-          ? `Goal deadlines need ~${formatMoney(baseline.requiredGoalMonthlyMinor, cur)}/mo vs ~${formatMoney(Math.max(0, monthlyTrajectory), cur)}/mo projected surplus.`
+          ? `Goal deadlines need ~${formatMoney(baseline.requiredGoalMonthlyMinor, cur)}/mo vs ~${formatMoney(Math.max(0, monthlyTrajectory), cur)}/mo projected surplus${
+              signals.goalFundingGapMinor > 0
+                ? ` (${formatMoney(signals.goalFundingGapMinor, cur)}/mo gap).`
+                : ' (on track).'
+            }`
           : `Safe discretionary ceiling for the rest of ${baseline.monthLabel} is ${formatMoney(baseline.safeToSpendMinor, cur)}.`,
     },
   ];
 
   const recommendations: string[] = [];
+  if (baseline.runway.firstNegativeDateKey !== null) {
+    const dailyReduction = Math.max(
+      100,
+      Math.ceil(Math.abs(baseline.runway.lowestBalanceMinor) / baseline.remainingDaysInclusive),
+    );
+    recommendations.push(
+      `Trim variable spending by ~${formatMoney(dailyReduction, cur)}/day over the next ${baseline.remainingDaysInclusive} days to clear ${baseline.monthEndLabel} cash-positive.`,
+    );
+  }
   if (monthlyTrajectory < 0) {
+    const topDriver = signals.categorySpikes[0]?.categoryName ?? baseline.thisMonthBundle.categoryBreakdown[0]?.categoryName;
     recommendations.push(
-      `Cut ~${formatMoney(Math.abs(monthlyTrajectory), cur)}/mo to stop cash erosion and return to break-even.`,
+      `Cut ~${formatMoney(Math.abs(monthlyTrajectory), cur)}/mo${topDriver ? ` (starting with ${topDriver})` : ''} to stop cash erosion and return to break-even.`,
     );
-  } else if (baseline.requiredGoalMonthlyMinor > monthlyTrajectory) {
-    const gap = baseline.requiredGoalMonthlyMinor - monthlyTrajectory;
+  } else if (signals.goalFundingGapMinor > 0) {
     recommendations.push(
-      `Save an extra ${formatMoney(gap, cur)}/mo to put all savings goal deadlines back on schedule.`,
+      `Redirect an extra ${formatMoney(signals.goalFundingGapMinor, cur)}/mo toward savings to keep all goal deadlines on schedule.`,
     );
-  } else {
+  } else if (recommendations.length === 0) {
     recommendations.push(
-      `You have ~${formatMoney(baseline.safeToSpendMinor, cur)} in safe spending room left for ${baseline.monthLabel}.`,
+      `Stay under ${formatMoney(baseline.dailySafeAllowanceMinor, cur)}/day in extra discretionary spend (~${formatMoney(baseline.safeToSpendMinor, cur)} safe room left in ${baseline.monthLabel}).`,
+    );
+  }
+  if (signals.anomalies.length > 0 && recommendations.length < 3) {
+    const a = signals.anomalies[0];
+    recommendations.push(
+      `Note: one-off ${a.label} (${formatMoney(a.amountMinor, cur)} on ${formatDateKeyShort(a.dateKey)}) is inflating your current daily pace.`,
     );
   }
 
@@ -2376,7 +2840,7 @@ function evaluateForecastScenario(
     ],
     pillars,
     horizon,
-    recommendations,
+    recommendations: recommendations.slice(0, 3),
     followUps: [
       { label: 'Safe to spend now', prompt: 'How much can I safely spend this month?' },
       { label: 'Where is money leaking?', prompt: 'Where is my money leaking?' },
@@ -2396,7 +2860,7 @@ function evaluateForecastScenario(
     role: 'assistant',
     source: 'offline_advisor',
     createdAt: now.toISOString(),
-    content: `${verdictTitle} — ${verdictSubtitle}`,
+    content: formatAdvisorMessageContent(report),
     advisorReport: report,
   };
 }
@@ -2487,7 +2951,7 @@ function evaluateIncomeWhatIfScenario(
       { label: '12-Mo Impact', value: `+${formatMoney(yearlyBoost, cur)}`, tone: 'good' },
     ],
     pillars,
-    horizon,
+    ...(intent.isRecurringMonthly ? { horizon } : {}),
     recommendations: [
       `Suggested split: move 50% (${formatMoney(Math.round(baseAmt * 0.5), cur)}) straight into savings/goals and keep 50% as liquid buffer.`,
     ],
@@ -2508,7 +2972,7 @@ function evaluateIncomeWhatIfScenario(
     role: 'assistant',
     source: 'offline_advisor',
     createdAt: now.toISOString(),
-    content: `${report.verdictTitle} — ${report.verdictSubtitle}`,
+    content: formatAdvisorMessageContent(report),
     advisorReport: report,
   };
 }
@@ -2520,21 +2984,39 @@ function evaluateDiagnosticScenario(
   const now = baseline.asOf;
   const cur = baseline.baseCurrency;
   const { categoryBreakdown, budgetStatuses, summary } = baseline.thisMonthBundle;
+  const { signals } = baseline;
 
   const topCat = categoryBreakdown[0];
+  const topSpike = signals.categorySpikes[0] ?? null;
+  const topMerchant = signals.topMerchants[0] ?? null;
+  const topAnomaly = signals.anomalies[0] ?? null;
   const exceeded = budgetStatuses.filter((b) => b.health === 'exceeded');
-  const activeSubs = ctx.recurringRules.filter(
-    (r) => r.deletedAt == null && !r.isPaused && r.type === 'expense' && r.isSubscription,
-  );
-  const subTotalMinor = activeSubs.reduce((sum, r) => {
-    const m = normalizeRecurringToMonthlyMinor(r.amountMinor, r.frequency, r.customIntervalDays);
-    return sum + (convertToBase(m, r.currencyCode, cur, ctx.exchangeRates) ?? 0);
-  }, 0);
+  const paceRisk = signals.budgetPaceRisks[0] ?? null;
+
+  const activeSubs = ctx.recurringRules
+    .filter((r) => r.deletedAt == null && !r.isPaused && r.type === 'expense' && r.isSubscription)
+    .map((r) => ({
+      title: r.title,
+      monthly:
+        convertToBase(
+          normalizeRecurringToMonthlyMinor(r.amountMinor, r.frequency, r.customIntervalDays),
+          r.currencyCode,
+          cur,
+          ctx.exchangeRates,
+        ) ?? 0,
+    }))
+    .filter((s) => s.monthly > 0)
+    .sort((a, b) => b.monthly - a.monthly);
+
+  const subTotalMinor = activeSubs.reduce((sum, s) => sum + s.monthly, 0);
 
   const verdict: AdvisorVerdict =
     baseline.runway.firstNegativeDateKey !== null || exceeded.length > 0
       ? 'high_risk'
-      : baseline.safeToSpendMinor < baseline.safetyBufferMinor
+      : baseline.safeToSpendMinor < baseline.safetyBufferMinor ||
+          topSpike !== null ||
+          (signals.velocityDeltaPct !== null && signals.velocityDeltaPct >= 25) ||
+          paceRisk !== null
         ? 'caution'
         : 'safe';
 
@@ -2542,41 +3024,128 @@ function evaluateDiagnosticScenario(
     verdict === 'high_risk'
       ? 'Key pressure points found'
       : verdict === 'caution'
-        ? 'Spending is tight — clear room to optimize'
+        ? 'Spending is tight — clear leaks to trim'
         : 'Cash flow looks disciplined';
 
-  const verdictSubtitle = topCat
-    ? `${topCat.categoryName} leads your ${baseline.monthLabel} spend at ${formatMoney(topCat.amountMinor, cur)} (${formatPercentage(topCat.sharePct, 0)}), with ${formatMoney(baseline.monthlyRecurringExpenseMinor, cur)}/mo in fixed recurring commitments.`
-    : `You have ${formatMoney(baseline.monthlyRecurringExpenseMinor, cur)}/mo in fixed recurring commitments and ${formatMoney(baseline.safeToSpendMinor, cur)} in safe spending room.`;
+  const leadParts: string[] = [];
+  if (topSpike) {
+    leadParts.push(
+      `${topSpike.categoryName} jumped +${formatPercentage(topSpike.deltaPct, 0)} (+${formatMoney(topSpike.deltaMinor, cur)}) to ${formatMoney(topSpike.amountMinor, cur)}`,
+    );
+  } else if (topCat) {
+    leadParts.push(
+      `${topCat.categoryName} leads ${baseline.monthLabel} at ${formatMoney(topCat.amountMinor, cur)} (${formatPercentage(topCat.sharePct, 0)})`,
+    );
+  }
+  if (topMerchant && (topMerchant.sharePct >= 15 || topMerchant.transactionCount >= 3)) {
+    leadParts.push(
+      `with ${topMerchant.merchant} taking ${formatMoney(topMerchant.amountMinor, cur)} across ${topMerchant.transactionCount} transaction${topMerchant.transactionCount === 1 ? '' : 's'}`,
+    );
+  } else if (signals.projectedSavingsRatePct !== null) {
+    leadParts.push(
+      `leaving a projected ${formatPercentage(signals.projectedSavingsRatePct, 0)} savings rate`,
+    );
+  } else {
+    leadParts.push(
+      `with ${formatMoney(baseline.monthlyRecurringExpenseMinor, cur)}/mo in fixed commitments`,
+    );
+  }
+  const verdictSubtitle =
+    leadParts.length > 0
+      ? `${leadParts.join(', ')}.`
+      : `You have ${formatMoney(baseline.monthlyRecurringExpenseMinor, cur)}/mo in fixed recurring commitments and ${formatMoney(baseline.safeToSpendMinor, cur)} in safe spending room.`;
 
   const pillars: AdvisorPillar[] = [];
 
+  // Pillar 1: Top Category & MoM Driver
   if (topCat) {
     const trim15 = Math.round(topCat.amountMinor * 0.15);
+    const momNote =
+      topCat.previousAmountMinor > 0 && topCat.deltaPct !== null
+        ? ` (${topCat.deltaPct >= 0 ? '+' : ''}${formatPercentage(topCat.deltaPct, 0)} vs ${formatMoney(topCat.previousAmountMinor, cur)} last month)`
+        : '';
     pillars.push({
       id: 'budget',
-      label: 'Biggest Spending Driver',
-      status: topCat.sharePct >= 35 ? 'warning' : 'neutral',
+      label: topSpike && topSpike.categoryId === topCat.categoryId ? 'Biggest Spike & Driver' : 'Biggest Spending Driver',
+      status:
+        topCat.sharePct >= 35 || (topCat.deltaPct !== null && topCat.deltaPct >= 25)
+          ? 'warning'
+          : 'neutral',
       headline: `${topCat.categoryName}: ${formatMoney(topCat.amountMinor, cur)} (${formatPercentage(topCat.sharePct, 0)})`,
-      detail: `Trimming ${topCat.categoryName} by 15% frees ~${formatMoney(trim15, cur)}/month (~${formatMoney(trim15 * 12, cur)}/year).`,
+      detail: `${topCat.transactionCount} transaction${topCat.transactionCount === 1 ? '' : 's'}${momNote}. Trimming 15% frees ~${formatMoney(trim15, cur)}/mo (~${formatMoney(trim15 * 12, cur)}/yr).`,
+      beforeValue:
+        topCat.previousAmountMinor > 0 ? formatMoney(topCat.previousAmountMinor, cur) : undefined,
+      afterValue: topCat.previousAmountMinor > 0 ? formatMoney(topCat.amountMinor, cur) : undefined,
     });
   }
 
+  // Pillar 2: Spending Velocity, Merchant Concentration, or Anomaly
+  if (topAnomaly) {
+    pillars.push({
+      id: 'forecast',
+      label: 'Spending Anomaly',
+      status: 'warning',
+      headline: `${topAnomaly.label}: ${formatMoney(topAnomaly.amountMinor, cur)} on ${formatDateKeyShort(topAnomaly.dateKey)}`,
+      detail: `One transaction is ${formatPercentage(topAnomaly.shareOfVariablePct, 0)} of variable spend (${topAnomaly.ratioToMedian}× your typical transaction).${
+        signals.velocityDeltaPct !== null
+          ? ` Daily burn is ${signals.velocityDeltaPct >= 0 ? '+' : ''}${formatPercentage(signals.velocityDeltaPct, 0)} vs prior 2-month pace.`
+          : ''
+      }`,
+    });
+  } else if (
+    topMerchant &&
+    (topMerchant.sharePct >= 15 || topMerchant.transactionCount >= 3)
+  ) {
+    pillars.push({
+      id: 'forecast',
+      label: 'Top Merchant Driver',
+      status: topMerchant.sharePct >= 25 ? 'warning' : 'neutral',
+      headline: `${topMerchant.merchant}: ${formatMoney(topMerchant.amountMinor, cur)} (${formatPercentage(topMerchant.sharePct, 0)})`,
+      detail: `Across ${topMerchant.transactionCount} visit${topMerchant.transactionCount === 1 ? '' : 's'} (~${formatMoney(Math.round(topMerchant.amountMinor / Math.max(1, topMerchant.transactionCount)), cur)} avg).${
+        signals.velocityDeltaPct !== null && Math.abs(signals.velocityDeltaPct) >= 15
+          ? ` Overall daily burn is ${signals.velocityDeltaPct > 0 ? '+' : ''}${formatPercentage(signals.velocityDeltaPct, 0)} vs 2-month pace.`
+          : ''
+      }`,
+    });
+  } else if (signals.velocityDeltaPct !== null) {
+    pillars.push({
+      id: 'forecast',
+      label: 'Spending Velocity',
+      status:
+        signals.velocityDeltaPct >= 20
+          ? 'warning'
+          : signals.velocityDeltaPct <= -10
+            ? 'good'
+            : 'neutral',
+      headline: `${formatMoney(signals.currentDailyVariableMinor, cur)}/day (${signals.velocityDeltaPct >= 0 ? '+' : ''}${formatPercentage(signals.velocityDeltaPct, 0)} vs 2-mo avg)`,
+      detail: `Prior 2-month variable pace was ${formatMoney(signals.historicalDailyVariableMinor, cur)}/day.${
+        signals.projectedVsLastMonthPct !== null
+          ? ` Projected month-end spend (${formatMoney(signals.projectedMonthExpenseMinor, cur)}) is ${signals.projectedVsLastMonthPct >= 0 ? '+' : ''}${formatPercentage(signals.projectedVsLastMonthPct, 0)} vs last month.`
+          : ''
+      }`,
+      beforeValue: `${formatMoney(signals.historicalDailyVariableMinor, cur)}/d`,
+      afterValue: `${formatMoney(signals.currentDailyVariableMinor, cur)}/d`,
+    });
+  }
+
+  // Pillar 3: Fixed Commitments & Subscriptions
   pillars.push({
     id: 'runway',
     label: 'Fixed Commitments & Subscriptions',
     status:
-      baseline.expectedMonthlyIncomeMinor > 0 &&
-      baseline.monthlyRecurringExpenseMinor / baseline.expectedMonthlyIncomeMinor > 0.55
+      signals.fixedToIncomePct !== null && signals.fixedToIncomePct > 55
         ? 'warning'
         : 'good',
-    headline: `${formatMoney(baseline.monthlyRecurringExpenseMinor, cur)}/mo in recurring bills`,
+    headline: `${formatMoney(baseline.monthlyRecurringExpenseMinor, cur)}/mo in recurring bills${
+      signals.fixedToIncomePct !== null ? ` (${formatPercentage(signals.fixedToIncomePct, 0)} of income)` : ''
+    }`,
     detail:
       activeSubs.length > 0
-        ? `Includes ${activeSubs.length} subscription${activeSubs.length === 1 ? '' : 's'} totaling ${formatMoney(subTotalMinor, cur)}/mo (${formatMoney(subTotalMinor * 12, cur)}/year).`
+        ? `Includes ${activeSubs.length} subscription${activeSubs.length === 1 ? '' : 's'} totaling ${formatMoney(subTotalMinor, cur)}/mo (${formatMoney(subTotalMinor * 12, cur)}/yr; largest: ${activeSubs[0].title} at ${formatMoney(activeSubs[0].monthly, cur)}/mo).`
         : 'No subscriptions logged yet; add recurring bills in More → Recurring for sharper forecasts.',
   });
 
+  // Pillar 4: Budget Overrun or Pace Risk (if any)
   if (exceeded.length > 0) {
     const worst = exceeded[0];
     pillars.push({
@@ -2587,21 +3156,38 @@ function evaluateDiagnosticScenario(
       detail: `At ${formatPercentage(worst.utilizationPct, 0)} with ${worst.daysRemaining} day${worst.daysRemaining === 1 ? '' : 's'} remaining in ${baseline.monthLabel}.`,
       progressPct: Math.min(140, Math.round(worst.utilizationPct)),
     });
+  } else if (paceRisk) {
+    pillars.push({
+      id: 'savings',
+      label: 'Budget Pace Alert',
+      status: 'warning',
+      headline: `${paceRisk.name} at ${formatPercentage(paceRisk.utilizationPct, 0)} (${formatPercentage(signals.monthElapsedPct, 0)} of month elapsed)`,
+      detail: `At this rate it projects to ${formatPercentage(paceRisk.projectedUtilizationPct, 0)} by ${baseline.monthEndLabel} (${formatMoney(Math.max(0, paceRisk.remainingMinor), paceRisk.currencyCode)} left for ${paceRisk.daysRemaining}d).`,
+      progressPct: Math.min(140, Math.round(paceRisk.utilizationPct)),
+    });
   }
 
   const recommendations: string[] = [];
-  if (topCat) {
+  if (topSpike) {
     recommendations.push(
-      `Cap ${topCat.categoryName} for the rest of ${baseline.monthLabel} to immediately widen your month-end cushion.`,
+      `Pull ${topSpike.categoryName} back by ${formatMoney(Math.round(topSpike.deltaMinor * 0.5), cur)} (half its +${formatMoney(topSpike.deltaMinor, cur)} jump vs last month).`,
+    );
+  } else if (topCat) {
+    recommendations.push(
+      `Cap ${topCat.categoryName} for the remaining ${baseline.remainingDaysInclusive} days of ${baseline.monthLabel} to widen your month-end cushion.`,
     );
   }
-  if (subTotalMinor > 0) {
+  if (topMerchant && topMerchant.transactionCount >= 3) {
     recommendations.push(
-      `Audit your ${activeSubs.length} subscription${activeSubs.length === 1 ? '' : 's'} (${formatMoney(subTotalMinor * 12, cur)}/yr) for unused plans.`,
+      `Cut ${topMerchant.merchant} visits by a third to save ~${formatMoney(Math.round(topMerchant.amountMinor / 3), cur)}/mo.`,
+    );
+  } else if (activeSubs.length > 0) {
+    recommendations.push(
+      `Audit ${activeSubs[0].title} (${formatMoney(activeSubs[0].monthly * 12, cur)}/yr) and your ${activeSubs.length} subscription${activeSubs.length === 1 ? '' : 's'} (${formatMoney(subTotalMinor * 12, cur)}/yr total).`,
     );
   }
   recommendations.push(
-    `Daily safe discretionary allowance right now is ${formatMoney(baseline.dailySafeAllowanceMinor, cur)}/day.`,
+    `Keep extra discretionary spending under ${formatMoney(baseline.dailySafeAllowanceMinor, cur)}/day for the next ${baseline.remainingDaysInclusive} days.`,
   );
 
   const report: AdvisorReport = {
@@ -2611,10 +3197,21 @@ function evaluateDiagnosticScenario(
     currencyCode: cur,
     metrics: [
       { label: 'Month Spend', value: formatMoney(summary.expenseMinor, cur), tone: 'neutral' },
-      { label: 'Fixed Bills', value: `${formatMoney(baseline.monthlyRecurringExpenseMinor, cur)}/mo`, tone: 'neutral' },
+      signals.projectedSavingsRatePct !== null
+        ? {
+            label: 'Savings Rate',
+            value: formatPercentage(signals.projectedSavingsRatePct, 0),
+            tone:
+              signals.projectedSavingsRatePct >= 15
+                ? 'good'
+                : signals.projectedSavingsRatePct >= 0
+                  ? 'warning'
+                  : 'danger',
+          }
+        : { label: 'Fixed Bills', value: `${formatMoney(baseline.monthlyRecurringExpenseMinor, cur)}/mo`, tone: 'neutral' },
       { label: 'Safe Ceiling', value: formatMoney(baseline.safeToSpendMinor, cur), tone: baseline.safeToSpendMinor > 0 ? 'good' : 'danger' },
     ],
-    pillars,
+    pillars: pillars.slice(0, 4),
     recommendations: recommendations.slice(0, 3),
     followUps: [
       { label: '3-month forecast', prompt: 'Forecast my next 3 months' },
@@ -2634,7 +3231,7 @@ function evaluateDiagnosticScenario(
     role: 'assistant',
     source: 'offline_advisor',
     createdAt: now.toISOString(),
-    content: `${verdictTitle} — ${verdictSubtitle}`,
+    content: formatAdvisorMessageContent(report),
     advisorReport: report,
   };
 }
@@ -2753,7 +3350,7 @@ function evaluateSavingsWhatIfScenario(
     role: 'assistant',
     source: 'offline_advisor',
     createdAt: now.toISOString(),
-    content: `${report.verdictTitle} — ${report.verdictSubtitle}`,
+    content: formatAdvisorMessageContent(report),
     advisorReport: report,
   };
 }
@@ -2771,11 +3368,26 @@ function evaluateMakeRoomScenario(
   const shortfall = Math.max(0, targetCost - baseline.safeToSpendMinor);
 
   const suggestions: string[] = [];
+  const usedCatIds = new Set<string>();
   let covered = 0;
 
-  for (const cat of baseline.thisMonthBundle.categoryBreakdown.slice(0, 3)) {
+  // Prioritize categories that actually spiked MoM first
+  for (const spike of baseline.signals.categorySpikes.slice(0, 2)) {
+    const trim = Math.max(Math.round(spike.deltaMinor * 0.6), Math.round(spike.amountMinor * 0.2));
+    if (trim <= 0) continue;
+    usedCatIds.add(spike.categoryId);
+    covered += trim;
+    suggestions.push(
+      `Trim ${spike.categoryName} (up +${formatPercentage(spike.deltaPct, 0)} MoM) → frees ~${formatMoney(trim, cur)}/mo`,
+    );
+  }
+
+  for (const cat of baseline.thisMonthBundle.categoryBreakdown) {
+    if (suggestions.length >= 3) break;
+    if (usedCatIds.has(cat.categoryId)) continue;
     const trim = Math.round(cat.amountMinor * 0.2);
     if (trim <= 0) continue;
+    usedCatIds.add(cat.categoryId);
     covered += trim;
     suggestions.push(`Trim ${cat.categoryName} by 20% → frees ~${formatMoney(trim, cur)}/mo`);
   }
@@ -2797,7 +3409,9 @@ function evaluateMakeRoomScenario(
 
   if (activeSubs.length > 0) {
     covered += activeSubs[0].monthly;
-    suggestions.push(`Pause ${activeSubs[0].title} → frees ${formatMoney(activeSubs[0].monthly, cur)}/mo`);
+    suggestions.push(
+      `Pause ${activeSubs[0].title} → frees ${formatMoney(activeSubs[0].monthly, cur)}/mo (${formatMoney(activeSubs[0].monthly * 12, cur)}/yr)`,
+    );
   }
 
   const earliest = findEarliestSafeMonth(baseline, targetCost);
@@ -2854,7 +3468,7 @@ function evaluateMakeRoomScenario(
     role: 'assistant',
     source: 'offline_advisor',
     createdAt: now.toISOString(),
-    content: `${report.verdictTitle} — ${report.verdictSubtitle}`,
+    content: formatAdvisorMessageContent(report),
     advisorReport: report,
   };
 }

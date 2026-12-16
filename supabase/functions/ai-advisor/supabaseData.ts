@@ -114,30 +114,57 @@ export interface AdvisorFinancialBaseline {
   isEmptyLedger: boolean;
   balances: {
     spendableCashMinor: number;
+    formattedSpendableCash: string;
     protectedSavingsMinor: number;
+    formattedProtectedSavings: string;
     otherAssetsMinor: number;
     liabilitiesMinor: number;
     netWorthMinor: number;
+    formattedNetWorth: string;
     accounts: {
       name: string;
       type: string;
       currency: string;
       balanceMinor: number;
+      formattedBalance: string;
       baseBalanceMinor: number | null;
+      formattedBaseBalance: string | null;
+      missingExchangeRate?: boolean;
     }[];
   };
   thisMonth: {
     incomeMinor: number;
+    formattedIncome: string;
     expenseMinor: number;
+    formattedExpense: string;
     netSavingsMinor: number;
+    formattedNetSavings: string;
     savingsRatePct: number | null;
     averageDailyExpenseMinor: number;
+    formattedAvgDailyExpense: string;
     topCategories: {
       category: string;
       amountMinor: number;
+      formattedAmount: string;
+      sharePct: number;
+      previousMonthMinor?: number;
+      deltaPct?: number | null;
+    }[];
+    topMerchants: {
+      merchant: string;
+      amountMinor: number;
+      formattedAmount: string;
+      transactionCount: number;
       sharePct: number;
     }[];
   };
+  lastMonth: {
+    monthLabel: string;
+    incomeMinor: number;
+    expenseMinor: number;
+    formattedExpense: string;
+    netSavingsMinor: number;
+  } | null;
   monthlyAverages: {
     monthsSampled: number;
     avgIncomeMinor: number;
@@ -149,23 +176,27 @@ export interface AdvisorFinancialBaseline {
     monthlyIncomeMinor: number;
     upcomingBillsThisMonthMinor: number;
     upcomingIncomeThisMonthMinor: number;
-    upcomingBills: { title: string; amountMinor: number; dueDate: string }[];
-    topSubscriptions: { title: string; monthlyMinor: number; frequency: string }[];
+    upcomingBills: { title: string; amountMinor: number; formattedAmount: string; dueDate: string }[];
+    topSubscriptions: { title: string; monthlyMinor: number; formattedMonthly: string; frequency: string }[];
   };
   budgets: {
     name: string;
     category: string | null;
     currency: string;
-    spentMinor: number;
+    spentMinor: number | null;
+    formattedSpent: string | null;
     limitMinor: number;
-    utilizationPct: number;
-    health: 'healthy' | 'approaching' | 'exceeded';
+    formattedLimit: string;
+    utilizationPct: number | null;
+    health: 'healthy' | 'approaching' | 'exceeded' | 'missing_rate';
   }[];
   savingsGoals: {
     name: string;
     currency: string;
     currentMinor: number;
+    formattedCurrent: string;
     targetMinor: number;
+    formattedTarget: string;
     progressPct: number;
     targetDate: string | null;
   }[];
@@ -180,6 +211,21 @@ export function currencyDecimals(code: string): number {
   if (ZERO_DECIMAL.has(upper)) return 0;
   if (THREE_DECIMAL.has(upper)) return 3;
   return 2;
+}
+
+export function formatMinor(amountMinor: number, currencyCode: string): string {
+  const code = currencyCode.toUpperCase();
+  const dec = currencyDecimals(code);
+  const sign = amountMinor < 0 ? '-' : '';
+  const major = Math.abs(amountMinor) / Math.pow(10, dec);
+  const formattedNum = major.toLocaleString('en-US', {
+    minimumFractionDigits: dec,
+    maximumFractionDigits: dec,
+  });
+  if (code === 'USD') return `${sign}$${formattedNum}`;
+  if (code === 'EUR') return `${sign}€${formattedNum}`;
+  if (code === 'GBP') return `${sign}£${formattedNum}`;
+  return `${sign}${formattedNum} ${code}`;
 }
 
 function buildRateMap(rows: ExchangeRateRow[]): Map<string, number> {
@@ -406,17 +452,30 @@ export async function fetchFinancialBaseline(
       type: a.type,
       currency: a.currency_code,
       balanceMinor: a.current_balance_minor,
+      formattedBalance: formatMinor(a.current_balance_minor, a.currency_code),
       baseBalanceMinor: baseBal,
+      formattedBaseBalance: baseBal !== null ? formatMinor(baseBal, baseCurrency) : null,
+      ...(baseBal === null ? { missingExchangeRate: true } : {}),
     };
   });
 
   const netWorthMinor =
     spendableCashMinor + protectedSavingsMinor + otherAssetsMinor - liabilitiesMinor;
 
-  // This-month & 3-month aggregates
+  // This-month, last-month & 3-month aggregates (zero extra DB queries)
+  const prevMonthDate = new Date(Date.UTC(year, month - 1, 15));
+  const prevMonthPrefix = formatYearMonth(prevMonthDate);
+  const prevMonthLabel = prevMonthDate.toLocaleString('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+
   let thisMonthIncome = 0;
   let thisMonthExpense = 0;
   const thisMonthCatTotals = new Map<string, number>();
+  const prevMonthCatTotals = new Map<string, number>();
+  const thisMonthMerchants = new Map<string, { amountMinor: number; count: number }>();
   const monthlyBuckets = new Map<string, { income: number; expense: number }>();
 
   for (const tx of recentTxs) {
@@ -437,21 +496,65 @@ export async function fetchFinancialBaseline(
         const catName =
           (tx.category_id && categoriesById.get(tx.category_id)?.name) || 'Uncategorized';
         thisMonthCatTotals.set(catName, (thisMonthCatTotals.get(catName) ?? 0) + amt);
+        const merchant = (tx.merchant || '').trim();
+        if (merchant && merchant.toLowerCase() !== 'merchant') {
+          const mEntry = thisMonthMerchants.get(merchant) ?? { amountMinor: 0, count: 0 };
+          mEntry.amountMinor += amt;
+          mEntry.count += 1;
+          thisMonthMerchants.set(merchant, mEntry);
+        }
       }
+    } else if (ym === prevMonthPrefix && tx.type === 'expense') {
+      const catName =
+        (tx.category_id && categoriesById.get(tx.category_id)?.name) || 'Uncategorized';
+      prevMonthCatTotals.set(catName, (prevMonthCatTotals.get(catName) ?? 0) + amt);
     }
   }
 
   const topCategories = [...thisMonthCatTotals.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 8)
-    .map(([category, amountMinor]) => ({
-      category,
-      amountMinor,
+    .map(([category, amountMinor]) => {
+      const prevAmt = prevMonthCatTotals.get(category) ?? 0;
+      const deltaPct =
+        prevAmt > 0 ? Number((((amountMinor - prevAmt) / prevAmt) * 100).toFixed(1)) : null;
+      return {
+        category,
+        amountMinor,
+        formattedAmount: formatMinor(amountMinor, baseCurrency),
+        sharePct:
+          thisMonthExpense > 0
+            ? Number(((amountMinor / thisMonthExpense) * 100).toFixed(1))
+            : 0,
+        ...(prevAmt > 0 ? { previousMonthMinor: prevAmt, deltaPct } : {}),
+      };
+    });
+
+  const topMerchants = [...thisMonthMerchants.entries()]
+    .sort((a, b) => b[1].amountMinor - a[1].amountMinor)
+    .slice(0, 6)
+    .map(([merchant, info]) => ({
+      merchant,
+      amountMinor: info.amountMinor,
+      formattedAmount: formatMinor(info.amountMinor, baseCurrency),
+      transactionCount: info.count,
       sharePct:
         thisMonthExpense > 0
-          ? Number(((amountMinor / thisMonthExpense) * 100).toFixed(1))
+          ? Number(((info.amountMinor / thisMonthExpense) * 100).toFixed(1))
           : 0,
     }));
+
+  const prevBucket = monthlyBuckets.get(prevMonthPrefix);
+  const lastMonthSummary =
+    prevBucket && (prevBucket.income > 0 || prevBucket.expense > 0)
+      ? {
+          monthLabel: prevMonthLabel,
+          incomeMinor: prevBucket.income,
+          expenseMinor: prevBucket.expense,
+          formattedExpense: formatMinor(prevBucket.expense, baseCurrency),
+          netSavingsMinor: prevBucket.income - prevBucket.expense,
+        }
+      : null;
 
   const monthValues = [...monthlyBuckets.values()];
   const monthsSampled = Math.max(1, monthValues.length);
@@ -467,8 +570,8 @@ export async function fetchFinancialBaseline(
   let monthlyRecurringIncomeMinor = 0;
   let upcomingBillsThisMonthMinor = 0;
   let upcomingIncomeThisMonthMinor = 0;
-  const upcomingBills: { title: string; amountMinor: number; dueDate: string }[] = [];
-  const subscriptionList: { title: string; monthlyMinor: number; frequency: string }[] = [];
+  const upcomingBills: { title: string; amountMinor: number; formattedAmount: string; dueDate: string }[] = [];
+  const subscriptionList: { title: string; monthlyMinor: number; formattedMonthly: string; frequency: string }[] = [];
 
   for (const rule of recurringRules) {
     if (rule.type === 'transfer') continue;
@@ -481,6 +584,7 @@ export async function fetchFinancialBaseline(
         subscriptionList.push({
           title: rule.title,
           monthlyMinor: monthlyAmt,
+          formattedMonthly: formatMinor(monthlyAmt, baseCurrency),
           frequency: rule.frequency,
         });
       }
@@ -489,6 +593,7 @@ export async function fetchFinancialBaseline(
         upcomingBills.push({
           title: rule.title,
           amountMinor: baseAmt,
+          formattedAmount: formatMinor(baseAmt, baseCurrency),
           dueDate: rule.next_due_date,
         });
       }
@@ -500,14 +605,26 @@ export async function fetchFinancialBaseline(
     }
   }
 
-  // Budget status (this month)
+  // Budget status (this month) — never mix currencies when FX rate is missing
   const budgetSummaries = budgets.map((b) => {
     const catName = b.category_id ? (categoriesById.get(b.category_id)?.name ?? null) : null;
     const spentBase = b.category_id
       ? (thisMonthCatTotals.get(catName ?? '') ?? 0)
       : thisMonthExpense;
-    const spentInBudgetCur =
-      convertMinor(spentBase, baseCurrency, b.currency_code, rateMap) ?? spentBase;
+    const spentInBudgetCur = convertMinor(spentBase, baseCurrency, b.currency_code, rateMap);
+    if (spentInBudgetCur === null) {
+      return {
+        name: b.name,
+        category: catName,
+        currency: b.currency_code,
+        spentMinor: null,
+        formattedSpent: null,
+        limitMinor: b.amount_minor,
+        formattedLimit: formatMinor(b.amount_minor, b.currency_code),
+        utilizationPct: null,
+        health: 'missing_rate' as const,
+      };
+    }
     const pct =
       b.amount_minor > 0 ? Number(((spentInBudgetCur / b.amount_minor) * 100).toFixed(1)) : 0;
     const health: 'healthy' | 'approaching' | 'exceeded' =
@@ -517,7 +634,9 @@ export async function fetchFinancialBaseline(
       category: catName,
       currency: b.currency_code,
       spentMinor: spentInBudgetCur,
+      formattedSpent: formatMinor(spentInBudgetCur, b.currency_code),
       limitMinor: b.amount_minor,
+      formattedLimit: formatMinor(b.amount_minor, b.currency_code),
       utilizationPct: pct,
       health,
     };
@@ -529,7 +648,9 @@ export async function fetchFinancialBaseline(
       name: g.name,
       currency: g.currency_code,
       currentMinor: g.current_amount_minor,
+      formattedCurrent: formatMinor(g.current_amount_minor, g.currency_code),
       targetMinor: g.target_amount_minor,
+      formattedTarget: formatMinor(g.target_amount_minor, g.currency_code),
       progressPct:
         g.target_amount_minor > 0
           ? Number(((g.current_amount_minor / g.target_amount_minor) * 100).toFixed(1))
@@ -543,6 +664,7 @@ export async function fetchFinancialBaseline(
   }
 
   const netSavingsThisMonth = thisMonthIncome - thisMonthExpense;
+  const avgDailyExpenseMinor = Math.round(thisMonthExpense / Math.max(1, currentDay));
   const baseline: AdvisorFinancialBaseline = {
     asOfDate,
     baseCurrency,
@@ -551,23 +673,32 @@ export async function fetchFinancialBaseline(
     isEmptyLedger: accounts.length === 0 && recentTxs.length === 0,
     balances: {
       spendableCashMinor,
+      formattedSpendableCash: formatMinor(spendableCashMinor, baseCurrency),
       protectedSavingsMinor,
+      formattedProtectedSavings: formatMinor(protectedSavingsMinor, baseCurrency),
       otherAssetsMinor,
       liabilitiesMinor,
       netWorthMinor,
+      formattedNetWorth: formatMinor(netWorthMinor, baseCurrency),
       accounts: accountSummaries,
     },
     thisMonth: {
       incomeMinor: thisMonthIncome,
+      formattedIncome: formatMinor(thisMonthIncome, baseCurrency),
       expenseMinor: thisMonthExpense,
+      formattedExpense: formatMinor(thisMonthExpense, baseCurrency),
       netSavingsMinor: netSavingsThisMonth,
+      formattedNetSavings: formatMinor(netSavingsThisMonth, baseCurrency),
       savingsRatePct:
         thisMonthIncome > 0
           ? Number(((netSavingsThisMonth / thisMonthIncome) * 100).toFixed(1))
           : null,
-      averageDailyExpenseMinor: Math.round(thisMonthExpense / Math.max(1, currentDay)),
+      averageDailyExpenseMinor: avgDailyExpenseMinor,
+      formattedAvgDailyExpense: formatMinor(avgDailyExpenseMinor, baseCurrency),
       topCategories,
+      topMerchants,
     },
+    lastMonth: lastMonthSummary,
     monthlyAverages: {
       monthsSampled,
       avgIncomeMinor,
@@ -740,18 +871,47 @@ export async function runAdvisorTool(
   }
 
   if (toolName === 'simulate_cashflow_plan') {
-    const horizonMonths = Math.min(12, Math.max(1, Number(args.horizonMonths) || 4));
+    const horizonMonths = Math.min(12, Math.max(1, Number(args.horizonMonths) || 3));
     const includeSavings = Boolean(args.includeSavings);
     const rawEvents = Array.isArray(args.events) ? args.events : [];
 
-    const events = rawEvents
-      .filter((e): e is Record<string, unknown> => !!e && typeof e === 'object')
-      .map((e) => ({
+    const events: {
+      label: string;
+      amountMinor: number;
+      kind: string;
+      monthOffset: number;
+    }[] = [];
+
+    for (const rawEv of rawEvents) {
+      if (!rawEv || typeof rawEv !== 'object') continue;
+      const e = rawEv as Record<string, unknown>;
+      const evCurrency =
+        typeof e.currency === 'string' && /^[A-Z]{3}$/i.test(e.currency.trim())
+          ? e.currency.trim().toUpperCase()
+          : baseline.baseCurrency;
+      const rawAmountMinor = Math.max(0, Math.round(Number(e.amountMinor) || 0));
+      let baseAmountMinor = rawAmountMinor;
+
+      if (evCurrency !== baseline.baseCurrency) {
+        const converted = convertMinor(rawAmountMinor, evCurrency, baseline.baseCurrency, rateMap);
+        if (converted === null) {
+          return {
+            error: `Missing exchange rate for ${evCurrency} -> ${baseline.baseCurrency}. Do NOT treat ${evCurrency} as ${baseline.baseCurrency}; ask the user for the exchange rate or tell them to add it in Settings -> Currencies.`,
+            missingExchangeRate: true,
+            fromCurrency: evCurrency,
+            toCurrency: baseline.baseCurrency,
+          };
+        }
+        baseAmountMinor = converted;
+      }
+
+      events.push({
         label: typeof e.label === 'string' ? e.label.slice(0, 60) : 'Item',
-        amountMinor: Math.max(0, Math.round(Number(e.amountMinor) || 0)),
+        amountMinor: baseAmountMinor,
         kind: typeof e.kind === 'string' ? e.kind : 'one_time_expense',
         monthOffset: Math.min(horizonMonths - 1, Math.max(0, Math.round(Number(e.monthOffset) || 0))),
-      }));
+      });
+    }
 
     const startingBalance =
       baseline.balances.spendableCashMinor +
@@ -827,12 +987,16 @@ export async function runAdvisorTool(
       currency: baseline.baseCurrency,
       includeSavings,
       startingBalanceMinor: startingBalance,
+      formattedStartingBalance: formatMinor(startingBalance, baseline.baseCurrency),
       baselineMonthlyNetMinor: baselineMonthlyNet,
       totalPlanExpenseMinor,
       totalPlanIncomeMinor,
       netPlanCostMinor: totalPlanExpenseMinor - totalPlanIncomeMinor,
+      formattedNetPlanCost: formatMinor(totalPlanExpenseMinor - totalPlanIncomeMinor, baseline.baseCurrency),
       lowestBalanceMinor,
+      formattedLowestBalance: formatMinor(lowestBalanceMinor, baseline.baseCurrency),
       endingBalanceMinor: runningBalance,
+      formattedEndingBalance: formatMinor(runningBalance, baseline.baseCurrency),
       hasShortfall: lowestBalanceMinor < 0,
       horizon,
     };

@@ -287,3 +287,90 @@ Deno.test('parseAdvisorModelResponse handles fenced JSON and plain text fallback
   assert(plain.answer === 'Plain helpful text without JSON.');
   assert(plain.report === null);
 });
+
+Deno.test('converts 22,000,000 LBP in simulate_cashflow_plan instead of treating as $22M USD', async () => {
+  let toolResponsePayload: Record<string, unknown> | null = null;
+  let geminiRound = 0;
+
+  const handler = createAdvisorHandler((name) => config[name], async (url, init) => {
+    const u = String(url);
+    if (u.includes('/rest/v1/exchange_rates')) {
+      return Response.json([
+        { from_currency: 'USD', to_currency: 'LBP', rate: 89500, rate_date: '2026-06-15' },
+      ]);
+    }
+    const mocked = mockSupabaseResponse(u);
+    if (mocked) return mocked;
+
+    geminiRound += 1;
+    const reqBody = JSON.parse(String(init?.body ?? '{}')) as {
+      contents?: { parts?: { functionResponse?: { response?: Record<string, unknown> } }[] }[];
+    };
+
+    if (geminiRound === 1) {
+      return Response.json({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: {
+              parts: [
+                {
+                  functionCall: {
+                    name: 'simulate_cashflow_plan',
+                    args: {
+                      horizonMonths: 2,
+                      includeSavings: false,
+                      events: [
+                        {
+                          label: 'Phone',
+                          amountMinor: 22000000,
+                          currency: 'LBP',
+                          kind: 'one_time_expense',
+                          monthOffset: 0,
+                        },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
+
+    const lastTurn = reqBody.contents?.[reqBody.contents.length - 1];
+    toolResponsePayload = lastTurn?.parts?.[0]?.functionResponse?.response ?? null;
+
+    return Response.json({
+      candidates: [
+        {
+          finishReason: 'STOP',
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  answer: '22,000,000 LBP is about $245.81 USD and fits comfortably.',
+                  followUps: [],
+                  report: null,
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    });
+  });
+
+  const res = await handler(
+    request({
+      question: 'Can I buy a phone for 22 million Lebanese pounds?',
+      baseCurrency: 'USD',
+      today: '2026-06-18',
+    }),
+  );
+  assert(res.status === 200);
+  assert(toolResponsePayload !== null, 'expected tool response payload');
+  const netCost = Number((toolResponsePayload as Record<string, unknown>).netPlanCostMinor);
+  assert(netCost === 24581, `Expected 24581 USD minor ($245.81), got ${netCost}`);
+});

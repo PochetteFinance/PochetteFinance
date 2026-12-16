@@ -515,7 +515,11 @@ function AssistantChat() {
                           <AssistantMessageText content={msg.content} />
                         ) : null}
                         <AdvisorCard
-                          report={msg.advisorReport}
+                          report={
+                            msg.advisorReport.followUps.length > 0 || !msg.followUps?.length
+                              ? msg.advisorReport
+                              : { ...msg.advisorReport, followUps: msg.followUps }
+                          }
                           masked={settings.hideBalances}
                           disabled={thinking || voice.listening}
                           badgeLabel={
@@ -592,7 +596,11 @@ function AssistantChat() {
                       </Pressable>
                     ) : null}
 
-                    {msg.disclaimer ? (
+                    {msg.disclaimer &&
+                    !(
+                      msg.source === 'cloud_advisor' &&
+                      /^analyzed live from your synced\b/i.test(msg.disclaimer.trim())
+                    ) ? (
                       <Text
                         style={[
                           TYPOGRAPHY.caption,
