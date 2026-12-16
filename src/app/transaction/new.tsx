@@ -285,6 +285,8 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
     type?: string;
     mode?: string;
     kind?: string;
+    merchant?: string;
+    categoryId?: string;
   }>();
 
   const accounts = useFinanceStore((s) => s.accounts);
@@ -337,10 +339,14 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   const [adjustmentSign, setAdjustmentSign] = useState<1 | -1>(1);
 
   const [categoryId, setCategoryId] = useState<string | null>(
-    capture ? suggested?.categoryId ?? null : params.vehicleId ? (params.kind === 'maintenance' ? 'cat_car_maint' : 'cat_fuel') : null,
+    capture
+      ? suggested?.categoryId ?? null
+      : params.vehicleId
+        ? (params.kind === 'maintenance' ? 'cat_car_maint' : 'cat_fuel')
+        : params.categoryId ?? null,
   );
   const [subcategoryId, setSubcategoryId] = useState<string | null>(suggested?.subcategoryId ?? null);
-  const [merchant, setMerchant] = useState(capture?.merchant ?? '');
+  const [merchant, setMerchant] = useState(capture?.merchant ?? params.merchant ?? '');
   const [notes, setNotes] = useState('');
   const [dateKey, setDateKey] = useState(() => toDateKey(capture?.source === 'notification' ? new Date(capture.receivedAt) : new Date()));
   const today = new Date();

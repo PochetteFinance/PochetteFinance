@@ -43,6 +43,7 @@ import { getGoalCurrentMinor } from '@/utils/goals';
 import { formatShortDate, getPeriodRange } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { AssistantMark } from '@/components/AssistantMark';
+import { FirstExpensePrompt } from '@/components/FirstExpensePrompt';
 import { useMembershipAccess } from '@/membership/access';
 import { useOpenVoice } from '@/components/voice/VoiceDock';
 import { ScrubLineChart } from '@/components/charts';
@@ -306,6 +307,7 @@ export default function HomeDashboardScreen() {
   const [periodPreset, setPeriodPreset] = useState<SelectablePeriodPreset>('month');
   const [periodOffset, setPeriodOffset] = useState(0);
   const [hasConfirmedOnce, setHasConfirmedOnce] = useState(false);
+  const [firstExpenseDismissed, setFirstExpenseDismissed] = useState(false);
   const [liftedAccountId, setLiftedAccountId] = useState<string | null>(null);
   const accountCardRefs = useRef<Record<string, React.ComponentRef<typeof View> | null>>({});
 
@@ -1046,6 +1048,15 @@ export default function HomeDashboardScreen() {
       </View>
   );
 
+  const firstExpensePrompt =
+    recentTransactions.length === 0 && !firstExpenseDismissed ? (
+      <FirstExpensePrompt
+        canUsePro={canUsePro}
+        onOpenVoice={() => openVoice({ listen: true })}
+        onDismiss={() => setFirstExpenseDismissed(true)}
+      />
+    ) : null;
+
   return (
     <NativeTabSwipeWrapper currentTab="index">
     <ScreenContainer scroll hasTabBar>
@@ -1079,6 +1090,7 @@ export default function HomeDashboardScreen() {
           <View style={styles.desktopColumns}>
             <View style={styles.desktopPrimaryCol}>
               {heroCard}
+              {firstExpensePrompt}
               {accountsSection}
               {recentActivitySection}
             </View>
@@ -1150,6 +1162,7 @@ export default function HomeDashboardScreen() {
               {askCard}
             </>
           )}
+          {firstExpensePrompt}
           {accountsSection}
 
           <PeriodSelector
