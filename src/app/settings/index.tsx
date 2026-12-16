@@ -52,6 +52,9 @@ const ACCENT_KEYS: AccentPreset[] = ['jade', 'slate', 'bronze', 'graphite'];
 
 export default function AppSettingsScreen() {
   const { colors, isDark } = useTheme();
+  const dangerRed = isDark ? '#FF453A' : '#DC2626';
+  const dangerSoft = isDark ? 'rgba(255, 69, 58, 0.16)' : 'rgba(220, 38, 38, 0.11)';
+  const dangerBtnBg = isDark ? '#E53935' : '#DC2626';
   const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle(860);
   const router = useRouter();
@@ -423,7 +426,7 @@ export default function AppSettingsScreen() {
         </View>
 
         {/* Danger Zone */}
-        <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.expense }]}>
+        <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: dangerRed }]}>
           Danger Zone
         </Text>
         <View style={[styles.groupCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -434,12 +437,12 @@ export default function AppSettingsScreen() {
                 onPress={() => openDangerFlow('reset_cloud')}
                 style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
               >
-                <View style={[styles.iconBox, { backgroundColor: colors.expenseSoft, borderColor: 'transparent' }]}>
-                  <RotateCcw size={18} color={colors.expense} strokeWidth={1.85} />
+                <View style={[styles.iconBox, { backgroundColor: dangerSoft, borderColor: 'transparent' }]}>
+                  <RotateCcw size={18} color={dangerRed} strokeWidth={1.9} />
                 </View>
                 <View style={styles.rowCopy}>
-                  <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.expense }]}>
-                    Reset All Data (Cloud & All Devices)
+                  <Text style={[TYPOGRAPHY.bodyMedium, { color: dangerRed }]}>
+                    Reset Data
                   </Text>
                   <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
                     Erase all cloud & local ledger data to start fresh while keeping your login
@@ -448,51 +451,43 @@ export default function AppSettingsScreen() {
                 <ChevronRight size={18} color={colors.textTertiary} />
               </Pressable>
               <View style={[styles.rowDivider, { backgroundColor: colors.hairline }]} />
-            </>
-          ) : null}
-
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => openDangerFlow('wipe_local')}
-            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
-          >
-            <View style={[styles.iconBox, { backgroundColor: colors.expenseSoft, borderColor: 'transparent' }]}>
-              <Trash2 size={18} color={colors.expense} strokeWidth={1.85} />
-            </View>
-            <View style={styles.rowCopy}>
-              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.expense }]}>Clear This Device Only</Text>
-              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                {isSignedIn
-                  ? 'Sign out and remove local data on this device without touching cloud data'
-                  : 'Permanently erase all accounts, transactions and settings on this device'}
-              </Text>
-            </View>
-            <ChevronRight size={18} color={colors.textTertiary} />
-          </Pressable>
-
-          {isSignedIn ? (
-            <>
-              <View style={[styles.rowDivider, { backgroundColor: colors.hairline }]} />
               <Pressable
                 accessibilityRole="button"
                 onPress={() => openDangerFlow('delete_account')}
                 style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
               >
-                <View style={[styles.iconBox, { backgroundColor: colors.expenseSoft, borderColor: 'transparent' }]}>
-                  <UserX size={18} color={colors.expense} strokeWidth={1.85} />
+                <View style={[styles.iconBox, { backgroundColor: dangerSoft, borderColor: 'transparent' }]}>
+                  <UserX size={18} color={dangerRed} strokeWidth={1.9} />
                 </View>
                 <View style={styles.rowCopy}>
-                  <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.expense }]}>
-                    Permanently Delete Account
+                  <Text style={[TYPOGRAPHY.bodyMedium, { color: dangerRed }]}>
+                    Delete Account
                   </Text>
                   <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                    Delete your login ({syncStatus.userEmail}) and erase all cloud & local data forever
+                    Permanently delete your login ({syncStatus.userEmail}) and all cloud & local data
                   </Text>
                 </View>
                 <ChevronRight size={18} color={colors.textTertiary} />
               </Pressable>
             </>
-          ) : null}
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => openDangerFlow('wipe_local')}
+              style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
+            >
+              <View style={[styles.iconBox, { backgroundColor: dangerSoft, borderColor: 'transparent' }]}>
+                <Trash2 size={18} color={dangerRed} strokeWidth={1.9} />
+              </View>
+              <View style={styles.rowCopy}>
+                <Text style={[TYPOGRAPHY.bodyMedium, { color: dangerRed }]}>Clear Local Data</Text>
+                <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                  Permanently erase all accounts, transactions, and settings on this device
+                </Text>
+              </View>
+              <ChevronRight size={18} color={colors.textTertiary} />
+            </Pressable>
+          )}
         </View>
 
         {/* App Version Footer */}
@@ -518,21 +513,19 @@ export default function AppSettingsScreen() {
           <View style={[styles.modalCard, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
             {wipeStep === 1 ? (
               <>
-                <Text style={[TYPOGRAPHY.title2, { color: colors.expense }]}>
+                <Text style={[TYPOGRAPHY.title2, { color: dangerRed }]}>
                   {dangerAction === 'reset_cloud'
                     ? 'Reset All Cloud & Local Data?'
                     : dangerAction === 'delete_account'
                       ? 'Permanently Delete Account?'
-                      : 'Clear This Device Only?'}
+                      : 'Clear Local Data?'}
                 </Text>
                 <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, marginTop: SPACING.xs }]}>
                   {dangerAction === 'reset_cloud'
                     ? 'Every account, transaction, budget, savings goal, recurring rule, vehicle, and exchange rate will be permanently deleted from the cloud and automatically cleared on all your signed-in devices. Your login will stay active so you can start fresh from the beginning.'
                     : dangerAction === 'delete_account'
                       ? `Your Pochette account (${syncStatus.userEmail}) and all financial records stored in the cloud and on this device will be permanently deleted. This cannot be undone.`
-                      : isSignedIn
-                        ? 'You will be signed out and all local financial data on this device will be removed. Your cloud data will remain untouched until you sign back in.'
-                        : 'Every account, transaction, budget, savings goal, recurring rule, vehicle record, and exchange rate stored on this device will be permanently removed. This cannot be undone unless you have an exported backup.'}
+                      : 'Every account, transaction, budget, savings goal, recurring rule, vehicle record, and exchange rate stored on this device will be permanently removed. This cannot be undone unless you have an exported backup.'}
                 </Text>
                 <View style={styles.modalActions}>
                   <Pressable
@@ -546,7 +539,7 @@ export default function AppSettingsScreen() {
                       haptics.warning();
                       setWipeStep(2);
                     }}
-                    style={[styles.modalBtn, { backgroundColor: colors.expense }]}
+                    style={[styles.modalBtn, { backgroundColor: dangerBtnBg }]}
                   >
                     <Text style={[TYPOGRAPHY.callout, { color: '#FFFFFF', fontWeight: '600' }]}>
                       Continue
@@ -556,7 +549,7 @@ export default function AppSettingsScreen() {
               </>
             ) : (
               <>
-                <Text style={[TYPOGRAPHY.title2, { color: colors.expense }]}>
+                <Text style={[TYPOGRAPHY.title2, { color: dangerRed }]}>
                   Final Confirmation
                 </Text>
                 <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, marginTop: SPACING.xs }]}>
@@ -583,9 +576,9 @@ export default function AppSettingsScreen() {
                   ]}
                 />
                 {dangerError ? (
-                  <View style={[styles.errorBox, { backgroundColor: colors.expenseSoft }]}>
-                    <AlertTriangle size={15} color={colors.expense} />
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.expense, flex: 1 }]}>
+                  <View style={[styles.errorBox, { backgroundColor: dangerSoft }]}>
+                    <AlertTriangle size={15} color={dangerRed} />
+                    <Text style={[TYPOGRAPHY.caption, { color: dangerRed, flex: 1 }]}>
                       {dangerError}
                     </Text>
                   </View>
@@ -604,7 +597,7 @@ export default function AppSettingsScreen() {
                     style={[
                       styles.modalBtn,
                       {
-                        backgroundColor: colors.expense,
+                        backgroundColor: dangerBtnBg,
                         opacity: wipeConfirmInput.trim().toUpperCase() === confirmWord ? 1 : 0.4,
                       },
                     ]}
