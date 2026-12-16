@@ -162,7 +162,7 @@ npm run web
 | Mode | How to Run | Native Modules | Best For |
 | --- | --- | --- | --- |
 | **Expo Go** | `npx expo start` / `--tunnel` | Expo Go bundled SDK 58 modules (`expo-sqlite`, `expo-secure-store`, `expo-local-authentication`, `expo-notifications`, `react-native-reanimated`, `react-native-svg`) | Fast UI/UX iteration and instant QR preview on phones |
-| **Development Build** | `npx eas-cli@latest build --profile development` or `npx expo run:android` / `npx expo run:ios` | Full custom native binary with your exact `app.json` plugins, Face ID prompt, bundle ID (`com.mizan.finance`), and icon | Testing real Face ID prompts, custom URL scheme (`pochette://`), local notifications, and native Splash/Icons |
+| **Development Build** | `npx eas-cli@latest build --profile development` or `npx expo run:android` / `npx expo run:ios` | Full custom native binary with your exact `app.json` plugins, Face ID prompt, bundle ID (`com.pochette.finance`), and icon | Testing real Face ID prompts, custom URL scheme (`pochette://`), local notifications, and native Splash/Icons |
 | **Standalone Preview / Release** | Local Gradle `:app:assembleRelease` or EAS `android-apk`, `ios-internal`, `production-android`, `production-ios` | Fully self-contained signed binary with bundled Hermes JS bytecode (zero Metro dependency) | Offline sideloading (Android APK), internal QA, TestFlight, Google Play, App Store |
 
 > **Note:** On iOS, Expo Go runs under Expo Go's own bundle ID, so `NSFaceIDUsageDescription` and production notification icons only reflect Pochette's branding inside a **Development Build** or **Standalone Build**.

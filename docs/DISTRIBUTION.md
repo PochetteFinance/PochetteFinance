@@ -1,6 +1,6 @@
 ﻿# Pochette Build & Distribution Guide
 
-This guide covers every supported path for building, signing, testing, and distributing **Pochette** (`com.mizan.finance`) across **Android** (standalone APK & Google Play AAB) and **iOS** (Simulator, Ad-Hoc Internal, TestFlight, and App Store), plus **EAS Update** over-the-air channels.
+This guide covers every supported path for building, signing, testing, and distributing **Pochette** (`com.pochette.finance`) across **Android** (standalone APK & Google Play AAB) and **iOS** (Simulator, Ad-Hoc Internal, TestFlight, and App Store), plus **EAS Update** over-the-air channels.
 
 ---
 
@@ -13,8 +13,8 @@ Configured in [`app.json`](../app.json) and [`eas.json`](../eas.json):
 | App Name | `Pochette` |
 | Expo Slug | `mizan-finance` (existing EAS project identifier) |
 | URL Scheme | `pochette://` |
-| Android Package | `com.mizan.finance` (kept stable for installed app updates) |
-| iOS Bundle Identifier | `com.mizan.finance` (kept stable for installed app updates) |
+| Android Package | `com.pochette.finance` |
+| iOS Bundle Identifier | `com.pochette.finance` |
 | Semantic Version | `1.0.0` (`appVersionSource: "local"`) |
 | Android `versionCode` | `1` (increment for every Play Store upload) |
 | iOS `buildNumber` | `"1"` (increment for every App Store Connect upload) |
@@ -34,7 +34,7 @@ Pochette defines 8 explicit profiles in [`eas.json`](../eas.json):
 | `development` | Android, iOS | Debug APK / Device IPA (`developmentClient: true`) | `internal` | `development` | Custom Expo Development Client (requires `expo-dev-client` installed) |
 | `preview` | Android, iOS | Release APK / Internal IPA | `internal` | `preview` | General internal QA builds |
 | `android-apk` | Android | Signed Release APK (`:app:assembleRelease`) | `internal` | `preview` | Direct sideloadable Android APK for phones & testers |
-| `android-apk-sidecar` | Android | Signed Release APK (`:app:assembleRelease`) | `internal` | `preview` | Installs alongside development app as `com.mizan.finance.preview` |
+| `android-apk-sidecar` | Android | Signed Release APK (`:app:assembleRelease`) | `internal` | `preview` | Installs alongside development app as `com.pochette.finance.preview` |
 | `ios-internal` | iOS | Ad-Hoc signed IPA (`simulator: false`) | `internal` | `preview` | Install on registered physical iPhones/iPads without TestFlight |
 | `ios-simulator` | iOS | Simulator `.tar.gz` / `.app` (`simulator: true`) | `internal` | `development` | macOS Xcode Simulator testing (no paid Apple Developer account needed) |
 | `production-android` | Android | Signed Play Store `.aab` (`app-bundle`) | Store (default) | `production` | Google Play Console internal/closed/production tracks |
@@ -207,7 +207,7 @@ Download the `.tar.gz`, extract `Pochette.app`, and drag it onto a running Xcode
 ### 5.4 TestFlight & App Store Production (`production-ios`)
 
 1. Ensure `app.json` has:
-   - `ios.bundleIdentifier`: `"com.mizan.finance"` (registered in Apple Developer Portal & App Store Connect)
+   - `ios.bundleIdentifier`: `"com.pochette.finance"` (registered in Apple Developer Portal & App Store Connect)
    - `ios.buildNumber`: incremented string (`"1"`, `"2"`, ...)
    - `ios.infoPlist.NSFaceIDUsageDescription`: clear user-facing rationale
    - `ios.infoPlist.ITSAppUsesNonExemptEncryption`: `false` (avoids export compliance delays on every TestFlight upload because Pochette uses standard OS/TLS/exempt encryption)

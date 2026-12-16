@@ -4,7 +4,7 @@ Pochette Free includes local expense tracking, wallets and budgets. Plus adds cl
 
 ## Configure a test environment first
 
-1. Register the actual distributed bundle ID and package in App Store Connect and Play Console. The default is com.mizan.finance. The side-by-side .localrelease APK differs and cannot test that Play product.
+1. Register the actual distributed bundle ID and package in App Store Connect and Play Console. The default is com.pochette.finance. The side-by-side .localrelease APK differs and cannot test that Play product.
 2. Complete the Apple Paid Apps Agreement, banking and tax forms. In Play Console create your merchant payments profile and verify your identity and payout account. Store proceeds are paid through these accounts. RevenueCat manages access.
 3. Create Plus and Pro monthly and yearly products in one Apple subscription group. In Play Console, configure monthly and yearly auto-renewing base plans for both tiers. Configure any introductory offers and activate the countries, prices and offers.
 4. Connect both stores to one RevenueCat project with their required store credentials. Attach all paid products to the entitlement with lookup key **plus** for shared access. Attach Pro products to **pro** as well so the app identifies Pro membership. Add Plus using the standard Monthly and Annual packages and add custom packages with IDs `pro_monthly` and `pro_yearly` to the current offering. Verify one paid subscription per account, including plan changes through store management. Use the restore behavior that keeps purchases with the original App User ID. Configure store server notifications. The Supabase Auth user UUID is the App User ID. Plan customer support for account deletion before launch.
@@ -15,7 +15,7 @@ Pochette Free includes local expense tracking, wallets and budgets. Plus adds cl
 Create a secret RevenueCat v2 API key with only customer_information:customers:read. Add these through Supabase Edge Function Secrets, never in the app or Git.
 
 - RC_PROJECT_ID = proj… from RevenueCat
-- RC_PLUS_ENTITLEMENT_ID = entl… (internal ID of plus, not its lookup key)
+- RC_PRO_ENTITLEMENT_ID = entl… (internal ID of pro, not its lookup key)
 - RC_SECRET_KEY = secret v2 key
 - POCHETTE_REQUIRE_PLUS = true
 

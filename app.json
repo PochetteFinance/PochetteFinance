@@ -9,7 +9,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.mizan.finance",
+      "bundleIdentifier": "com.pochette.finance",
       "buildNumber": "1",
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": [
@@ -27,7 +27,7 @@
       }
     },
     "android": {
-      "package": "com.mizan.finance",
+      "package": "com.pochette.finance",
       "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#000000",
@@ -80,8 +80,8 @@
       [
         "expo-widgets",
         {
-          "bundleIdentifier": "com.mizan.finance.widgets",
-          "groupIdentifier": "group.com.mizan.finance",
+          "bundleIdentifier": "com.pochette.finance.widgets",
+          "groupIdentifier": "group.com.pochette.finance",
           "enableAndroid": true,
           "widgets": [
             {

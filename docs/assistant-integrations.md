@@ -85,7 +85,7 @@ npx expo run:android --device --active-arch-only
 Long-press the launcher icon and select **Add expense**. Validate the review, Cancel, App Lock, and Hide Balances. Move the app to the background during preview and verify that a fresh request is required. To exercise only routing from ADB, omit all financial parameters:
 
 ```powershell
-adb shell am start -W -a android.intent.action.VIEW -d "pochette://assistant-action?action=expense" -p com.mizan.finance
+adb shell am start -W -a android.intent.action.VIEW -d "pochette://assistant-action?action=expense" -p com.pochette.finance
 ```
 
 For a local AppFunctions preview build:
@@ -94,7 +94,7 @@ For a local AppFunctions preview build:
 $env:POCHETTE_APP_FUNCTIONS = '1'
 npx expo prebuild --platform android --no-install
 npx expo run:android --device --active-arch-only
-adb shell cmd app_function list-app-functions --package com.mizan.finance
+adb shell cmd app_function list-app-functions --package com.pochette.finance
 Remove-Item Env:POCHETTE_APP_FUNCTIONS
 ```
 

@@ -15,7 +15,7 @@ This document states both **implemented security guarantees** and **honest archi
   - Atomic transactions (`withTransactionAsync`) for multi-step ledger updates so account balances and transaction rows cannot diverge mid-write.
 - **OS-Level Encryption at Rest:**
   - **iOS:** Protected by iOS Data Protection (hardware AES-256 file encryption tied to the device passcode and Secure Enclave).
-  - **Android:** Protected by Android File-Based Encryption (FBE) inside private app storage (`/data/data/com.mizan.finance/`), inaccessible to other non-root apps.
+  - **Android:** Protected by Android File-Based Encryption (FBE) inside private app storage (`/data/data/com.pochette.finance/`), inaccessible to other non-root apps.
 - **Android Auto Backup Hardening:** The `expo-secure-store` config plugin configures `android:fullBackupContent` and `android:dataExtractionRules` so hardware-backed keystore entries are excluded from unencrypted device-to-device or cloud backups.
 - **Web Preview Adapter:** On Web (`Platform.OS === 'web'`), Pochette falls back to `window.localStorage` so the app can be previewed in browsers without SharedArrayBuffer/WASM constraints.
 
