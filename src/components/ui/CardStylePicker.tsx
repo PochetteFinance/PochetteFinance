@@ -1,9 +1,20 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Modal, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Check, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
-import type { AccountCardColor, AccountCardIssuer, AccountCardStyle } from '@/types/domain';
+import type {
+  AccountCardColor,
+  AccountCardIssuer,
+  AccountCardPattern,
+  AccountCardStyle,
+} from '@/types/domain';
 import {
   RADII,
   SPACING,
@@ -40,15 +51,15 @@ const FINISH_GROUPS: readonly {
 }[] = [
   {
     title: 'Metals & Neutrals',
-    colors: ['obsidian', 'graphite', 'silver', 'porcelain', 'champagne', 'bronze'],
+    colors: ['obsidian', 'graphite', 'titanium', 'silver', 'porcelain', 'champagne', 'rosegold', 'bronze'],
   },
   {
     title: 'Banking Classics',
-    colors: ['slate', 'royal', 'jade', 'ocean'],
+    colors: ['navy', 'slate', 'royal', 'sapphire', 'ocean', 'jade', 'forest', 'sage'],
   },
   {
     title: 'Executive',
-    colors: ['crimson', 'cerise', 'rose', 'amethyst', 'sunset'],
+    colors: ['crimson', 'cerise', 'rose', 'plum', 'amethyst', 'indigo', 'sunset', 'amber'],
   },
 ];
 
@@ -63,16 +74,47 @@ export function CardStylePicker({
   onChange,
   collapsibleCustom = false,
 }: CardStylePickerProps) {
-  const { colors, isDark } = useTheme();
+  const { colors, isDark, reducedMotion } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const isMobile = Platform.OS !== 'web';
   const [customExpanded, setCustomExpanded] = useState(false);
+  const [previewPattern, setPreviewPattern] = useState<AccountCardPattern | null>(null);
   const selection = parseWalletCardStyle(value);
   const { color: selectedColor, pattern: selectedPattern, palette: activePalette, issuer: selectedIssuer } = selection;
   const showingCardFace = isWalletIssuerPreset(selection);
   const activePatternLabel =
     WALLET_CARD_PATTERNS.find((p) => p.pattern === selectedPattern)?.label ?? 'Guilloché';
+  const previewPatternLabel = previewPattern
+    ? (WALLET_CARD_PATTERNS.find((p) => p.pattern === previewPattern)?.label ?? '')
+    : '';
   const miniShadow = getWalletCardShadow(isDark, true);
+  const previewShadow = getWalletCardShadow(isDark, false);
   const activePalette3D = getWalletCard3DTokens(activePalette, null, isDark);
   const showCustomControls = !collapsibleCustom || customExpanded;
+  const previewCardWidth = Math.min(windowWidth - 36, 380);
+  const isPreviewSelected = !showingCardFace && previewPattern !== null && selectedPattern === previewPattern;
+  const previewProgress = useSharedValue(0);
+
+  useEffect(() => {
+    if (previewPattern !== null) {
+      if (reducedMotion) {
+        previewProgress.value = 1;
+      } else {
+        previewProgress.value = 0;
+        previewProgress.value = withTiming(1, {
+          duration: 150,
+          easing: Easing.out(Easing.cubic),
+        });
+      }
+    } else {
+      previewProgress.value = 0;
+    }
+  }, [previewPattern, previewProgress, reducedMotion]);
+
+  const previewAnimStyle = useAnimatedStyle(() => ({
+    opacity: previewProgress.value,
+    transform: [{ scale: 0.94 + previewProgress.value * 0.06 }],
+  }));
 
   return (
     <View style={styles.root}>
@@ -393,7 +435,7 @@ export function CardStylePicker({
         </View>
       </View>
 
-      {/* Card Design Patterns Grid (4 columns × 2 rows) */}
+      {/* Card Design Patterns Grid */}
       <View
         style={[
           styles.sectionCard,
@@ -401,7 +443,14 @@ export function CardStylePicker({
         ]}
       >
         <View style={styles.sectionHeader}>
-          <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>CARD DESIGN</Text>
+          <View style={styles.sectionTitleGroup}>
+            <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>CARD DESIGN</Text>
+            {isMobile ? (
+              <Text style={[styles.previewHint, { color: colors.textTertiary }]}>
+                · Hold to preview
+              </Text>
+            ) : null}
+          </View>
           {!showingCardFace && (
             <View style={[styles.activePill, { backgroundColor: colors.accentSoft }]}>
               <Text style={[styles.activePillText, { color: colors.accent }]}>
@@ -419,12 +468,22 @@ export function CardStylePicker({
                 key={item.pattern}
                 accessibilityRole="button"
                 accessibilityLabel={`${item.label} card design`}
+                accessibilityHint={isMobile ? 'Hold to preview design at full size' : undefined}
                 accessibilityState={{ selected: active }}
+                delayLongPress={160}
                 onPress={() => {
                   haptics.selection();
                   onChange(formatWalletCardStyle(selectedColor, item.pattern, selectedIssuer));
                 }}
-                style={styles.patternCell}
+                onLongPress={
+                  isMobile
+                    ? () => {
+                        haptics.medium();
+                        setPreviewPattern(item.pattern);
+                      }
+                    : undefined
+                }
+                style={({ pressed }) => [styles.patternCell, pressed && { opacity: 0.82 }]}
               >
                 <View
                   style={[
@@ -497,6 +556,131 @@ export function CardStylePicker({
       </View>
       </>
       ) : null}
+
+      {isMobile ? (
+        <Modal
+          visible={previewPattern !== null}
+          transparent
+          animationType="fade"
+          statusBarTranslucent
+          onRequestClose={() => setPreviewPattern(null)}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss card design preview"
+            onPress={() => setPreviewPattern(null)}
+            style={styles.previewBackdrop}
+          >
+            {previewPattern ? (
+              <Animated.View
+                style={[styles.previewContent, { width: previewCardWidth }, previewAnimStyle]}
+              >
+                <Pressable onPress={(e) => e.stopPropagation()} style={styles.previewCardWrap}>
+                  <View
+                    style={[
+                      styles.previewChassis,
+                      previewShadow,
+                      {
+                        backgroundColor: activePalette3D.chassisBg,
+                        borderTopColor: activePalette3D.outerBorderTop,
+                        borderLeftColor: activePalette3D.outerBorderSide,
+                        borderRightColor: activePalette3D.outerBorderSide,
+                        borderBottomColor: activePalette3D.outerBorderBottom,
+                      },
+                    ]}
+                  >
+                    <LinearGradient
+                      colors={[activePalette.bg[0], activePalette.bg[1], activePalette.bg[2]]}
+                      locations={[0, 0.55, 1]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={styles.previewCardSurface}
+                    >
+                      <WalletCardPatternLayer pattern={previewPattern} palette={activePalette} />
+                      <LinearGradient
+                        pointerEvents="none"
+                        colors={activePalette3D.sheenColors}
+                        locations={activePalette3D.sheenLocations}
+                        start={{ x: 0.06, y: 0 }}
+                        end={{ x: 0.94, y: 1 }}
+                        style={StyleSheet.absoluteFill}
+                      />
+                      <View
+                        pointerEvents="none"
+                        style={[
+                          StyleSheet.absoluteFill,
+                          styles.previewInnerBevel,
+                          {
+                            borderTopColor: activePalette3D.bevelTop,
+                            borderLeftColor: activePalette3D.bevelSide,
+                            borderRightColor: activePalette3D.bevelSide,
+                            borderBottomColor: activePalette3D.bevelBottom,
+                          },
+                        ]}
+                      />
+                    </LinearGradient>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.previewFooter,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <View style={styles.previewMeta}>
+                      <Text style={[styles.previewTitle, { color: colors.textPrimary }]}>
+                        {previewPatternLabel}
+                      </Text>
+                      <Text style={[styles.previewSubtitle, { color: colors.textSecondary }]}>
+                        {activePalette.label} finish
+                      </Text>
+                    </View>
+
+                    <View style={styles.previewActions}>
+                      {isPreviewSelected ? (
+                        <View style={[styles.previewSelectedBadge, { backgroundColor: colors.accentSoft }]}>
+                          <Check size={13} color={colors.accent} strokeWidth={2.6} />
+                          <Text style={[styles.previewActionText, { color: colors.accent }]}>
+                            Selected
+                          </Text>
+                        </View>
+                      ) : (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Apply ${previewPatternLabel} design`}
+                          onPress={() => {
+                            haptics.selection();
+                            onChange(
+                              formatWalletCardStyle(selectedColor, previewPattern, selectedIssuer),
+                            );
+                            setPreviewPattern(null);
+                          }}
+                          style={({ pressed }) => [
+                            styles.previewApplyBtn,
+                            {
+                              backgroundColor: colors.accentSoft,
+                              borderColor: colors.accent,
+                              opacity: pressed ? 0.78 : 1,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.previewActionText, { color: colors.accent }]}>
+                            Use Design
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  </View>
+                </Pressable>
+                <Text style={styles.previewDismissHint}>Tap anywhere outside to close</Text>
+              </Animated.View>
+            ) : null}
+          </Pressable>
+        </Modal>
+      ) : null}
     </View>
   );
 }
@@ -515,6 +699,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: SPACING.xs,
+  },
+  sectionTitleGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexShrink: 1,
+  },
+  previewHint: {
+    fontSize: 11,
+    fontWeight: '500',
+    lineHeight: 14,
   },
   issuerHeading: {
     fontSize: 15,
@@ -691,5 +887,93 @@ const styles = StyleSheet.create({
     borderRadius: RADII.xs - 1,
     overflow: 'hidden',
     position: 'relative',
+  },
+  previewBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(6, 7, 10, 0.76)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 18,
+  },
+  previewContent: {
+    alignItems: 'center',
+    gap: 12,
+  },
+  previewCardWrap: {
+    width: '100%',
+    gap: 12,
+  },
+  previewChassis: {
+    width: '100%',
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    paddingBottom: 3,
+  },
+  previewCardSurface: {
+    width: '100%',
+    aspectRatio: WALLET_CARD_ASPECT_RATIO,
+    borderRadius: RADII.lg - 1,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  previewInnerBevel: {
+    borderRadius: RADII.lg - 1,
+    borderTopWidth: 1,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: 1,
+  },
+  previewFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  previewMeta: {
+    flex: 1,
+    gap: 1,
+  },
+  previewTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    lineHeight: 20,
+  },
+  previewSubtitle: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  previewActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  previewSelectedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+  },
+  previewApplyBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+  },
+  previewActionText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    lineHeight: 16,
+  },
+  previewDismissHint: {
+    color: 'rgba(255, 255, 255, 0.62)',
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 16,
   },
 });

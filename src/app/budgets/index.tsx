@@ -1,12 +1,17 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   TextInput,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
 import { CategorySelectField } from '@/components/CategoryPicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -22,6 +27,7 @@ import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/Deskt
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { Budget, BudgetPeriod } from '@/types/domain';
 import {
+  AccentSwitch,
   BottomSheet,
   Button,
   CalendarDateField,
@@ -43,8 +49,100 @@ const PERIOD_OPTIONS: readonly { value: BudgetPeriod; label: string }[] = [
   { value: 'custom', label: 'Custom' },
 ];
 
+function ExpandableCustomDates({
+  expanded,
+  reducedMotion,
+  children,
+}: {
+  expanded: boolean;
+  reducedMotion: boolean;
+  children: React.ReactNode;
+}) {
+  const contentHeightRef = useRef(0);
+  const hasMeasuredRef = useRef(false);
+  const heightSV = useSharedValue(0);
+  const marginTopSV = useSharedValue(expanded ? SPACING.md : 0);
+  const opacitySV = useSharedValue(expanded ? 1 : 0);
+  const translateYSV = useSharedValue(expanded ? 0 : -6);
+
+  useEffect(() => {
+    if (!hasMeasuredRef.current) return;
+    const targetHeight = expanded ? contentHeightRef.current : 0;
+    const targetMargin = expanded ? SPACING.md : 0;
+    if (reducedMotion) {
+      heightSV.set(targetHeight);
+      marginTopSV.set(targetMargin);
+      opacitySV.set(expanded ? 1 : 0);
+      translateYSV.set(expanded ? 0 : -6);
+    } else {
+      const duration = expanded ? 260 : 220;
+      heightSV.set(withTiming(targetHeight, { duration, easing: Easing.out(Easing.cubic) }));
+      marginTopSV.set(withTiming(targetMargin, { duration, easing: Easing.out(Easing.cubic) }));
+      opacitySV.set(
+        withTiming(expanded ? 1 : 0, {
+          duration: expanded ? 220 : 150,
+          easing: Easing.out(Easing.quad),
+        }),
+      );
+      translateYSV.set(
+        withTiming(expanded ? 0 : -6, {
+          duration: expanded ? 260 : 180,
+          easing: Easing.out(Easing.cubic),
+        }),
+      );
+    }
+  }, [expanded, reducedMotion, heightSV, marginTopSV, opacitySV, translateYSV]);
+
+  const outerStyle = useAnimatedStyle(() => ({
+    height: heightSV.value,
+    marginTop: marginTopSV.value,
+    overflow: 'hidden' as const,
+  }));
+
+  const innerStyle = useAnimatedStyle(() => ({
+    opacity: opacitySV.value,
+    transform: [{ translateY: translateYSV.value }],
+  }));
+
+  return (
+    <Animated.View
+      style={outerStyle}
+      pointerEvents={expanded ? 'auto' : 'none'}
+      accessibilityElementsHidden={!expanded}
+      importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
+    >
+      <Animated.View
+        style={[styles.expandableInner, innerStyle]}
+        onLayout={(e) => {
+          const h = Math.ceil(e.nativeEvent.layout.height);
+          if (h <= 0) return;
+          const prev = contentHeightRef.current;
+          contentHeightRef.current = h;
+          if (!hasMeasuredRef.current) {
+            hasMeasuredRef.current = true;
+            if (expanded) {
+              heightSV.set(h);
+              marginTopSV.set(SPACING.md);
+              opacitySV.set(1);
+              translateYSV.set(0);
+            }
+          } else if (expanded && h !== prev) {
+            if (reducedMotion) {
+              heightSV.set(h);
+            } else {
+              heightSV.set(withTiming(h, { duration: 220, easing: Easing.out(Easing.cubic) }));
+            }
+          }
+        }}
+      >
+        {children}
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
 export default function BudgetsScreen() {
-  const { colors } = useTheme();
+  const { colors, reducedMotion } = useTheme();
   const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle();
   const budgets = useFinanceStore((s) => s.budgets);
@@ -346,7 +444,6 @@ export default function BudgetsScreen() {
                       </View>
                       <View style={[
                         styles.track,
-                        group.overall && styles.overallTrack,
                         { backgroundColor: status.health === 'healthy' ? colors.accentSoft : colors.border },
                       ]}>
                         <View style={[
@@ -471,30 +568,29 @@ export default function BudgetsScreen() {
           <View>
             <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>Period</Text>
             <SegmentedControl options={PERIOD_OPTIONS} value={period} onChange={setPeriod} size="sm" />
+            <ExpandableCustomDates expanded={period === 'custom'} reducedMotion={reducedMotion}>
+              <View style={styles.customDatesRow}>
+                <CalendarDateField
+                  label="Start date"
+                  value={startDate}
+                  onChange={value => {
+                    setStartDate(value);
+                    if (endDate && value > endDate) setEndDate('');
+                  }}
+                  maxToday={false}
+                  placeholder="Select start date"
+                />
+                <CalendarDateField
+                  label="End date"
+                  value={endDate}
+                  onChange={setEndDate}
+                  minDate={startDate || undefined}
+                  maxToday={false}
+                  placeholder="Select end date"
+                />
+              </View>
+            </ExpandableCustomDates>
           </View>
-
-          {period === 'custom' ? (
-            <View style={styles.customDatesRow}>
-              <CalendarDateField
-                label="Start date"
-                value={startDate}
-                onChange={value => {
-                  setStartDate(value);
-                  if (endDate && value > endDate) setEndDate('');
-                }}
-                maxToday={false}
-                placeholder="Select start date"
-              />
-              <CalendarDateField
-                label="End date"
-                value={endDate}
-                onChange={setEndDate}
-                minDate={startDate || undefined}
-                maxToday={false}
-                placeholder="Select end date"
-              />
-            </View>
-          ) : null}
 
           <InputField
             ref={thresholdRef}
@@ -514,11 +610,10 @@ export default function BudgetsScreen() {
                 Add unspent funds to the next period.
               </Text>
             </View>
-            <Switch
+            <AccentSwitch
               value={rolloverEnabled}
               onValueChange={setRolloverEnabled}
-              trackColor={{ false: colors.surfacePressed, true: colors.accent }}
-              thumbColor="#FFFFFF"
+              accessibilityLabel="Roll over unused funds"
             />
           </View>
         </View>
@@ -580,10 +675,17 @@ const styles = StyleSheet.create({
   rowHeader: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   rowTitle: { flex: 1, gap: 2 },
   balanceRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 6, marginTop: SPACING.xs },
-  track: { height: 5, borderRadius: RADII.pill, overflow: 'hidden', marginVertical: 3 },
-  overallTrack: { height: 8 },
+  track: {
+    width: '100%',
+    height: 8,
+    minHeight: 8,
+    flexShrink: 0,
+    borderRadius: RADII.pill,
+    overflow: 'hidden',
+    marginVertical: 3,
+  },
   spendingRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6 },
-  fill: { height: '100%', borderRadius: RADII.pill },
+  fill: { height: 8, borderRadius: RADII.pill },
   footerStack: { gap: SPACING.xs },
   sheetFields: { gap: SPACING.md, paddingBottom: SPACING.sm },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 2 },
@@ -592,6 +694,12 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: RADII.pill,
     borderWidth: 1,
+  },
+  expandableInner: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
   },
   customDatesRow: { gap: SPACING.sm },
   toggleRow: {

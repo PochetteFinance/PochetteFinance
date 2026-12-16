@@ -712,4 +712,116 @@ describe('Offline AI Financial Advisor', () => {
     const forecast = answerFinancialQuestionOffline('Forecast my next 3 months', ctx);
     expect(forecast.advisorReport?.horizon?.length).toBe(4);
   });
+
+  it('handles hard questions: spending leaks, goal deadlines, salary drops, missing FX, and credit card payoff', () => {
+    const ctx: AssistantContext = {
+      ...buildTightBudgetContext(),
+      accounts: [
+        makeAccount({ id: 'acc_checking', name: 'Checking', type: 'bank', currentBalanceMinor: 140_000 }),
+        makeAccount({ id: 'acc_savings', name: 'Emergency Savings', type: 'savings', currentBalanceMinor: 800_000 }),
+        makeAccount({ id: 'acc_cc', name: 'Travel Visa', type: 'credit_card', currentBalanceMinor: -65_000, creditLimitMinor: 300_000 }),
+      ],
+      transactions: [
+        makeTx({ id: 'tx_may_inc', type: 'income', amountMinor: 320_000, accountId: 'acc_checking', occurredAt: '2026-05-01T09:00:00.000Z' }),
+        makeTx({ id: 'tx_may_food', type: 'expense', amountMinor: 35_000, accountId: 'acc_checking', categoryId: 'cat_food', occurredAt: '2026-05-10T12:00:00.000Z' }),
+        makeTx({ id: 'tx_may_shop', type: 'expense', amountMinor: 18_000, accountId: 'acc_checking', categoryId: 'cat_shopping', occurredAt: '2026-05-15T12:00:00.000Z' }),
+        makeTx({ id: 'tx_jun_inc', type: 'income', amountMinor: 320_000, accountId: 'acc_checking', occurredAt: '2026-06-01T09:00:00.000Z' }),
+        makeTx({ id: 'tx_jun_sbx1', type: 'expense', amountMinor: 1_200, accountId: 'acc_checking', categoryId: 'cat_food', merchant: 'Starbucks', occurredAt: '2026-06-02T08:00:00.000Z' }),
+        makeTx({ id: 'tx_jun_sbx2', type: 'expense', amountMinor: 1_200, accountId: 'acc_checking', categoryId: 'cat_food', merchant: 'Starbucks', occurredAt: '2026-06-03T08:00:00.000Z' }),
+        makeTx({ id: 'tx_jun_sbx3', type: 'expense', amountMinor: 1_200, accountId: 'acc_checking', categoryId: 'cat_food', merchant: 'Starbucks', occurredAt: '2026-06-04T08:00:00.000Z' }),
+        makeTx({ id: 'tx_jun_bday', type: 'expense', amountMinor: 18_000, accountId: 'acc_checking', categoryId: 'cat_food', merchant: 'Birthday Dinner', occurredAt: '2026-06-11T20:00:00.000Z' }),
+        makeTx({ id: 'tx_jun_shop', type: 'expense', amountMinor: 31_000, accountId: 'acc_checking', categoryId: 'cat_shopping', merchant: 'Zara', occurredAt: '2026-06-12T15:00:00.000Z' }),
+      ],
+      recurringRules: [
+        makeRule({ id: 'r_util', title: 'Electricity & Fiber', type: 'expense', amountMinor: 22_000, accountId: 'acc_checking', nextDueDate: '2026-06-22' }),
+        makeRule({ id: 'r_ins', title: 'Car Insurance', type: 'expense', amountMinor: 18_000, accountId: 'acc_checking', nextDueDate: '2026-06-25' }),
+        makeRule({ id: 'r_trainer', title: 'Personal Trainer', type: 'expense', amountMinor: 5_000, accountId: 'acc_checking', frequency: 'weekly', nextDueDate: '2026-06-18' }),
+      ],
+      savingsGoals: [
+        makeGoal({ id: 'goal_italy', name: 'Italy Trip', targetAmountMinor: 300_000, currentAmountMinor: 120_000, targetDate: '2026-10-01' }),
+        makeGoal({ id: 'goal_laptop', name: 'New Laptop', targetAmountMinor: 180_000, currentAmountMinor: 60_000, targetDate: '2026-12-01' }),
+      ],
+    };
+
+    // Q4: Spending leak with natural phrasing ("money actually leaking") + anomaly caught
+    const leakReply = answerFinancialQuestionOffline(
+      'Why did my spending jump this month and where is my money actually leaking?',
+      ctx,
+    );
+    expect(leakReply.source).toBe('offline_advisor');
+    expect(leakReply.advisorReport?.scenario?.kind).toBe('diagnostic');
+    expect(leakReply.content).toContain('Shopping');
+
+    // Q5: Goal deadline cutting plan
+    const goalReply = answerFinancialQuestionOffline(
+      'If I want to hit my Italy Trip goal by October 1st, how much do I need to cut every month and from where?',
+      ctx,
+    );
+    expect(goalReply.source).toBe('offline_advisor');
+    expect(goalReply.advisorReport?.scenario?.kind).toBe('goal_plan');
+    expect(goalReply.content).toContain('Italy Trip');
+    expect(goalReply.content).toContain('$514.29');
+
+    // Q6: Negative income shock ("salary drops by $500 a month")
+    const dropReply = answerFinancialQuestionOffline(
+      'What happens to my next 3 months if my salary drops by $500 a month?',
+      ctx,
+    );
+    expect(dropReply.source).toBe('offline_advisor');
+    expect(dropReply.advisorReport?.scenario?.kind).toBe('income_what_if');
+    expect(dropReply.advisorReport?.horizon?.length).toBe(4);
+    expect(dropReply.content).toContain('$500.00');
+
+    // Q7: "Can I spend €500..." with missing EUR->USD FX rate refuses conversion cleanly
+    const eurReply = answerFinancialQuestionOffline(
+      'Can I spend €500 on a weekend trip next month?',
+      ctx,
+    );
+    expect(eurReply.source).toBe('offline_advisor');
+    expect(eurReply.advisorReport).toBeUndefined();
+    expect(eurReply.content).toMatch(/no exchange rate.*EUR/i);
+
+    // Q8: Credit card payoff evaluation from checking
+    const debtReply = answerFinancialQuestionOffline(
+      'Should I pay off my $650 credit card balance from checking right now, or wait until next month?',
+      ctx,
+    );
+    expect(debtReply.source).toBe('offline_advisor');
+    expect(debtReply.advisorReport?.scenario?.kind).toBe('debt_payoff');
+    expect(debtReply.content).toContain('Travel Visa');
+  });
+
+  it('keeps installment Month-0 savings pillar consistent with horizon and warns on tight runway metric', () => {
+    const tight = buildTightBudgetContext();
+    const installmentReply = answerFinancialQuestionOffline(
+      'Can I afford a $600 flight over 3 monthly installments without touching my emergency savings?',
+      tight,
+    );
+    expect(installmentReply.advisorReport).toBeDefined();
+    const savingsPillar = installmentReply.advisorReport!.pillars.find((p) => p.id === 'savings');
+    const junPoint = installmentReply.advisorReport!.horizon?.[0];
+    expect(savingsPillar).toBeDefined();
+    expect(junPoint).toBeDefined();
+    // Month-0 net savings after 1st installment ($200) must match Jun horizon net savings
+    const expectedNetStr =
+      junPoint!.projectedNetSavingsMinor < 0
+        ? `−$${(Math.abs(junPoint!.projectedNetSavingsMinor) / 100).toFixed(2)}`
+        : `$${(junPoint!.projectedNetSavingsMinor / 100).toFixed(2)}`;
+    expect(savingsPillar!.afterValue).toBe(expectedNetStr);
+  });
+
+  it('does not falsely claim spending decreased mid-month when projected pace is higher', () => {
+    const ctx: AssistantContext = {
+      ...buildTightBudgetContext(),
+      transactions: [
+        // May full month: $1,000 total
+        makeTx({ id: 'tx_may_1', type: 'expense', amountMinor: 100_000, accountId: 'acc_checking', categoryId: 'cat_food', occurredAt: '2026-05-15T12:00:00.000Z' }),
+        // June first 15 days: $900 already ($60/day -> projects to $1,800, +80% vs May!)
+        makeTx({ id: 'tx_jun_1', type: 'expense', amountMinor: 90_000, accountId: 'acc_checking', categoryId: 'cat_food', occurredAt: '2026-06-10T12:00:00.000Z' }),
+      ],
+    };
+    const reply = answerFinancialQuestionOffline('Why did my expenses increase?', ctx);
+    expect(reply.content).not.toMatch(/actually decreased/i);
+    expect(reply.content).toMatch(/projects to/i);
+  });
 });

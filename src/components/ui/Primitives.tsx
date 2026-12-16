@@ -360,7 +360,7 @@ export function Badge({ label, tone = 'neutral', icon, size = 'sm', style }: Bad
 /*                                   Button                                   */
 /* -------------------------------------------------------------------------- */
 
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
+export type ButtonVariant = 'primary' | 'soft' | 'secondary' | 'outline' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 export interface ButtonProps {
@@ -375,6 +375,9 @@ export interface ButtonProps {
   leftElement?: React.ReactNode;
   rightElement?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
+  backgroundColor?: string;
+  pressedBackgroundColor?: string;
+  textColor?: string;
   accessibilityLabel?: string;
 }
 
@@ -390,6 +393,9 @@ export function Button({
   leftElement,
   rightElement,
   style,
+  backgroundColor,
+  pressedBackgroundColor,
+  textColor,
   accessibilityLabel,
 }: ButtonProps) {
   const { colors, reducedMotion } = useTheme();
@@ -404,30 +410,45 @@ export function Button({
   const variantStyles = {
     primary: {
       bg: colors.accent,
+      pressedBg: colors.accentPressed,
       fg: colors.onAccent,
       border: 'transparent',
     },
+    soft: {
+      bg: colors.accentSoft,
+      pressedBg: colors.accentSoft,
+      fg: colors.accent,
+      border: colors.border,
+    },
     secondary: {
       bg: colors.surfaceSubtle,
+      pressedBg: colors.surfacePressed,
       fg: colors.textPrimary,
       border: colors.border,
     },
     outline: {
       bg: 'transparent',
+      pressedBg: colors.surfacePressed,
       fg: colors.textPrimary,
       border: colors.borderStrong,
     },
     ghost: {
       bg: 'transparent',
+      pressedBg: colors.surfacePressed,
       fg: colors.textSecondary,
       border: 'transparent',
     },
     danger: {
       bg: colors.expenseSoft,
+      pressedBg: colors.expenseSoft,
       fg: colors.expense,
       border: 'transparent',
     },
   }[variant];
+
+  const resolvedBg = backgroundColor ?? variantStyles.bg;
+  const resolvedPressedBg = pressedBackgroundColor ?? backgroundColor ?? variantStyles.pressedBg;
+  const resolvedFg = textColor ?? variantStyles.fg;
 
   const height = size === 'sm' ? 38 : size === 'lg' ? 54 : 46;
   const padH = size === 'sm' ? 14 : size === 'lg' ? 22 : 18;
@@ -454,29 +475,29 @@ export function Button({
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? title}
         accessibilityState={{ disabled: isDisabled, busy: loading }}
-        style={[
+        style={({ pressed }) => [
           styles.button,
           {
             minHeight: height,
             paddingHorizontal: padH,
-            backgroundColor: variantStyles.bg,
+            backgroundColor: pressed && !isDisabled ? resolvedPressedBg : resolvedBg,
             borderColor: variantStyles.border,
             borderWidth: variantStyles.border === 'transparent' ? 0 : 1,
-            opacity: isDisabled ? 0.48 : 1,
+            opacity: isDisabled ? 0.48 : pressed && resolvedPressedBg === resolvedBg ? 0.82 : 1,
           },
           styles.stretchSelf,
         ]}
       >
         {loading ? (
-          <ActivityIndicator size="small" color={variantStyles.fg} />
+          <ActivityIndicator size="small" color={resolvedFg} />
         ) : (
           <>
             {leftElement}
-            {icon ? <AppIcon name={icon} size={size === 'sm' ? 15 : 18} color={variantStyles.fg} /> : null}
+            {icon ? <AppIcon name={icon} size={size === 'sm' ? 15 : 18} color={resolvedFg} /> : null}
             <Text
               style={[
                 size === 'sm' ? TYPOGRAPHY.callout : TYPOGRAPHY.headline,
-                { color: variantStyles.fg, fontSize: size === 'sm' ? 13 : size === 'lg' ? 16 : 15 },
+                { color: resolvedFg, fontSize: size === 'sm' ? 13 : size === 'lg' ? 16 : 15 },
               ]}
               numberOfLines={1}
             >

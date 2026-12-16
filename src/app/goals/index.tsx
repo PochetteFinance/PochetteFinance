@@ -8,6 +8,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  FadeOutUp,
+  LinearTransition,
+} from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -48,7 +53,7 @@ import { haptics } from '@/utils/haptics';
 const GOAL_ICONS = ['target', 'piggy-bank', 'plane', 'car', 'home', 'graduation-cap', 'shield', 'award'] as const;
 
 export default function SavingsGoalsScreen() {
-  const { colors } = useTheme();
+  const { colors, reducedMotion } = useTheme();
   const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle();
   const savingsGoals = useFinanceStore((s) => s.savingsGoals);
@@ -359,12 +364,18 @@ export default function SavingsGoalsScreen() {
             />
           </Card>
         ) : (
-          visibleGoals.map((goal) => {
-            const { currentMinor, completed, remainingMinor, pct, requiredMonthlyMinor, estimatedDateLabel } =
-              computeGoalMetrics(goal);
-            const linkedAccount = goal.linkedAccountId ? accountMap.get(goal.linkedAccountId) : null;
-            return (
-              <Card key={goal.id} style={styles.goalCard}>
+          <View style={styles.goalsList}>
+            {visibleGoals.map((goal) => {
+              const { currentMinor, completed, remainingMinor, pct, requiredMonthlyMinor, estimatedDateLabel } =
+                computeGoalMetrics(goal);
+              const linkedAccount = goal.linkedAccountId ? accountMap.get(goal.linkedAccountId) : null;
+              return (
+                <Animated.View
+                  key={goal.id}
+                  exiting={reducedMotion ? undefined : FadeOutUp.duration(220).easing(Easing.out(Easing.cubic))}
+                  layout={reducedMotion ? undefined : LinearTransition.duration(260).easing(Easing.out(Easing.cubic))}
+                >
+                  <Card style={styles.goalCard}>
                 <View style={styles.goalHeader}>
                   <IconBadge
                     name={goal.icon}
@@ -449,54 +460,68 @@ export default function SavingsGoalsScreen() {
                 </View>
 
                 {!goal.isArchived ? (
-                  linkedAccount ? (
-                    <View style={styles.actionRow}>
-                      <Button
-                        title="Add Funds"
-                        size="sm"
-                        leftElement={<ArrowUpRight size={15} color={colors.onAccent} />}
-                        onPress={() =>
-                          openTransactionEditor({
-                            pathname: '/transaction/new',
-                            params: { accountId: linkedAccount.id, type: 'income' },
-                          })
-                        }
-                        style={styles.flexBtn}
-                      />
-                      <Button
-                        title="View Account"
-                        variant="secondary"
-                        size="sm"
-                        leftElement={<Landmark size={15} color={colors.textPrimary} />}
-                        onPress={() =>
-                          openScreen({
-                            pathname: '/accounts/[id]',
-                            params: { id: linkedAccount.id },
-                          })
-                        }
-                        style={styles.flexBtn}
-                      />
-                    </View>
-                  ) : (
-                    <View style={styles.actionRow}>
-                      <Button
-                        title="Contribute"
-                        size="sm"
-                        leftElement={<ArrowUpRight size={15} color={colors.onAccent} />}
-                        onPress={() => openContributionSheet(goal, 'contribute')}
-                        style={styles.flexBtn}
-                      />
-                      <Button
-                        title="Withdraw"
-                        variant="secondary"
-                        size="sm"
-                        leftElement={<ArrowDownLeft size={15} color={colors.textPrimary} />}
-                        onPress={() => openContributionSheet(goal, 'withdraw')}
-                        disabled={currentMinor <= 0}
-                        style={styles.flexBtn}
-                      />
-                    </View>
-                  )
+                  (() => {
+                    const reachedBg = completed ? colors.accentDarker : undefined;
+                    const reachedPressedBg = completed ? colors.accentDarkerPressed : undefined;
+                    const reachedFg = completed ? '#FFFFFF' : colors.onAccent;
+
+                    return linkedAccount ? (
+                      <View style={styles.actionRow}>
+                        <Button
+                          title="Add Funds"
+                          variant="primary"
+                          size="sm"
+                          backgroundColor={reachedBg}
+                          pressedBackgroundColor={reachedPressedBg}
+                          textColor={completed ? reachedFg : undefined}
+                          leftElement={<ArrowUpRight size={15} color={reachedFg} />}
+                          onPress={() =>
+                            openTransactionEditor({
+                              pathname: '/transaction/new',
+                              params: { accountId: linkedAccount.id, type: 'income' },
+                            })
+                          }
+                          style={styles.flexBtn}
+                        />
+                        <Button
+                          title="View Account"
+                          variant="secondary"
+                          size="sm"
+                          leftElement={<Landmark size={15} color={colors.textPrimary} />}
+                          onPress={() =>
+                            openScreen({
+                              pathname: '/accounts/[id]',
+                              params: { id: linkedAccount.id },
+                            })
+                          }
+                          style={styles.flexBtn}
+                        />
+                      </View>
+                    ) : (
+                      <View style={styles.actionRow}>
+                        <Button
+                          title="Contribute"
+                          variant="primary"
+                          size="sm"
+                          backgroundColor={reachedBg}
+                          pressedBackgroundColor={reachedPressedBg}
+                          textColor={completed ? reachedFg : undefined}
+                          leftElement={<ArrowUpRight size={15} color={reachedFg} />}
+                          onPress={() => openContributionSheet(goal, 'contribute')}
+                          style={styles.flexBtn}
+                        />
+                        <Button
+                          title="Withdraw"
+                          variant="secondary"
+                          size="sm"
+                          leftElement={<ArrowDownLeft size={15} color={colors.textPrimary} />}
+                          onPress={() => openContributionSheet(goal, 'withdraw')}
+                          disabled={currentMinor <= 0}
+                          style={styles.flexBtn}
+                        />
+                      </View>
+                    );
+                  })()
                 ) : (
                   <Button
                     title="Restore Goal"
@@ -506,9 +531,11 @@ export default function SavingsGoalsScreen() {
                     style={{ marginTop: SPACING.sm }}
                   />
                 )}
-              </Card>
-            );
-          })
+                  </Card>
+                </Animated.View>
+              );
+            })}
+          </View>
         )}
           </ScrollView>
         )}
@@ -519,6 +546,11 @@ export default function SavingsGoalsScreen() {
         visible={goalSheetOpen}
         onClose={() => setGoalSheetOpen(false)}
         title={editingGoal ? 'Edit Savings Goal' : 'New Savings Goal'}
+        subtitle={
+          editingGoal
+            ? 'Adjust your target, timeline, or linked account'
+            : 'Set a target and track your savings progress'
+        }
         footer={
           <View style={styles.footerStack}>
             <Button
@@ -528,15 +560,18 @@ export default function SavingsGoalsScreen() {
               fullWidth
             />
             {editingGoal ? (
-              <View style={styles.secondaryFooterRow}>
+              <View style={[styles.secondaryFooterRow, { borderTopColor: colors.hairline }]}>
                 <Button
                   title={editingGoal.isArchived ? 'Unarchive' : 'Archive'}
                   variant="secondary"
                   size="sm"
                   leftElement={<Archive size={14} color={colors.textPrimary} />}
                   onPress={async () => {
-                    await updateSavingsGoal(editingGoal.id, { isArchived: !editingGoal.isArchived });
+                    const goalId = editingGoal.id;
+                    const nextArchived = !editingGoal.isArchived;
+                    haptics.selection();
                     setGoalSheetOpen(false);
+                    await updateSavingsGoal(goalId, { isArchived: nextArchived });
                   }}
                   style={styles.flexBtn}
                 />
@@ -546,8 +581,10 @@ export default function SavingsGoalsScreen() {
                   size="sm"
                   leftElement={<Trash2 size={14} color={colors.expense} />}
                   onPress={async () => {
-                    await deleteSavingsGoal(editingGoal.id);
+                    const goalId = editingGoal.id;
+                    haptics.warning();
                     setGoalSheetOpen(false);
+                    await deleteSavingsGoal(goalId);
                   }}
                   style={styles.flexBtn}
                 />
@@ -556,160 +593,359 @@ export default function SavingsGoalsScreen() {
           </View>
         }
       >
-        <View style={styles.sheetFields}>
-          <InputField
-            label="Goal Name"
-            value={name}
-            onChangeText={(t) => {
-              setName(t);
-              setFormError(null);
-            }}
-            placeholder="e.g. Emergency Reserve"
-            returnKeyType="next"
-            submitBehavior="submit"
-            onSubmitEditing={() => targetAmountRef.current?.focus()}
-          />
+        {(() => {
+          const parsedTargetMinor = parseAmountToMinor(targetInput, currencyCode);
+          const previewTargetMinor =
+            parsedTargetMinor && parsedTargetMinor > 0
+              ? parsedTargetMinor
+              : (editingGoal?.targetAmountMinor ?? 0);
+          const previewCurrentMinor = editingGoal
+            ? getGoalCurrentMinor(editingGoal, accounts, exchangeRates)
+            : 0;
+          const previewPct =
+            previewTargetMinor > 0
+              ? Math.min(100, (previewCurrentMinor / previewTargetMinor) * 100)
+              : 0;
+          const selectedLinkedAccount = linkedAccountId ? accountMap.get(linkedAccountId) : null;
 
-          <InputField
-            ref={targetAmountRef}
-            label={`Target Amount (${currencyCode})`}
-            value={targetInput}
-            onChangeText={(t) => {
-              setTargetInput(t);
-              setFormError(null);
-            }}
-            keyboardType="decimal-pad"
-            placeholder="5000"
-            returnKeyType="done"
-          />
-
-          <View>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>Currency</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-              {FEATURED_CURRENCIES.map((code) => {
-                const selected = currencyCode === code;
-                return (
-                  <Pressable
-                    key={code}
-                    onPress={() => setCurrencyCode(code)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: selected ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: selected ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <Text style={[TYPOGRAPHY.caption, { color: selected ? colors.accent : colors.textPrimary }]}>
-                      {code}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-
-          <CalendarDateField
-            label="Target Date (Optional)"
-            value={targetDate}
-            onChange={(nextKey) => {
-              setTargetDate(nextKey);
-              setFormError(null);
-            }}
-            maxToday={false}
-            placeholder="Select target date"
-            clearable
-            showShortcuts={false}
-          />
-          {formError ? (
-            <Text style={[TYPOGRAPHY.caption, { color: colors.expense }]}>{formError}</Text>
-          ) : null}
-
-          <View>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>
-              Linked Account (Optional)
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-              <Pressable
-                onPress={() => setLinkedAccountId(null)}
+          return (
+            <View style={styles.sheetFields}>
+              {/* Live Goal Preview */}
+              <View
                 style={[
-                  styles.chip,
+                  styles.previewCard,
                   {
-                    backgroundColor: linkedAccountId === null ? colors.accentSoft : colors.surfaceSubtle,
-                    borderColor: linkedAccountId === null ? colors.accent : colors.border,
+                    backgroundColor: colors.surfaceSubtle,
+                    borderColor: colors.border,
                   },
                 ]}
               >
-                <Text style={[TYPOGRAPHY.caption, { color: linkedAccountId === null ? colors.accent : colors.textPrimary }]}>
-                  None
-                </Text>
-              </Pressable>
-              {activeAccounts.map((acc) => {
-                const selected = linkedAccountId === acc.id;
-                return (
-                  <Pressable
-                    key={acc.id}
-                    onPress={() => {
-                      setLinkedAccountId(acc.id);
-                      if (!editingGoal) setCurrencyCode(acc.currencyCode);
-                    }}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: selected ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: selected ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <Text style={[TYPOGRAPHY.caption, { color: selected ? colors.accent : colors.textPrimary }]}>
-                      {acc.name}
+                <View style={styles.previewTopRow}>
+                  <IconBadge
+                    name={icon}
+                    size={44}
+                    color={colors.accent}
+                    backgroundColor={colors.accentSoft}
+                  />
+                  <View style={styles.previewCopy}>
+                    <Text
+                      style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}
+                      numberOfLines={1}
+                    >
+                      {name.trim() || 'Untitled Savings Goal'}
                     </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-            {linkedAccountId && accountMap.get(linkedAccountId) ? (
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 6 }]}>
-                Progress tracks {accountMap.get(linkedAccountId)!.name}&apos;s live balance (currently{' '}
-                {formatMoney(
-                  accountMap.get(linkedAccountId)!.currentBalanceMinor,
-                  accountMap.get(linkedAccountId)!.currencyCode,
-                  { masked: settings.hideBalances },
-                )}
-                ).
-              </Text>
-            ) : null}
-          </View>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      {previewTargetMinor > 0
+                        ? `Target: ${formatMoney(previewTargetMinor, currencyCode, { masked: settings.hideBalances })}`
+                        : `Target in ${currencyCode}`}
+                      {targetDate ? ` · By ${targetDate}` : ''}
+                    </Text>
+                  </View>
+                  {editingGoal ? (
+                    <Badge
+                      label={`${Math.round(previewPct)}%`}
+                      tone={previewPct >= 100 ? 'income' : 'accent'}
+                    />
+                  ) : null}
+                </View>
 
-          <View>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>Icon</Text>
-            <View style={styles.chipRow}>
-              {GOAL_ICONS.map((ic) => {
-                const selected = icon === ic;
-                return (
-                  <Pressable
-                    key={ic}
-                    onPress={() => setIcon(ic)}
+                {editingGoal ? (
+                  <View style={styles.previewProgressWrap}>
+                    <View style={[styles.progressTrack, { backgroundColor: colors.accentSoft }]}>
+                      <View
+                        style={[
+                          styles.progressFill,
+                          {
+                            width: `${Math.min(100, Math.max(0, previewPct))}%`,
+                            backgroundColor: previewPct >= 100 ? colors.income : colors.accent,
+                          },
+                        ]}
+                      />
+                    </View>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                      Saved {formatMoney(previewCurrentMinor, currencyCode, { masked: settings.hideBalances })} of{' '}
+                      {formatMoney(previewTargetMinor, currencyCode, { masked: settings.hideBalances })}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              {formError ? (
+                <View
+                  style={[
+                    styles.errorBanner,
+                    {
+                      backgroundColor: colors.expenseSoft,
+                      borderColor: colors.expense,
+                    },
+                  ]}
+                >
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.expense, fontWeight: '600' }]}>
+                    {formError}
+                  </Text>
+                </View>
+              ) : null}
+
+              {/* Section 1: Goal Details */}
+              <View
+                style={[
+                  styles.formSection,
+                  {
+                    backgroundColor: colors.surfaceSubtle,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
+                  Goal Details
+                </Text>
+
+                <InputField
+                  label="Goal Name"
+                  value={name}
+                  onChangeText={(t) => {
+                    setName(t);
+                    setFormError(null);
+                  }}
+                  placeholder="e.g. Emergency Reserve"
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => targetAmountRef.current?.focus()}
+                />
+
+                <InputField
+                  ref={targetAmountRef}
+                  label={`Target Amount (${currencyCode})`}
+                  value={targetInput}
+                  onChangeText={(t) => {
+                    setTargetInput(t);
+                    setFormError(null);
+                  }}
+                  keyboardType="decimal-pad"
+                  placeholder="5000"
+                  returnKeyType="done"
+                />
+
+                <View style={styles.fieldGroup}>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                    Currency
+                  </Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.horizontalChipRow}
+                  >
+                    {FEATURED_CURRENCIES.map((code) => {
+                      const selected = currencyCode === code;
+                      return (
+                        <Pressable
+                          key={code}
+                          onPress={() => setCurrencyCode(code)}
+                          style={({ pressed }) => [
+                            styles.chip,
+                            {
+                              backgroundColor: selected
+                                ? colors.accent
+                                : pressed
+                                  ? colors.surfacePressed
+                                  : colors.surface,
+                              borderColor: selected ? colors.accent : colors.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              TYPOGRAPHY.caption,
+                              {
+                                color: selected ? colors.onAccent : colors.textPrimary,
+                                fontWeight: selected ? '700' : '500',
+                              },
+                            ]}
+                          >
+                            {code}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+              </View>
+
+              {/* Section 2: Timeline & Funding Source */}
+              <View
+                style={[
+                  styles.formSection,
+                  {
+                    backgroundColor: colors.surfaceSubtle,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
+                  Timeline & Tracking
+                </Text>
+
+                <CalendarDateField
+                  label="Target Date (Optional)"
+                  value={targetDate}
+                  onChange={(nextKey) => {
+                    setTargetDate(nextKey);
+                    setFormError(null);
+                  }}
+                  maxToday={false}
+                  placeholder="Select target date"
+                  clearable
+                  showShortcuts={false}
+                />
+
+                <View style={styles.fieldGroup}>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                    Linked Account (Optional)
+                  </Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.horizontalChipRow}
+                  >
+                    <Pressable
+                      onPress={() => setLinkedAccountId(null)}
+                      style={({ pressed }) => [
+                        styles.chip,
+                        {
+                          backgroundColor:
+                            linkedAccountId === null
+                              ? colors.accent
+                              : pressed
+                                ? colors.surfacePressed
+                                : colors.surface,
+                          borderColor: linkedAccountId === null ? colors.accent : colors.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          TYPOGRAPHY.caption,
+                          {
+                            color: linkedAccountId === null ? colors.onAccent : colors.textPrimary,
+                            fontWeight: linkedAccountId === null ? '700' : '500',
+                          },
+                        ]}
+                      >
+                        Manual
+                      </Text>
+                    </Pressable>
+                    {activeAccounts.map((acc) => {
+                      const selected = linkedAccountId === acc.id;
+                      return (
+                        <Pressable
+                          key={acc.id}
+                          onPress={() => {
+                            setLinkedAccountId(acc.id);
+                            if (!editingGoal) setCurrencyCode(acc.currencyCode);
+                          }}
+                          style={({ pressed }) => [
+                            styles.chip,
+                            {
+                              backgroundColor: selected
+                                ? colors.accent
+                                : pressed
+                                  ? colors.surfacePressed
+                                  : colors.surface,
+                              borderColor: selected ? colors.accent : colors.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              TYPOGRAPHY.caption,
+                              {
+                                color: selected ? colors.onAccent : colors.textPrimary,
+                                fontWeight: selected ? '700' : '500',
+                              },
+                            ]}
+                          >
+                            {acc.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+
+                  <View
                     style={[
-                      styles.iconSelect,
+                      styles.helperBox,
                       {
-                        backgroundColor: selected ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: selected ? colors.accent : colors.border,
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border,
                       },
                     ]}
                   >
-                    <IconBadge
-                      name={ic}
-                      size={30}
-                      color={selected ? colors.accent : colors.textSecondary}
-                      backgroundColor="transparent"
+                    <Landmark
+                      size={14}
+                      color={selectedLinkedAccount ? colors.accent : colors.textTertiary}
                     />
-                  </Pressable>
-                );
-              })}
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, flex: 1 }]}>
+                      {selectedLinkedAccount
+                        ? `Tracks ${selectedLinkedAccount.name}'s live balance (${formatMoney(
+                            selectedLinkedAccount.currentBalanceMinor,
+                            selectedLinkedAccount.currencyCode,
+                            { masked: settings.hideBalances },
+                          )}).`
+                        : 'Log contributions and withdrawals manually without linking an account.'}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              {/* Section 3: Appearance */}
+              <View
+                style={[
+                  styles.formSection,
+                  {
+                    backgroundColor: colors.surfaceSubtle,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
+                  Appearance
+                </Text>
+                <View style={styles.iconGrid}>
+                  {GOAL_ICONS.map((ic) => {
+                    const selected = icon === ic;
+                    return (
+                      <Pressable
+                        key={ic}
+                        onPress={() => setIcon(ic)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Select ${ic} icon`}
+                        style={({ pressed }) => [
+                          styles.iconSelect,
+                          {
+                            backgroundColor: selected
+                              ? colors.accentSoft
+                              : pressed
+                                ? colors.surfacePressed
+                                : colors.surface,
+                            borderColor: selected ? colors.accent : colors.border,
+                            borderWidth: selected ? 1.5 : 1,
+                          },
+                        ]}
+                      >
+                        <IconBadge
+                          name={ic}
+                          size={30}
+                          color={selected ? colors.accent : colors.textSecondary}
+                          backgroundColor="transparent"
+                        />
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
             </View>
-          </View>
-        </View>
+          );
+        })()}
       </BottomSheet>
 
       {/* Contribute / Withdraw Sheet */}
@@ -789,6 +1025,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   content: { padding: SPACING.md, paddingBottom: 56, gap: SPACING.md },
+  goalsList: { gap: SPACING.md },
   summaryCard: { paddingVertical: SPACING.lg },
   goalCard: { gap: SPACING.sm },
   goalHeader: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
@@ -834,20 +1071,77 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   flexBtn: { flex: 1 },
-  footerStack: { gap: SPACING.xs },
-  secondaryFooterRow: { flexDirection: 'row', gap: SPACING.xs },
+  footerStack: { gap: SPACING.sm },
+  secondaryFooterRow: {
+    flexDirection: 'row',
+    gap: SPACING.xs,
+    paddingTop: SPACING.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   sheetFields: { gap: SPACING.md, paddingBottom: SPACING.sm },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  previewCard: {
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    padding: SPACING.md,
+    gap: SPACING.sm,
+  },
+  previewTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  previewCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  previewProgressWrap: {
+    gap: 6,
+  },
+  errorBanner: {
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 10,
+  },
+  formSection: {
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    padding: SPACING.md,
+    gap: SPACING.sm,
+  },
+  fieldGroup: {
+    gap: 8,
+  },
+  horizontalChipRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 2,
+  },
   chip: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: RADII.pill,
     borderWidth: 1,
   },
+  helperBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 10,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+  },
+  iconGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
   iconSelect: {
-    width: 42,
-    height: 42,
-    borderRadius: RADII.sm,
+    width: '22%',
+    minWidth: 56,
+    height: 48,
+    borderRadius: RADII.md,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

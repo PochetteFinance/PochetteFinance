@@ -4,7 +4,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   TextInput,
   View,
 } from 'react-native';
@@ -24,7 +23,7 @@ import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import { Badge, BottomSheet, Button, Card, Divider, InputField } from '@/components/ui';
+import { AccentSwitch, Badge, BottomSheet, Button, Card, Divider, InputField } from '@/components/ui';
 import {
   authenticateBiometrics,
   clearAppPin,
@@ -237,11 +236,10 @@ export default function SecuritySettingsScreen() {
                 Lock Pochette when returning from background
               </Text>
             </View>
-            <Switch
+            <AccentSwitch
               value={settings.appLockEnabled}
               onValueChange={handleToggleAppLock}
-              trackColor={{ false: colors.borderStrong, true: colors.accent }}
-              thumbColor="#FFFFFF"
+              accessibilityLabel="Require Unlock"
             />
           </View>
 
@@ -271,12 +269,11 @@ export default function SecuritySettingsScreen() {
                     : 'Set up biometrics in OS settings to enable'}
               </Text>
             </View>
-            <Switch
+            <AccentSwitch
               value={settings.biometricsEnabled}
               onValueChange={handleToggleBiometrics}
               disabled={!bioCap.enrolled}
-              trackColor={{ false: colors.borderStrong, true: colors.accent }}
-              thumbColor="#FFFFFF"
+              accessibilityLabel={bioCap.label}
             />
           </View>
 
@@ -360,14 +357,13 @@ export default function SecuritySettingsScreen() {
                 Replace balances with •••• in public spaces
               </Text>
             </View>
-            <Switch
+            <AccentSwitch
               value={settings.hideBalances}
               onValueChange={(val) => {
                 haptics.selection();
                 updateSettings({ hideBalances: val });
               }}
-              trackColor={{ false: colors.borderStrong, true: colors.accent }}
-              thumbColor="#FFFFFF"
+              accessibilityLabel="Hide Balances"
             />
           </View>
         </Card>

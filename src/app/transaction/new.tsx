@@ -10,7 +10,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   TextInput,
   View,
 } from 'react-native';
@@ -65,6 +64,7 @@ import { haptics } from '@/utils/haptics';
 import { registerEscapeHandler } from '@/utils/escapeStack';
 import { AppIcon } from '@/utils/icons';
 import {
+  AccentSwitch,
   Badge,
   BottomSheet,
   Button,
@@ -123,55 +123,6 @@ const RECURRENCE_FREQUENCIES: readonly { value: RecurrenceFrequency; label: stri
   { value: 'quarterly', label: 'Quarterly' },
   { value: 'yearly', label: 'Yearly' },
 ];
-
-function AccentSwitch({
-  value,
-  onValueChange,
-  accessibilityLabel,
-}: {
-  value: boolean;
-  onValueChange: (next: boolean) => void;
-  accessibilityLabel: string;
-}) {
-  const { colors } = useTheme();
-  if (Platform.OS === 'web') {
-    return (
-      <Pressable
-        onPress={() => {
-          haptics.selection();
-          onValueChange(!value);
-        }}
-        hitSlop={8}
-        accessibilityRole="switch"
-        accessibilityState={{ checked: value }}
-        accessibilityLabel={accessibilityLabel}
-        style={[
-          styles.webSwitchTrack,
-          {
-            backgroundColor: value ? colors.accent : colors.borderStrong,
-            alignItems: value ? 'flex-end' : 'flex-start',
-          },
-        ]}
-      >
-        <View
-          style={[
-            styles.webSwitchThumb,
-            { backgroundColor: value ? colors.onAccent : colors.surface },
-          ]}
-        />
-      </Pressable>
-    );
-  }
-  return (
-    <Switch
-      value={value}
-      onValueChange={onValueChange}
-      trackColor={{ false: colors.borderStrong, true: colors.accent }}
-      thumbColor={value ? colors.onAccent : '#FFFFFF'}
-      accessibilityLabel={accessibilityLabel}
-    />
-  );
-}
 
 export default function NewTransactionScreen() {
   const { capture } = useLocalSearchParams<{ capture?: string }>();
@@ -955,35 +906,16 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
           ) : null}
         </Pressable>
 
-        <Pressable
-          onPress={() => {
+        <AccentSwitch
+          value={saveAsRecurring}
+          size="sm"
+          onValueChange={(next) => {
             haptics.selection();
-            const next = !saveAsRecurring;
             setSaveAsRecurring(next);
             if (next) setRecurringPickerOpen(true);
           }}
-          hitSlop={10}
-          accessibilityRole="switch"
-          accessibilityState={{ checked: saveAsRecurring }}
           accessibilityLabel="Toggle recurring payment"
-        >
-          <View
-            style={[
-              styles.miniSwitchTrack,
-              {
-                backgroundColor: saveAsRecurring ? colors.accent : colors.borderStrong,
-                alignItems: saveAsRecurring ? 'flex-end' : 'flex-start',
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.miniSwitchThumb,
-                { backgroundColor: saveAsRecurring ? colors.onAccent : colors.surface },
-              ]}
-            />
-          </View>
-        </Pressable>
+        />
       </View>
     ) : null;
 
@@ -3597,30 +3529,6 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: RADII.pill,
     borderWidth: StyleSheet.hairlineWidth,
-  },
-  miniSwitchTrack: {
-    width: 32,
-    height: 18,
-    borderRadius: 9,
-    padding: 2,
-    justifyContent: 'center',
-  },
-  miniSwitchThumb: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-  },
-  webSwitchTrack: {
-    width: 40,
-    height: 22,
-    borderRadius: 11,
-    padding: 2,
-    justifyContent: 'center',
-  },
-  webSwitchThumb: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
   },
   suggestionPill: {
     paddingHorizontal: 12,

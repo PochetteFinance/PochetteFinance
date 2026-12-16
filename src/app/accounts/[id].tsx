@@ -1049,111 +1049,107 @@ export default function AccountDetailScreen() {
 
       <UndoBanner aboveDock={false} />
 
-      {/* Mount heavy sheets only when opened so initial transition has zero overhead */}
-      {reconcileOpen ? (
-        <BottomSheet
-          visible={reconcileOpen}
-          onClose={() => setReconcileOpen(false)}
-          title="Reconcile Balance"
-          subtitle="Creates an explicit adjustment entry without affecting income or expense reports."
-          footer={
-            <Button
-              title="Apply Reconciliation"
-              fullWidth
-              loading={reconciling}
-              disabled={previewDelta === null || previewDelta === 0}
-              onPress={handleReconcile}
-            />
-          }
-        >
-          <View style={{ gap: SPACING.md }}>
-            <Card style={{ gap: 6 }}>
+      {/* Mount heavy sheets once opened so initial transition has zero overhead, while keeping exit animations intact */}
+      <BottomSheet
+        visible={reconcileOpen}
+        onClose={() => setReconcileOpen(false)}
+        title="Reconcile Balance"
+        subtitle="Creates an explicit adjustment entry without affecting income or expense reports."
+        footer={
+          <Button
+            title="Apply Reconciliation"
+            fullWidth
+            loading={reconciling}
+            disabled={previewDelta === null || previewDelta === 0}
+            onPress={handleReconcile}
+          />
+        }
+      >
+        <View style={{ gap: SPACING.md }}>
+          <Card style={{ gap: 6 }}>
+            <View style={styles.creditInfoRow}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                Current Balance
+              </Text>
+              <Text style={[TYPOGRAPHY.amountMd, { color: colors.textPrimary }]}>
+                {formatMoney(account.currentBalanceMinor, account.currencyCode)}
+              </Text>
+            </View>
+            {previewDelta !== null && previewDelta !== 0 ? (
               <View style={styles.creditInfoRow}>
                 <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                  Current Balance
+                  Adjustment Entry
                 </Text>
-                <Text style={[TYPOGRAPHY.amountMd, { color: colors.textPrimary }]}>
-                  {formatMoney(account.currentBalanceMinor, account.currencyCode)}
+                <Text
+                  style={[
+                    TYPOGRAPHY.amountMd,
+                    { color: previewDelta > 0 ? colors.income : colors.expense },
+                  ]}
+                >
+                  {formatMoney(previewDelta, account.currencyCode, { showSign: true })}
                 </Text>
               </View>
-              {previewDelta !== null && previewDelta !== 0 ? (
-                <View style={styles.creditInfoRow}>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    Adjustment Entry
-                  </Text>
-                  <Text
-                    style={[
-                      TYPOGRAPHY.amountMd,
-                      { color: previewDelta > 0 ? colors.income : colors.expense },
-                    ]}
-                  >
-                    {formatMoney(previewDelta, account.currencyCode, { showSign: true })}
-                  </Text>
-                </View>
-              ) : null}
-            </Card>
-
-            <InputField
-              label={`Actual Balance (${account.currencyCode})`}
-              placeholder="0.00"
-              keyboardType="numbers-and-punctuation"
-              value={targetBalanceInput}
-              onChangeText={setTargetBalanceInput}
-              returnKeyType="next"
-              submitBehavior="submit"
-              onSubmitEditing={() => reconcileNoteRef.current?.focus()}
-              helperText={
-                isLiabilityAccount(account.type)
-                  ? 'Enter debt as a negative value (e.g. -420.50).'
-                  : 'Enter your actual verified wallet or statement balance.'
-              }
-            />
-
-            <InputField
-              ref={reconcileNoteRef}
-              label="Reason / Note (Optional)"
-              placeholder="e.g. Bank statement sync"
-              value={reconcileNote}
-              onChangeText={setReconcileNote}
-              returnKeyType="done"
-            />
-
-            {reconcileError ? (
-              <Text style={[TYPOGRAPHY.caption, { color: colors.expense }]}>{reconcileError}</Text>
             ) : null}
-          </View>
-        </BottomSheet>
-      ) : null}
+          </Card>
 
-      {editOpen ? (
-        <AccountFormSheet
-          visible={editOpen}
-          onClose={() => setEditOpen(false)}
-          account={account}
-          baseCurrency={baseCurrency}
-          masked={masked}
-          transactionCount={accountTransactions.length}
-          onArchiveToggle={async (acc) => {
-            await archiveAccount(acc.id, !acc.isArchived);
-            if (!acc.isArchived) router.back();
-          }}
-          onDelete={async (acc) => {
-            await deleteAccount(acc.id);
-            safeGoBack('/accounts');
-          }}
-          onSubmit={async (payload) => {
-            await updateAccount(account.id, {
-              name: payload.name,
-              type: payload.type,
-              icon: payload.icon,
-              cardStyle: payload.cardStyle,
-              creditLimitMinor: payload.creditLimitMinor,
-              includeInNetWorth: payload.includeInNetWorth,
-              notes: payload.notes,
-            });
-          }}
-        />
-      ) : null}
+          <InputField
+            label={`Actual Balance (${account.currencyCode})`}
+            placeholder="0.00"
+            keyboardType="numbers-and-punctuation"
+            value={targetBalanceInput}
+            onChangeText={setTargetBalanceInput}
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => reconcileNoteRef.current?.focus()}
+            helperText={
+              isLiabilityAccount(account.type)
+                ? 'Enter debt as a negative value (e.g. -420.50).'
+                : 'Enter your actual verified wallet or statement balance.'
+            }
+          />
+
+          <InputField
+            ref={reconcileNoteRef}
+            label="Reason / Note (Optional)"
+            placeholder="e.g. Bank statement sync"
+            value={reconcileNote}
+            onChangeText={setReconcileNote}
+            returnKeyType="done"
+          />
+
+          {reconcileError ? (
+            <Text style={[TYPOGRAPHY.caption, { color: colors.expense }]}>{reconcileError}</Text>
+          ) : null}
+        </View>
+      </BottomSheet>
+
+      <AccountFormSheet
+        visible={editOpen}
+        onClose={() => setEditOpen(false)}
+        account={account}
+        baseCurrency={baseCurrency}
+        masked={masked}
+        transactionCount={accountTransactions.length}
+        onArchiveToggle={async (acc) => {
+          await archiveAccount(acc.id, !acc.isArchived);
+          if (!acc.isArchived) router.back();
+        }}
+        onDelete={async (acc) => {
+          await deleteAccount(acc.id);
+          safeGoBack('/accounts');
+        }}
+        onSubmit={async (payload) => {
+          await updateAccount(account.id, {
+            name: payload.name,
+            type: payload.type,
+            icon: payload.icon,
+            cardStyle: payload.cardStyle,
+            creditLimitMinor: payload.creditLimitMinor,
+            includeInNetWorth: payload.includeInNetWorth,
+            notes: payload.notes,
+          });
+        }}
+      />
     </View>
   );
 }

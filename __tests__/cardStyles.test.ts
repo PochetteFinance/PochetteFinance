@@ -12,15 +12,60 @@ import {
 import type { AccountCardIssuer } from '@/types/domain';
 
 describe('wallet card styles', () => {
-  it('exposes all 15 palettes and 8 card design patterns', () => {
-    expect(WALLET_CARD_COLORS).toHaveLength(15);
-    expect(WALLET_CARD_PATTERNS).toHaveLength(8);
+  it('exposes all 24 palettes and 20 card design patterns', () => {
+    expect(WALLET_CARD_COLORS).toHaveLength(24);
+    expect(WALLET_CARD_PATTERNS).toHaveLength(20);
 
     const patternSet = new Set(WALLET_CARD_PATTERNS.map((p) => p.pattern));
     for (const { color } of WALLET_CARD_COLORS) {
       const palette = WALLET_CARD_PALETTES[color];
       expect(palette.bg).toHaveLength(3);
       expect(patternSet.has(palette.defaultPattern)).toBe(true);
+    }
+  });
+
+  it('supports all 12 new geometric/surface card designs and new palettes', () => {
+    const newPatterns = [
+      'circuit',
+      'orbit',
+      'strata',
+      'vertex',
+      'carbon',
+      'ripple',
+      'chevron',
+      'nebula',
+      'lattice',
+      'origami',
+      'meridian',
+      'helix',
+    ] as const;
+
+    for (const pattern of newPatterns) {
+      const formatted = formatWalletCardStyle('obsidian', pattern);
+      expect(formatted).toBe(`obsidian:${pattern}`);
+      expect(parseWalletCardStyle(formatted)).toMatchObject({
+        color: 'obsidian',
+        pattern,
+        issuer: null,
+      });
+    }
+
+    const newColors = [
+      'titanium',
+      'rosegold',
+      'navy',
+      'sapphire',
+      'forest',
+      'sage',
+      'plum',
+      'indigo',
+      'amber',
+    ] as const;
+
+    for (const color of newColors) {
+      const parsed = parseWalletCardStyle(color);
+      expect(parsed.color).toBe(color);
+      expect(parsed.palette).toBe(WALLET_CARD_PALETTES[color]);
     }
   });
 

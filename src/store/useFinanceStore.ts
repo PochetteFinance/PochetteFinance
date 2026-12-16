@@ -1808,10 +1808,27 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     );
     const updatedAccounts = nextAccounts.filter((a) => updatedAccountIds.includes(a.id));
 
-    const nextDue =
-      dueDate >= rule.nextDueDate
-        ? advanceRecurrenceDate(dueDate, rule.frequency, rule.customIntervalDays)
-        : rule.nextDueDate;
+    const handledDates = new Set(
+      state.recurringOccurrences
+        .filter(
+          (o) =>
+            o.recurringId === rule.id &&
+            (o.status === 'confirmed' || o.status === 'skipped'),
+        )
+        .map((o) => o.dueDate),
+    );
+    handledDates.add(dueDate);
+
+    let nextDue = rule.nextDueDate;
+    if (dueDate === rule.nextDueDate) {
+      let guard = 0;
+      while (handledDates.has(nextDue) && guard < 120) {
+        const advanced = advanceRecurrenceDate(nextDue, rule.frequency, rule.customIntervalDays);
+        if (advanced <= nextDue) break;
+        nextDue = advanced;
+        guard += 1;
+      }
+    }
 
     const updatedRule: RecurringRule = {
       ...rule,
@@ -1904,10 +1921,27 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       createdAt: nowIso,
     };
 
-    const nextDue =
-      dueDate >= rule.nextDueDate
-        ? advanceRecurrenceDate(dueDate, rule.frequency, rule.customIntervalDays)
-        : rule.nextDueDate;
+    const handledDates = new Set(
+      state.recurringOccurrences
+        .filter(
+          (o) =>
+            o.recurringId === rule.id &&
+            (o.status === 'confirmed' || o.status === 'skipped'),
+        )
+        .map((o) => o.dueDate),
+    );
+    handledDates.add(dueDate);
+
+    let nextDue = rule.nextDueDate;
+    if (dueDate === rule.nextDueDate) {
+      let guard = 0;
+      while (handledDates.has(nextDue) && guard < 120) {
+        const advanced = advanceRecurrenceDate(nextDue, rule.frequency, rule.customIntervalDays);
+        if (advanced <= nextDue) break;
+        nextDue = advanced;
+        guard += 1;
+      }
+    }
 
     const updatedRule: RecurringRule = {
       ...rule,

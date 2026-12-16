@@ -1,11 +1,11 @@
 import { openScreen } from '@/utils/openScreen';
 import React, { useCallback, useState } from 'react';
-import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { type Href, useFocusEffect } from 'expo-router';
 import { AudioLines, BookOpen, Check, ChevronRight, LayoutGrid, Mic, MicOff, type LucideIcon } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
-import { BottomSheet, Card, Divider } from '@/components/ui';
+import { AccentSwitch, BottomSheet, Card, Divider } from '@/components/ui';
 import { VoiceAccessNotice } from '@/components/voice/VoiceAccessNotice';
 import { useOpenVoice, useSetVoicePreview } from '@/components/voice/VoiceDock';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
@@ -69,8 +69,14 @@ function Row({ title, subtitle, icon: Icon, value, onToggle, onPress, danger }: 
         <Text style={[TYPOGRAPHY.bodyMedium, { color: danger ? colors.expense : colors.textPrimary }]}>{title}</Text>
         {!!subtitle && <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>{subtitle}</Text>}
       </View>
-      {onToggle && <Switch accessibilityLabel={title} accessibilityHint={subtitle} value={value}
-        trackColor={{ true: colors.accent }} onValueChange={onToggle} />}
+      {onToggle && (
+        <AccentSwitch
+          accessibilityLabel={title}
+          accessibilityHint={subtitle}
+          value={Boolean(value)}
+          onValueChange={onToggle}
+        />
+      )}
       {onPress && <ChevronRight size={17} color={colors.textTertiary} />}
     </>
   );

@@ -88,6 +88,309 @@ const EMBLEM_SPOKES = Array.from({ length: 16 }, (_, i) => {
   };
 });
 
+// Circuit: PCB traces radiating from edges/corners with terminal pads, keeping center clean.
+const CIRCUIT_PRIMARY_PATH = [
+  'M0 24 H34 L50 40 H80',
+  'M0 48 H22 L38 64 H62 L74 76',
+  'M0 92 H20 L34 106 V130 L48 144 H84',
+  'M0 156 H22 L38 172 H68 L84 156 H108',
+  'M0 184 H42 L58 200 H96',
+  'M94 0 V20 L110 36 H134',
+  'M228 0 V22 L212 38 H194',
+  'M340 20 H292 L274 38 H246',
+  'M340 44 H304 L288 60 H258 L244 74',
+  'M340 104 H308 L292 120 H268 L254 134',
+  'M340 146 H288 L272 162 H238',
+  'M340 174 H302 L284 192 H252',
+  'M138 208 V184 L154 168',
+  'M198 208 V182 L214 166 H232',
+].join(' ');
+
+const CIRCUIT_SECONDARY_PATH = [
+  'M0 68 H16 L30 82 V106 L18 118 H0',
+  'M0 132 H30 L44 146 V174',
+  'M148 0 V24 L160 36',
+  'M186 0 V18 L174 30',
+  'M340 72 H298 L282 88 V110 L296 124 H340',
+  'M170 208 V176',
+  'M340 194 H316 L304 206',
+].join(' ');
+
+const CIRCUIT_NODES: readonly { x: number; y: number; accent?: boolean }[] = [
+  { x: 80, y: 40, accent: true },
+  { x: 74, y: 76 },
+  { x: 84, y: 144, accent: true },
+  { x: 108, y: 156 },
+  { x: 96, y: 200 },
+  { x: 44, y: 174 },
+  { x: 134, y: 36 },
+  { x: 160, y: 36 },
+  { x: 174, y: 30 },
+  { x: 194, y: 38, accent: true },
+  { x: 246, y: 38, accent: true },
+  { x: 244, y: 74 },
+  { x: 254, y: 134, accent: true },
+  { x: 238, y: 162 },
+  { x: 252, y: 192 },
+  { x: 154, y: 168 },
+  { x: 170, y: 176 },
+  { x: 232, y: 166, accent: true },
+];
+
+// Orbit: Tilted concentric elliptical orbits with mathematically placed satellite dots.
+function buildRotatedEllipsePath(cx: number, cy: number, rx: number, ry: number, deg: number): string {
+  const rad = (deg * Math.PI) / 180;
+  const dx = rx * Math.cos(rad);
+  const dy = rx * Math.sin(rad);
+  const x1 = (cx + dx).toFixed(1);
+  const y1 = (cy + dy).toFixed(1);
+  const x2 = (cx - dx).toFixed(1);
+  const y2 = (cy - dy).toFixed(1);
+  return `M${x1} ${y1} A${rx} ${ry} ${deg} 1 0 ${x2} ${y2} A${rx} ${ry} ${deg} 1 0 ${x1} ${y1}`;
+}
+
+function pointOnRotatedEllipse(
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  deg: number,
+  thetaDeg: number,
+): { x: number; y: number } {
+  const rad = (deg * Math.PI) / 180;
+  const t = (thetaDeg * Math.PI) / 180;
+  return {
+    x: cx + rx * Math.cos(t) * Math.cos(rad) - ry * Math.sin(t) * Math.sin(rad),
+    y: cy + rx * Math.cos(t) * Math.sin(rad) + ry * Math.sin(t) * Math.cos(rad),
+  };
+}
+
+const ORBIT_RINGS = [
+  { cx: 244, cy: 100, rx: 148, ry: 68, deg: -24, opacity: 0.16, width: 0.85 },
+  { cx: 248, cy: 102, rx: 118, ry: 50, deg: -24, opacity: 0.22, width: 0.95, accent: true },
+  { cx: 252, cy: 104, rx: 88, ry: 34, deg: -24, opacity: 0.18, width: 0.85 },
+  { cx: 256, cy: 106, rx: 56, ry: 20, deg: -24, opacity: 0.26, width: 0.9, accent: true },
+  { cx: 162, cy: 126, rx: 140, ry: 122, deg: -12, opacity: 0.14, width: 0.8 },
+  { cx: 196, cy: 118, rx: 142, ry: 108, deg: -18, opacity: 0.11, width: 0.75 },
+].map((ring) => ({
+  ...ring,
+  d: buildRotatedEllipsePath(ring.cx, ring.cy, ring.rx, ring.ry, ring.deg),
+}));
+
+const ORBIT_SATELLITES: readonly { x: number; y: number; r: number; accent?: boolean }[] = [
+  { ...pointOnRotatedEllipse(162, 126, 140, 122, -12, 178), r: 3.8, accent: true },
+  { ...pointOnRotatedEllipse(196, 118, 142, 108, -18, 148), r: 2.6 },
+  { ...pointOnRotatedEllipse(244, 100, 148, 68, -24, 198), r: 2.8, accent: true },
+  { ...pointOnRotatedEllipse(248, 102, 118, 50, -24, 118), r: 2.3 },
+  { ...pointOnRotatedEllipse(252, 104, 88, 34, -24, 240), r: 2.1, accent: true },
+  { ...pointOnRotatedEllipse(256, 106, 56, 20, -24, 340), r: 1.8 },
+];
+
+// Strata: Flowing horizontal sedimentary contour waves.
+const STRATA_WAVES = Array.from({ length: 15 }, (_, i) => {
+  const baseY = 12 + i * 13.5;
+  const amp1 = 10 + Math.sin(i * 0.55) * 6;
+  const amp2 = 11 + Math.cos(i * 0.45) * 6;
+  const shift = (i % 4) * 8;
+  return `M-8 ${(baseY + amp1 * 0.3).toFixed(1)} C${74 + shift} ${(baseY - amp1).toFixed(1)} ${132 + shift} ${(baseY + amp2).toFixed(1)} 192 ${(baseY - amp1 * 0.4).toFixed(1)} C246 ${(baseY - amp2).toFixed(1)} 296 ${(baseY + amp1 * 0.85).toFixed(1)} 348 ${(baseY - amp2 * 0.35).toFixed(1)}`;
+});
+const STRATA_PRIMARY_PATH = STRATA_WAVES.filter((_, i) => i % 2 === 0).join(' ');
+const STRATA_SECONDARY_PATH = STRATA_WAVES.filter((_, i) => i % 2 === 1).join(' ');
+
+// Vertex: Geometric constellation mesh concentrated in opposite corners.
+const VERTEX_POINTS: readonly { x: number; y: number }[] = [
+  // Bottom-left cluster (0..11)
+  { x: 6, y: 74 },
+  { x: 42, y: 98 },
+  { x: 18, y: 124 },
+  { x: 68, y: 132 },
+  { x: 44, y: 162 },
+  { x: 8, y: 174 },
+  { x: 96, y: 154 },
+  { x: 78, y: 192 },
+  { x: 126, y: 182 },
+  { x: 158, y: 204 },
+  { x: 34, y: 204 },
+  { x: 112, y: 126 },
+  // Top-right cluster (12..23)
+  { x: 178, y: 6 },
+  { x: 214, y: 26 },
+  { x: 248, y: 8 },
+  { x: 234, y: 58 },
+  { x: 274, y: 42 },
+  { x: 306, y: 14 },
+  { x: 268, y: 86 },
+  { x: 308, y: 72 },
+  { x: 336, y: 44 },
+  { x: 298, y: 112 },
+  { x: 334, y: 102 },
+  { x: 326, y: 148 },
+];
+
+const VERTEX_EDGES: readonly [number, number][] = [
+  [0, 1], [0, 2], [1, 2], [1, 3], [2, 3], [2, 4], [2, 5],
+  [3, 4], [3, 6], [3, 11], [4, 5], [4, 6], [4, 7], [4, 10],
+  [5, 10], [6, 7], [6, 8], [6, 11], [7, 8], [7, 10], [8, 9],
+  [12, 13], [12, 14], [13, 14], [13, 15], [14, 15], [14, 16],
+  [14, 17], [15, 16], [15, 18], [16, 17], [16, 18], [16, 19],
+  [17, 19], [17, 20], [18, 19], [18, 21], [19, 20], [19, 21],
+  [19, 22], [20, 22], [21, 22], [21, 23], [22, 23],
+];
+
+const VERTEX_EDGES_PATH = VERTEX_EDGES.map(
+  ([a, b]) => `M${VERTEX_POINTS[a].x} ${VERTEX_POINTS[a].y} L${VERTEX_POINTS[b].x} ${VERTEX_POINTS[b].y}`,
+).join(' ');
+
+// Carbon: Diagonal woven carbon-fiber twill texture.
+const CARBON_LIGHT_PATH = Array.from({ length: 76 }, (_, i) => {
+  const x = -210 + i * 7.5;
+  return `M${x} 208 L${x + 208} 0`;
+}).join(' ');
+
+const CARBON_DARK_PATH = Array.from({ length: 76 }, (_, i) => {
+  const x = -206.25 + i * 7.5;
+  return `M${x} 208 L${x + 208} 0`;
+}).join(' ');
+
+// Ripple: Concentric water-ripple rings expanding from bottom-right.
+const RIPPLE_RINGS = [22, 38, 56, 76, 98, 122, 148, 178, 212, 248];
+const RIPPLE_ARCS = [
+  'M274 148 A38 38 0 0 1 324 144',
+  'M246 150 A58 58 0 0 1 304 120',
+  'M224 156 A80 80 0 0 1 286 98',
+  'M202 164 A104 104 0 0 1 268 78',
+  'M248 204 A52 52 0 0 1 260 134',
+];
+
+// Chevron: Fine vertical herringbone / chevron weave across the full card.
+const CHEVRON_PRIMARY_PATH = Array.from({ length: 15 }, (_, col) => {
+  const x = col * 24 - 6;
+  return Array.from({ length: 28 }, (_, row) => {
+    const y = row * 8 + (col % 2 === 0 ? 4 : 8);
+    return `M${x} ${y} L${x + 12} ${y - 6} L${x + 24} ${y}`;
+  }).join(' ');
+}).join(' ');
+
+const CHEVRON_SEAM_PATH = Array.from({ length: 15 }, (_, col) => `M${col * 24 + 6} 0 V208`).join(' ');
+
+// Lattice: Intersecting diagonal triple-line diamond grid.
+const LATTICE_PRIMARY_PATH = [
+  ...Array.from({ length: 11 }, (_, i) => {
+    const x = -204 + i * 68;
+    return `M${x} 208 L${x + 208} 0`;
+  }),
+  ...Array.from({ length: 11 }, (_, i) => {
+    const x = -204 + i * 68;
+    return `M${x} 0 L${x + 208} 208`;
+  }),
+].join(' ');
+
+const LATTICE_SECONDARY_PATH = [
+  ...Array.from({ length: 11 }, (_, i) => {
+    const x = -204 + i * 68;
+    return `M${x - 6} 208 L${x + 202} 0 M${x + 6} 208 L${x + 214} 0`;
+  }),
+  ...Array.from({ length: 11 }, (_, i) => {
+    const x = -204 + i * 68;
+    return `M${x - 6} 0 L${x + 202} 208 M${x + 6} 0 L${x + 214} 208`;
+  }),
+].join(' ');
+
+// Origami: 3D folded low-poly triangular facets with calibrated light/shadow shading.
+const ORIGAMI_FACETS: readonly { points: string; shade: 'light' | 'dark' | 'accent'; opacity: number }[] = [
+  { points: '0,0 112,0 64,74', shade: 'light', opacity: 0.08 },
+  { points: '0,0 64,74 0,118', shade: 'dark', opacity: 0.14 },
+  { points: '112,0 198,0 144,64', shade: 'dark', opacity: 0.18 },
+  { points: '112,0 144,64 64,74', shade: 'light', opacity: 0.05 },
+  { points: '198,0 288,0 248,78', shade: 'light', opacity: 0.10 },
+  { points: '198,0 248,78 144,64', shade: 'accent', opacity: 0.12 },
+  { points: '288,0 340,0 340,94 248,78', shade: 'dark', opacity: 0.22 },
+  { points: '0,118 64,74 102,146', shade: 'light', opacity: 0.09 },
+  { points: '0,118 102,146 0,208', shade: 'dark', opacity: 0.10 },
+  { points: '64,74 144,64 102,146', shade: 'dark', opacity: 0.24 },
+  { points: '144,64 248,78 186,136', shade: 'dark', opacity: 0.16 },
+  { points: '144,64 186,136 102,146', shade: 'light', opacity: 0.07 },
+  { points: '248,78 340,94 278,154', shade: 'light', opacity: 0.08 },
+  { points: '248,78 278,154 186,136', shade: 'dark', opacity: 0.26 },
+  { points: '340,94 340,208 278,154', shade: 'dark', opacity: 0.14 },
+  { points: '0,208 102,146 138,208', shade: 'light', opacity: 0.06 },
+  { points: '102,146 186,136 138,208', shade: 'dark', opacity: 0.20 },
+  { points: '186,136 278,154 232,208', shade: 'light', opacity: 0.09 },
+  { points: '186,136 232,208 138,208', shade: 'accent', opacity: 0.10 },
+  { points: '278,154 340,208 232,208', shade: 'dark', opacity: 0.24 },
+];
+
+// Meridian: Orthographically projected 3D wireframe globe tilted toward the top-right.
+const MERIDIAN_CX = 264;
+const MERIDIAN_CY = 132;
+const MERIDIAN_R = 148;
+
+function projectMeridianPoint(latDeg: number, lonDeg: number): { x: number; y: number; visible: boolean } {
+  const lat = (latDeg * Math.PI) / 180;
+  const lon = (lonDeg * Math.PI) / 180;
+  const tiltX = (46 * Math.PI) / 180;
+  const rollZ = (22 * Math.PI) / 180;
+
+  const x0 = Math.cos(lat) * Math.sin(lon);
+  const y0 = -Math.sin(lat);
+  const z0 = Math.cos(lat) * Math.cos(lon);
+
+  const y1 = y0 * Math.cos(tiltX) + z0 * Math.sin(tiltX);
+  const z1 = -y0 * Math.sin(tiltX) + z0 * Math.cos(tiltX);
+
+  const x2 = x0 * Math.cos(rollZ) - y1 * Math.sin(rollZ);
+  const y2 = x0 * Math.sin(rollZ) + y1 * Math.cos(rollZ);
+
+  return {
+    x: MERIDIAN_CX + MERIDIAN_R * x2,
+    y: MERIDIAN_CY + MERIDIAN_R * y2,
+    visible: z1 >= -0.015,
+  };
+}
+
+function buildProjectedPolyline(points: readonly { x: number; y: number; visible: boolean }[]): string {
+  const segments: string[] = [];
+  let penDown = false;
+  for (const pt of points) {
+    if (pt.visible) {
+      segments.push(`${penDown ? 'L' : 'M'}${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`);
+      penDown = true;
+    } else {
+      penDown = false;
+    }
+  }
+  return segments.join(' ');
+}
+
+const MERIDIAN_LONGITUDE_PATH = Array.from({ length: 12 }, (_, idx) => {
+  const lon = idx * 30;
+  const pts = Array.from({ length: 49 }, (_, step) => projectMeridianPoint(-84 + step * 3.6, lon));
+  return buildProjectedPolyline(pts);
+}).join(' ');
+
+const MERIDIAN_LATITUDE_PATH = [-42, -18, 6, 30, 54, 74]
+  .map((lat) => {
+    const pts = Array.from({ length: 73 }, (_, step) => projectMeridianPoint(lat, step * 5));
+    return buildProjectedPolyline(pts);
+  })
+  .join(' ');
+
+// Helix: Flowing twisted ribbon of harmonic cubic Bezier strands sweeping diagonally.
+const HELIX_STRANDS = Array.from({ length: 15 }, (_, i) => {
+  const t = i / 14;
+  const x0 = 26 + t * 144;
+  const y0 = 196 + t * 18;
+  const c1x = 126 + Math.sin(t * Math.PI) * 28 + t * 24;
+  const c1y = 160 - t * 66;
+  const c2x = 204 + t * 76;
+  const c2y = 148 - t * 58 + Math.cos(t * Math.PI) * 18;
+  const x3 = 346 - t * 124;
+  const y3 = 66 - t * 74;
+  return `M${x0.toFixed(1)} ${y0.toFixed(1)} C${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${x3.toFixed(1)} ${y3.toFixed(1)}`;
+});
+const HELIX_PRIMARY_PATH = HELIX_STRANDS.filter((_, i) => i % 2 === 0).join(' ');
+const HELIX_SECONDARY_PATH = HELIX_STRANDS.filter((_, i) => i % 2 === 1).join(' ');
+
 const CHIP_STYLES: Record<
   WalletChipTone,
   { fillStart: string; fillEnd: string; stroke: string }
@@ -391,6 +694,338 @@ export function WalletCardPatternLayer({ pattern, palette }: WalletCardPatternLa
           </>
         ) : null}
 
+        {pattern === 'circuit' ? (
+          <>
+            <Path
+              d={CIRCUIT_PRIMARY_PATH}
+              fill="none"
+              stroke={strokeColor}
+              strokeOpacity={0.2 * lineScale}
+              strokeWidth={0.95}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <Path
+              d={CIRCUIT_SECONDARY_PATH}
+              fill="none"
+              stroke={accentColor}
+              strokeOpacity={0.14 * lineScale}
+              strokeWidth={0.75}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {CIRCUIT_NODES.map((node, idx) => (
+              <Circle
+                key={idx}
+                cx={node.x}
+                cy={node.y}
+                r={node.accent ? 2.4 : 1.9}
+                fill={node.accent ? accentColor : 'none'}
+                fillOpacity={node.accent ? 0.34 * lineScale : 0}
+                stroke={node.accent ? accentColor : strokeColor}
+                strokeOpacity={0.28 * lineScale}
+                strokeWidth={0.85}
+              />
+            ))}
+          </>
+        ) : null}
+
+        {pattern === 'orbit' ? (
+          <>
+            {ORBIT_RINGS.map((ring, idx) => (
+              <Path
+                key={idx}
+                d={ring.d}
+                fill="none"
+                stroke={ring.accent ? accentColor : strokeColor}
+                strokeOpacity={ring.opacity * lineScale}
+                strokeWidth={ring.width}
+              />
+            ))}
+            {ORBIT_SATELLITES.map((sat, idx) => (
+              <Circle
+                key={idx}
+                cx={sat.x}
+                cy={sat.y}
+                r={sat.r}
+                fill={sat.accent ? accentColor : strokeColor}
+                fillOpacity={(sat.accent ? 0.44 : 0.3) * lineScale}
+              />
+            ))}
+          </>
+        ) : null}
+
+        {pattern === 'strata' ? (
+          <>
+            <Path
+              d={STRATA_PRIMARY_PATH}
+              fill="none"
+              stroke={strokeColor}
+              strokeOpacity={0.17 * lineScale}
+              strokeWidth={0.85}
+            />
+            <Path
+              d={STRATA_SECONDARY_PATH}
+              fill="none"
+              stroke={accentColor}
+              strokeOpacity={0.12 * lineScale}
+              strokeWidth={0.7}
+            />
+          </>
+        ) : null}
+
+        {pattern === 'vertex' ? (
+          <>
+            <Polygon
+              points="18,124 68,132 44,162"
+              fill={accentColor}
+              fillOpacity={0.08 * lineScale}
+            />
+            <Polygon
+              points="234,58 274,42 268,86"
+              fill={accentColor}
+              fillOpacity={0.08 * lineScale}
+            />
+            <Path
+              d={VERTEX_EDGES_PATH}
+              fill="none"
+              stroke={strokeColor}
+              strokeOpacity={0.18 * lineScale}
+              strokeWidth={0.7}
+            />
+            {VERTEX_POINTS.map((pt, idx) => (
+              <Circle
+                key={idx}
+                cx={pt.x}
+                cy={pt.y}
+                r={idx % 3 === 0 ? 2.1 : 1.45}
+                fill={idx % 3 === 0 ? accentColor : strokeColor}
+                fillOpacity={(idx % 3 === 0 ? 0.4 : 0.28) * lineScale}
+              />
+            ))}
+          </>
+        ) : null}
+
+        {pattern === 'carbon' ? (
+          <>
+            <Path
+              d={CARBON_LIGHT_PATH}
+              fill="none"
+              stroke={strokeColor}
+              strokeOpacity={(palette.isLight ? 0.08 : 0.13) * lineScale}
+              strokeWidth={2.2}
+              strokeDasharray="5 3"
+            />
+            <Path
+              d={CARBON_DARK_PATH}
+              fill="none"
+              stroke="#000000"
+              strokeOpacity={palette.isLight ? 0.07 : 0.28}
+              strokeWidth={2.2}
+              strokeDasharray="5 3"
+            />
+            <Path
+              d={CARBON_LIGHT_PATH}
+              fill="none"
+              stroke={strokeColor}
+              strokeOpacity={0.055 * lineScale}
+              strokeWidth={0.6}
+            />
+          </>
+        ) : null}
+
+        {pattern === 'ripple' ? (
+          <>
+            {RIPPLE_RINGS.map((r, idx) => (
+              <Circle
+                key={r}
+                cx={298}
+                cy={180}
+                r={r}
+                fill="none"
+                stroke={idx % 2 === 0 ? accentColor : strokeColor}
+                strokeOpacity={Math.max(0.06, 0.24 - idx * 0.018) * lineScale}
+                strokeWidth={idx < 3 ? 1.15 : 0.75}
+              />
+            ))}
+            {RIPPLE_ARCS.map((d, idx) => (
+              <Path
+                key={idx}
+                d={d}
+                fill="none"
+                stroke={idx % 2 === 0 ? strokeColor : accentColor}
+                strokeOpacity={Math.max(0.14, 0.34 - idx * 0.04) * lineScale}
+                strokeWidth={idx < 2 ? 2.1 : 1.5}
+                strokeLinecap="round"
+              />
+            ))}
+          </>
+        ) : null}
+
+        {pattern === 'chevron' ? (
+          <>
+            <Path
+              d={CHEVRON_PRIMARY_PATH}
+              fill="none"
+              stroke={strokeColor}
+              strokeOpacity={0.14 * lineScale}
+              strokeWidth={0.7}
+              strokeLinejoin="round"
+            />
+            <Path
+              d={CHEVRON_SEAM_PATH}
+              fill="none"
+              stroke={accentColor}
+              strokeOpacity={0.07 * lineScale}
+              strokeWidth={0.55}
+            />
+          </>
+        ) : null}
+
+        {pattern === 'nebula' ? (
+          <>
+            <Defs>
+              <SvgLinearGradient id={`nebA-${uid}`} x1="0" y1="1" x2="1" y2="0">
+                <Stop offset="0" stopColor={strokeColor} stopOpacity={0} />
+                <Stop offset="0.35" stopColor={strokeColor} stopOpacity={palette.isLight ? 0.16 : 0.24} />
+                <Stop offset="0.68" stopColor={accentColor} stopOpacity={palette.isLight ? 0.18 : 0.26} />
+                <Stop offset="1" stopColor={accentColor} stopOpacity={0} />
+              </SvgLinearGradient>
+              <SvgLinearGradient id={`nebB-${uid}`} x1="0" y1="0.8" x2="1" y2="0.2">
+                <Stop offset="0" stopColor={accentColor} stopOpacity={0} />
+                <Stop offset="0.48" stopColor={strokeColor} stopOpacity={palette.isLight ? 0.12 : 0.18} />
+                <Stop offset="1" stopColor={strokeColor} stopOpacity={0} />
+              </SvgLinearGradient>
+              <RadialGradient id={`nebGlow-${uid}`} cx="54%" cy="56%" r="48%">
+                <Stop offset="0" stopColor={strokeColor} stopOpacity={palette.isLight ? 0.14 : 0.2} />
+                <Stop offset="0.6" stopColor={accentColor} stopOpacity={palette.isLight ? 0.05 : 0.08} />
+                <Stop offset="1" stopColor={accentColor} stopOpacity={0} />
+              </RadialGradient>
+            </Defs>
+            <Rect width={340} height={208} fill={`url(#nebGlow-${uid})`} />
+            <Path
+              d="M-12 194 C64 118 118 152 192 98 C246 58 292 72 352 18 L352 68 C294 114 252 108 198 144 C132 188 76 164 -12 216 Z"
+              fill={`url(#nebA-${uid})`}
+            />
+            <Path
+              d="M-10 132 C58 76 124 94 188 52 C242 16 286 22 350 -8 L350 28 C288 64 238 66 176 102 C112 138 62 122 -10 164 Z"
+              fill={`url(#nebB-${uid})`}
+            />
+            <Path
+              d="M28 214 C108 164 168 182 238 134 C284 102 316 106 352 74 L352 118 C312 152 276 156 224 184 C164 216 106 206 28 220 Z"
+              fill={`url(#nebB-${uid})`}
+            />
+            <Path
+              d="M-8 184 C68 116 122 146 194 94 C248 56 294 70 348 22"
+              fill="none"
+              stroke={strokeColor}
+              strokeOpacity={0.22 * lineScale}
+              strokeWidth={1.05}
+            />
+            <Path
+              d="M36 212 C116 160 174 176 244 128 C288 98 318 102 350 74"
+              fill="none"
+              stroke={accentColor}
+              strokeOpacity={0.18 * lineScale}
+              strokeWidth={0.85}
+            />
+          </>
+        ) : null}
+
+        {pattern === 'lattice' ? (
+          <>
+            <Path
+              d={LATTICE_PRIMARY_PATH}
+              fill="none"
+              stroke={accentColor}
+              strokeOpacity={0.2 * lineScale}
+              strokeWidth={0.85}
+            />
+            <Path
+              d={LATTICE_SECONDARY_PATH}
+              fill="none"
+              stroke={strokeColor}
+              strokeOpacity={0.12 * lineScale}
+              strokeWidth={0.65}
+            />
+          </>
+        ) : null}
+
+        {pattern === 'origami' ? (
+          <>
+            {ORIGAMI_FACETS.map((facet, idx) => (
+              <Polygon
+                key={idx}
+                points={facet.points}
+                fill={
+                  facet.shade === 'dark'
+                    ? '#000000'
+                    : facet.shade === 'accent'
+                      ? accentColor
+                      : strokeColor
+                }
+                fillOpacity={
+                  facet.shade === 'dark'
+                    ? palette.isLight
+                      ? facet.opacity * 0.42
+                      : facet.opacity
+                    : facet.opacity * lineScale
+                }
+                stroke={strokeColor}
+                strokeOpacity={0.11 * lineScale}
+                strokeWidth={0.65}
+              />
+            ))}
+          </>
+        ) : null}
+
+        {pattern === 'meridian' ? (
+          <>
+            <Circle
+              cx={MERIDIAN_CX}
+              cy={MERIDIAN_CY}
+              r={MERIDIAN_R}
+              fill="none"
+              stroke={strokeColor}
+              strokeOpacity={0.2 * lineScale}
+              strokeWidth={0.9}
+            />
+            <Path
+              d={MERIDIAN_LONGITUDE_PATH}
+              fill="none"
+              stroke={strokeColor}
+              strokeOpacity={0.16 * lineScale}
+              strokeWidth={0.75}
+            />
+            <Path
+              d={MERIDIAN_LATITUDE_PATH}
+              fill="none"
+              stroke={accentColor}
+              strokeOpacity={0.18 * lineScale}
+              strokeWidth={0.8}
+            />
+          </>
+        ) : null}
+
+        {pattern === 'helix' ? (
+          <>
+            <Path
+              d={HELIX_PRIMARY_PATH}
+              fill="none"
+              stroke={strokeColor}
+              strokeOpacity={0.2 * lineScale}
+              strokeWidth={0.8}
+            />
+            <Path
+              d={HELIX_SECONDARY_PATH}
+              fill="none"
+              stroke={accentColor}
+              strokeOpacity={0.15 * lineScale}
+              strokeWidth={0.7}
+            />
+          </>
+        ) : null}
+
       </Svg>
     </View>
   );
@@ -499,19 +1134,28 @@ const ISSUER_3D_TOKENS: Record<
 const CUSTOM_CHASSIS_BG: Record<string, { chassisBg: string; borderBottom: string }> = {
   Obsidian: { chassisBg: '#191A20', borderBottom: '#0B0B0E' },
   Graphite: { chassisBg: '#202128', borderBottom: '#101116' },
+  Titanium: { chassisBg: '#363C47', borderBottom: '#1B1F26' },
   Porcelain: { chassisBg: '#B8BFC9', borderBottom: '#8F98A6' },
   Platinum: { chassisBg: '#8792A2', borderBottom: '#636D7C' },
   Champagne: { chassisBg: '#9A7F4F', borderBottom: '#715B34' },
+  'Rose Gold': { chassisBg: '#9B6B59', borderBottom: '#6E483B' },
+  Midnight: { chassisBg: '#0C162E', borderBottom: '#050A17' },
   Jade: { chassisBg: '#0B3A2C', borderBottom: '#051F17' },
+  Forest: { chassisBg: '#0C261E', borderBottom: '#05140F' },
+  Sage: { chassisBg: '#23362F', borderBottom: '#121E1A' },
   Ocean: { chassisBg: '#083842', borderBottom: '#041E24' },
+  Sapphire: { chassisBg: '#0C3554', borderBottom: '#061C2E' },
   Slate: { chassisBg: '#16263D', borderBottom: '#0B1422' },
   Royal: { chassisBg: '#102460', borderBottom: '#081338' },
   Amethyst: { chassisBg: '#2C125E', borderBottom: '#170836' },
+  Indigo: { chassisBg: '#1B1657', borderBottom: '#0D0A30' },
+  Plum: { chassisBg: '#2B0D23', borderBottom: '#160512' },
   Crimson: { chassisBg: '#470B1C', borderBottom: '#29050F' },
   Cerise: { chassisBg: '#5A0729', borderBottom: '#360318' },
   Rose: { chassisBg: '#4E2030', borderBottom: '#2E111B' },
   Bronze: { chassisBg: '#3D2314', borderBottom: '#221209' },
   Copper: { chassisBg: '#571F0A', borderBottom: '#331104' },
+  Amber: { chassisBg: '#5A360A', borderBottom: '#301C04' },
 };
 
 /**
@@ -601,6 +1245,7 @@ export interface WalletCardProps {
   compact?: boolean;
   fullWidth?: boolean;
   artworkOnly?: boolean;
+  hideCreditBar?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -612,6 +1257,7 @@ export function WalletCard({
   compact = false,
   fullWidth = false,
   artworkOnly = false,
+  hideCreditBar = false,
   style,
 }: WalletCardProps) {
   const { colors, isDark, reducedMotion } = useTheme();
@@ -875,7 +1521,7 @@ export function WalletCard({
           />
         </View>
       </View>
-      {!artworkOnly && creditDetails}
+      {!artworkOnly && !hideCreditBar && creditDetails}
     </View>
   );
 

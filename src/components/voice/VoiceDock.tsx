@@ -215,6 +215,21 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
   }
 
   const bottom = keyboard ? 8 : tab ? dockClearance(insets.bottom) + 6 : insets.bottom + 14;
+  const animatedBottom = useSharedValue(bottom);
+  useEffect(() => {
+    animatedBottom.set(
+      reducedMotion
+        ? bottom
+        : withSpring(bottom, {
+            damping: 22,
+            stiffness: 240,
+            mass: 0.85,
+          }),
+    );
+  }, [animatedBottom, bottom, reducedMotion]);
+  const dockPositionMotion = useAnimatedStyle(() => ({
+    transform: [{ translateY: -animatedBottom.get() }],
+  }));
   const status = phase === 'listening' ? 'Listening…' : phase === 'starting' ? 'Opening microphone…'
     : phase === 'finishing' ? 'Finishing…' : phase === 'processing' ? 'Working…'
       : phase === 'speaking' ? 'Reading aloud…' : wake.waiting ? 'Waiting for “Hey Pochette”'
@@ -231,8 +246,8 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
       <CloudPullGlowOverlay voiceStrength={glow} />
       {available && (active || (showLauncher && !keyboard)) && (
         <KeyboardClearanceView pointerEvents="box-none" style={styles.overlay}>
-          <View pointerEvents="box-none" style={[styles.anchor, { paddingBottom: bottom, paddingLeft: insets.left + 14, paddingRight: insets.right + 14 }]}>
-            <View pointerEvents="box-none" style={styles.morphHost}
+          <View pointerEvents="box-none" style={[styles.anchor, { paddingLeft: insets.left + 14, paddingRight: insets.right + 14 }]}>
+            <Animated.View pointerEvents="box-none" style={[styles.morphHost, dockPositionMotion]}
               onLayout={event => panelWidth.set(event.nativeEvent.layout.width)}>
               <Animated.View pointerEvents="none" style={[styles.surface, Platform.OS === 'android' ? {
                 boxShadow: isDark ? '0px 5px 16px rgba(0, 0, 0, 0.45)' : '0px 5px 16px rgba(9, 9, 11, 0.14)',
@@ -327,7 +342,7 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
                   </Pressable>
                 </Animated.View>
               )}
-            </View>
+            </Animated.View>
           </View>
         </KeyboardClearanceView>
       )}

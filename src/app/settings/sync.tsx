@@ -6,14 +6,6 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import Animated, {
-  Easing,
-  interpolate,
-  interpolateColor,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -33,6 +25,7 @@ import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/Deskt
 import { canSyncMembership, useMembershipAccess } from '@/membership/access';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import {
+  AccentSwitch,
   Badge,
   Button,
   Card,
@@ -47,105 +40,6 @@ import { Welcome } from '@/components/Welcome';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { formatFullDate, formatTime } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
-
-const SWITCH_WIDTH = 50;
-const SWITCH_HEIGHT = 30;
-const SWITCH_PADDING = 3;
-const SWITCH_THUMB_SIZE = SWITCH_HEIGHT - SWITCH_PADDING * 2;
-const SWITCH_TRAVEL = SWITCH_WIDTH - SWITCH_THUMB_SIZE - SWITCH_PADDING * 2;
-const SWITCH_EASE = Easing.bezier(0.22, 1, 0.36, 1);
-
-function AccentSwitch({
-  value,
-  disabled = false,
-  onValueChange,
-  accessibilityLabel,
-}: {
-  value: boolean;
-  disabled?: boolean;
-  onValueChange: (next: boolean) => void;
-  accessibilityLabel: string;
-}) {
-  const { colors, reducedMotion } = useTheme();
-  const progress = useSharedValue(value ? 1 : 0);
-  const pressProgress = useSharedValue(0);
-  const disabledOpacity = useSharedValue(disabled ? 0.55 : 1);
-
-  useEffect(() => {
-    const target = value ? 1 : 0;
-    if (reducedMotion) {
-      progress.set(target);
-    } else {
-      progress.set(withTiming(target, { duration: 220, easing: SWITCH_EASE }));
-    }
-  }, [value, reducedMotion, progress]);
-
-  useEffect(() => {
-    const target = disabled ? 0.55 : 1;
-    if (reducedMotion) {
-      disabledOpacity.set(target);
-    } else {
-      disabledOpacity.set(withTiming(target, { duration: 180, easing: Easing.out(Easing.cubic) }));
-    }
-  }, [disabled, reducedMotion, disabledOpacity]);
-
-  const trackAnimStyle = useAnimatedStyle(() => ({
-    opacity: disabledOpacity.value,
-    transform: [{ scale: interpolate(pressProgress.value, [0, 1], [1, 0.965]) }],
-    backgroundColor: interpolateColor(
-      progress.value,
-      [0, 1],
-      [colors.borderStrong, colors.accent],
-    ),
-  }));
-
-  const thumbAnimStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: progress.value * SWITCH_TRAVEL },
-      { scale: interpolate(pressProgress.value, [0, 1], [1, 0.92]) },
-    ],
-    backgroundColor: interpolateColor(
-      progress.value,
-      [0, 1],
-      ['#FFFFFF', colors.onAccent],
-    ),
-  }));
-
-  return (
-    <Pressable
-      onPress={() => {
-        if (disabled) return;
-        const next = !value;
-        // Start the UI-thread glide immediately before async storage/sync work begins
-        if (reducedMotion) {
-          progress.set(next ? 1 : 0);
-        } else {
-          progress.set(withTiming(next ? 1 : 0, { duration: 220, easing: SWITCH_EASE }));
-        }
-        onValueChange(next);
-      }}
-      onPressIn={() => {
-        if (!disabled && !reducedMotion) {
-          pressProgress.set(withTiming(1, { duration: 90, easing: Easing.out(Easing.cubic) }));
-        }
-      }}
-      onPressOut={() => {
-        if (!reducedMotion) {
-          pressProgress.set(withTiming(0, { duration: 140, easing: Easing.out(Easing.cubic) }));
-        }
-      }}
-      disabled={disabled}
-      accessibilityRole="switch"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ checked: value, disabled }}
-      hitSlop={8}
-    >
-      <Animated.View style={[styles.accentSwitchTrack, trackAnimStyle]}>
-        <Animated.View style={[styles.accentSwitchThumb, thumbAnimStyle]} />
-      </Animated.View>
-    </Pressable>
-  );
-}
 
 export default function CloudSyncSettingsScreen() {
   const { colors, isDark } = useTheme();
@@ -647,22 +541,5 @@ const styles = StyleSheet.create({
   modalCol: {
     gap: SPACING.xs,
     marginTop: SPACING.lg,
-  },
-  accentSwitchTrack: {
-    width: SWITCH_WIDTH,
-    height: SWITCH_HEIGHT,
-    borderRadius: SWITCH_HEIGHT / 2,
-    padding: SWITCH_PADDING,
-    justifyContent: 'center',
-  },
-  accentSwitchThumb: {
-    width: SWITCH_THUMB_SIZE,
-    height: SWITCH_THUMB_SIZE,
-    borderRadius: SWITCH_THUMB_SIZE / 2,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.22,
-    shadowRadius: 2,
-    elevation: 2,
   },
 });

@@ -513,8 +513,33 @@ export function answerFinancialQuestionOffline(
 
     if (diff <= 0) {
       const decreaseMinor = Math.abs(diff);
+      const totalDaysThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+      const elapsedDays = Math.max(1, Math.min(totalDaysThisMonth, now.getDate()));
+      const isMidMonth = elapsedDays < totalDaysThisMonth - 2;
+
+      if (isMidMonth && prevExp > 0) {
+        const advisorBase = computeAdvisorBaseline(ctx);
+        const projectedExp = advisorBase.signals.projectedMonthExpenseMinor;
+        const projDeltaPct = advisorBase.signals.projectedVsLastMonthPct;
+        if (projectedExp > prevExp) {
+          const drivers = increasingCats
+            .slice(0, 2)
+            .map(
+              (c) =>
+                `${c.categoryName} (+${formatMoney(c.amountMinor - c.previousAmountMinor, cur)})`,
+            );
+          return buildOfflineMessage(
+            `Month-to-date spending is ${formatMoney(currExp, cur)} across ${elapsedDays} days of ${thisMonthRange.label} vs ${formatMoney(prevExp, cur)} across all of ${lastMonthRange.label} — however, your current pace projects to ${formatMoney(projectedExp, cur)} (${projDeltaPct !== null ? formatPercentage(projDeltaPct, 1, true) : 'higher'} vs last month).${
+              drivers.length > 0 ? ` Top drivers already ahead of last month: ${drivers.join(', ')}.` : ''
+            }`,
+            supportingIds,
+            now,
+          );
+        }
+      }
+
       return buildOfflineMessage(
-        `Your spending actually decreased this month: ${formatMoney(currExp, cur)} in ${thisMonthRange.label} vs ${formatMoney(prevExp, cur)} in ${lastMonthRange.label} (${formatMoney(decreaseMinor, cur)} less${thisMonthBundle.summary.expenseDeltaPct !== null ? `, ${formatPercentage(thisMonthBundle.summary.expenseDeltaPct, 1, true)}` : ''}).${
+        `Your spending decreased this month: ${formatMoney(currExp, cur)} in ${thisMonthRange.label} vs ${formatMoney(prevExp, cur)} in ${lastMonthRange.label} (${formatMoney(decreaseMinor, cur)} less${thisMonthBundle.summary.expenseDeltaPct !== null ? `, ${formatPercentage(thisMonthBundle.summary.expenseDeltaPct, 1, true)}` : ''}).${
           increasingCats.length > 0
             ? ` The only notable category increase was ${increasingCats[0].categoryName} (+${formatMoney(increasingCats[0].amountMinor - increasingCats[0].previousAmountMinor, cur)}).`
             : ''
@@ -690,10 +715,10 @@ export function answerFinancialQuestionOffline(
       );
     }
 
-    // Compute average monthly net savings over up to 3 recent months with activity
-    let sumMonthlySavings = 0;
-    let activeMonths = 0;
-    for (let offset = 0; offset >= -2; offset--) {
+    // Compute average monthly net savings from completed prior months (fall back to current month only if no prior history)
+    let completedSumSavings = 0;
+    let completedMonths = 0;
+    for (let offset = -1; offset >= -2; offset--) {
       const mRange = getPeriodRange('month', offset, undefined, undefined, now);
       const mBundle = computeAnalyticsBundle({
         accounts: ctx.accounts,
@@ -707,13 +732,16 @@ export function answerFinancialQuestionOffline(
         now,
       });
       if (mBundle.summary.incomeMinor > 0 || mBundle.summary.expenseMinor > 0) {
-        sumMonthlySavings += mBundle.summary.netSavingsMinor;
-        activeMonths += 1;
+        completedSumSavings += mBundle.summary.netSavingsMinor;
+        completedMonths += 1;
       }
     }
     const avgMonthlySavings =
-      activeMonths > 0 ? Math.round(sumMonthlySavings / activeMonths) : 0;
+      completedMonths > 0
+        ? Math.round(completedSumSavings / completedMonths)
+        : thisMonthBundle.summary.netSavingsMinor;
 
+    let totalRequiredMonthlyBase = 0;
     const lines = activeGoals.map((goal) => {
       const remaining = Math.max(0, goal.targetAmountMinor - goal.currentAmountMinor);
       const pct =
@@ -724,13 +752,30 @@ export function answerFinancialQuestionOffline(
         return `• ${goal.name}: Completed (${formatMoney(goal.currentAmountMinor, goal.currencyCode)} / ${formatMoney(goal.targetAmountMinor, goal.currencyCode)}).`;
       }
 
+      let deadlineNote = '';
+      if (goal.targetDate) {
+        const [ty, tm, td] = goal.targetDate.split('-').map(Number);
+        const rawMonths =
+          ((ty ?? now.getFullYear()) - now.getFullYear()) * 12 +
+          ((tm ?? 1) - 1 - now.getMonth()) +
+          ((td ?? 1) - now.getDate()) / 30;
+        const monthsLeft = Math.max(1, Number(rawMonths.toFixed(1)));
+        const reqPerMonth = Math.ceil(remaining / monthsLeft);
+        const backRate = resolveExchangeRate(goal.currencyCode, cur, ctx.exchangeRates);
+        const reqBase =
+          convertMinorAmount(reqPerMonth, goal.currencyCode, cur, backRate?.rate) ??
+          (goal.currencyCode.toUpperCase() === cur.toUpperCase() ? reqPerMonth : 0);
+        totalRequiredMonthlyBase += reqBase;
+        deadlineNote = ` Needs ~${formatMoney(reqPerMonth, goal.currencyCode)}/mo by ${goal.targetDate}.`;
+      }
+
       const rate = resolveExchangeRate(cur, goal.currencyCode, ctx.exchangeRates);
       const avgSavingsInGoalCur =
         convertMinorAmount(avgMonthlySavings, cur, goal.currencyCode, rate?.rate) ??
         (goal.currencyCode.toUpperCase() === cur.toUpperCase() ? avgMonthlySavings : null);
 
       if (avgSavingsInGoalCur === null || avgSavingsInGoalCur <= 0) {
-        return `• ${goal.name}: ${formatMoney(remaining, goal.currencyCode)} remaining (${formatPercentage(pct, 0)} funded). Your recent monthly net savings (${formatMoney(avgMonthlySavings, cur)}/mo) is not positive yet, so a completion timeline cannot be projected.`;
+        return `• ${goal.name}: ${formatMoney(remaining, goal.currencyCode)} remaining (${formatPercentage(pct, 0)} funded).${deadlineNote} Your recent monthly net savings (${formatMoney(avgMonthlySavings, cur)}/mo) is not positive yet, so a completion timeline cannot be projected.`;
       }
 
       const monthsNeeded = Math.ceil(remaining / avgSavingsInGoalCur);
@@ -739,8 +784,14 @@ export function answerFinancialQuestionOffline(
         month: 'short',
         year: 'numeric',
       });
-      return `• ${goal.name}: ${formatMoney(remaining, goal.currencyCode)} left (${formatPercentage(pct, 0)} funded). At your recent savings pace of ${formatMoney(avgSavingsInGoalCur, goal.currencyCode)}/mo, you could reach it in ~${monthsNeeded} month${monthsNeeded === 1 ? '' : 's'} (around ${etaLabel}).`;
+      return `• ${goal.name}: ${formatMoney(remaining, goal.currencyCode)} left (${formatPercentage(pct, 0)} funded).${deadlineNote} If 100% of your ${formatMoney(avgSavingsInGoalCur, goal.currencyCode)}/mo recent savings goes here, ETA is ~${monthsNeeded} month${monthsNeeded === 1 ? '' : 's'} (around ${etaLabel}).`;
     });
+
+    if (activeGoals.length > 1 && totalRequiredMonthlyBase > 0) {
+      lines.push(
+        `Combined deadline requirement across active goals: ~${formatMoney(totalRequiredMonthlyBase, cur)}/mo vs ${formatMoney(avgMonthlySavings, cur)}/mo recent savings pace.`,
+      );
+    }
 
     return buildOfflineMessage(lines.join('\n'), [], now);
   }

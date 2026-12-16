@@ -74,6 +74,8 @@ export function BottomSheet({
 
   const [mounted, setMounted] = useState(visible);
   const translateY = useSharedValue(dismissDistance);
+  const sheetOpacity = useSharedValue(0);
+  const sheetScale = useSharedValue(1);
   const scrimOpacity = useSharedValue(0);
   const sheetHeightSV = useSharedValue(Math.min(dismissDistance, 560));
   const isSwipeDismissing = useSharedValue(false);
@@ -94,10 +96,22 @@ export function BottomSheet({
       isSwipeDismissing.set(false);
       if (reducedMotion) {
         translateY.set(0);
+        sheetOpacity.set(1);
+        sheetScale.set(1);
         scrimOpacity.set(1);
+      } else if (isDesktop) {
+        translateY.set(16);
+        sheetOpacity.set(0);
+        sheetScale.set(0.96);
+        scrimOpacity.set(withTiming(1, { duration: 190, easing: Easing.out(Easing.quad) }));
+        sheetOpacity.set(withTiming(1, { duration: 190, easing: Easing.out(Easing.quad) }));
+        sheetScale.set(withSpring(1, MOTION.springGentle));
+        translateY.set(withSpring(0, MOTION.springGentle));
       } else {
         const startY = Math.max(260, sheetHeightSV.value + 24);
         translateY.set(startY);
+        sheetOpacity.set(1);
+        sheetScale.set(1);
         scrimOpacity.set(withTiming(1, { duration: 190, easing: Easing.out(Easing.quad) }));
         translateY.set(withSpring(0, MOTION.springGentle));
       }
@@ -108,14 +122,30 @@ export function BottomSheet({
       }
       if (reducedMotion) {
         translateY.set(sheetHeightSV.value + 32);
+        sheetOpacity.set(0);
+        sheetScale.set(1);
         scrimOpacity.set(0);
+      } else if (isDesktop) {
+        scrimOpacity.set(withTiming(0, { duration: 220, easing: Easing.out(Easing.quad) }));
+        sheetScale.set(withTiming(0.94, { duration: 230, easing: Easing.out(Easing.cubic) }));
+        translateY.set(withTiming(24, { duration: 230, easing: Easing.out(Easing.cubic) }));
+        sheetOpacity.set(
+          withTiming(
+            0,
+            { duration: 230, easing: Easing.out(Easing.quad) },
+            (finished) => {
+              if (finished) scheduleOnRN(finishUnmount);
+            },
+          ),
+        );
       } else {
         const exitY = Math.max(260, sheetHeightSV.value + 32);
-        scrimOpacity.set(withTiming(0, { duration: 165, easing: Easing.out(Easing.quad) }));
+        scrimOpacity.set(withTiming(0, { duration: 220, easing: Easing.out(Easing.quad) }));
+        sheetOpacity.set(withTiming(0, { duration: 210, easing: Easing.out(Easing.quad) }));
         translateY.set(
           withTiming(
             exitY,
-            { duration: 185, easing: Easing.out(Easing.cubic) },
+            { duration: 240, easing: Easing.in(Easing.cubic) },
             (finished) => {
               if (finished) scheduleOnRN(finishUnmount);
             },
@@ -123,7 +153,19 @@ export function BottomSheet({
         );
       }
     }
-  }, [visible, mounted, reducedMotion, translateY, scrimOpacity, sheetHeightSV, isSwipeDismissing, finishUnmount]);
+  }, [
+    visible,
+    mounted,
+    reducedMotion,
+    isDesktop,
+    translateY,
+    sheetOpacity,
+    sheetScale,
+    scrimOpacity,
+    sheetHeightSV,
+    isSwipeDismissing,
+    finishUnmount,
+  ]);
 
   const triggerDismiss = useCallback(() => {
     haptics.light();
@@ -156,7 +198,8 @@ export function BottomSheet({
             const exitY = Math.max(260, sheetHeightSV.value + 32);
             const remaining = Math.max(0, exitY - translateY.value);
             const duration = Math.max(110, Math.min(180, Math.round((remaining / exitY) * 180)));
-            scrimOpacity.set(withTiming(0, { duration: Math.min(150, duration), easing: Easing.out(Easing.quad) }));
+            scrimOpacity.set(withTiming(0, { duration: Math.min(180, duration), easing: Easing.out(Easing.quad) }));
+            sheetOpacity.set(withTiming(0, { duration: Math.min(180, duration), easing: Easing.out(Easing.quad) }));
             translateY.set(
               withTiming(
                 exitY,
@@ -172,11 +215,12 @@ export function BottomSheet({
             scrimOpacity.set(withTiming(1, { duration: 140 }));
           }
         }),
-    [dismissible, finishUnmount, isSwipeDismissing, scrimOpacity, sheetHeightSV, translateY, triggerDismiss, visible],
+    [dismissible, finishUnmount, isSwipeDismissing, scrimOpacity, sheetHeightSV, sheetOpacity, translateY, triggerDismiss, visible],
   );
 
   const sheetAnim = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
+    opacity: sheetOpacity.value,
+    transform: [{ translateY: translateY.value }, { scale: sheetScale.value }],
   }));
 
   const scrimAnim = useAnimatedStyle(() => ({
@@ -223,7 +267,7 @@ export function BottomSheet({
               if (h > 0) sheetHeightSV.set(h);
             }}
             layout={
-              Platform.OS !== 'android' && visible && !reducedMotion && !keyboardFrame && !isDesktop
+              Platform.OS !== 'android' && !reducedMotion && !keyboardFrame && !isDesktop
                 ? LinearTransition.duration(200).easing(Easing.out(Easing.cubic))
                 : undefined
             }

@@ -1,4 +1,5 @@
 export * from './Primitives';
+export * from './AccentSwitch';
 export * from './AnimatedBalance';
 export * from './FloatingDock';
 export * from './BottomSheet';

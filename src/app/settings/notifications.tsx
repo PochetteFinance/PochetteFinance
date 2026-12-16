@@ -4,7 +4,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   View,
 } from 'react-native';
 import { Text } from '@/components/Typography';
@@ -26,7 +25,7 @@ import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import { Badge, Button, Card, Divider } from '@/components/ui';
+import { AccentSwitch, Badge, Button, Card, Divider } from '@/components/ui';
 import {
   getNotificationPermissionStatus,
   requestNotificationPermission,
@@ -242,11 +241,10 @@ export default function NotificationsSettingsScreen() {
                 Show generic phrasing instead of numbers or merchant names
               </Text>
             </View>
-            <Switch
+            <AccentSwitch
               value={settings.hideNotificationAmounts}
               onValueChange={handleHideAmounts}
-              trackColor={{ false: colors.borderStrong, true: colors.accent }}
-              thumbColor="#FFFFFF"
+              accessibilityLabel="Hide Amounts in Previews"
             />
           </View>
           <View style={[styles.previewBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
@@ -386,11 +384,10 @@ function ToggleRow({ icon: IconComp, title, subtitle, value, onValueChange }: To
         <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{title}</Text>
         <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>{subtitle}</Text>
       </View>
-      <Switch
+      <AccentSwitch
         value={value}
         onValueChange={onValueChange}
-        trackColor={{ false: colors.borderStrong, true: colors.accent }}
-        thumbColor="#FFFFFF"
+        accessibilityLabel={title}
       />
     </View>
   );

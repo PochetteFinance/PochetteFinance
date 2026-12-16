@@ -4,6 +4,12 @@ import type { AccentPreset } from '@/types/domain';
 export interface AccentPalette {
   light: string;
   dark: string;
+  lightPressed: string;
+  darkPressed: string;
+  lightDarker: string;
+  darkDarker: string;
+  lightDarkerPressed: string;
+  darkDarkerPressed: string;
   lightSoft: string;
   darkSoft: string;
   lightOnAccent: string;
@@ -15,6 +21,12 @@ export const ACCENT_PRESETS: Record<AccentPreset, AccentPalette> = {
   jade: {
     light: '#087654',
     dark: '#34C796',
+    lightPressed: '#065E43',
+    darkPressed: '#28AD81',
+    lightDarker: '#044A34',
+    darkDarker: '#1A6B50',
+    lightDarkerPressed: '#033827',
+    darkDarkerPressed: '#13543E',
     lightSoft: 'rgba(31, 138, 101, 0.10)',
     darkSoft: 'rgba(52, 199, 150, 0.14)',
     lightOnAccent: '#FFFFFF',
@@ -24,6 +36,12 @@ export const ACCENT_PRESETS: Record<AccentPreset, AccentPalette> = {
   slate: {
     light: '#2E6BC6',
     dark: '#5E9EFF',
+    lightPressed: '#2457A6',
+    darkPressed: '#4787EB',
+    lightDarker: '#1B4382',
+    darkDarker: '#25539E',
+    lightDarkerPressed: '#143366',
+    darkDarkerPressed: '#1D4280',
     lightSoft: 'rgba(46, 107, 198, 0.10)',
     darkSoft: 'rgba(94, 158, 255, 0.14)',
     lightOnAccent: '#FFFFFF',
@@ -33,6 +51,12 @@ export const ACCENT_PRESETS: Record<AccentPreset, AccentPalette> = {
   bronze: {
     light: '#9E6E33',
     dark: '#D4A15E',
+    lightPressed: '#825928',
+    darkPressed: '#BE8B49',
+    lightDarker: '#66451D',
+    darkDarker: '#7A5424',
+    lightDarkerPressed: '#503515',
+    darkDarkerPressed: '#63431B',
     lightSoft: 'rgba(158, 110, 51, 0.11)',
     darkSoft: 'rgba(212, 161, 94, 0.14)',
     lightOnAccent: '#FFFFFF',
@@ -42,6 +66,12 @@ export const ACCENT_PRESETS: Record<AccentPreset, AccentPalette> = {
   graphite: {
     light: '#18181B',
     dark: '#F4F4F5',
+    lightPressed: '#27272A',
+    darkPressed: '#D4D4D8',
+    lightDarker: '#09090B',
+    darkDarker: '#52525B',
+    lightDarkerPressed: '#000000',
+    darkDarkerPressed: '#3F3F46',
     lightSoft: 'rgba(24, 24, 27, 0.08)',
     darkSoft: 'rgba(244, 244, 245, 0.12)',
     lightOnAccent: '#FFFFFF',
@@ -71,6 +101,9 @@ export interface ThemeColors {
   textInverse: string;
   // Accent
   accent: string;
+  accentPressed: string;
+  accentDarker: string;
+  accentDarkerPressed: string;
   accentSoft: string;
   onAccent: string;
   // Semantics
@@ -95,6 +128,9 @@ export interface ThemeColors {
 export function buildThemeColors(isDark: boolean, preset: AccentPreset): ThemeColors {
   const accentDef = ACCENT_PRESETS[preset] ?? ACCENT_PRESETS.jade;
   const accent = isDark ? accentDef.dark : accentDef.light;
+  const accentPressed = isDark ? accentDef.darkPressed : accentDef.lightPressed;
+  const accentDarker = isDark ? accentDef.darkDarker : accentDef.lightDarker;
+  const accentDarkerPressed = isDark ? accentDef.darkDarkerPressed : accentDef.lightDarkerPressed;
   const accentSoft = isDark ? accentDef.darkSoft : accentDef.lightSoft;
   const onAccent = isDark ? accentDef.darkOnAccent : accentDef.lightOnAccent;
 
@@ -116,6 +152,9 @@ export function buildThemeColors(isDark: boolean, preset: AccentPreset): ThemeCo
       textTertiary: '#71717A',
       textInverse: '#09090B',
       accent,
+      accentPressed,
+      accentDarker,
+      accentDarkerPressed,
       accentSoft,
       onAccent,
       income: '#34C796',
@@ -152,6 +191,9 @@ export function buildThemeColors(isDark: boolean, preset: AccentPreset): ThemeCo
     textTertiary: '#707078',
     textInverse: '#FAFAFA',
     accent,
+    accentPressed,
+    accentDarker,
+    accentDarkerPressed,
     accentSoft,
     onAccent,
     income: '#087654',

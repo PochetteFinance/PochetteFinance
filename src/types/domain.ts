@@ -48,19 +48,28 @@ export type AccountType =
 export type AccountCardColor =
   | 'obsidian'
   | 'graphite'
+  | 'titanium'
   | 'porcelain'
   | 'silver'
   | 'champagne'
-  | 'jade'
-  | 'ocean'
+  | 'rosegold'
+  | 'bronze'
+  | 'navy'
   | 'slate'
   | 'royal'
-  | 'amethyst'
+  | 'sapphire'
+  | 'ocean'
+  | 'jade'
+  | 'forest'
+  | 'sage'
   | 'crimson'
   | 'cerise'
   | 'rose'
-  | 'bronze'
-  | 'sunset';
+  | 'plum'
+  | 'amethyst'
+  | 'indigo'
+  | 'sunset'
+  | 'amber';
 
 export type AccountCardPattern =
   | 'guilloche'
@@ -70,7 +79,19 @@ export type AccountCardPattern =
   | 'monolith'
   | 'grid'
   | 'ribbon'
-  | 'emblem';
+  | 'emblem'
+  | 'circuit'
+  | 'orbit'
+  | 'strata'
+  | 'vertex'
+  | 'carbon'
+  | 'ripple'
+  | 'chevron'
+  | 'nebula'
+  | 'lattice'
+  | 'origami'
+  | 'meridian'
+  | 'helix';
 
 export type AccountCardIssuer = 'whish' | 'omt' | 'bank-audi' | 'blom' | 'byblos';
 

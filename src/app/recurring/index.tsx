@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
-  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,7 +12,7 @@ import Animated, {
   FadeIn,
   useAnimatedStyle,
   useSharedValue,
-  withSequence,
+  withRepeat,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
@@ -31,12 +30,13 @@ import {
   SkipForward,
   Trash2,
 } from 'lucide-react-native';
-import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { MOTION, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { RecurrenceFrequency, RecurringRule } from '@/types/domain';
 import {
+  AccentSwitch,
   Badge,
   BottomSheet,
   Button,
@@ -54,7 +54,7 @@ import {
   parseAmountToMinor,
   resolveExchangeRate,
 } from '@/utils/money';
-import { toDateKey } from '@/utils/date';
+import { advanceRecurrenceDate, toDateKey } from '@/utils/date';
 import { normalizeRecurringToMonthlyMinor } from '@/services/insights/engine';
 import { haptics } from '@/utils/haptics';
 import { showAlert } from '@/utils/alert';
@@ -68,11 +68,128 @@ const FREQUENCY_OPTIONS: readonly { value: RecurrenceFrequency; label: string }[
   { value: 'custom_days', label: 'Custom Days' },
 ];
 
+function MinimalSpinner({ color }: { color: string }) {
+  const rotation = useSharedValue(0);
+
+  useEffect(() => {
+    rotation.set(
+      withRepeat(
+        withTiming(360, { duration: 700, easing: Easing.linear }),
+        -1,
+        false,
+      ),
+    );
+  }, [rotation]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rotation.value}deg` }],
+  }));
+
+  return (
+    <Animated.View
+      style={[
+        styles.minimalSpinner,
+        {
+          borderColor: 'transparent',
+          borderTopColor: color,
+          borderRightColor: color,
+        },
+        animStyle,
+      ]}
+    />
+  );
+}
+
+function CollapsibleRuleRow({
+  isCollapsing,
+  isLast,
+  reducedMotion,
+  children,
+}: {
+  isCollapsing: boolean;
+  isLast: boolean;
+  reducedMotion: boolean;
+  children: React.ReactNode;
+}) {
+  const [naturalHeight, setNaturalHeight] = useState<number | null>(null);
+  const heightSV = useSharedValue(0);
+  const marginBottomSV = useSharedValue(isLast ? 0 : SPACING.md);
+  const opacitySV = useSharedValue(1);
+  const scaleSV = useSharedValue(1);
+
+  useEffect(() => {
+    if (!isCollapsing) {
+      marginBottomSV.set(isLast ? 0 : SPACING.md);
+    }
+  }, [isLast, isCollapsing, marginBottomSV]);
+
+  useEffect(() => {
+    if (isCollapsing) {
+      if (reducedMotion) {
+        heightSV.set(0);
+        marginBottomSV.set(0);
+        opacitySV.set(0);
+      } else {
+        opacitySV.set(withTiming(0, { duration: 150, easing: Easing.out(Easing.quad) }));
+        scaleSV.set(withTiming(0.97, { duration: 180, easing: Easing.out(Easing.quad) }));
+        heightSV.set(withTiming(0, { duration: 260, easing: Easing.out(Easing.cubic) }));
+        marginBottomSV.set(withTiming(0, { duration: 260, easing: Easing.out(Easing.cubic) }));
+      }
+    } else {
+      opacitySV.set(1);
+      scaleSV.set(1);
+      if (naturalHeight !== null) {
+        heightSV.set(naturalHeight);
+      }
+      marginBottomSV.set(isLast ? 0 : SPACING.md);
+    }
+  }, [isCollapsing, reducedMotion, naturalHeight, isLast, heightSV, marginBottomSV, opacitySV, scaleSV]);
+
+  const outerStyle = useAnimatedStyle(() => {
+    if (naturalHeight === null) {
+      return {
+        marginBottom: marginBottomSV.value,
+      };
+    }
+    return {
+      height: heightSV.value,
+      marginBottom: marginBottomSV.value,
+      overflow: 'hidden' as const,
+    };
+  }, [naturalHeight]);
+
+  const innerStyle = useAnimatedStyle(() => ({
+    opacity: opacitySV.value,
+    transform: [{ scale: scaleSV.value }],
+  }));
+
+  return (
+    <Animated.View
+      entering={reducedMotion ? undefined : FadeIn.duration(200)}
+      style={outerStyle}
+    >
+      <Animated.View
+        style={innerStyle}
+        onLayout={(e) => {
+          if (!isCollapsing) {
+            const h = Math.ceil(e.nativeEvent.layout.height);
+            if (h > 0 && h !== naturalHeight) {
+              setNaturalHeight(h);
+              heightSV.set(h);
+            }
+          }
+        }}
+      >
+        {children}
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
 interface ConfirmRuleButtonProps {
   title: string;
   isOverdue: boolean;
   isBusy: boolean;
-  isConfirmed: boolean;
   onPress: () => void;
 }
 
@@ -80,111 +197,70 @@ function ConfirmRuleButton({
   title,
   isOverdue,
   isBusy,
-  isConfirmed,
   onPress,
 }: ConfirmRuleButtonProps) {
   const { colors, reducedMotion } = useTheme();
   const scale = useSharedValue(1);
-  const checkScale = useSharedValue(1);
-
-  useEffect(() => {
-    if (!isConfirmed || reducedMotion) return;
-    scale.set(
-      withSequence(
-        withTiming(0.95, { duration: 75, easing: Easing.out(Easing.quad) }),
-        withSpring(1.03, { damping: 12, stiffness: 320 }),
-        withSpring(1, { damping: 16, stiffness: 260 }),
-      ),
-    );
-    checkScale.set(
-      withSequence(
-        withTiming(0.55, { duration: 60 }),
-        withSpring(1.18, { damping: 10, stiffness: 360 }),
-        withSpring(1, { damping: 14, stiffness: 260 }),
-      ),
-    );
-  }, [isConfirmed, reducedMotion, scale, checkScale]);
 
   const btnAnimStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
   }));
 
-  const iconAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: checkScale.value }],
-  }));
-
-  const bgColor = isConfirmed
-    ? colors.income
-    : isOverdue
-      ? colors.accent
-      : colors.accentSoft;
-  const borderColor = isConfirmed
-    ? colors.income
-    : isOverdue
-      ? colors.accent
-      : colors.border;
-  const fgColor = isConfirmed || isOverdue ? colors.onAccent : colors.accent;
+  const fgColor = colors.onAccent;
 
   return (
     <Animated.View style={[styles.confirmWrap, btnAnimStyle]}>
       <Pressable
         onPress={onPress}
         onPressIn={() => {
-          if (!reducedMotion) {
-            scale.set(withTiming(0.96, { duration: 90 }));
+          if (!isBusy && !reducedMotion) {
+            scale.set(withSpring(0.97, MOTION.springSnappy));
           }
         }}
         onPressOut={() => {
-          if (!reducedMotion && !isConfirmed) {
-            scale.set(withSpring(1, { damping: 15, stiffness: 280 }));
+          if (!reducedMotion) {
+            scale.set(withSpring(1, MOTION.springSnappy));
           }
         }}
         disabled={isBusy}
         accessibilityRole="button"
         accessibilityLabel={`Confirm ${title}`}
-        style={[
+        style={({ pressed, hovered }) => [
           styles.confirmBtn,
           {
-            backgroundColor: bgColor,
-            borderColor,
-            opacity: isBusy ? 0.65 : 1,
+            backgroundColor: (pressed || hovered) && !isBusy ? colors.accentPressed : colors.accent,
+            borderColor: (pressed || hovered) && !isBusy ? colors.accentPressed : colors.accent,
+            opacity: isBusy ? 0.65 : pressed ? 0.88 : 1,
           },
         ]}
       >
         {isBusy ? (
-          <ActivityIndicator size="small" color={fgColor} />
+          <MinimalSpinner color={fgColor} />
         ) : (
           <>
-            <Animated.View
+            <View
               style={[
                 styles.confirmIconWrap,
                 {
-                  backgroundColor:
-                    isConfirmed || isOverdue
-                      ? 'rgba(255, 255, 255, 0.22)'
-                      : colors.accent,
+                  backgroundColor: colors.isDark
+                    ? 'rgba(0, 0, 0, 0.16)'
+                    : 'rgba(255, 255, 255, 0.22)',
                 },
-                iconAnimStyle,
               ]}
             >
-              <Check size={11} color={colors.onAccent} strokeWidth={2.8} />
-            </Animated.View>
-            <Animated.View
-              key={isConfirmed ? 'confirmed' : isOverdue ? 'due' : 'confirm'}
-              entering={reducedMotion ? undefined : FadeIn.duration(160)}
+              <Check size={11} color={fgColor} strokeWidth={2.8} />
+            </View>
+            <Text
+              style={[
+                TYPOGRAPHY.subheadline,
+                {
+                  color: fgColor,
+                  fontWeight: '700',
+                },
+              ]}
             >
-              <Text
-                style={[
-                  TYPOGRAPHY.subheadline,
-                  {
-                    color: fgColor,
-                    fontWeight: '700',
-                  },
-                ]}
-              >
-                {isConfirmed ? 'Confirmed' : isOverdue ? 'Confirm Due' : 'Confirm'}
-              </Text>
-            </Animated.View>
+              {isOverdue ? 'Confirm Due' : 'Confirm'}
+            </Text>
           </>
         )}
       </Pressable>
@@ -194,10 +270,11 @@ function ConfirmRuleButton({
 
 export default function RecurringScreen() {
   const { widgetAction } = useLocalSearchParams<{ widgetAction?: string }>();
-  const { colors } = useTheme();
+  const { colors, reducedMotion } = useTheme();
   const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle();
   const recurringRules = useFinanceStore((s) => s.recurringRules);
+  const recurringOccurrences = useFinanceStore((s) => s.recurringOccurrences);
   const accounts = useFinanceStore((s) => s.accounts);
   const categories = useFinanceStore((s) => s.categories);
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
@@ -210,15 +287,8 @@ export default function RecurringScreen() {
   const rescheduleRecurringOccurrence = useFinanceStore((s) => s.rescheduleRecurringOccurrence);
 
   const [tab, setTab] = useState<'active' | 'paused'>('active');
-  const [busyRuleId, setBusyRuleId] = useState<string | null>(null);
-  const [confirmedRuleId, setConfirmedRuleId] = useState<string | null>(null);
-  const confirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
-    };
-  }, []);
+  const [busyItemKey, setBusyItemKey] = useState<string | null>(null);
+  const [collapsingItemKey, setCollapsingItemKey] = useState<string | null>(null);
 
   // Add / Edit Rule sheet
   const amountRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -244,9 +314,11 @@ export default function RecurringScreen() {
   const [saving, setSaving] = useState(false);
 
   // Reschedule sheet
-  const [rescheduleRule, setRescheduleRule] = useState<RecurringRule | null>(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState<{ rule: RecurringRule; dueDate: string } | null>(null);
   const [newDueDate, setNewDueDate] = useState('');
   const [rescheduleError, setRescheduleError] = useState<string | null>(null);
+
+  const todayKey = toDateKey(new Date());
 
   const activeAccounts = useMemo(
     () => accounts.filter((a) => !a.deletedAt && !a.isArchived),
@@ -255,13 +327,81 @@ export default function RecurringScreen() {
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
-  const filteredRules = useMemo(
-    () =>
-      recurringRules
-        .filter((r) => !r.deletedAt && (tab === 'paused' ? r.isPaused : !r.isPaused))
-        .sort((a, b) => a.nextDueDate.localeCompare(b.nextDueDate)),
-    [recurringRules, tab],
-  );
+  const visibleItems = useMemo(() => {
+    const handledByRule = new Map<string, Set<string>>();
+    for (const occ of recurringOccurrences) {
+      if (occ.status !== 'confirmed' && occ.status !== 'skipped') continue;
+      let set = handledByRule.get(occ.recurringId);
+      if (!set) {
+        set = new Set<string>();
+        handledByRule.set(occ.recurringId, set);
+      }
+      set.add(occ.dueDate);
+    }
+
+    const items: { key: string; rule: RecurringRule; dueDate: string; isOverdue: boolean }[] = [];
+    for (const rule of recurringRules) {
+      if (rule.deletedAt) continue;
+      if (tab === 'paused') {
+        if (!rule.isPaused) continue;
+        items.push({
+          key: `${rule.id}:${rule.nextDueDate}`,
+          rule,
+          dueDate: rule.nextDueDate,
+          isOverdue: false,
+        });
+        continue;
+      }
+
+      if (rule.isPaused) continue;
+      const handled = handledByRule.get(rule.id);
+
+      let cursor = rule.nextDueDate;
+      let addedForRule = 0;
+      let guard = 0;
+
+      // Expand every unpaid occurrence due up to today so all unpaid bills appear in the list.
+      while (cursor <= todayKey && (!rule.endDate || cursor <= rule.endDate) && guard < 60) {
+        if (!handled?.has(cursor)) {
+          items.push({
+            key: `${rule.id}:${cursor}`,
+            rule,
+            dueDate: cursor,
+            isOverdue: true,
+          });
+          addedForRule += 1;
+        }
+        const next = advanceRecurrenceDate(cursor, rule.frequency, rule.customIntervalDays);
+        if (next <= cursor) break;
+        cursor = next;
+        guard += 1;
+      }
+
+      // If no past/today unpaid occurrences exist for this rule, still show its next upcoming occurrence.
+      if (addedForRule === 0 && (!rule.endDate || cursor <= rule.endDate)) {
+        let upcoming = cursor;
+        let upcomingGuard = 0;
+        while (handled?.has(upcoming) && upcomingGuard < 60) {
+          const next = advanceRecurrenceDate(upcoming, rule.frequency, rule.customIntervalDays);
+          if (next <= upcoming) break;
+          upcoming = next;
+          upcomingGuard += 1;
+        }
+        if (!rule.endDate || upcoming <= rule.endDate) {
+          items.push({
+            key: `${rule.id}:${upcoming}`,
+            rule,
+            dueDate: upcoming,
+            isOverdue: upcoming <= todayKey,
+          });
+        }
+      }
+    }
+
+    return items.sort(
+      (a, b) => a.dueDate.localeCompare(b.dueDate) || a.rule.title.localeCompare(b.rule.title),
+    );
+  }, [recurringRules, recurringOccurrences, tab, todayKey]);
 
   const subscriptionSummary = useMemo(() => {
     let monthlyBaseMinor = 0;
@@ -409,51 +549,59 @@ export default function RecurringScreen() {
     }
   };
 
-  const handleConfirm = async (rule: RecurringRule) => {
-    setBusyRuleId(rule.id);
+  const handleConfirm = async (item: { key: string; rule: RecurringRule; dueDate: string }) => {
+    setBusyItemKey(item.key);
     try {
-      await confirmRecurringOccurrence(rule.id, rule.nextDueDate);
       haptics.success();
-      setConfirmedRuleId(rule.id);
-      if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
-      confirmTimerRef.current = setTimeout(() => {
-        setConfirmedRuleId((prev) => (prev === rule.id ? null : prev));
-      }, 1150);
+      if (!reducedMotion) {
+        setCollapsingItemKey(item.key);
+        await new Promise((resolve) => setTimeout(resolve, 280));
+      }
+      await confirmRecurringOccurrence(item.rule.id, item.dueDate);
     } catch (err) {
       haptics.error();
       showAlert('Unable to confirm', err instanceof Error ? err.message : 'Unable to confirm occurrence.');
     } finally {
-      setBusyRuleId(null);
+      setCollapsingItemKey(null);
+      setBusyItemKey(null);
     }
   };
 
-  const handleSkip = async (rule: RecurringRule) => {
-    setBusyRuleId(rule.id);
+  const handleSkip = async (item: { key: string; rule: RecurringRule; dueDate: string }) => {
+    setBusyItemKey(item.key);
     try {
-      await skipRecurringOccurrence(rule.id, rule.nextDueDate);
       haptics.selection();
+      if (!reducedMotion) {
+        setCollapsingItemKey(item.key);
+        await new Promise((resolve) => setTimeout(resolve, 280));
+      }
+      await skipRecurringOccurrence(item.rule.id, item.dueDate);
     } finally {
-      setBusyRuleId(null);
+      setCollapsingItemKey(null);
+      setBusyItemKey(null);
     }
   };
 
   const handleRescheduleSubmit = async () => {
-    if (!rescheduleRule) return;
+    if (!rescheduleTarget) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(newDueDate.trim())) {
       setRescheduleError('Enter a valid date in YYYY-MM-DD format.');
       return;
     }
-    setBusyRuleId(rescheduleRule.id);
+    const targetKey = `${rescheduleTarget.rule.id}:${rescheduleTarget.dueDate}`;
+    setBusyItemKey(targetKey);
     try {
-      await rescheduleRecurringOccurrence(rescheduleRule.id, rescheduleRule.nextDueDate, newDueDate.trim());
+      await rescheduleRecurringOccurrence(
+        rescheduleTarget.rule.id,
+        rescheduleTarget.dueDate,
+        newDueDate.trim(),
+      );
       haptics.success();
-      setRescheduleRule(null);
+      setRescheduleTarget(null);
     } finally {
-      setBusyRuleId(null);
+      setBusyItemKey(null);
     }
   };
-
-  const todayKey = toDateKey(new Date());
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
@@ -485,6 +633,7 @@ export default function RecurringScreen() {
       <CloudPullToRefresh>
         {({ scrollProps }) => (
           <ScrollView
+            style={styles.scroll}
             contentContainerStyle={[styles.content, desktopContentStyle]}
             showsVerticalScrollIndicator={false}
             {...scrollProps}
@@ -520,7 +669,7 @@ export default function RecurringScreen() {
           onChange={setTab}
         />
 
-        {filteredRules.length === 0 ? (
+        {visibleItems.length === 0 ? (
           <Card>
             <EmptyState
               icon="repeat"
@@ -535,14 +684,21 @@ export default function RecurringScreen() {
             />
           </Card>
         ) : (
-          filteredRules.map((rule) => {
-            const cat = rule.categoryId ? categoryMap.get(rule.categoryId) : null;
-            const acc = accountMap.get(rule.accountId);
-            const isOverdue = !rule.isPaused && rule.nextDueDate <= todayKey;
-            const isBusy = busyRuleId === rule.id;
+          <View style={styles.rulesList}>
+            {visibleItems.map((item, index) => {
+              const { rule, dueDate, isOverdue } = item;
+              const cat = rule.categoryId ? categoryMap.get(rule.categoryId) : null;
+              const acc = accountMap.get(rule.accountId);
+              const isBusy = busyItemKey === item.key;
 
-            return (
-              <Card key={rule.id} style={styles.ruleCard}>
+              return (
+                <CollapsibleRuleRow
+                  key={item.key}
+                  isCollapsing={collapsingItemKey === item.key}
+                  isLast={index === visibleItems.length - 1}
+                  reducedMotion={reducedMotion}
+                >
+                  <Card style={styles.ruleCard}>
                 <View style={styles.ruleHeader}>
                   <IconBadge
                     name={cat?.icon ?? 'repeat'}
@@ -559,7 +715,7 @@ export default function RecurringScreen() {
                       {isOverdue ? <Badge label="Due" tone="warning" /> : null}
                     </View>
                     <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                      {acc?.name ?? 'Account'} · {rule.frequency.replace('_', ' ')} · Next: {rule.nextDueDate}
+                      {acc?.name ?? 'Account'} · {rule.frequency.replace('_', ' ')} · {isOverdue ? 'Due' : 'Next'}: {dueDate}
                     </Text>
                   </View>
                   <View style={styles.amountCol}>
@@ -592,11 +748,10 @@ export default function RecurringScreen() {
                         title={rule.title}
                         isOverdue={isOverdue}
                         isBusy={isBusy}
-                        isConfirmed={confirmedRuleId === rule.id}
-                        onPress={() => handleConfirm(rule)}
+                        onPress={() => handleConfirm(item)}
                       />
                       <Pressable
-                        onPress={() => handleSkip(rule)}
+                        onPress={() => handleSkip(item)}
                         disabled={isBusy}
                         accessibilityRole="button"
                         accessibilityLabel={`Skip ${rule.title}`}
@@ -612,8 +767,8 @@ export default function RecurringScreen() {
                       </Pressable>
                       <Pressable
                         onPress={() => {
-                          setRescheduleRule(rule);
-                          setNewDueDate(rule.nextDueDate);
+                          setRescheduleTarget({ rule, dueDate });
+                          setNewDueDate(dueDate);
                           setRescheduleError(null);
                         }}
                         disabled={isBusy}
@@ -667,10 +822,12 @@ export default function RecurringScreen() {
                   >
                     <Pencil size={15} color={colors.textSecondary} />
                   </Pressable>
-                </View>
-              </Card>
-            );
-          })
+                    </View>
+                  </Card>
+                </CollapsibleRuleRow>
+              );
+            })}
+          </View>
         )}
           </ScrollView>
         )}
@@ -681,6 +838,11 @@ export default function RecurringScreen() {
         visible={sheetOpen}
         onClose={() => setSheetOpen(false)}
         title={editing ? 'Edit Recurring Rule' : 'New Recurring Rule'}
+        subtitle={
+          editing
+            ? 'Update amount, schedule, or account details'
+            : 'Track recurring bills, subscriptions, or income'
+        }
         footer={
           <View style={styles.footerStack}>
             <Button
@@ -690,264 +852,457 @@ export default function RecurringScreen() {
               fullWidth
             />
             {editing ? (
-              <Button
-                title="Delete Rule"
-                variant="danger"
-                size="sm"
-                leftElement={<Trash2 size={14} color={colors.expense} />}
-                onPress={async () => {
-                  await deleteRecurringRule(editing.id);
-                  haptics.warning();
-                  setSheetOpen(false);
-                }}
-                fullWidth
-              />
+              <View style={[styles.dangerFooterWrap, { borderTopColor: colors.hairline }]}>
+                <Button
+                  title="Delete Rule"
+                  variant="danger"
+                  size="sm"
+                  leftElement={<Trash2 size={14} color={colors.expense} />}
+                  onPress={async () => {
+                    const ruleId = editing.id;
+                    haptics.warning();
+                    setSheetOpen(false);
+                    await deleteRecurringRule(ruleId);
+                  }}
+                  fullWidth
+                />
+              </View>
             ) : null}
           </View>
         }
       >
-        <View style={styles.sheetFields}>
-          <SegmentedControl
-            options={[
-              { value: 'expense', label: 'Expense' },
-              { value: 'income', label: 'Income' },
-              { value: 'transfer', label: 'Transfer' },
-            ]}
-            value={type}
-            onChange={setType}
-            size="sm"
-          />
+        {(() => {
+          const selectedAcc = accountMap.get(accountId);
+          const previewCurrency = selectedAcc?.currencyCode ?? settings.baseCurrency;
+          const previewCat = categoryId ? categoryMap.get(categoryId) : null;
+          const parsedMinor = parseAmountToMinor(amountInput, previewCurrency);
+          const previewAmountMinor = parsedMinor && parsedMinor > 0 ? parsedMinor : 0;
+          const freqLabel =
+            frequency === 'custom_days'
+              ? `Every ${customDays || '30'}d`
+              : (FREQUENCY_OPTIONS.find((opt) => opt.value === frequency)?.label ?? 'Monthly');
 
-          <InputField
-            label="Title"
-            value={title}
-            onChangeText={(t) => {
-              setTitle(t);
-              setFormError(null);
-            }}
-            placeholder="e.g. Internet, Rent, Salary"
-            returnKeyType="next"
-            submitBehavior="submit"
-            onSubmitEditing={() => amountRef.current?.focus()}
-          />
-
-          <InputField
-            ref={amountRef}
-            label={`Amount (${accountMap.get(accountId)?.currencyCode ?? settings.baseCurrency})`}
-            value={amountInput}
-            onChangeText={(t) => {
-              setAmountInput(t);
-              setFormError(null);
-            }}
-            keyboardType="decimal-pad"
-            placeholder="45.00"
-            returnKeyType="next"
-            submitBehavior="submit"
-            onSubmitEditing={() =>
-              (frequency === 'custom_days' ? customDaysRef.current : reminderDaysRef.current)?.focus()
-            }
-          />
-
-          <View>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>Account</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-              {activeAccounts.map((acc) => {
-                const selected = accountId === acc.id;
-                return (
-                  <Pressable
-                    key={acc.id}
-                    onPress={() => setAccountId(acc.id)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: selected ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: selected ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <Text style={[TYPOGRAPHY.caption, { color: selected ? colors.accent : colors.textPrimary }]}>
-                      {acc.name} ({acc.currencyCode})
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-
-          {type === 'transfer' ? (
-            <View>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>Destination Account</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-                {activeAccounts
-                  .filter((a) => a.id !== accountId)
-                  .map((acc) => {
-                    const selected = toAccountId === acc.id;
-                    return (
-                      <Pressable
-                        key={acc.id}
-                        onPress={() => setToAccountId(acc.id)}
-                        style={[
-                          styles.chip,
-                          {
-                            backgroundColor: selected ? colors.accentSoft : colors.surfaceSubtle,
-                            borderColor: selected ? colors.accent : colors.border,
-                          },
-                        ]}
-                      >
-                        <Text style={[TYPOGRAPHY.caption, { color: selected ? colors.accent : colors.textPrimary }]}>
-                          {acc.name}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-              </ScrollView>
-            </View>
-          ) : (
-            <CategorySelectField
-              label="Category"
-              kind={type === 'income' ? 'income' : 'expense'}
-              selectedId={categoryId}
-              onSelect={setCategoryId}
-            />
-          )}
-
-          <View>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>Frequency</Text>
-            <View style={styles.wrapRow}>
-              {FREQUENCY_OPTIONS.map((opt) => {
-                const selected = frequency === opt.value;
-                return (
-                  <Pressable
-                    key={opt.value}
-                    onPress={() => setFrequency(opt.value)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: selected ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: selected ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <Text style={[TYPOGRAPHY.caption, { color: selected ? colors.accent : colors.textPrimary }]}>
-                      {opt.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          {frequency === 'custom_days' ? (
-            <InputField
-              ref={customDaysRef}
-              label="Repeat Every (Days)"
-              value={customDays}
-              onChangeText={(t) => setCustomDays(t.replace(/\D/g, '').slice(0, 3))}
-              keyboardType="number-pad"
-              placeholder="30"
-              returnKeyType="next"
-              submitBehavior="submit"
-              onSubmitEditing={() => reminderDaysRef.current?.focus()}
-            />
-          ) : null}
-
-          <CalendarDateField
-            label="Start Date"
-            value={startDate}
-            onChange={(d) => {
-              setStartDate(d);
-              if (endDate && d > endDate) setEndDate('');
-              setFormError(null);
-            }}
-            maxToday={false}
-            showShortcuts={false}
-          />
-
-          <CalendarDateField
-            label="End Date (Optional)"
-            value={endDate}
-            onChange={(d) => {
-              setEndDate(d);
-              setFormError(null);
-            }}
-            maxToday={false}
-            minDate={startDate}
-            placeholder="No end date"
-            clearable
-            showShortcuts={false}
-          />
-
-          <InputField
-            ref={reminderDaysRef}
-            label="Remind Days Before"
-            value={reminderDays}
-            onChangeText={(t) => setReminderDays(t.replace(/\D/g, '').slice(0, 2))}
-            keyboardType="number-pad"
-            placeholder="2"
-            returnKeyType="next"
-            submitBehavior="submit"
-            onSubmitEditing={() => notesRef.current?.focus()}
-            error={formError}
-          />
-
-          {type === 'expense' ? (
-            <Pressable
-              onPress={() => {
-                haptics.selection();
-                setIsSubscription((prev) => !prev);
-              }}
-              accessibilityRole="switch"
-              accessibilityState={{ checked: isSubscription }}
-              accessibilityLabel="Mark as Subscription"
-              style={[styles.toggleRow, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}
-            >
-              <View style={styles.toggleCopy}>
-                <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>Mark as Subscription</Text>
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                  Highlight in subscription cost insights
-                </Text>
-              </View>
+          return (
+            <View style={styles.sheetFields}>
+              {/* Live Rule Preview */}
               <View
                 style={[
-                  styles.switchTrack,
+                  styles.previewCard,
                   {
-                    backgroundColor: isSubscription ? colors.accent : colors.borderStrong,
-                    alignItems: isSubscription ? 'flex-end' : 'flex-start',
+                    backgroundColor: colors.surfaceSubtle,
+                    borderColor: colors.border,
                   },
                 ]}
               >
+                <IconBadge
+                  name={previewCat?.icon ?? 'repeat'}
+                  size={42}
+                  color={previewCat?.color ?? colors.accent}
+                  backgroundColor={previewCat?.color ? `${previewCat.color}1E` : colors.accentSoft}
+                />
+                <View style={styles.previewCopy}>
+                  <View style={styles.titleLine}>
+                    <Text
+                      style={[TYPOGRAPHY.headline, { color: colors.textPrimary, flexShrink: 1 }]}
+                      numberOfLines={1}
+                    >
+                      {title.trim() || 'Untitled Recurring Rule'}
+                    </Text>
+                    {type === 'expense' && isSubscription ? (
+                      <Badge label="Sub" tone="accent" />
+                    ) : null}
+                  </View>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+                    {selectedAcc?.name ?? 'Account'} · {freqLabel}
+                    {startDate ? ` · ${startDate}` : ''}
+                  </Text>
+                </View>
+                <View style={styles.amountCol}>
+                  <Text
+                    style={[
+                      TYPOGRAPHY.amountMd,
+                      {
+                        color:
+                          type === 'income'
+                            ? colors.income
+                            : type === 'transfer'
+                              ? colors.transfer
+                              : colors.textPrimary,
+                      },
+                    ]}
+                  >
+                    {previewAmountMinor > 0
+                      ? formatMoney(
+                          type === 'expense' ? -previewAmountMinor : previewAmountMinor,
+                          previewCurrency,
+                          { showSign: type === 'income', masked: settings.hideBalances },
+                        )
+                      : formatMoney(0, previewCurrency, { masked: settings.hideBalances })}
+                  </Text>
+                </View>
+              </View>
+
+              {formError ? (
                 <View
                   style={[
-                    styles.switchThumb,
-                    { backgroundColor: isSubscription ? colors.onAccent : colors.surface },
+                    styles.errorBanner,
+                    {
+                      backgroundColor: colors.expenseSoft,
+                      borderColor: colors.expense,
+                    },
                   ]}
+                >
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.expense, fontWeight: '600' }]}>
+                    {formError}
+                  </Text>
+                </View>
+              ) : null}
+
+              {/* Section 1: Rule Details */}
+              <View
+                style={[
+                  styles.formSection,
+                  {
+                    backgroundColor: colors.surfaceSubtle,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
+                  Rule Details
+                </Text>
+
+                <SegmentedControl
+                  options={[
+                    { value: 'expense', label: 'Expense' },
+                    { value: 'income', label: 'Income' },
+                    { value: 'transfer', label: 'Transfer' },
+                  ]}
+                  value={type}
+                  onChange={setType}
+                  size="sm"
+                />
+
+                <InputField
+                  label="Title"
+                  value={title}
+                  onChangeText={(t) => {
+                    setTitle(t);
+                    setFormError(null);
+                  }}
+                  placeholder="e.g. Internet, Rent, Salary"
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => amountRef.current?.focus()}
+                />
+
+                <InputField
+                  ref={amountRef}
+                  label={`Amount (${previewCurrency})`}
+                  value={amountInput}
+                  onChangeText={(t) => {
+                    setAmountInput(t);
+                    setFormError(null);
+                  }}
+                  keyboardType="decimal-pad"
+                  placeholder="45.00"
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() =>
+                    (frequency === 'custom_days' ? customDaysRef.current : reminderDaysRef.current)?.focus()
+                  }
                 />
               </View>
-            </Pressable>
-          ) : null}
 
-          <InputField
-            ref={notesRef}
-            label="Notes (Optional)"
-            value={notes}
-            onChangeText={setNotes}
-            placeholder="Billing details or account note"
-            returnKeyType="done"
-          />
-        </View>
+              {/* Section 2: Account & Category */}
+              <View
+                style={[
+                  styles.formSection,
+                  {
+                    backgroundColor: colors.surfaceSubtle,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
+                  {type === 'transfer' ? 'Accounts' : 'Account & Category'}
+                </Text>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                    {type === 'transfer' ? 'From Account' : 'Account'}
+                  </Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.chipRow}
+                  >
+                    {activeAccounts.map((acc) => {
+                      const selected = accountId === acc.id;
+                      return (
+                        <Pressable
+                          key={acc.id}
+                          onPress={() => setAccountId(acc.id)}
+                          style={({ pressed }) => [
+                            styles.chip,
+                            {
+                              backgroundColor: selected
+                                ? colors.accent
+                                : pressed
+                                  ? colors.surfacePressed
+                                  : colors.surface,
+                              borderColor: selected ? colors.accent : colors.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              TYPOGRAPHY.caption,
+                              {
+                                color: selected ? colors.onAccent : colors.textPrimary,
+                                fontWeight: selected ? '700' : '500',
+                              },
+                            ]}
+                          >
+                            {acc.name} ({acc.currencyCode})
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+                </View>
+
+                {type === 'transfer' ? (
+                  <View style={styles.fieldGroup}>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                      Destination Account
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.chipRow}
+                    >
+                      {activeAccounts
+                        .filter((a) => a.id !== accountId)
+                        .map((acc) => {
+                          const selected = toAccountId === acc.id;
+                          return (
+                            <Pressable
+                              key={acc.id}
+                              onPress={() => setToAccountId(acc.id)}
+                              style={({ pressed }) => [
+                                styles.chip,
+                                {
+                                  backgroundColor: selected
+                                    ? colors.accent
+                                    : pressed
+                                      ? colors.surfacePressed
+                                      : colors.surface,
+                                  borderColor: selected ? colors.accent : colors.border,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  TYPOGRAPHY.caption,
+                                  {
+                                    color: selected ? colors.onAccent : colors.textPrimary,
+                                    fontWeight: selected ? '700' : '500',
+                                  },
+                                ]}
+                              >
+                                {acc.name}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                    </ScrollView>
+                  </View>
+                ) : (
+                  <CategorySelectField
+                    label="Category"
+                    kind={type === 'income' ? 'income' : 'expense'}
+                    selectedId={categoryId}
+                    onSelect={setCategoryId}
+                  />
+                )}
+              </View>
+
+              {/* Section 3: Schedule */}
+              <View
+                style={[
+                  styles.formSection,
+                  {
+                    backgroundColor: colors.surfaceSubtle,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
+                  Schedule
+                </Text>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                    Frequency
+                  </Text>
+                  <View style={styles.wrapRow}>
+                    {FREQUENCY_OPTIONS.map((opt) => {
+                      const selected = frequency === opt.value;
+                      return (
+                        <Pressable
+                          key={opt.value}
+                          onPress={() => setFrequency(opt.value)}
+                          style={({ pressed }) => [
+                            styles.chip,
+                            {
+                              backgroundColor: selected
+                                ? colors.accent
+                                : pressed
+                                  ? colors.surfacePressed
+                                  : colors.surface,
+                              borderColor: selected ? colors.accent : colors.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              TYPOGRAPHY.caption,
+                              {
+                                color: selected ? colors.onAccent : colors.textPrimary,
+                                fontWeight: selected ? '700' : '500',
+                              },
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                {frequency === 'custom_days' ? (
+                  <InputField
+                    ref={customDaysRef}
+                    label="Repeat Every (Days)"
+                    value={customDays}
+                    onChangeText={(t) => setCustomDays(t.replace(/\D/g, '').slice(0, 3))}
+                    keyboardType="number-pad"
+                    placeholder="30"
+                    returnKeyType="next"
+                    submitBehavior="submit"
+                    onSubmitEditing={() => reminderDaysRef.current?.focus()}
+                  />
+                ) : null}
+
+                <CalendarDateField
+                  label="Start Date"
+                  value={startDate}
+                  onChange={(d) => {
+                    setStartDate(d);
+                    if (endDate && d > endDate) setEndDate('');
+                    setFormError(null);
+                  }}
+                  maxToday={false}
+                  showShortcuts={false}
+                />
+
+                <CalendarDateField
+                  label="End Date (Optional)"
+                  value={endDate}
+                  onChange={(d) => {
+                    setEndDate(d);
+                    setFormError(null);
+                  }}
+                  maxToday={false}
+                  minDate={startDate}
+                  placeholder="No end date"
+                  clearable
+                  showShortcuts={false}
+                />
+              </View>
+
+              {/* Section 4: Preferences & Notes */}
+              <View
+                style={[
+                  styles.formSection,
+                  {
+                    backgroundColor: colors.surfaceSubtle,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
+                  Preferences & Notes
+                </Text>
+
+                <InputField
+                  ref={reminderDaysRef}
+                  label="Remind Days Before"
+                  value={reminderDays}
+                  onChangeText={(t) => setReminderDays(t.replace(/\D/g, '').slice(0, 2))}
+                  keyboardType="number-pad"
+                  placeholder="2"
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => notesRef.current?.focus()}
+                />
+
+                {type === 'expense' ? (
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      setIsSubscription((prev) => !prev);
+                    }}
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: isSubscription }}
+                    accessibilityLabel="Mark as Subscription"
+                    style={({ pressed }) => [
+                      styles.toggleRow,
+                      {
+                        backgroundColor: pressed ? colors.surfacePressed : colors.surface,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <View style={styles.toggleCopy}>
+                      <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}>
+                        Mark as Subscription
+                      </Text>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        Highlight in subscription cost insights
+                      </Text>
+                    </View>
+                    <AccentSwitch value={isSubscription} interactive={false} />
+                  </Pressable>
+                ) : null}
+
+                <InputField
+                  ref={notesRef}
+                  label="Notes (Optional)"
+                  value={notes}
+                  onChangeText={setNotes}
+                  placeholder="Billing details or account note"
+                  returnKeyType="done"
+                />
+              </View>
+            </View>
+          );
+        })()}
       </BottomSheet>
 
       {/* Reschedule Sheet */}
       <BottomSheet
-        visible={rescheduleRule !== null}
-        onClose={() => setRescheduleRule(null)}
+        visible={rescheduleTarget !== null}
+        onClose={() => setRescheduleTarget(null)}
         title="Reschedule Occurrence"
-        subtitle={rescheduleRule ? `Current due date: ${rescheduleRule.nextDueDate}` : undefined}
+        subtitle={rescheduleTarget ? `Current due date: ${rescheduleTarget.dueDate}` : undefined}
         footer={
           <Button
             title="Update Due Date"
             onPress={handleRescheduleSubmit}
-            loading={busyRuleId !== null}
+            loading={busyItemKey !== null}
             fullWidth
           />
         }
@@ -975,6 +1330,7 @@ export default function RecurringScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  scroll: { flex: 1 },
   navBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -985,6 +1341,13 @@ const styles = StyleSheet.create({
   },
   backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   content: { padding: SPACING.md, paddingBottom: 56, gap: SPACING.md },
+  rulesList: {},
+  minimalSpinner: {
+    width: 15,
+    height: 15,
+    borderRadius: 999,
+    borderWidth: 2,
+  },
   summaryCard: { gap: SPACING.sm },
   summaryRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md },
   summaryCol: { flex: 1 },
@@ -1024,12 +1387,43 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  footerStack: { gap: SPACING.xs },
+  footerStack: { gap: SPACING.sm },
+  dangerFooterWrap: {
+    paddingTop: SPACING.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   sheetFields: { gap: SPACING.md, paddingBottom: SPACING.sm },
+  previewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    padding: SPACING.md,
+  },
+  previewCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  errorBanner: {
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 10,
+  },
+  formSection: {
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    padding: SPACING.md,
+    gap: SPACING.sm,
+  },
+  fieldGroup: {
+    gap: 8,
+  },
   chipRow: { gap: 8, paddingVertical: 2 },
   wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: RADII.pill,
     borderWidth: 1,
@@ -1043,16 +1437,4 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   toggleCopy: { flex: 1, gap: 2 },
-  switchTrack: {
-    width: 48,
-    height: 28,
-    borderRadius: 14,
-    padding: 3,
-    justifyContent: 'center',
-  },
-  switchThumb: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-  },
 });

@@ -1,7 +1,7 @@
 import { openScreen } from '@/utils/openScreen';
 import { useState } from 'react';
-import { Platform, StyleSheet, Switch, View } from 'react-native';
-import { Button, Card, ScreenContainer } from '@/components/ui';
+import { Platform, StyleSheet, View } from 'react-native';
+import { AccentSwitch, Button, Card, ScreenContainer } from '@/components/ui';
 import { Text } from '@/components/Typography';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { hasAndroidAppFunctions, hasSiriIntents } from '@/components/voice/NativeAssistantListener';
@@ -32,11 +32,14 @@ export default function AssistantIntegrations() {
           <Card style={styles.section}>
             <View style={styles.row}>
               <Text style={[title, styles.grow]}>Allow system assistant requests</Text>
-              <Switch accessibilityLabel="Allow system assistant requests" value={enabled}
-                onValueChange={systemAssistantEnabled => {
+              <AccentSwitch
+                accessibilityLabel="Allow system assistant requests"
+                value={enabled}
+                onValueChange={(systemAssistantEnabled) => {
                   setToggleError(false);
                   void updateSettings({ systemAssistantEnabled }).catch(() => setToggleError(true));
-                }} />
+                }}
+              />
             </View>
             <Text style={body}>Your assistant can send a request. Unlock Pochette to see financial results and tap Confirm to save a transaction.</Text>
             {toggleError && <Text accessibilityRole="alert" style={{ color: colors.expense }}>Could not save this setting. Try again.</Text>}

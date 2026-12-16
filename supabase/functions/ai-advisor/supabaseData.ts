@@ -84,8 +84,23 @@ interface TransactionRow {
   merchant: string;
   occurred_at: string;
   is_excluded_from_reports: boolean;
+  recurring_id?: string | null;
   vehicle_id?: string | null;
   vehicle_expense_kind?: string | null;
+}
+
+interface RecurringOccurrenceRow {
+  recurring_id: string;
+  due_date: string;
+  status: string;
+}
+
+export interface ScheduledCashflowEvent {
+  ruleId: string;
+  title: string;
+  type: 'expense' | 'income';
+  amountMinor: number;
+  dateKey: string;
 }
 
 interface VehicleRow {
@@ -129,6 +144,10 @@ export interface AdvisorFinancialBaseline {
       formattedBalance: string;
       baseBalanceMinor: number | null;
       formattedBaseBalance: string | null;
+      includeInNetWorth?: boolean;
+      creditLimitMinor?: number | null;
+      formattedCreditLimit?: string | null;
+      creditUtilizationPct?: number | null;
       missingExchangeRate?: boolean;
     }[];
   };
@@ -137,11 +156,17 @@ export interface AdvisorFinancialBaseline {
     formattedIncome: string;
     expenseMinor: number;
     formattedExpense: string;
+    variableExpenseMinor: number;
+    formattedVariableExpense: string;
     netSavingsMinor: number;
     formattedNetSavings: string;
     savingsRatePct: number | null;
     averageDailyExpenseMinor: number;
     formattedAvgDailyExpense: string;
+    currentDailyVariableMinor: number;
+    formattedCurrentDailyVariable: string;
+    projectedDailyVariableMinor: number;
+    formattedProjectedDailyVariable: string;
     topCategories: {
       category: string;
       amountMinor: number;
@@ -167,9 +192,49 @@ export interface AdvisorFinancialBaseline {
   } | null;
   monthlyAverages: {
     monthsSampled: number;
+    completedMonthsOnly: boolean;
     avgIncomeMinor: number;
     avgExpenseMinor: number;
     avgNetSavingsMinor: number;
+  };
+  signals: {
+    monthElapsedPct: number;
+    historicalDailyVariableMinor: number;
+    formattedHistoricalDailyVariable: string;
+    velocityDeltaPct: number | null;
+    projectedMonthIncomeMinor: number;
+    formattedProjectedMonthIncome: string;
+    projectedMonthExpenseMinor: number;
+    formattedProjectedMonthExpense: string;
+    projectedMonthNetMinor: number;
+    formattedProjectedMonthNet: string;
+    projectedVsLastMonthPct: number | null;
+    totalRequiredGoalMonthlyMinor: number;
+    formattedTotalRequiredGoalMonthly: string;
+    anomalies: {
+      merchant: string;
+      category: string;
+      amountMinor: number;
+      formattedAmount: string;
+      date: string;
+      shareOfVariablePct: number;
+      ratioToMedian: number;
+    }[];
+    dataTruncated: boolean;
+  };
+  runway: {
+    endingCashMinor: number;
+    formattedEndingCash: string;
+    lowestBalanceMinor: number;
+    formattedLowestBalance: string;
+    lowestBalanceDate: string;
+    firstNegativeDate: string | null;
+    triggerBill: { title: string; amountMinor: number; formattedAmount: string; dueDate: string } | null;
+    projectedVariableRemainingMinor: number;
+    formattedProjectedVariableRemaining: string;
+    safetyBufferMinor: number;
+    safeToSpendMinor: number;
+    formattedSafeToSpend: string;
   };
   recurring: {
     monthlyExpenseMinor: number;
@@ -187,7 +252,9 @@ export interface AdvisorFinancialBaseline {
     formattedSpent: string | null;
     limitMinor: number;
     formattedLimit: string;
+    remainingMinor: number | null;
     utilizationPct: number | null;
+    projectedUtilizationPct: number | null;
     health: 'healthy' | 'approaching' | 'exceeded' | 'missing_rate';
   }[];
   savingsGoals: {
@@ -197,14 +264,220 @@ export interface AdvisorFinancialBaseline {
     formattedCurrent: string;
     targetMinor: number;
     formattedTarget: string;
+    remainingMinor: number;
+    formattedRemaining: string;
     progressPct: number;
     targetDate: string | null;
+    monthsUntilTarget: number | null;
+    requiredMonthlyMinor: number | null;
+    formattedRequiredMonthly: string | null;
   }[];
   exchangeRates: Record<string, number>;
 }
 
 const ZERO_DECIMAL = new Set(['LBP', 'JPY', 'KRW', 'VND']);
 const THREE_DECIMAL = new Set(['JOD', 'KWD', 'BHD', 'OMR', 'TND']);
+
+/**
+ * Strips control characters, newlines, markdown fences, and prompt-delimiter tokens
+ * from user-controlled DB fields before embedding them in LLM JSON context.
+ */
+export function sanitizeUntrustedLabel(raw: string | null | undefined, maxLen = 64): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/```+/g, '')
+    .replace(/<\|[^|]*\|>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function advanceRecurrenceDate(
+  dateKey: string,
+  frequency: string,
+  customDays: number | null,
+): string {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  if (!y || !m || !d) return dateKey;
+  const addDays = (days: number) => {
+    const dt = new Date(Date.UTC(y, m - 1, d + days, 12, 0, 0));
+    return formatDateKey(dt);
+  };
+  const addMonths = (months: number) => {
+    const targetMonthIndex = m - 1 + months;
+    const targetYear = y + Math.floor(targetMonthIndex / 12);
+    const normalizedMonth = ((targetMonthIndex % 12) + 12) % 12;
+    const maxDay = new Date(Date.UTC(targetYear, normalizedMonth + 1, 0)).getUTCDate();
+    const clampedDay = Math.min(d, maxDay);
+    return formatDateKey(new Date(Date.UTC(targetYear, normalizedMonth, clampedDay, 12, 0, 0)));
+  };
+
+  switch (frequency) {
+    case 'daily':
+      return addDays(1);
+    case 'weekly':
+      return addDays(7);
+    case 'biweekly':
+      return addDays(14);
+    case 'monthly':
+      return addMonths(1);
+    case 'quarterly':
+      return addMonths(3);
+    case 'yearly':
+      return addMonths(12);
+    case 'custom_days': {
+      const days = customDays && customDays > 0 ? Math.min(365, Math.round(customDays)) : 30;
+      return addDays(days);
+    }
+    default:
+      return addMonths(1);
+  }
+}
+
+function expandScheduledInWindow(
+  rules: readonly RecurringRuleRow[],
+  occurrences: readonly RecurringOccurrenceRow[],
+  startDateKey: string,
+  endDateKey: string,
+  baseCurrency: string,
+  rateMap: Map<string, number>,
+): ScheduledCashflowEvent[] {
+  const settledKeys = new Set<string>();
+  for (const occ of occurrences) {
+    if (occ.status === 'confirmed' || occ.status === 'skipped') {
+      settledKeys.add(`${occ.recurring_id}::${occ.due_date}`);
+    }
+  }
+
+  const events: ScheduledCashflowEvent[] = [];
+  for (const rule of rules) {
+    if (rule.is_paused || (rule.type !== 'expense' && rule.type !== 'income')) continue;
+    const baseAmt = convertMinor(rule.amount_minor, rule.currency_code, baseCurrency, rateMap);
+    if (baseAmt === null || baseAmt <= 0) continue;
+
+    let due = rule.next_due_date;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) continue;
+    let guard = 0;
+
+    while (due < startDateKey && guard < 120) {
+      const next = advanceRecurrenceDate(due, rule.frequency, rule.custom_interval_days);
+      if (next <= due) break;
+      due = next;
+      guard += 1;
+    }
+
+    while (due <= endDateKey && guard < 180) {
+      if (rule.end_date && due > rule.end_date) break;
+      if (due >= startDateKey && !settledKeys.has(`${rule.id}::${due}`)) {
+        events.push({
+          ruleId: rule.id,
+          title: sanitizeUntrustedLabel(rule.title, 48) || 'Scheduled bill',
+          type: rule.type,
+          amountMinor: baseAmt,
+          dateKey: due,
+        });
+      }
+      const next = advanceRecurrenceDate(due, rule.frequency, rule.custom_interval_days);
+      if (next <= due) break;
+      due = next;
+      guard += 1;
+    }
+  }
+
+  return events.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+}
+
+function simulateMonth0DayByDay(params: {
+  asOfDate: string;
+  year: number;
+  month: number;
+  currentDay: number;
+  daysInMonth: number;
+  startingCashMinor: number;
+  extraNetTodayMinor: number;
+  projectedDailyVariableMinor: number;
+  scheduledEvents: readonly ScheduledCashflowEvent[];
+}) {
+  const {
+    asOfDate,
+    year,
+    month,
+    currentDay,
+    daysInMonth,
+    startingCashMinor,
+    extraNetTodayMinor,
+    projectedDailyVariableMinor,
+    scheduledEvents,
+  } = params;
+
+  const eventsByDay = new Map<string, ScheduledCashflowEvent[]>();
+  for (const ev of scheduledEvents) {
+    const arr = eventsByDay.get(ev.dateKey) ?? [];
+    arr.push(ev);
+    eventsByDay.set(ev.dateKey, arr);
+  }
+
+  let balance = startingCashMinor + extraNetTodayMinor;
+  let lowestBalanceMinor = balance;
+  let lowestBalanceDate = asOfDate;
+  let firstNegativeDate: string | null = balance < 0 ? asOfDate : null;
+  let triggerBill: ScheduledCashflowEvent | null = null;
+  let projectedVariableRemainingMinor = 0;
+
+  for (let day = currentDay; day <= daysInMonth; day += 1) {
+    const dateKey = formatDateKey(new Date(Date.UTC(year, month, day, 12, 0, 0)));
+    const dayEvents = eventsByDay.get(dateKey);
+
+    if (dayEvents) {
+      for (const ev of dayEvents) {
+        if (ev.type === 'income') balance += ev.amountMinor;
+      }
+      for (const ev of dayEvents) {
+        if (ev.type === 'expense') {
+          const prev = balance;
+          balance -= ev.amountMinor;
+          if (balance < 0 && firstNegativeDate === null) {
+            firstNegativeDate = dateKey;
+            triggerBill = ev;
+          } else if (prev >= 0 && balance < 0 && triggerBill === null) {
+            triggerBill = ev;
+          }
+        }
+      }
+    }
+
+    if (day > currentDay && projectedDailyVariableMinor > 0) {
+      balance -= projectedDailyVariableMinor;
+      projectedVariableRemainingMinor += projectedDailyVariableMinor;
+      if (balance < 0 && firstNegativeDate === null) {
+        firstNegativeDate = dateKey;
+      }
+    }
+
+    if (balance < lowestBalanceMinor) {
+      lowestBalanceMinor = balance;
+      lowestBalanceDate = dateKey;
+    }
+  }
+
+  // If cash went negative due to combined bills + variable spend, identify the largest bill on or before the dip
+  if (firstNegativeDate && !triggerBill) {
+    const billsBeforeDip = scheduledEvents
+      .filter((ev) => ev.type === 'expense' && ev.dateKey <= firstNegativeDate!)
+      .sort((a, b) => b.amountMinor - a.amountMinor);
+    triggerBill = billsBeforeDip[0] ?? null;
+  }
+
+  return {
+    endingCashMinor: balance,
+    lowestBalanceMinor,
+    lowestBalanceDate,
+    firstNegativeDate,
+    triggerBill,
+    projectedVariableRemainingMinor,
+  };
+}
 
 export function currencyDecimals(code: string): number {
   const upper = code.toUpperCase();
@@ -354,6 +627,7 @@ export async function fetchFinancialBaseline(
   baseline: AdvisorFinancialBaseline;
   categoriesById: Map<string, CategoryRow>;
   rateMap: Map<string, number>;
+  scheduledEvents: ScheduledCashflowEvent[];
 }> {
   const now = parseIsoDate(options.today);
   const asOfDate = formatDateKey(now);
@@ -371,7 +645,7 @@ export async function fetchFinancialBaseline(
     timeZone: 'UTC',
   });
 
-  const ninetyDaysAgo = new Date(now.getTime() - 92 * 86_400_000).toISOString();
+  const ninetyDaysAgo = new Date(now.getTime() - 95 * 86_400_000).toISOString();
 
   const [
     syncStateRows,
@@ -379,6 +653,7 @@ export async function fetchFinancialBaseline(
     categories,
     budgets,
     recurringRules,
+    recurringOccurrences,
     savingsGoals,
     exchangeRates,
     recentTxs,
@@ -403,6 +678,10 @@ export async function fetchFinancialBaseline(
       ctx,
       'recurring_rules?select=id,title,type,amount_minor,currency_code,category_id,frequency,custom_interval_days,next_due_date,end_date,is_paused,is_subscription&deleted_at=is.null&is_paused=eq.false&limit=150',
     ),
+    queryRest<RecurringOccurrenceRow>(
+      ctx,
+      `recurring_occurrences?select=recurring_id,due_date,status&due_date=gte.${encodeURIComponent(monthPrefix + '-01')}&limit=200`,
+    ).catch(() => []),
     queryRest<SavingsGoalRow>(
       ctx,
       'savings_goals?select=id,name,target_amount_minor,current_amount_minor,currency_code,target_date,is_completed&deleted_at=is.null&is_archived=eq.false&limit=100',
@@ -413,7 +692,7 @@ export async function fetchFinancialBaseline(
     ).catch(() => []),
     queryRest<TransactionRow>(
       ctx,
-      `transactions?select=type,amount_minor,currency_code,base_currency_code,exchange_rate,converted_base_amount_minor,category_id,subcategory_id,merchant,occurred_at,is_excluded_from_reports&deleted_at=is.null&occurred_at=gte.${encodeURIComponent(ninetyDaysAgo)}&order=occurred_at.desc&limit=600`,
+      `transactions?select=type,amount_minor,currency_code,base_currency_code,exchange_rate,converted_base_amount_minor,category_id,subcategory_id,merchant,occurred_at,is_excluded_from_reports,recurring_id&deleted_at=is.null&occurred_at=gte.${encodeURIComponent(ninetyDaysAgo)}&order=occurred_at.desc&limit=1000`,
     ),
   ]);
 
@@ -434,33 +713,66 @@ export async function fetchFinancialBaseline(
   let protectedSavingsMinor = 0;
   let otherAssetsMinor = 0;
   let liabilitiesMinor = 0;
+  let netWorthAssetsMinor = 0;
+  let netWorthLiabilitiesMinor = 0;
 
   const accountSummaries = accounts.map((a) => {
     const baseBal = convertMinor(a.current_balance_minor, a.currency_code, baseCurrency, rateMap);
     const val = baseBal ?? 0;
+    const includeNW = a.include_in_net_worth !== false;
+
     if (a.type === 'savings') {
       protectedSavingsMinor += Math.max(0, val);
     } else if (liabilityTypes.has(a.type)) {
-      liabilitiesMinor += Math.abs(val);
+      if (val < 0) {
+        liabilitiesMinor += Math.abs(val);
+      } else {
+        otherAssetsMinor += val;
+      }
     } else if (spendableTypes.has(a.type)) {
       spendableCashMinor += val;
     } else {
       otherAssetsMinor += val;
     }
+
+    if (includeNW && baseBal !== null) {
+      if (val >= 0) {
+        netWorthAssetsMinor += val;
+      } else {
+        netWorthLiabilitiesMinor += Math.abs(val);
+      }
+    }
+
+    const creditLimitMinor =
+      liabilityTypes.has(a.type) && typeof a.credit_limit_minor === 'number' && a.credit_limit_minor > 0
+        ? a.credit_limit_minor
+        : null;
+    const creditUtilizationPct =
+      creditLimitMinor && a.current_balance_minor < 0
+        ? Number(((Math.abs(a.current_balance_minor) / creditLimitMinor) * 100).toFixed(1))
+        : null;
+
     return {
-      name: a.name,
+      name: sanitizeUntrustedLabel(a.name, 48) || 'Account',
       type: a.type,
       currency: a.currency_code,
       balanceMinor: a.current_balance_minor,
       formattedBalance: formatMinor(a.current_balance_minor, a.currency_code),
       baseBalanceMinor: baseBal,
       formattedBaseBalance: baseBal !== null ? formatMinor(baseBal, baseCurrency) : null,
+      ...(!includeNW ? { includeInNetWorth: false } : {}),
+      ...(creditLimitMinor !== null
+        ? {
+            creditLimitMinor,
+            formattedCreditLimit: formatMinor(creditLimitMinor, a.currency_code),
+            creditUtilizationPct,
+          }
+        : {}),
       ...(baseBal === null ? { missingExchangeRate: true } : {}),
     };
   });
 
-  const netWorthMinor =
-    spendableCashMinor + protectedSavingsMinor + otherAssetsMinor - liabilitiesMinor;
+  const netWorthMinor = netWorthAssetsMinor - netWorthLiabilitiesMinor;
 
   // This-month, last-month & 3-month aggregates (zero extra DB queries)
   const prevMonthDate = new Date(Date.UTC(year, month - 1, 15));
@@ -473,19 +785,25 @@ export async function fetchFinancialBaseline(
 
   let thisMonthIncome = 0;
   let thisMonthExpense = 0;
+  let thisMonthVarExpense = 0;
+  const thisMonthVarItems: { merchant: string; category: string; amountMinor: number; date: string }[] = [];
   const thisMonthCatTotals = new Map<string, number>();
   const prevMonthCatTotals = new Map<string, number>();
   const thisMonthMerchants = new Map<string, { amountMinor: number; count: number }>();
-  const monthlyBuckets = new Map<string, { income: number; expense: number }>();
+  const monthlyBuckets = new Map<string, { income: number; expense: number; variableExpense: number }>();
 
   for (const tx of recentTxs) {
     if (tx.is_excluded_from_reports) continue;
     if (tx.type !== 'expense' && tx.type !== 'income') continue;
     const amt = txBaseAmount(tx, baseCurrency, rateMap);
     const ym = tx.occurred_at.slice(0, 7);
-    const bucket = monthlyBuckets.get(ym) ?? { income: 0, expense: 0 };
-    if (tx.type === 'income') bucket.income += amt;
-    else bucket.expense += amt;
+    const bucket = monthlyBuckets.get(ym) ?? { income: 0, expense: 0, variableExpense: 0 };
+    if (tx.type === 'income') {
+      bucket.income += amt;
+    } else {
+      bucket.expense += amt;
+      if (!tx.recurring_id) bucket.variableExpense += amt;
+    }
     monthlyBuckets.set(ym, bucket);
 
     if (tx.occurred_at >= monthStartIso) {
@@ -494,19 +812,34 @@ export async function fetchFinancialBaseline(
       } else {
         thisMonthExpense += amt;
         const catName =
-          (tx.category_id && categoriesById.get(tx.category_id)?.name) || 'Uncategorized';
+          sanitizeUntrustedLabel(
+            tx.category_id ? categoriesById.get(tx.category_id)?.name : null,
+            40,
+          ) || 'Uncategorized';
         thisMonthCatTotals.set(catName, (thisMonthCatTotals.get(catName) ?? 0) + amt);
-        const merchant = (tx.merchant || '').trim();
+        const merchant = sanitizeUntrustedLabel(tx.merchant, 48);
         if (merchant && merchant.toLowerCase() !== 'merchant') {
           const mEntry = thisMonthMerchants.get(merchant) ?? { amountMinor: 0, count: 0 };
           mEntry.amountMinor += amt;
           mEntry.count += 1;
           thisMonthMerchants.set(merchant, mEntry);
         }
+        if (!tx.recurring_id && amt > 0) {
+          thisMonthVarExpense += amt;
+          thisMonthVarItems.push({
+            merchant: merchant && merchant.toLowerCase() !== 'merchant' ? merchant : catName,
+            category: catName,
+            amountMinor: amt,
+            date: tx.occurred_at.slice(0, 10),
+          });
+        }
       }
     } else if (ym === prevMonthPrefix && tx.type === 'expense') {
       const catName =
-        (tx.category_id && categoriesById.get(tx.category_id)?.name) || 'Uncategorized';
+        sanitizeUntrustedLabel(
+          tx.category_id ? categoriesById.get(tx.category_id)?.name : null,
+          40,
+        ) || 'Uncategorized';
       prevMonthCatTotals.set(catName, (prevMonthCatTotals.get(catName) ?? 0) + amt);
     }
   }
@@ -556,21 +889,53 @@ export async function fetchFinancialBaseline(
         }
       : null;
 
-  const monthValues = [...monthlyBuckets.values()];
-  const monthsSampled = Math.max(1, monthValues.length);
+  // Exclude partial current month from monthlyAverages whenever >=1 completed prior month exists
+  const completedMonthEntries = [...monthlyBuckets.entries()].filter(
+    ([ym, b]) => ym !== monthPrefix && (b.income > 0 || b.expense > 0),
+  );
+  const useCompletedOnly = completedMonthEntries.length > 0;
+  const averageSource = useCompletedOnly
+    ? completedMonthEntries.map(([, b]) => b)
+    : [...monthlyBuckets.values()].filter((b) => b.income > 0 || b.expense > 0);
+  const monthsSampled = Math.max(1, averageSource.length);
   const avgIncomeMinor = Math.round(
-    monthValues.reduce((s, m) => s + m.income, 0) / monthsSampled,
+    averageSource.reduce((s, m) => s + m.income, 0) / monthsSampled,
   );
   const avgExpenseMinor = Math.round(
-    monthValues.reduce((s, m) => s + m.expense, 0) / monthsSampled,
+    averageSource.reduce((s, m) => s + m.expense, 0) / monthsSampled,
   );
 
-  // Recurring & upcoming bills this month
+  // Historical vs current daily variable burn pace (excludes recurring/fixed bills like Rent!)
+  let histVarDailySum = 0;
+  let histVarMonths = 0;
+  for (const [ym, b] of completedMonthEntries) {
+    if (b.variableExpense <= 0) continue;
+    const [by, bm] = ym.split('-').map(Number);
+    if (!by || !bm) continue;
+    const mDays = new Date(Date.UTC(by, bm, 0)).getUTCDate();
+    histVarDailySum += b.variableExpense / Math.max(1, mDays);
+    histVarMonths += 1;
+  }
+  const historicalDailyVariableMinor =
+    histVarMonths > 0 ? Math.round(histVarDailySum / histVarMonths) : 0;
+  const currentDailyVariableFloat = thisMonthVarExpense / Math.max(1, currentDay);
+  const currentDailyVariableMinor = Math.round(currentDailyVariableFloat);
+
+  let projectedDailyVariableMinor: number;
+  if (currentDay <= 5 && historicalDailyVariableMinor > 0) {
+    const curWeight = currentDay / 7;
+    projectedDailyVariableMinor = Math.round(
+      currentDailyVariableFloat * curWeight + historicalDailyVariableMinor * (1 - curWeight),
+    );
+  } else if (thisMonthVarExpense === 0 && historicalDailyVariableMinor > 0) {
+    projectedDailyVariableMinor = Math.round(historicalDailyVariableMinor * 0.75);
+  } else {
+    projectedDailyVariableMinor = currentDailyVariableMinor;
+  }
+
+  // Recurring & ALL upcoming occurrences in rest of month (handles weekly/biweekly/custom!)
   let monthlyRecurringExpenseMinor = 0;
   let monthlyRecurringIncomeMinor = 0;
-  let upcomingBillsThisMonthMinor = 0;
-  let upcomingIncomeThisMonthMinor = 0;
-  const upcomingBills: { title: string; amountMinor: number; formattedAmount: string; dueDate: string }[] = [];
   const subscriptionList: { title: string; monthlyMinor: number; formattedMonthly: string; frequency: string }[] = [];
 
   for (const rule of recurringRules) {
@@ -582,81 +947,180 @@ export async function fetchFinancialBaseline(
       monthlyRecurringExpenseMinor += monthlyAmt;
       if (rule.is_subscription) {
         subscriptionList.push({
-          title: rule.title,
+          title: sanitizeUntrustedLabel(rule.title, 48) || 'Subscription',
           monthlyMinor: monthlyAmt,
           formattedMonthly: formatMinor(monthlyAmt, baseCurrency),
           frequency: rule.frequency,
         });
       }
-      if (rule.next_due_date >= asOfDate && rule.next_due_date <= monthEndKey) {
-        upcomingBillsThisMonthMinor += baseAmt;
-        upcomingBills.push({
-          title: rule.title,
-          amountMinor: baseAmt,
-          formattedAmount: formatMinor(baseAmt, baseCurrency),
-          dueDate: rule.next_due_date,
-        });
-      }
     } else if (rule.type === 'income') {
       monthlyRecurringIncomeMinor += monthlyAmt;
-      if (rule.next_due_date >= asOfDate && rule.next_due_date <= monthEndKey) {
-        upcomingIncomeThisMonthMinor += baseAmt;
+    }
+  }
+
+  const scheduledEvents = expandScheduledInWindow(
+    recurringRules,
+    recurringOccurrences,
+    asOfDate,
+    monthEndKey,
+    baseCurrency,
+    rateMap,
+  );
+
+  let upcomingBillsThisMonthMinor = 0;
+  let upcomingIncomeThisMonthMinor = 0;
+  const upcomingBills: { title: string; amountMinor: number; formattedAmount: string; dueDate: string }[] = [];
+  for (const ev of scheduledEvents) {
+    if (ev.type === 'expense') {
+      upcomingBillsThisMonthMinor += ev.amountMinor;
+      upcomingBills.push({
+        title: ev.title,
+        amountMinor: ev.amountMinor,
+        formattedAmount: formatMinor(ev.amountMinor, baseCurrency),
+        dueDate: ev.dateKey,
+      });
+    } else {
+      upcomingIncomeThisMonthMinor += ev.amountMinor;
+    }
+  }
+
+  // Exact day-by-day rest-of-month runway
+  const month0Sim = simulateMonth0DayByDay({
+    asOfDate,
+    year,
+    month,
+    currentDay,
+    daysInMonth,
+    startingCashMinor: spendableCashMinor,
+    extraNetTodayMinor: 0,
+    projectedDailyVariableMinor,
+    scheduledEvents,
+  });
+
+  const threeDaysVar = Math.round(projectedDailyVariableMinor * 3);
+  const tenPctCash = Math.max(0, Math.round(spendableCashMinor * 0.1));
+  const safetyBufferMinor =
+    spendableCashMinor > 0 ? Math.min(threeDaysVar, tenPctCash > 0 ? tenPctCash : threeDaysVar) : 0;
+  const cashBottleneck = Math.min(month0Sim.endingCashMinor, month0Sim.lowestBalanceMinor);
+  const safeToSpendMinor = Math.max(0, cashBottleneck - safetyBufferMinor);
+
+  // Anomalies (large one-off variable expenses this month)
+  const anomalies: AdvisorFinancialBaseline['signals']['anomalies'] = [];
+  if (thisMonthVarItems.length >= 3 && thisMonthVarExpense > 0) {
+    const sorted = thisMonthVarItems.map((i) => i.amountMinor).sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const median =
+      sorted.length % 2 === 1 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+    const minAnomalyMinor = Math.round(25 * Math.pow(10, currencyDecimals(baseCurrency)));
+    if (median > 0) {
+      for (const item of thisMonthVarItems) {
+        const ratio = item.amountMinor / median;
+        const sharePct = (item.amountMinor / thisMonthVarExpense) * 100;
+        if (
+          item.amountMinor >= minAnomalyMinor &&
+          ((ratio >= 2.5 && sharePct >= 15) || (ratio >= 4 && sharePct >= 12))
+        ) {
+          anomalies.push({
+            merchant: item.merchant,
+            category: item.category,
+            amountMinor: item.amountMinor,
+            formattedAmount: formatMinor(item.amountMinor, baseCurrency),
+            date: item.date,
+            shareOfVariablePct: Number(sharePct.toFixed(1)),
+            ratioToMedian: Number(ratio.toFixed(1)),
+          });
+        }
       }
+      anomalies.sort((a, b) => b.amountMinor - a.amountMinor);
+      anomalies.splice(3);
     }
   }
 
   // Budget status (this month) — never mix currencies when FX rate is missing
   const budgetSummaries = budgets.map((b) => {
-    const catName = b.category_id ? (categoriesById.get(b.category_id)?.name ?? null) : null;
+    const catName = b.category_id
+      ? (sanitizeUntrustedLabel(categoriesById.get(b.category_id)?.name, 40) || null)
+      : null;
     const spentBase = b.category_id
       ? (thisMonthCatTotals.get(catName ?? '') ?? 0)
       : thisMonthExpense;
     const spentInBudgetCur = convertMinor(spentBase, baseCurrency, b.currency_code, rateMap);
+    const safeName = sanitizeUntrustedLabel(b.name, 48) || 'Budget';
     if (spentInBudgetCur === null) {
       return {
-        name: b.name,
+        name: safeName,
         category: catName,
         currency: b.currency_code,
         spentMinor: null,
         formattedSpent: null,
         limitMinor: b.amount_minor,
         formattedLimit: formatMinor(b.amount_minor, b.currency_code),
+        remainingMinor: null,
         utilizationPct: null,
+        projectedUtilizationPct: null,
         health: 'missing_rate' as const,
       };
     }
     const pct =
       b.amount_minor > 0 ? Number(((spentInBudgetCur / b.amount_minor) * 100).toFixed(1)) : 0;
+    const projectedSpend = Math.round((spentInBudgetCur / Math.max(1, currentDay)) * daysInMonth);
+    const projectedPct =
+      b.amount_minor > 0 ? Number(((projectedSpend / b.amount_minor) * 100).toFixed(1)) : 0;
     const health: 'healthy' | 'approaching' | 'exceeded' =
       pct >= 100 ? 'exceeded' : pct >= 80 ? 'approaching' : 'healthy';
     return {
-      name: b.name,
+      name: safeName,
       category: catName,
       currency: b.currency_code,
       spentMinor: spentInBudgetCur,
       formattedSpent: formatMinor(spentInBudgetCur, b.currency_code),
       limitMinor: b.amount_minor,
       formattedLimit: formatMinor(b.amount_minor, b.currency_code),
+      remainingMinor: b.amount_minor - spentInBudgetCur,
       utilizationPct: pct,
+      projectedUtilizationPct: projectedPct,
       health,
     };
   });
 
+  let totalRequiredGoalMonthlyMinor = 0;
   const goalSummaries = savingsGoals
     .filter((g) => !g.is_completed)
-    .map((g) => ({
-      name: g.name,
-      currency: g.currency_code,
-      currentMinor: g.current_amount_minor,
-      formattedCurrent: formatMinor(g.current_amount_minor, g.currency_code),
-      targetMinor: g.target_amount_minor,
-      formattedTarget: formatMinor(g.target_amount_minor, g.currency_code),
-      progressPct:
-        g.target_amount_minor > 0
-          ? Number(((g.current_amount_minor / g.target_amount_minor) * 100).toFixed(1))
-          : 0,
-      targetDate: g.target_date,
-    }));
+    .map((g) => {
+      const remainingMinor = Math.max(0, g.target_amount_minor - g.current_amount_minor);
+      let monthsUntilTarget: number | null = null;
+      let requiredMonthlyMinor: number | null = null;
+      if (g.target_date && /^\d{4}-\d{2}-\d{2}$/.test(g.target_date) && remainingMinor > 0) {
+        const target = parseIsoDate(g.target_date);
+        const rawMonths =
+          (target.getUTCFullYear() - year) * 12 +
+          (target.getUTCMonth() - month) +
+          (target.getUTCDate() - currentDay) / 30;
+        monthsUntilTarget = Number(Math.max(0.5, rawMonths).toFixed(1));
+        requiredMonthlyMinor = Math.ceil(remainingMinor / Math.max(1, monthsUntilTarget));
+        const reqBase = convertMinor(requiredMonthlyMinor, g.currency_code, baseCurrency, rateMap);
+        if (reqBase !== null) totalRequiredGoalMonthlyMinor += reqBase;
+      }
+      return {
+        name: sanitizeUntrustedLabel(g.name, 48) || 'Savings Goal',
+        currency: g.currency_code,
+        currentMinor: g.current_amount_minor,
+        formattedCurrent: formatMinor(g.current_amount_minor, g.currency_code),
+        targetMinor: g.target_amount_minor,
+        formattedTarget: formatMinor(g.target_amount_minor, g.currency_code),
+        remainingMinor,
+        formattedRemaining: formatMinor(remainingMinor, g.currency_code),
+        progressPct:
+          g.target_amount_minor > 0
+            ? Number(((g.current_amount_minor / g.target_amount_minor) * 100).toFixed(1))
+            : 0,
+        targetDate: g.target_date,
+        monthsUntilTarget,
+        requiredMonthlyMinor,
+        formattedRequiredMonthly:
+          requiredMonthlyMinor !== null ? formatMinor(requiredMonthlyMinor, g.currency_code) : null,
+      };
+    });
 
   const exchangeRateSummary: Record<string, number> = {};
   for (const [k, v] of rateMap.entries()) {
@@ -665,6 +1129,32 @@ export async function fetchFinancialBaseline(
 
   const netSavingsThisMonth = thisMonthIncome - thisMonthExpense;
   const avgDailyExpenseMinor = Math.round(thisMonthExpense / Math.max(1, currentDay));
+  const projectedMonthIncomeMinor = thisMonthIncome + upcomingIncomeThisMonthMinor;
+  const projectedMonthExpenseMinor =
+    thisMonthExpense + upcomingBillsThisMonthMinor + month0Sim.projectedVariableRemainingMinor;
+  const projectedMonthNetMinor = projectedMonthIncomeMinor - projectedMonthExpenseMinor;
+  const monthElapsedPct = Number(((currentDay / daysInMonth) * 100).toFixed(1));
+  const velocityDeltaPct =
+    historicalDailyVariableMinor > 0 && currentDay >= 2
+      ? Number(
+          (
+            ((currentDailyVariableFloat - historicalDailyVariableMinor) /
+              historicalDailyVariableMinor) *
+            100
+          ).toFixed(1),
+        )
+      : null;
+  const projectedVsLastMonthPct =
+    lastMonthSummary && lastMonthSummary.expenseMinor > 0
+      ? Number(
+          (
+            ((projectedMonthExpenseMinor - lastMonthSummary.expenseMinor) /
+              lastMonthSummary.expenseMinor) *
+            100
+          ).toFixed(1),
+        )
+      : null;
+
   const baseline: AdvisorFinancialBaseline = {
     asOfDate,
     baseCurrency,
@@ -687,6 +1177,8 @@ export async function fetchFinancialBaseline(
       formattedIncome: formatMinor(thisMonthIncome, baseCurrency),
       expenseMinor: thisMonthExpense,
       formattedExpense: formatMinor(thisMonthExpense, baseCurrency),
+      variableExpenseMinor: thisMonthVarExpense,
+      formattedVariableExpense: formatMinor(thisMonthVarExpense, baseCurrency),
       netSavingsMinor: netSavingsThisMonth,
       formattedNetSavings: formatMinor(netSavingsThisMonth, baseCurrency),
       savingsRatePct:
@@ -695,22 +1187,68 @@ export async function fetchFinancialBaseline(
           : null,
       averageDailyExpenseMinor: avgDailyExpenseMinor,
       formattedAvgDailyExpense: formatMinor(avgDailyExpenseMinor, baseCurrency),
+      currentDailyVariableMinor,
+      formattedCurrentDailyVariable: formatMinor(currentDailyVariableMinor, baseCurrency),
+      projectedDailyVariableMinor,
+      formattedProjectedDailyVariable: formatMinor(projectedDailyVariableMinor, baseCurrency),
       topCategories,
       topMerchants,
     },
     lastMonth: lastMonthSummary,
     monthlyAverages: {
       monthsSampled,
+      completedMonthsOnly: useCompletedOnly,
       avgIncomeMinor,
       avgExpenseMinor,
       avgNetSavingsMinor: avgIncomeMinor - avgExpenseMinor,
+    },
+    signals: {
+      monthElapsedPct,
+      historicalDailyVariableMinor,
+      formattedHistoricalDailyVariable: formatMinor(historicalDailyVariableMinor, baseCurrency),
+      velocityDeltaPct,
+      projectedMonthIncomeMinor,
+      formattedProjectedMonthIncome: formatMinor(projectedMonthIncomeMinor, baseCurrency),
+      projectedMonthExpenseMinor,
+      formattedProjectedMonthExpense: formatMinor(projectedMonthExpenseMinor, baseCurrency),
+      projectedMonthNetMinor,
+      formattedProjectedMonthNet: formatMinor(projectedMonthNetMinor, baseCurrency),
+      projectedVsLastMonthPct,
+      totalRequiredGoalMonthlyMinor,
+      formattedTotalRequiredGoalMonthly: formatMinor(totalRequiredGoalMonthlyMinor, baseCurrency),
+      anomalies,
+      dataTruncated: recentTxs.length >= 1000,
+    },
+    runway: {
+      endingCashMinor: month0Sim.endingCashMinor,
+      formattedEndingCash: formatMinor(month0Sim.endingCashMinor, baseCurrency),
+      lowestBalanceMinor: month0Sim.lowestBalanceMinor,
+      formattedLowestBalance: formatMinor(month0Sim.lowestBalanceMinor, baseCurrency),
+      lowestBalanceDate: month0Sim.lowestBalanceDate,
+      firstNegativeDate: month0Sim.firstNegativeDate,
+      triggerBill: month0Sim.triggerBill
+        ? {
+            title: month0Sim.triggerBill.title,
+            amountMinor: month0Sim.triggerBill.amountMinor,
+            formattedAmount: formatMinor(month0Sim.triggerBill.amountMinor, baseCurrency),
+            dueDate: month0Sim.triggerBill.dateKey,
+          }
+        : null,
+      projectedVariableRemainingMinor: month0Sim.projectedVariableRemainingMinor,
+      formattedProjectedVariableRemaining: formatMinor(
+        month0Sim.projectedVariableRemainingMinor,
+        baseCurrency,
+      ),
+      safetyBufferMinor,
+      safeToSpendMinor,
+      formattedSafeToSpend: formatMinor(safeToSpendMinor, baseCurrency),
     },
     recurring: {
       monthlyExpenseMinor: monthlyRecurringExpenseMinor,
       monthlyIncomeMinor: monthlyRecurringIncomeMinor,
       upcomingBillsThisMonthMinor,
       upcomingIncomeThisMonthMinor,
-      upcomingBills: upcomingBills.slice(0, 12),
+      upcomingBills: upcomingBills.slice(0, 15),
       topSubscriptions: subscriptionList
         .sort((a, b) => b.monthlyMinor - a.monthlyMinor)
         .slice(0, 8),
@@ -720,7 +1258,7 @@ export async function fetchFinancialBaseline(
     exchangeRates: exchangeRateSummary,
   };
 
-  return { baseline, categoriesById, rateMap };
+  return { baseline, categoriesById, rateMap, scheduledEvents };
 }
 
 export async function runAdvisorTool(
@@ -730,13 +1268,14 @@ export async function runAdvisorTool(
   baseline: AdvisorFinancialBaseline,
   categoriesById: Map<string, CategoryRow>,
   rateMap: Map<string, number>,
+  scheduledEvents: readonly ScheduledCashflowEvent[] = [],
 ): Promise<Record<string, unknown>> {
   if (toolName === 'query_spending_history') {
     const monthsBack = Math.min(12, Math.max(1, Number(args.monthsBack) || 6));
     const categoryFilter =
-      typeof args.categoryName === 'string' ? args.categoryName.trim().toLowerCase() : '';
+      typeof args.categoryName === 'string' ? args.categoryName.trim().toLowerCase().slice(0, 60) : '';
     const merchantFilter =
-      typeof args.merchantQuery === 'string' ? args.merchantQuery.trim().toLowerCase() : '';
+      typeof args.merchantQuery === 'string' ? args.merchantQuery.trim().toLowerCase().slice(0, 60) : '';
 
     const since = new Date(
       parseIsoDate(baseline.asOfDate).getTime() - monthsBack * 31 * 86_400_000,
@@ -744,7 +1283,7 @@ export async function runAdvisorTool(
 
     const rows = await queryRest<TransactionRow>(
       ctx,
-      `transactions?select=type,amount_minor,currency_code,base_currency_code,exchange_rate,converted_base_amount_minor,category_id,subcategory_id,merchant,occurred_at,is_excluded_from_reports&deleted_at=is.null&type=eq.expense&occurred_at=gte.${encodeURIComponent(since)}&order=occurred_at.desc&limit=500`,
+      `transactions?select=type,amount_minor,currency_code,base_currency_code,exchange_rate,converted_base_amount_minor,category_id,subcategory_id,merchant,occurred_at,is_excluded_from_reports&deleted_at=is.null&type=eq.expense&occurred_at=gte.${encodeURIComponent(since)}&order=occurred_at.desc&limit=1000`,
     );
 
     const byMonth = new Map<string, number>();
@@ -771,22 +1310,26 @@ export async function runAdvisorTool(
       count += 1;
       const ym = tx.occurred_at.slice(0, 7);
       byMonth.set(ym, (byMonth.get(ym) ?? 0) + amt);
-      byMerchant.set(tx.merchant, (byMerchant.get(tx.merchant) ?? 0) + amt);
+      const safeMerchant = sanitizeUntrustedLabel(tx.merchant, 48) || 'Merchant';
+      byMerchant.set(safeMerchant, (byMerchant.get(safeMerchant) ?? 0) + amt);
     }
 
     return {
       currency: baseline.baseCurrency,
       monthsBack,
       matchingCount: count,
+      truncated: rows.length >= 1000,
       totalMinor,
+      formattedTotal: formatMinor(totalMinor, baseline.baseCurrency),
       monthlyAverageMinor: Math.round(totalMinor / monthsBack),
+      formattedMonthlyAverage: formatMinor(Math.round(totalMinor / monthsBack), baseline.baseCurrency),
       byMonth: [...byMonth.entries()]
         .sort((a, b) => a[0].localeCompare(b[0]))
-        .map(([month, amountMinor]) => ({ month, amountMinor })),
+        .map(([month, amountMinor]) => ({ month, amountMinor, formattedAmount: formatMinor(amountMinor, baseline.baseCurrency) })),
       topMerchants: [...byMerchant.entries()]
         .sort((a, b) => b[1] - a[1])
         .slice(0, 8)
-        .map(([merchant, amountMinor]) => ({ merchant, amountMinor })),
+        .map(([merchant, amountMinor]) => ({ merchant, amountMinor, formattedAmount: formatMinor(amountMinor, baseline.baseCurrency) })),
     };
   }
 
@@ -824,9 +1367,9 @@ export async function runAdvisorTool(
           else otherMinor += amt;
         }
         return {
-          name: v.name,
-          make: v.make,
-          model: v.model,
+          name: sanitizeUntrustedLabel(v.name, 48) || 'Vehicle',
+          make: sanitizeUntrustedLabel(v.make, 32),
+          model: sanitizeUntrustedLabel(v.model, 32),
           year: v.year,
           nextServiceDate: v.next_service_date,
           nextInsuranceDate: v.next_insurance_date,
@@ -852,10 +1395,12 @@ export async function runAdvisorTool(
       ),
     ]);
 
-    const goalNameMap = new Map(goals.map((g) => [g.id, g.name]));
+    const goalNameMap = new Map(
+      goals.map((g) => [g.id, sanitizeUntrustedLabel(g.name, 48) || 'Goal']),
+    );
     return {
       goals: goals.map((g) => ({
-        name: g.name,
+        name: sanitizeUntrustedLabel(g.name, 48) || 'Goal',
         currency: g.currency_code,
         currentMinor: g.current_amount_minor,
         targetMinor: g.target_amount_minor,
@@ -871,25 +1416,36 @@ export async function runAdvisorTool(
   }
 
   if (toolName === 'simulate_cashflow_plan') {
-    const horizonMonths = Math.min(12, Math.max(1, Number(args.horizonMonths) || 3));
+    const horizonMonths = Math.min(12, Math.max(1, Math.round(Number(args.horizonMonths) || 3)));
     const includeSavings = Boolean(args.includeSavings);
-    const rawEvents = Array.isArray(args.events) ? args.events : [];
+    const rawEvents = Array.isArray(args.events) ? args.events.slice(0, 20) : [];
+    const allowedKinds = new Set([
+      'one_time_expense',
+      'one_time_income',
+      'monthly_expense',
+      'monthly_income',
+    ]);
 
     const events: {
       label: string;
       amountMinor: number;
-      kind: string;
+      kind: 'one_time_expense' | 'one_time_income' | 'monthly_expense' | 'monthly_income';
       monthOffset: number;
     }[] = [];
 
     for (const rawEv of rawEvents) {
       if (!rawEv || typeof rawEv !== 'object') continue;
       const e = rawEv as Record<string, unknown>;
+      const kind = typeof e.kind === 'string' && allowedKinds.has(e.kind) ? e.kind : null;
+      if (!kind) continue;
+
       const evCurrency =
         typeof e.currency === 'string' && /^[A-Z]{3}$/i.test(e.currency.trim())
           ? e.currency.trim().toUpperCase()
           : baseline.baseCurrency;
-      const rawAmountMinor = Math.max(0, Math.round(Number(e.amountMinor) || 0));
+      const parsedAmount = Number(e.amountMinor);
+      if (!Number.isFinite(parsedAmount) || parsedAmount < 0 || parsedAmount > 1e13) continue;
+      const rawAmountMinor = Math.round(parsedAmount);
       let baseAmountMinor = rawAmountMinor;
 
       if (evCurrency !== baseline.baseCurrency) {
@@ -905,11 +1461,16 @@ export async function runAdvisorTool(
         baseAmountMinor = converted;
       }
 
+      const rawOffset = Number(e.monthOffset);
+      const monthOffset = Number.isFinite(rawOffset)
+        ? Math.min(horizonMonths - 1, Math.max(0, Math.round(rawOffset)))
+        : 0;
+
       events.push({
-        label: typeof e.label === 'string' ? e.label.slice(0, 60) : 'Item',
+        label: sanitizeUntrustedLabel(typeof e.label === 'string' ? e.label : 'Item', 48) || 'Item',
         amountMinor: baseAmountMinor,
-        kind: typeof e.kind === 'string' ? e.kind : 'one_time_expense',
-        monthOffset: Math.min(horizonMonths - 1, Math.max(0, Math.round(Number(e.monthOffset) || 0))),
+        kind: kind as 'one_time_expense' | 'one_time_income' | 'monthly_expense' | 'monthly_income',
+        monthOffset,
       });
     }
 
@@ -917,43 +1478,104 @@ export async function runAdvisorTool(
       baseline.balances.spendableCashMinor +
       (includeSavings ? baseline.balances.protectedSavingsMinor : 0);
 
-    const expectedMonthlyIncome = Math.max(
-      baseline.monthlyAverages.avgIncomeMinor,
-      baseline.recurring.monthlyIncomeMinor,
-    );
-    const expectedMonthlyExpense = Math.max(
-      baseline.monthlyAverages.avgExpenseMinor,
-      baseline.recurring.monthlyExpenseMinor,
-    );
+    // Use recurring income if logged; avoid permanently baking one-off income spikes into future months
+    const expectedMonthlyIncome =
+      baseline.recurring.monthlyIncomeMinor > 0
+        ? Math.min(
+            Math.max(baseline.monthlyAverages.avgIncomeMinor, baseline.recurring.monthlyIncomeMinor),
+            Math.round(baseline.recurring.monthlyIncomeMinor * 1.15),
+          )
+        : baseline.monthlyAverages.avgIncomeMinor;
+
+    const projectedMonthlyVar = Math.round(baseline.thisMonth.projectedDailyVariableMinor * 30);
+    const expectedMonthlyExpense =
+      baseline.recurring.monthlyExpenseMinor > 0
+        ? Math.max(
+            baseline.recurring.monthlyExpenseMinor + projectedMonthlyVar,
+            Math.round(baseline.monthlyAverages.avgExpenseMinor * 0.9),
+          )
+        : Math.max(baseline.monthlyAverages.avgExpenseMinor, projectedMonthlyVar);
+
     const baselineMonthlyNet = expectedMonthlyIncome - expectedMonthlyExpense;
 
     const now = parseIsoDate(baseline.asOfDate);
-    let runningBalance = startingBalance;
-    let lowestBalanceMinor = startingBalance;
+    const year = now.getUTCFullYear();
+    const month = now.getUTCMonth();
+    const currentDay = now.getUTCDate();
+    const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+
+    // Month 0: exact day-by-day simulation (variable daily pace only — never double-counts fixed Rent!)
+    let month0ExtraNet = 0;
     let totalPlanExpenseMinor = 0;
     let totalPlanIncomeMinor = 0;
+
+    for (const ev of events) {
+      if (ev.kind === 'one_time_expense' && ev.monthOffset === 0) {
+        month0ExtraNet -= ev.amountMinor;
+        totalPlanExpenseMinor += ev.amountMinor;
+      } else if (ev.kind === 'one_time_income' && ev.monthOffset === 0) {
+        month0ExtraNet += ev.amountMinor;
+        totalPlanIncomeMinor += ev.amountMinor;
+      } else if (ev.kind === 'monthly_expense' && ev.monthOffset === 0) {
+        month0ExtraNet -= ev.amountMinor;
+        totalPlanExpenseMinor += ev.amountMinor;
+      } else if (ev.kind === 'monthly_income' && ev.monthOffset === 0) {
+        month0ExtraNet += ev.amountMinor;
+        totalPlanIncomeMinor += ev.amountMinor;
+      }
+    }
+
+    const effectiveScheduled: readonly ScheduledCashflowEvent[] =
+      scheduledEvents.length > 0
+        ? scheduledEvents
+        : baseline.recurring.upcomingBills.map((b, i) => ({
+            ruleId: `bill_${i}`,
+            title: b.title,
+            type: 'expense' as const,
+            amountMinor: b.amountMinor,
+            dateKey: b.dueDate,
+          }));
+
+    const month0DaySim = simulateMonth0DayByDay({
+      asOfDate: baseline.asOfDate,
+      year,
+      month,
+      currentDay,
+      daysInMonth,
+      startingCashMinor: startingBalance,
+      extraNetTodayMinor: month0ExtraNet,
+      projectedDailyVariableMinor: baseline.thisMonth.projectedDailyVariableMinor,
+      scheduledEvents: effectiveScheduled,
+    });
+
+    const month0CashDelta = month0DaySim.endingCashMinor - startingBalance;
+    let runningBalance = month0DaySim.endingCashMinor;
+    let lowestBalanceMinor = Math.min(startingBalance, month0DaySim.lowestBalanceMinor);
+
+    const month0Label = new Date(Date.UTC(year, month, 15)).toLocaleString('en-US', {
+      month: 'short',
+      timeZone: 'UTC',
+    });
 
     const horizon: {
       monthLabel: string;
       projectedEndBalanceMinor: number;
       projectedNetSavingsMinor: number;
       shortfall: boolean;
-    }[] = [];
+    }[] = [
+      {
+        monthLabel: month0Label,
+        projectedEndBalanceMinor: month0DaySim.endingCashMinor,
+        projectedNetSavingsMinor: baseline.signals.projectedMonthNetMinor + month0ExtraNet,
+        shortfall: month0DaySim.lowestBalanceMinor < 0 || month0DaySim.endingCashMinor < 0,
+      },
+    ];
 
-    for (let m = 0; m < horizonMonths; m += 1) {
-      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + m, 15));
+    for (let m = 1; m < horizonMonths; m += 1) {
+      const d = new Date(Date.UTC(year, month + m, 15));
       const monthLabel = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
 
-      // Month 0 only has remaining days + upcoming bills/income; future months use full baseline net
-      let monthNet =
-        m === 0
-          ? baseline.recurring.upcomingIncomeThisMonthMinor -
-            baseline.recurring.upcomingBillsThisMonthMinor -
-            Math.round(
-              baseline.thisMonth.averageDailyExpenseMinor * baseline.daysLeftInMonth * 0.75,
-            )
-          : baselineMonthlyNet;
-
+      let monthNet = baselineMonthlyNet;
       for (const ev of events) {
         if (ev.kind === 'one_time_expense' && ev.monthOffset === m) {
           monthNet -= ev.amountMinor;
@@ -988,7 +1610,22 @@ export async function runAdvisorTool(
       includeSavings,
       startingBalanceMinor: startingBalance,
       formattedStartingBalance: formatMinor(startingBalance, baseline.baseCurrency),
+      expectedMonthlyIncomeMinor: expectedMonthlyIncome,
+      expectedMonthlyExpenseMinor: expectedMonthlyExpense,
       baselineMonthlyNetMinor: baselineMonthlyNet,
+      month0CashDeltaMinor: month0CashDelta,
+      firstNegativeDate: month0DaySim.firstNegativeDate,
+      triggerBill: month0DaySim.triggerBill
+        ? {
+            title: month0DaySim.triggerBill.title,
+            amountMinor: month0DaySim.triggerBill.amountMinor,
+            formattedAmount: formatMinor(month0DaySim.triggerBill.amountMinor, baseline.baseCurrency),
+            dueDate: month0DaySim.triggerBill.dateKey,
+          }
+        : null,
+      lowestIntraMonthBalanceMinor: month0DaySim.lowestBalanceMinor,
+      formattedLowestIntraMonthBalance: formatMinor(month0DaySim.lowestBalanceMinor, baseline.baseCurrency),
+      lowestIntraMonthDate: month0DaySim.lowestBalanceDate,
       totalPlanExpenseMinor,
       totalPlanIncomeMinor,
       netPlanCostMinor: totalPlanExpenseMinor - totalPlanIncomeMinor,

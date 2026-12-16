@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
-import { Archive, Trash2 } from 'lucide-react-native';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Archive, Check, Trash2 } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import {
   isLiabilityAccount,
@@ -9,11 +9,12 @@ import {
   type AccountType,
 } from '@/types/domain';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
-import { FEATURED_CURRENCIES } from '@/utils/currencies';
+import { FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import { minorToMajorNumber, parseAmountToMinor } from '@/utils/money';
 import { haptics } from '@/utils/haptics';
 import { showConfirm } from '@/utils/alert';
 import { AppIcon } from '@/utils/icons';
+import { AccentSwitch } from './AccentSwitch';
 import { BottomSheet } from './BottomSheet';
 import { CardStylePicker } from './CardStylePicker';
 import { Button, InputField, SegmentedControl } from './Primitives';
@@ -30,6 +31,17 @@ const ALL_ACCOUNT_TYPES: readonly { type: AccountType; label: string; icon: stri
   { type: 'loan', label: 'Loan', icon: 'hand-coins' },
   { type: 'other', label: 'Other', icon: 'layers' },
 ];
+
+const ACCOUNT_TYPE_ROWS = [
+  ALL_ACCOUNT_TYPES.slice(0, 3),
+  ALL_ACCOUNT_TYPES.slice(3, 6),
+  ALL_ACCOUNT_TYPES.slice(6, 9),
+] as const;
+
+const CURRENCY_ROWS = [
+  FEATURED_CURRENCIES.slice(0, 3),
+  FEATURED_CURRENCIES.slice(3, 6),
+] as const;
 
 type SheetTab = 'details' | 'design';
 
@@ -309,45 +321,77 @@ export function AccountFormSheet({
               />
 
               <View style={styles.fieldGroup}>
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                  Account Type
-                </Text>
-                <View style={styles.chipWrap}>
-                  {ALL_ACCOUNT_TYPES.map((item) => {
-                    const active = type === item.type;
-                    return (
-                      <Pressable
-                        key={item.type}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: active }}
-                        onPress={() => {
-                          haptics.selection();
-                          setType(item.type);
-                        }}
-                        style={[
-                          styles.chip,
-                          {
-                            backgroundColor: active ? colors.accentSoft : colors.surface,
-                            borderColor: active ? colors.accent : colors.border,
-                          },
-                        ]}
-                      >
-                        <AppIcon
-                          name={item.icon}
-                          size={14}
-                          color={active ? colors.accent : colors.textSecondary}
-                        />
-                        <Text
-                          style={[
-                            TYPOGRAPHY.caption,
-                            { color: active ? colors.accent : colors.textPrimary },
-                          ]}
-                        >
-                          {item.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
+                <View style={styles.fieldHeaderRow}>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                    Account Type
+                  </Text>
+                  <View style={[styles.activePill, { backgroundColor: colors.accentSoft }]}>
+                    <Text style={[styles.activePillText, { color: colors.accent }]}>
+                      {typeMeta.label}
+                    </Text>
+                  </View>
+                </View>
+                <View accessibilityRole="radiogroup" style={styles.tileGrid}>
+                  {ACCOUNT_TYPE_ROWS.map((row, rowIdx) => (
+                    <View key={rowIdx} style={styles.tileRow}>
+                      {row.map((item) => {
+                        const active = type === item.type;
+                        return (
+                          <Pressable
+                            key={item.type}
+                            accessibilityRole="radio"
+                            accessibilityLabel={item.label}
+                            accessibilityState={{ checked: active }}
+                            onPress={() => {
+                              haptics.selection();
+                              setType(item.type);
+                            }}
+                            style={({ pressed }) => [
+                              styles.typeTile,
+                              {
+                                backgroundColor: active ? colors.accentSoft : colors.surface,
+                                borderColor: active ? colors.accent : colors.border,
+                                opacity: pressed ? 0.78 : 1,
+                              },
+                            ]}
+                          >
+                            {active ? (
+                              <View style={styles.tileCheck}>
+                                <Check size={11} color={colors.accent} strokeWidth={2.8} />
+                              </View>
+                            ) : null}
+                            <View
+                              style={[
+                                styles.typeIconBadge,
+                                {
+                                  backgroundColor: active ? colors.surface : colors.surfaceSubtle,
+                                  borderColor: active ? colors.accent : colors.border,
+                                },
+                              ]}
+                            >
+                              <AppIcon
+                                name={item.icon}
+                                size={15}
+                                color={active ? colors.accent : colors.textSecondary}
+                              />
+                            </View>
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.typeTileLabel,
+                                {
+                                  color: active ? colors.accent : colors.textPrimary,
+                                  fontWeight: active ? '600' : '500',
+                                },
+                              ]}
+                            >
+                              {item.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ))}
                 </View>
               </View>
             </View>
@@ -367,40 +411,78 @@ export function AccountFormSheet({
                 {!isEditing ? (
                   <>
                     <View style={styles.fieldGroup}>
-                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                        Currency
-                      </Text>
-                      <View style={styles.chipWrap}>
-                        {FEATURED_CURRENCIES.map((code) => {
-                          const active = currencyCode === code;
-                          return (
-                            <Pressable
-                              key={code}
-                              accessibilityRole="button"
-                              accessibilityState={{ selected: active }}
-                              onPress={() => {
-                                haptics.selection();
-                                setCurrencyCode(code);
-                              }}
-                              style={[
-                                styles.chip,
-                                {
-                                  backgroundColor: active ? colors.accentSoft : colors.surface,
-                                  borderColor: active ? colors.accent : colors.border,
-                                },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  TYPOGRAPHY.caption,
-                                  { color: active ? colors.accent : colors.textPrimary },
-                                ]}
-                              >
-                                {code}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
+                      <View style={styles.fieldHeaderRow}>
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                          Currency
+                        </Text>
+                        <View style={[styles.activePill, { backgroundColor: colors.accentSoft }]}>
+                          <Text style={[styles.activePillText, { color: colors.accent }]}>
+                            {getCurrencyInfo(currencyCode).name}
+                          </Text>
+                        </View>
+                      </View>
+                      <View accessibilityRole="radiogroup" style={styles.tileGrid}>
+                        {CURRENCY_ROWS.map((row, rowIdx) => (
+                          <View key={rowIdx} style={styles.tileRow}>
+                            {row.map((code) => {
+                              const info = getCurrencyInfo(code);
+                              const active = currencyCode === code;
+                              const showDistinctSymbol = info.symbol !== info.code;
+                              return (
+                                <Pressable
+                                  key={code}
+                                  accessibilityRole="radio"
+                                  accessibilityLabel={`${info.code} ${info.name}`}
+                                  accessibilityState={{ checked: active }}
+                                  onPress={() => {
+                                    haptics.selection();
+                                    setCurrencyCode(code);
+                                  }}
+                                  style={({ pressed }) => [
+                                    styles.currencyTile,
+                                    {
+                                      backgroundColor: active ? colors.accentSoft : colors.surface,
+                                      borderColor: active ? colors.accent : colors.border,
+                                      opacity: pressed ? 0.78 : 1,
+                                    },
+                                  ]}
+                                >
+                                  <View style={styles.currencyTopRow}>
+                                    <Text
+                                      style={[
+                                        styles.currencyCode,
+                                        { color: active ? colors.accent : colors.textPrimary },
+                                      ]}
+                                    >
+                                      {info.code}
+                                    </Text>
+                                    {active ? (
+                                      <Check size={12} color={colors.accent} strokeWidth={2.8} />
+                                    ) : showDistinctSymbol ? (
+                                      <Text
+                                        style={[
+                                          styles.currencySymbol,
+                                          { color: colors.textTertiary },
+                                        ]}
+                                      >
+                                        {info.symbol}
+                                      </Text>
+                                    ) : null}
+                                  </View>
+                                  <Text
+                                    numberOfLines={1}
+                                    style={[
+                                      styles.currencyName,
+                                      { color: active ? colors.textPrimary : colors.textTertiary },
+                                    ]}
+                                  >
+                                    {info.name}
+                                  </Text>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                        ))}
                       </View>
                     </View>
 
@@ -461,10 +543,13 @@ export function AccountFormSheet({
                     Count this account toward total wealth metrics.
                   </Text>
                 </View>
-                <Switch
+                <AccentSwitch
                   value={includeInNetWorth}
-                  onValueChange={setIncludeInNetWorth}
-                  trackColor={{ false: colors.borderStrong, true: colors.accent }}
+                  onValueChange={(val) => {
+                    haptics.selection();
+                    setIncludeInNetWorth(val);
+                  }}
+                  accessibilityLabel="Include in Net Worth"
                 />
               </View>
 
@@ -535,19 +620,85 @@ const styles = StyleSheet.create({
   fieldGroup: {
     gap: 8,
   },
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 7,
-  },
-  chip: {
+  fieldHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
+    justifyContent: 'space-between',
+    gap: SPACING.xs,
+  },
+  activePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: RADII.pill,
+  },
+  activePillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    lineHeight: 14,
+  },
+  tileGrid: {
+    gap: 8,
+  },
+  tileRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  typeTile: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderRadius: RADII.sm,
     borderWidth: 1,
+    gap: 6,
+    position: 'relative',
+  },
+  tileCheck: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+  },
+  typeIconBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  typeTileLabel: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    textAlign: 'center',
+  },
+  currencyTile: {
+    flex: 1,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+    gap: 2,
+  },
+  currencyTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 4,
+  },
+  currencyCode: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    lineHeight: 17,
+  },
+  currencySymbol: {
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 16,
+  },
+  currencyName: {
+    fontSize: 10.5,
+    lineHeight: 14,
   },
   switchRow: {
     flexDirection: 'row',

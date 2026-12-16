@@ -7,7 +7,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   View,
 } from 'react-native';
 import { Text, TextInput } from '@/components/Typography';
@@ -39,7 +38,7 @@ import { androidCapture, iosCapture } from '@/capture/native';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { AccentPreset, AppearanceMode } from '@/types/domain';
 import { BrandLogo } from '@/components/BrandLogo';
-import { Card, HeroCard, getHeroCardPreset } from '@/components/ui';
+import { AccentSwitch, Card, HeroCard, getHeroCardPreset } from '@/components/ui';
 import { haptics } from '@/utils/haptics';
 
 const APPEARANCE_OPTIONS: { value: AppearanceMode; label: string; icon: typeof Sun }[] = [
@@ -302,14 +301,13 @@ export default function AppSettingsScreen() {
                 Mask monetary totals across screens until revealed
               </Text>
             </View>
-            <Switch
+            <AccentSwitch
               value={settings.hideBalances}
               onValueChange={(val) => {
                 haptics.selection();
                 updateSettings({ hideBalances: val });
               }}
-              trackColor={{ false: colors.borderStrong, true: colors.accent }}
-              thumbColor="#FFFFFF"
+              accessibilityLabel="Hide Balances by Default"
             />
           </View>
         </View>

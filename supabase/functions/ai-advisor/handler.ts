@@ -11,11 +11,14 @@ const headers = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
 };
 
 const MAX_BYTES = 200_000;
 const MAX_HISTORY_TURNS = 16;
+const MAX_HISTORY_TOTAL_CHARS = 6_000;
 const MAX_TOOL_ROUNDS = 2;
+const MAX_TOOL_CALLS_PER_ROUND = 4;
 
 const ADVISOR_SYSTEM_INSTRUCTIONS = `You are Pochette Advisor, a sharp, reliable, read-only personal financial advisor (CFO-grade).
 Reply in the language of the user's latest message.
@@ -26,8 +29,14 @@ STRICT ACCURACY, MULTI-CURRENCY & ANTI-HALLUCINATION RULES:
 2. CURRENCY ACCURACY (CRITICAL): Always check the currency of every account, budget, goal, and user-mentioned amount! Prefer the pre-formatted fields (formattedBalance, formattedBaseBalance, formattedSpendableCash, etc.). For raw "Minor" integers: divide by 100 for 2-decimal currencies (USD, EUR, GBP, etc.), leave UNCHANGED for 0-decimal currencies (LBP, JPY, KRW, VND), and divide by 1000 for 3-decimal currencies (JOD, KWD, BHD, OMR, TND). NEVER treat a foreign currency (e.g. 22,000,000 LBP) as baseCurrency (e.g. $22,000,000 USD)! When simulating a foreign-currency expense/income, ALWAYS pass its 3-letter ISO "currency" code (e.g. "LBP") in "simulate_cashflow_plan" events. If no exchange rate exists in "exchangeRates" (or missingExchangeRate is true), NEVER assume 1:1 — tell the user the exchange rate is missing and ask them for the rate or to add it in Settings -> Currencies.
 3. If the user's question is unclear, ambiguous, incomplete, or missing critical inputs (e.g. item/trip cost, target date, sale price, timeframe, or what they mean), DO NOT guess or fabricate an assumption. Set "report": null, briefly explain what is missing, ask 1–2 crisp clarifying questions, and provide 2–4 tappable quick-reply chips in "followUps".
 4. If the user's ledger is empty or missing needed data (e.g. $0 income logged, no budgets, no recurring bills, no transactions in that category), state that clearly and honestly instead of extrapolating fake trends.
-5. SPEED & TOOLS: The live baseline already includes balances, thisMonth (with topCategories, MoM deltas, and topMerchants), lastMonth, monthlyAverages, recurring bills/subscriptions, budgets, and savingsGoals. Answer directly WITHOUT extra tool calls whenever the baseline already has the answer. Only call "query_spending_history", "get_vehicle_costs", or "get_goal_contributions" when older/deeper history is genuinely needed, and call "simulate_cashflow_plan" only when evaluating a concrete purchase/plan/forecast.
+5. SPEED & TOOLS: The live baseline already includes balances (with credit card limits & utilization), thisMonth (variable vs total spend, daily pace, topCategories, MoM deltas, topMerchants), lastMonth, completed-month monthlyAverages, signals (velocityDeltaPct, projectedMonthExpense/Net, projectedVsLastMonthPct, anomalies, totalRequiredGoalMonthly), day-by-day runway (endingCash, lowestBalanceDate, triggerBill, safeToSpend), recurring bills/subscriptions, budgets (with projectedUtilizationPct), and savingsGoals (with remaining, monthsUntilTarget, requiredMonthly). Answer directly WITHOUT extra tool calls whenever the baseline already has the answer. Only call "query_spending_history", "get_vehicle_costs", or "get_goal_contributions" when older/deeper history is genuinely needed, and call "simulate_cashflow_plan" only when evaluating a concrete purchase/plan/payoff/income-change/forecast.
 6. Protect savings accounts by default unless the user explicitly asks to dip into savings.
+7. PACE & FINANCIAL RIGOR (CRITICAL):
+   - MID-MONTH COMPARISONS: Never tell the user their spending "decreased" by comparing a partial current month (e.g. 15 days) against a full prior month (30-31 days). Always cite pace-adjusted signals ("signals.velocityDeltaPct", "signals.projectedVsLastMonthPct", and "thisMonth.formattedCurrentDailyVariable" vs "signals.formattedHistoricalDailyVariable") alongside month-to-date totals!
+   - CASH TIMING: When warning about shortfalls or tight runway, cite the exact "triggerBill" and "firstNegativeDate"/"lowestBalanceDate" from "runway" or "simulate_cashflow_plan".
+   - GOALS WITHOUT DOUBLE-COUNTING: Use each goal's "requiredMonthlyMinor" and "signals.totalRequiredGoalMonthlyMinor". Never pretend the same monthly surplus funds two separate goals simultaneously; compare total required monthly savings against real projected monthly surplus and name exact categories to trim if there is a gap.
+   - CREDIT CARDS & DEBT: When asked about paying off a credit card or loan, inspect "balances.liabilitiesMinor", account "creditUtilizationPct", and simulate the payoff outflow via "simulate_cashflow_plan" so you weigh debt reduction against checking runway and upcoming bills.
+   - DATA TRUNCATION: If "signals.dataTruncated" or a tool's "truncated" flag is true, briefly note that the query hit the row cap.
 
 DYNAMIC RESPONSE DESIGN (TAILOR EVERY ANSWER TO THE QUESTION):
 - Never force a fixed template or 4-month projection onto every question. Match the format to what the user actually asked:
@@ -375,11 +384,57 @@ export function parseAdvisorModelResponse(
     if (sliced) return sliced;
   }
 
+  // Salvage "answer" if the JSON response was truncated near maxOutputTokens so we never leak raw JSON syntax to the user
+  if (unfenced.startsWith('{')) {
+    const partialAnswerMatch = unfenced.match(/"answer"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/);
+    if (partialAnswerMatch && partialAnswerMatch[1]) {
+      const salvaged = partialAnswerMatch[1]
+        .replace(/\\n/g, '\n')
+        .replace(/\\"/g, '"')
+        .replace(/\\\\/g, '\\')
+        .trim();
+      if (salvaged.length > 0) {
+        return {
+          answer: salvaged,
+          followUps: [],
+          report: null,
+        };
+      }
+    }
+  }
+
   return {
     answer: trimmed,
     followUps: [],
     report: null,
   };
+}
+
+function isValidCalendarDate(dateStr: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (y < 2020 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function sanitizeHistoryText(raw: string): string {
+  return raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ')
+    .replace(/<\|[^|]*\|>/g, '')
+    .trim()
+    .slice(0, 1000);
+}
+
+function isReadOnlyWriteCommand(question: string): boolean {
+  const q = question.trim();
+  // Never block financial advice questions asking "should I / can I afford to pay off..."
+  if (/^(?:should\s+i|can\s+i\s+afford|would\s+it\s+be|is\s+it\s+(?:safe|smart|wise|better)\s+to|what\s+if\s+i)\b/i.test(q)) {
+    return false;
+  }
+  return /^(?:(?:hey|hi|hello|advisor|pochette|ok|okay|so|just|go\s+ahead\s+and|please|can\s+you|could\s+you|would\s+you|i\s+want\s+you\s+to|help\s+me)\b[\s,:-]*)*(?:add|create|insert|log|record|delete|remove|erase|edit|update|modify|change|transfer|move|send|pay|wipe|reset|clear)\b(?!\s+up\b).*\b(?:transactions?|expenses?|income|accounts?|budgets?|goals?|records?|balance|money|bills?|subscriptions?|history|data|ledger)\b/i.test(
+    q,
+  );
 }
 
 interface GeminiPart {
@@ -505,10 +560,7 @@ export function createAdvisorHandler(
         return reply(400, { error: 'Use 1–1000 characters.' });
       }
 
-      if (
-        /^(?:(?:please|can you|could you)\s+)*(?:add|create|delete|remove|edit|update|modify|transfer|pay|wipe)\b(?!\s+up\b).*\b(?:transactions?|expenses?|income|accounts?|budgets?|goals?|records?|balance|money|bills?)\b/i
-          .test(question)
-      ) {
+      if (isReadOnlyWriteCommand(question)) {
         return reply(200, {
           answer:
             'I am a read-only financial advisor — I can model plans and advise you, while only you can make changes in Pochette.',
@@ -537,12 +589,17 @@ export function createAdvisorHandler(
       buckets.set(user.id, bucket);
 
       const history: { role: 'user' | 'assistant'; content: string }[] = [];
+      let totalHistoryChars = 0;
       if (Array.isArray(input.history)) {
         for (const item of input.history.slice(-MAX_HISTORY_TURNS)) {
           if (!isRecord(item)) continue;
           const role = item.role === 'assistant' ? 'assistant' : item.role === 'user' ? 'user' : null;
-          const content = typeof item.content === 'string' ? item.content.trim().slice(0, 1000) : '';
-          if (role && content) history.push({ role, content });
+          const content = typeof item.content === 'string' ? sanitizeHistoryText(item.content) : '';
+          if (role && content) {
+            if (totalHistoryChars + content.length > MAX_HISTORY_TOTAL_CHARS) break;
+            totalHistoryChars += content.length;
+            history.push({ role, content });
+          }
         }
       }
 
@@ -551,7 +608,7 @@ export function createAdvisorHandler(
           ? input.baseCurrency.trim().toUpperCase()
           : undefined;
       const today =
-        typeof input.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.today.trim())
+        typeof input.today === 'string' && isValidCalendarDate(input.today.trim())
           ? input.today.trim()
           : undefined;
 
@@ -563,10 +620,13 @@ export function createAdvisorHandler(
         send,
       };
 
-      const { baseline, categoriesById, rateMap } = await fetchFinancialBaseline(supaCtx, {
-        preferredBaseCurrency,
-        today,
-      });
+      const { baseline, categoriesById, rateMap, scheduledEvents } = await fetchFinancialBaseline(
+        supaCtx,
+        {
+          preferredBaseCurrency,
+          today,
+        },
+      );
 
       const primaryModel =
         env('GEMINI_ADVISOR_MODEL')?.trim() ||
@@ -621,7 +681,7 @@ export function createAdvisorHandler(
                 tools: TOOL_DECLARATIONS,
                 generationConfig: {
                   temperature: 0.15,
-                  maxOutputTokens: 1000,
+                  maxOutputTokens: 1600,
                 },
               }),
             });
@@ -665,24 +725,33 @@ export function createAdvisorHandler(
               ? candidate.content.parts
               : [];
 
-            const toolCalls = parts.filter((p) => p.functionCall && p.functionCall.name);
+            const toolCalls = parts
+              .filter((p) => p.functionCall && p.functionCall.name)
+              .slice(0, MAX_TOOL_CALLS_PER_ROUND);
             if (toolCalls.length > 0 && round < MAX_TOOL_ROUNDS) {
               contents.push({ role: 'model', parts });
               const responseParts: GeminiPart[] = [];
+              const seenCalls = new Map<string, Record<string, unknown>>();
               for (const call of toolCalls) {
                 const name = call.functionCall!.name!;
                 const args = isRecord(call.functionCall!.args) ? call.functionCall!.args : {};
+                const cacheKey = `${name}:${JSON.stringify(args)}`;
                 toolsUsed.push(name);
-                const toolResult = await runAdvisorTool(
-                  name,
-                  args,
-                  supaCtx,
-                  baseline,
-                  categoriesById,
-                  rateMap,
-                ).catch((err) => ({
-                  error: err instanceof Error ? err.message : 'Tool failed',
-                }));
+                const cached = seenCalls.get(cacheKey);
+                const toolResult =
+                  cached ??
+                  (await runAdvisorTool(
+                    name,
+                    args,
+                    supaCtx,
+                    baseline,
+                    categoriesById,
+                    rateMap,
+                    scheduledEvents,
+                  ).catch((err) => ({
+                    error: err instanceof Error ? err.message : 'Tool failed',
+                  })));
+                if (!cached) seenCalls.set(cacheKey, toolResult);
                 responseParts.push({
                   functionResponse: {
                     name,

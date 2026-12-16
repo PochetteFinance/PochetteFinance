@@ -182,7 +182,16 @@ export interface AdvisorFollowUpChip {
 }
 
 export interface AdvisorScenarioSnapshot {
-  kind: 'purchase' | 'recurring' | 'safe_to_spend' | 'forecast' | 'savings_what_if' | 'income_what_if' | 'diagnostic';
+  kind:
+    | 'purchase'
+    | 'recurring'
+    | 'safe_to_spend'
+    | 'forecast'
+    | 'savings_what_if'
+    | 'income_what_if'
+    | 'diagnostic'
+    | 'goal_plan'
+    | 'debt_payoff';
   amountMinor: number;
   currencyCode: string;
   itemLabel?: string;

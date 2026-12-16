@@ -537,7 +537,7 @@ function detectVariableSpendingAnomalies(
   for (const { tx, amountMinor } of items) {
     const ratio = amountMinor / median;
     const sharePct = (amountMinor / totalVarMinor) * 100;
-    if (ratio >= 2.5 && sharePct >= 25) {
+    if ((ratio >= 2.5 && sharePct >= 15) || (ratio >= 4 && sharePct >= 12)) {
       const categoryName = tx.categoryId ? (categoryNameById.get(tx.categoryId) ?? null) : null;
       const merchant = tx.merchant?.trim();
       const label =
@@ -678,18 +678,11 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
 
   let histVarDailySum = 0;
   let histVarMonths = 0;
-  let histIncomeSum = 0;
-  let histExpenseSum = 0;
-  let histNetSum = 0;
-  let activeHistMonths = 0;
+  let completedIncomeSum = 0;
+  let completedExpenseSum = 0;
+  let completedNetSum = 0;
+  let completedHistMonths = 0;
   let lastMonthExpenseMinor = 0;
-
-  if (thisMonthBundle.summary.incomeMinor > 0 || thisMonthBundle.summary.expenseMinor > 0) {
-    activeHistMonths += 1;
-    histIncomeSum += thisMonthBundle.summary.incomeMinor;
-    histExpenseSum += thisMonthBundle.summary.expenseMinor;
-    histNetSum += thisMonthBundle.summary.netSavingsMinor;
-  }
 
   for (let offset = -1; offset >= -2; offset -= 1) {
     const r = getPeriodRange('month', offset, undefined, undefined, now);
@@ -700,10 +693,10 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
     }
 
     if (cf.incomeMinor > 0 || cf.expenseMinor > 0) {
-      activeHistMonths += 1;
-      histIncomeSum += cf.incomeMinor;
-      histExpenseSum += cf.expenseMinor;
-      histNetSum += cf.incomeMinor - cf.expenseMinor;
+      completedHistMonths += 1;
+      completedIncomeSum += cf.incomeMinor;
+      completedExpenseSum += cf.expenseMinor;
+      completedNetSum += cf.incomeMinor - cf.expenseMinor;
     }
 
     const mDays = new Date(year, month + offset + 1, 0).getDate();
@@ -712,6 +705,20 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
       histVarMonths += 1;
     }
   }
+
+  // Only fall back to the partial current month if no completed prior months exist
+  const activeHistMonths =
+    completedHistMonths > 0
+      ? completedHistMonths
+      : thisMonthBundle.summary.incomeMinor > 0 || thisMonthBundle.summary.expenseMinor > 0
+        ? 1
+        : 0;
+  const histIncomeSum =
+    completedHistMonths > 0 ? completedIncomeSum : thisMonthBundle.summary.incomeMinor;
+  const histExpenseSum =
+    completedHistMonths > 0 ? completedExpenseSum : thisMonthBundle.summary.expenseMinor;
+  const histNetSum =
+    completedHistMonths > 0 ? completedNetSum : thisMonthBundle.summary.netSavingsMinor;
 
   const histDailyVar = histVarMonths > 0 ? histVarDailySum / histVarMonths : 0;
   let projectedDailyVariableMinor: number;
@@ -730,7 +737,14 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
   const avgHistoricalExpense = activeHistMonths > 0 ? Math.round(histExpenseSum / activeHistMonths) : 0;
   const avgMonthlySavingsMinor = activeHistMonths > 0 ? Math.round(histNetSum / activeHistMonths) : 0;
 
-  const expectedMonthlyIncomeMinor = Math.max(monthlyRecurringIncomeMinor, avgHistoricalIncome);
+  // Avoid permanently baking one-off income windfalls into future months when recurring salary exists
+  const expectedMonthlyIncomeMinor =
+    monthlyRecurringIncomeMinor > 0
+      ? Math.min(
+          Math.max(monthlyRecurringIncomeMinor, avgHistoricalIncome),
+          Math.round(monthlyRecurringIncomeMinor * 1.15),
+        )
+      : avgHistoricalIncome;
   const expectedMonthlyVarMinor = Math.round(projectedDailyVariableMinor * 30);
   const expectedMonthlyExpenseMinor =
     monthlyRecurringExpenseMinor > 0
@@ -1340,9 +1354,21 @@ export type ParsedAdvisorIntent =
       amountMinor: number;
       currencyCode: string;
       isRecurringMonthly: boolean;
+      direction: 'increase' | 'decrease';
+      monthsAhead: number;
     }
   | {
       type: 'diagnostic';
+    }
+  | {
+      type: 'goal_plan';
+      goalNameQuery?: string;
+    }
+  | {
+      type: 'debt_payoff';
+      amountMinor?: number;
+      currencyCode?: string;
+      includeSavingsAccounts: boolean;
     }
   | {
       type: 'make_room';
@@ -1358,7 +1384,7 @@ export function isAdvisorQuestion(
   if (!q) return false;
 
   const purchasePhrase =
-    /\b(can i afford|can i buy|should i buy|should i get|thinking (?:about|of|ab\w*) (?:buying|getting|purchasing|spending)|want to buy|want to get|wanting to buy|planning to buy|plan to buy|if i buy|if i spend|would buying|will buying|buy(?:ing)? .* for|purchase .* for|is .* too much|will .* hurt my|damage my .* savings|affect my .* budget|afford to buy|afford (?:a |an |the |this )?\$?\d)\b/i;
+    /\b(can i afford|could i afford|can i buy|could i buy|can i spend|could i spend|should i buy|should i get|thinking (?:about|of|ab\w*) (?:buying|getting|purchasing|spending)|want to buy|want to get|wanting to buy|planning to buy|plan to buy|if i buy|if i spend|would buying|will buying|buy(?:ing)? .* for|purchase .* for|is .* too much|will .* hurt my|damage my .* savings|affect my .* budget|afford to buy|afford (?:a |an |the |this )?\$?\d)\b/i;
   const safeToSpendPhrase =
     /\b(safe to spend|safely spend|how much can i spend|daily allowance|spending room|spending limit|discretionary|how much room)\b/i;
   const forecastPhrase =
@@ -1366,9 +1392,14 @@ export function isAdvisorQuestion(
   const savingsWhatIfPhrase =
     /\b(what if i save|if i save|save .* more|put .* toward .* goal|extra .* toward .* savings)\b/i;
   const incomeWhatIfPhrase =
-    /\b(getting a .* bonus|get a .* bonus|what if i earn|if i earn|if i make .* more|salary increase|raise of|extra income|freelance .* for)\b/i;
+    /\b(getting a .* bonus|get a .* bonus|what if i earn|if i earn|if i make .* more|salary increase|raise of|extra income|freelance .* for|salary drops?|income drops?|pay cut|cut in (?:my )?(?:salary|pay|income)|earn .* less|make .* less|lose .* (?:a|per) month)\b/i;
   const diagnosticPhrase =
-    /\b(money leaking|where is my money leaking|why is my safe|why am i broke|why am i short|what'?s hurting my|biggest drain|diagnose my|health check|audit my)\b/i;
+    /\b(money\s+(?:\w+\s+){0,2}leaking|spending\s+leak|why did my (?:spending|expenses?) (?:jump|spike)|where am i overspending|why is my safe|why am i broke|why am i short|what'?s hurting my|biggest drain|diagnose my|health check|audit my)\b/i;
+  const goalPlanPhrase =
+    !/\bhow long\b/i.test(q) &&
+    /\b((?:hit|reach|fund|meet|make)\s+(?:my\s+)?[\w\s]{0,30}goal|how much (?:do i need to |should i )?(?:cut|save)[\w\s]{0,35}goal|goal\s+(?:by|deadline|plan))\b/i.test(q);
+  const debtPayoffPhrase =
+    /\b(pay off|pay down|pay(?:ing)?\s+(?:my\s+)?(?:\$[\d,.]+\s+)?(?:credit card|card|debt|loan)|credit card balance)\b/i;
 
   if (
     purchasePhrase.test(q) ||
@@ -1376,7 +1407,9 @@ export function isAdvisorQuestion(
     forecastPhrase.test(q) ||
     savingsWhatIfPhrase.test(q) ||
     incomeWhatIfPhrase.test(q) ||
-    diagnosticPhrase.test(q)
+    diagnosticPhrase.test(q) ||
+    goalPlanPhrase ||
+    debtPayoffPhrase.test(q)
   ) {
     return true;
   }
@@ -1421,29 +1454,70 @@ export function parseAdvisorIntent(
     return { type: 'make_room', scenario: previousScenario };
   }
 
-  // 2. Diagnostic / leak / health check
+  // 2. Debt / credit-card payoff analysis
   if (
-    /\b(money leaking|why is my safe|why am i broke|why am i short|what'?s hurting my|biggest drain|diagnose my|health check|audit my)\b/i.test(
+    /\b(pay off|pay down|pay(?:ing)?\s+(?:my\s+)?(?:\$[\d,.]+\s+)?(?:credit card|card|debt|loan)|credit card balance)\b/i.test(
+      lower,
+    )
+  ) {
+    const extractedDebt = extractMoneyFromText(q, ctx.baseCurrency);
+    return {
+      type: 'debt_payoff',
+      amountMinor: extractedDebt?.amountMinor,
+      currencyCode: extractedDebt?.currencyCode,
+      includeSavingsAccounts,
+    };
+  }
+
+  // 3. Goal deadline & cutting plan ("If I want to hit my Italy Trip goal by October 1st...")
+  if (
+    !/\bhow long\b/i.test(lower) &&
+    /\b((?:hit|reach|fund|meet|make)\s+(?:my\s+)?[\w\s]{0,30}goal|how much (?:do i need to |should i )?(?:cut|save)[\w\s]{0,35}goal|goal\s+(?:by|deadline|plan))\b/i.test(
+      lower,
+    )
+  ) {
+    const matchedGoal = ctx.savingsGoals.find(
+      (g) => g.deletedAt == null && !g.isArchived && lower.includes(g.name.toLowerCase()),
+    );
+    return {
+      type: 'goal_plan',
+      goalNameQuery: matchedGoal?.name,
+    };
+  }
+
+  // 4. Diagnostic / leak / spending jump health check
+  if (
+    /\b(money\s+(?:\w+\s+){0,2}leaking|spending\s+leak|why did my (?:spending|expenses?) (?:jump|spike)|where am i overspending|why is my safe|why am i broke|why am i short|what'?s hurting my|biggest drain|diagnose my|health check|audit my)\b/i.test(
       lower,
     )
   ) {
     return { type: 'diagnostic' };
   }
 
-  // 3. Income / bonus / raise what-if
-  if (
+  // 5. Income increase OR decrease what-if
+  const isIncomeDrop =
+    /\b(salary drops?|income drops?|pay cut|cut in (?:my )?(?:salary|pay|income)|earn .* less|make .* less|lose .* (?:a|per) month)\b/i.test(
+      lower,
+    );
+  const isIncomeBoost =
     /\b(bonus|raise|salary increase|what if i earn|if i earn|if i make .* more|extra income|windfall)\b/i.test(
       lower,
-    )
-  ) {
+    );
+  if (isIncomeDrop || isIncomeBoost) {
     const extracted = extractMoneyFromText(q, ctx.baseCurrency);
     if (extracted) {
       const freq = detectFrequency(lower);
+      const monthsMatch = lower.match(/\bnext\s+(\d{1,2})\s+months?\b/);
+      const monthsAhead = monthsMatch
+        ? Math.max(1, Math.min(6, Number.parseInt(monthsMatch[1], 10)))
+        : 3;
       return {
         type: 'income_what_if',
         amountMinor: extracted.amountMinor,
         currencyCode: extracted.currencyCode,
-        isRecurringMonthly: freq === 'monthly' || /\b(raise|salary)\b/i.test(lower),
+        isRecurringMonthly: freq === 'monthly' || /\b(raise|salary|pay cut|income)\b/i.test(lower),
+        direction: isIncomeDrop ? 'decrease' : 'increase',
+        monthsAhead,
       };
     }
   }
@@ -1573,6 +1647,7 @@ function computeGoalDelaySummary(
   ctx: AdvisorContext,
   oneTimeCostBaseMinor: number,
   monthlyDragBaseMinor: number,
+  month0NetImpactBaseMinor?: number,
 ): {
   status: AdvisorPillarStatus;
   headline: string;
@@ -1592,7 +1667,11 @@ function computeGoalDelaySummary(
     baseline.runway.upcomingBillsMinor +
     baseline.runway.projectedVariableMinor;
   const netBefore = projectedMonthIncome - projectedMonthExpense;
-  const netAfter = netBefore - oneTimeCostBaseMinor - monthlyDragBaseMinor;
+  const month0Impact =
+    month0NetImpactBaseMinor !== undefined
+      ? month0NetImpactBaseMinor
+      : oneTimeCostBaseMinor + monthlyDragBaseMinor;
+  const netAfter = netBefore - month0Impact;
 
   const rateBefore =
     projectedMonthIncome > 0 ? (netBefore / projectedMonthIncome) * 100 : null;
@@ -1600,7 +1679,13 @@ function computeGoalDelaySummary(
     projectedMonthIncome > 0 ? (netAfter / projectedMonthIncome) * 100 : null;
 
   const activeGoals = baseline.activeGoals;
-  const effectiveMonthlyPace = Math.max(baseline.avgMonthlySavingsMinor, netBefore);
+  const monthlyTrajectory =
+    baseline.expectedMonthlyIncomeMinor - baseline.expectedMonthlyExpenseMinor;
+  // If both current projected month and ongoing monthly trajectory are in deficit, do not mask it with stale historical surplus
+  const effectiveMonthlyPace =
+    netBefore <= 0 && monthlyTrajectory <= 0
+      ? netBefore
+      : Math.max(baseline.avgMonthlySavingsMinor, netBefore);
 
   if (activeGoals.length === 0) {
     const status: AdvisorPillarStatus =
@@ -2074,8 +2159,16 @@ function evaluatePurchaseScenario(
     false,
   );
 
-  // Pillar 3: Savings Path & Goals Impact
-  const goalEval = computeGoalDelaySummary(baseline, ctx, netCostBaseMinor, 0);
+  // Pillar 3: Savings Path & Goals Impact (use Month-0 installment impact so pillar matches horizon chart!)
+  const month0SavingsImpact =
+    delayMonths === 0 ? (installments > 1 ? perInstallmentMinor : netCostBaseMinor) : 0;
+  const goalEval = computeGoalDelaySummary(
+    baseline,
+    ctx,
+    netCostBaseMinor,
+    0,
+    month0SavingsImpact,
+  );
   const savingsPillar: AdvisorPillar = {
     id: 'savings',
     label: 'Savings & Goals',
@@ -2729,6 +2822,16 @@ function evaluateForecastScenario(
   const approachingBudgets = baseline.budgetStatuses.filter((b) => b.health === 'approaching');
   const earlyPaceRisk = signals.budgetPaceRisks.find((b) => b.health === 'healthy') ?? null;
   const nextBill = baseline.runway.upcomingBills[0];
+  const largestBill =
+    baseline.runway.upcomingBills.length > 0
+      ? [...baseline.runway.upcomingBills].sort((a, b) => b.amountMinor - a.amountMinor)[0]
+      : null;
+  const tightBillNote =
+    !baseline.runway.firstNegativeDateKey &&
+    baseline.runway.endingCashMinor < baseline.safetyBufferMinor &&
+    largestBill
+      ? ` Largest upcoming bill: ${largestBill.title} (${formatMoney(largestBill.amountMinor, cur)} on ${formatDateKeyShort(largestBill.dateKey)}) — any extra ${formatMoney(Math.max(100, baseline.runway.endingCashMinor), cur)}+ spend pushes cash negative.`
+      : '';
 
   const velocitySnippet =
     signals.velocityDeltaPct !== null && Math.abs(signals.velocityDeltaPct) >= 12
@@ -2751,7 +2854,7 @@ function evaluateForecastScenario(
       headline: baseline.runway.firstNegativeDateKey
         ? `Dips negative on ${formatDateKeyShort(baseline.runway.firstNegativeDateKey)} (${formatMoney(Math.abs(baseline.runway.lowestBalanceMinor), cur)} short)`
         : `Ends ${baseline.monthEndLabel} at ${formatMoney(baseline.runway.endingCashMinor, cur)}`,
-      detail: `${baseline.runway.upcomingBills.length} bill${baseline.runway.upcomingBills.length === 1 ? '' : 's'} due (${formatMoney(baseline.runway.upcomingBillsMinor, cur)}${nextBill ? `, next: ${nextBill.title} on ${formatDateKeyShort(nextBill.dateKey)}` : ''}), ${formatMoney(baseline.runway.upcomingIncomeMinor, cur)} income due, and ~${formatMoney(baseline.runway.projectedVariableMinor, cur)} projected variable spend.${velocitySnippet}`,
+      detail: `${baseline.runway.upcomingBills.length} bill${baseline.runway.upcomingBills.length === 1 ? '' : 's'} due (${formatMoney(baseline.runway.upcomingBillsMinor, cur)}${nextBill ? `, next: ${nextBill.title} on ${formatDateKeyShort(nextBill.dateKey)}` : ''}), ${formatMoney(baseline.runway.upcomingIncomeMinor, cur)} income due, and ~${formatMoney(baseline.runway.projectedVariableMinor, cur)} projected variable spend.${velocitySnippet}${tightBillNote}`,
     },
     {
       id: 'forecast',
@@ -2834,8 +2937,24 @@ function evaluateForecastScenario(
     verdictSubtitle,
     currencyCode: cur,
     metrics: [
-      { label: `${baseline.monthEndLabel} Est.`, value: formatMoney(horizon[0].projectedEndBalanceMinor, cur), tone: horizon[0].shortfall ? 'danger' : 'good' },
-      { label: `${lastPoint.monthLabel} Est.`, value: formatMoney(lastPoint.projectedEndBalanceMinor, cur), tone: lastPoint.shortfall ? 'danger' : 'good' },
+      {
+        label: `${baseline.monthEndLabel} Est.`,
+        value: formatMoney(horizon[0].projectedEndBalanceMinor, cur),
+        tone: horizon[0].shortfall
+          ? 'danger'
+          : horizon[0].projectedEndBalanceMinor < baseline.safetyBufferMinor
+            ? 'warning'
+            : 'good',
+      },
+      {
+        label: `${lastPoint.monthLabel} Est.`,
+        value: formatMoney(lastPoint.projectedEndBalanceMinor, cur),
+        tone: lastPoint.shortfall
+          ? 'danger'
+          : lastPoint.projectedEndBalanceMinor < baseline.safetyBufferMinor
+            ? 'warning'
+            : 'good',
+      },
       { label: 'Monthly Net', value: formatMoney(monthlyTrajectory, cur, { showSign: true }), tone: monthlyTrajectory >= 0 ? 'good' : 'danger' },
     ],
     pillars,
@@ -2881,6 +3000,143 @@ function evaluateIncomeWhatIfScenario(
       source: 'offline_advisor',
       createdAt: now.toISOString(),
       content: `No exchange rate is saved for ${intent.currencyCode} → ${cur}. Add one in Settings → Currencies or ask in ${cur}.`,
+    };
+  }
+
+  const isDrop = intent.direction === 'decrease';
+  const monthsAhead = intent.monthsAhead || 3;
+
+  if (isDrop) {
+    const extraByMonthOffset: Record<number, number> = {};
+    if (intent.isRecurringMonthly) {
+      for (let m = 1; m <= monthsAhead; m += 1) {
+        extraByMonthOffset[m] = baseAmt;
+      }
+    } else {
+      extraByMonthOffset[0] = baseAmt;
+    }
+
+    const projectedMonthIncome =
+      baseline.thisMonthBundle.summary.incomeMinor + baseline.runway.upcomingIncomeMinor;
+    const projectedMonthExpense =
+      baseline.thisMonthBundle.summary.expenseMinor +
+      baseline.runway.upcomingBillsMinor +
+      baseline.runway.projectedVariableMinor;
+
+    const horizon = projectMultiMonthHorizon({
+      now,
+      startingCashMinor: baseline.spendableCashMinor,
+      currentMonthRunwayEndMinor: baseline.runway.endingCashMinor,
+      currentMonthNetSavingsMinor: projectedMonthIncome - projectedMonthExpense,
+      expectedMonthlyIncomeMinor: baseline.expectedMonthlyIncomeMinor,
+      expectedMonthlyExpenseMinor: baseline.expectedMonthlyExpenseMinor,
+      scenarioExtraByMonthOffset: extraByMonthOffset,
+      monthsAhead,
+    });
+
+    const newMonthlyIncome = Math.max(0, baseline.expectedMonthlyIncomeMinor - baseAmt);
+    const newMonthlyNet = newMonthlyIncome - baseline.expectedMonthlyExpenseMinor;
+    const firstShortfall = horizon.find((h) => h.shortfall);
+    const lastPoint = horizon[horizon.length - 1];
+    const monthlyCutNeeded = Math.max(0, -newMonthlyNet);
+    const topSpike = baseline.signals.categorySpikes[0];
+    const topVarCat = baseline.thisMonthBundle.categoryBreakdown.find(
+      (c) => !/rent|housing|mortgage/i.test(c.categoryName),
+    );
+    const cutTargetName = topSpike?.categoryName ?? topVarCat?.categoryName;
+
+    const verdict: AdvisorVerdict = firstShortfall
+      ? 'high_risk'
+      : newMonthlyNet < 0 || lastPoint.projectedEndBalanceMinor < baseline.safetyBufferMinor
+        ? 'caution'
+        : 'safe';
+
+    const report: AdvisorReport = {
+      verdict,
+      verdictTitle: firstShortfall
+        ? `Cash shortfall in ${firstShortfall.monthLabel} (−${formatMoney(baseAmt, cur)}/mo)`
+        : newMonthlyNet < 0
+          ? `Monthly deficit of ${formatMoney(Math.abs(newMonthlyNet), cur)}/mo`
+          : `Absorbs −${formatMoney(baseAmt, cur)}/mo income drop`,
+      verdictSubtitle: firstShortfall
+        ? `A ${formatMoney(baseAmt, cur)}/mo income drop shifts your monthly net to ${formatMoney(newMonthlyNet, cur, { showSign: true })} and pulls liquid cash to ${formatMoney(lastPoint.projectedEndBalanceMinor, cur)} by ${lastPoint.monthLabel}.`
+        : `Even with ${formatMoney(baseAmt, cur)}/mo less income, projected cash ends ${lastPoint.monthLabel} at ${formatMoney(lastPoint.projectedEndBalanceMinor, cur)}.`,
+      currencyCode: cur,
+      metrics: [
+        {
+          label: `${lastPoint.monthLabel} Est.`,
+          value: formatMoney(lastPoint.projectedEndBalanceMinor, cur),
+          tone: lastPoint.shortfall ? 'danger' : 'warning',
+        },
+        {
+          label: 'New Monthly Net',
+          value: formatMoney(newMonthlyNet, cur, { showSign: true }),
+          tone: newMonthlyNet >= 0 ? 'good' : 'danger',
+        },
+        {
+          label: '12-Mo Impact',
+          value: `−${formatMoney(intent.isRecurringMonthly ? baseAmt * 12 : baseAmt, cur)}`,
+          tone: 'danger',
+        },
+      ],
+      pillars: [
+        {
+          id: 'forecast',
+          label: `${monthsAhead}-Month Impact`,
+          status: firstShortfall ? 'danger' : newMonthlyNet < 0 ? 'warning' : 'good',
+          headline: firstShortfall
+            ? `Hits negative in ${firstShortfall.monthLabel} (${formatMoney(firstShortfall.projectedEndBalanceMinor, cur)})`
+            : `Monthly net shifts to ${formatMoney(newMonthlyNet, cur, { showSign: true })}`,
+          detail: `Expected monthly income drops from ${formatMoney(baseline.expectedMonthlyIncomeMinor, cur)} to ${formatMoney(newMonthlyIncome, cur)} against ${formatMoney(baseline.expectedMonthlyExpenseMinor, cur)}/mo projected expenses.`,
+          beforeValue: formatMoney(baseline.spendableCashMinor, cur),
+          afterValue: formatMoney(lastPoint.projectedEndBalanceMinor, cur),
+        },
+        {
+          id: 'budget',
+          label: 'Adjustment Needed',
+          status: monthlyCutNeeded > 0 ? 'danger' : 'good',
+          headline:
+            monthlyCutNeeded > 0
+              ? `Need to trim ~${formatMoney(monthlyCutNeeded, cur)}/mo to break even`
+              : 'Current expenses still fit lower income',
+          detail:
+            monthlyCutNeeded > 0
+              ? `Fixed recurring bills take ${formatMoney(baseline.monthlyRecurringExpenseMinor, cur)}/mo; cutting variable spend${cutTargetName ? ` (starting with ${cutTargetName})` : ''} is required to protect your ${formatMoney(baseline.protectedSavingsMinor, cur)} savings.`
+              : `Your savings buffer (${formatMoney(baseline.protectedSavingsMinor, cur)}) stays untouched.`,
+        },
+      ],
+      horizon,
+      recommendations:
+        monthlyCutNeeded > 0
+          ? [
+              `Trim ~${formatMoney(monthlyCutNeeded, cur)}/mo${cutTargetName ? ` starting with ${cutTargetName}` : ''} to stay cash-positive without dipping into savings.`,
+              ...(baseline.requiredGoalMonthlyMinor > 0
+                ? [
+                    `Temporarily pause non-urgent goal contributions (${formatMoney(baseline.requiredGoalMonthlyMinor, cur)}/mo) until income recovers.`,
+                  ]
+                : []),
+            ]
+          : [`Keep monthly discretionary spend below ${formatMoney(Math.max(0, newMonthlyIncome - baseline.monthlyRecurringExpenseMinor), cur)} to preserve positive savings.`],
+      followUps: [
+        { label: 'Where is money leaking?', prompt: 'Where is my money leaking?' },
+        { label: 'Safe to spend now', prompt: 'How much can I safely spend this month?' },
+      ],
+      assumptionNote: buildAssumptionNote(baseline),
+      scenario: {
+        kind: 'income_what_if',
+        amountMinor: intent.amountMinor,
+        currencyCode: intent.currencyCode,
+        frequency: intent.isRecurringMonthly ? 'monthly' : 'once',
+      },
+    };
+
+    return {
+      id: createMessageId(),
+      role: 'assistant',
+      source: 'offline_advisor',
+      createdAt: now.toISOString(),
+      content: formatAdvisorMessageContent(report),
+      advisorReport: report,
     };
   }
 
@@ -3473,6 +3729,374 @@ function evaluateMakeRoomScenario(
   };
 }
 
+function evaluateGoalPlanScenario(
+  intent: Extract<ParsedAdvisorIntent, { type: 'goal_plan' }>,
+  baseline: AdvisorBaseline,
+  ctx: AdvisorContext,
+): AssistantMessage {
+  const now = baseline.asOf;
+  const cur = baseline.baseCurrency;
+
+  if (baseline.activeGoals.length === 0) {
+    return {
+      id: createMessageId(),
+      role: 'assistant',
+      source: 'offline_advisor',
+      createdAt: now.toISOString(),
+      content:
+        'You do not have any active incomplete savings goals yet. Create a goal with a target amount and deadline so I can calculate the exact monthly savings and spending cuts needed.',
+    };
+  }
+
+  const targetGoal =
+    (intent.goalNameQuery
+      ? baseline.activeGoals.find(
+          (g) => g.name.toLowerCase() === intent.goalNameQuery!.toLowerCase(),
+        )
+      : null) ?? baseline.activeGoals[0];
+
+  const remainingNative = Math.max(0, targetGoal.targetAmountMinor - targetGoal.currentAmountMinor);
+  const remainingBase = convertToBase(
+    remainingNative,
+    targetGoal.currencyCode,
+    cur,
+    ctx.exchangeRates,
+  );
+  if (remainingBase === null) {
+    return {
+      id: createMessageId(),
+      role: 'assistant',
+      source: 'offline_advisor',
+      createdAt: now.toISOString(),
+      content: `No exchange rate is saved for ${targetGoal.currencyCode} → ${cur} to plan ${targetGoal.name}. Add a rate in Settings → Currencies.`,
+    };
+  }
+
+  let monthsLeft = 3;
+  let deadlineLabel = 'your target date';
+  if (targetGoal.targetDate) {
+    const target = parseDateKey(targetGoal.targetDate);
+    const rawMonths =
+      (target.getFullYear() - now.getFullYear()) * 12 +
+      (target.getMonth() - now.getMonth()) +
+      (target.getDate() - now.getDate()) / 30;
+    monthsLeft = Math.max(0.5, Number(rawMonths.toFixed(1)));
+    deadlineLabel = formatDateKeyShort(targetGoal.targetDate);
+  }
+
+  const requiredForTargetGoalMinor = Math.ceil(remainingBase / Math.max(1, monthsLeft));
+  const totalAllGoalsMonthlyMinor = Math.max(
+    requiredForTargetGoalMinor,
+    baseline.requiredGoalMonthlyMinor,
+  );
+  const monthlyTrajectory =
+    baseline.expectedMonthlyIncomeMinor - baseline.expectedMonthlyExpenseMinor;
+  const cutNeededForGoalMinor = Math.max(0, requiredForTargetGoalMinor - monthlyTrajectory);
+  const cutNeededForAllGoalsMinor = Math.max(0, totalAllGoalsMonthlyMinor - monthlyTrajectory);
+
+  // Rank concrete discretionary categories to cut (prioritizing spikes & over-budget categories, excluding Rent/Housing)
+  const cutCandidates = baseline.thisMonthBundle.categoryBreakdown
+    .filter((c) => !/rent|housing|mortgage|utilities|insurance/i.test(c.categoryName))
+    .sort((a, b) => b.amountMinor - a.amountMinor)
+    .slice(0, 3);
+
+  const cutPlanParts: string[] = [];
+  let remainingToCut = cutNeededForGoalMinor;
+  for (const cat of cutCandidates) {
+    if (remainingToCut <= 0) break;
+    const projectedCatMonthly = Math.round(
+      (cat.amountMinor / Math.max(1, baseline.elapsedDays)) * baseline.totalDaysInMonth,
+    );
+    const suggestedCut = Math.min(remainingToCut, Math.round(projectedCatMonthly * 0.45));
+    if (suggestedCut >= 1_000) {
+      cutPlanParts.push(`${cat.categoryName} (−${formatMoney(suggestedCut, cur)}/mo)`);
+      remainingToCut -= suggestedCut;
+    }
+  }
+
+  const verdict: AdvisorVerdict =
+    cutNeededForGoalMinor <= 0
+      ? 'safe'
+      : monthlyTrajectory < 0 || cutNeededForGoalMinor > baseline.expectedMonthlyIncomeMinor * 0.25
+        ? 'high_risk'
+        : 'caution';
+
+  const pillars: AdvisorPillar[] = [
+    {
+      id: 'savings',
+      label: `${targetGoal.name} Target`,
+      status: verdict === 'safe' ? 'good' : verdict === 'caution' ? 'warning' : 'danger',
+      headline: `Needs ~${formatMoney(requiredForTargetGoalMinor, cur)}/mo for ~${monthsLeft} months`,
+      detail: `${formatMoney(remainingBase, cur)} left to reach ${formatMoney(convertToBase(targetGoal.targetAmountMinor, targetGoal.currencyCode, cur, ctx.exchangeRates) ?? targetGoal.targetAmountMinor, cur)} by ${deadlineLabel}.${
+        baseline.activeGoals.length > 1
+          ? ` All ${baseline.activeGoals.length} active goals together require ~${formatMoney(totalAllGoalsMonthlyMinor, cur)}/mo.`
+          : ''
+      }`,
+      beforeValue: formatMoney(Math.max(0, monthlyTrajectory), cur),
+      afterValue: formatMoney(requiredForTargetGoalMinor, cur),
+    },
+    {
+      id: 'budget',
+      label: 'Monthly Gap & Where to Cut',
+      status: cutNeededForGoalMinor > 0 ? 'danger' : 'good',
+      headline:
+        cutNeededForGoalMinor > 0
+          ? `Cut ~${formatMoney(cutNeededForGoalMinor, cur)}/mo to stay on deadline`
+          : 'Current surplus covers this goal',
+      detail:
+        cutNeededForGoalMinor > 0
+          ? `Your projected monthly net is ${formatMoney(monthlyTrajectory, cur, { showSign: true })}. ${
+              cutPlanParts.length > 0
+                ? `Top places to trim: ${cutPlanParts.join(', ')}.`
+                : 'Trim discretionary variable spending to close the gap.'
+            }`
+          : `Your projected surplus (${formatMoney(monthlyTrajectory, cur)}/mo) covers ${targetGoal.name} without cuts.`,
+    },
+  ];
+
+  const recommendations: string[] = [];
+  if (cutNeededForGoalMinor > 0) {
+    const formattedCuts =
+      cutPlanParts.length <= 1
+        ? cutPlanParts[0] ?? ''
+        : `${cutPlanParts.slice(0, -1).join(', ')} and ${cutPlanParts[cutPlanParts.length - 1]}`;
+    recommendations.push(
+      cutPlanParts.length > 0
+        ? `Trim ~${formatMoney(cutNeededForGoalMinor, cur)}/mo starting with ${formattedCuts}.`
+        : `Reduce variable spending by ~${formatMoney(cutNeededForGoalMinor, cur)}/mo to fund ${targetGoal.name} on time.`,
+    );
+  }
+  if (baseline.activeGoals.length > 1 && cutNeededForAllGoalsMinor > cutNeededForGoalMinor) {
+    recommendations.push(
+      `Prioritize ${targetGoal.name} first — funding all ${baseline.activeGoals.length} goals simultaneously needs ~${formatMoney(totalAllGoalsMonthlyMinor, cur)}/mo (a ${formatMoney(cutNeededForAllGoalsMinor, cur)}/mo gap).`,
+    );
+  }
+  if (recommendations.length === 0) {
+    recommendations.push(
+      `Automate ${formatMoney(requiredForTargetGoalMinor, cur)}/mo right after payday to guarantee hitting ${targetGoal.name} by ${deadlineLabel}.`,
+    );
+  }
+
+  const report: AdvisorReport = {
+    verdict,
+    verdictTitle:
+      cutNeededForGoalMinor > 0
+        ? `Cut ~${formatMoney(cutNeededForGoalMinor, cur)}/mo for ${targetGoal.name}`
+        : `${targetGoal.name} is on track`,
+    verdictSubtitle:
+      cutNeededForGoalMinor > 0
+        ? `Hitting ${targetGoal.name} (${formatMoney(remainingBase, cur)} left by ${deadlineLabel}) needs ${formatMoney(requiredForTargetGoalMinor, cur)}/mo vs ${formatMoney(monthlyTrajectory, cur, { showSign: true })}/mo projected net.`
+        : `You need ${formatMoney(requiredForTargetGoalMinor, cur)}/mo to hit ${targetGoal.name} by ${deadlineLabel}, which fits your current surplus.`,
+    currencyCode: cur,
+    metrics: [
+      { label: 'Needed / Mo', value: formatMoney(requiredForTargetGoalMinor, cur), tone: verdict === 'safe' ? 'good' : 'warning' },
+      { label: 'Cut Needed', value: formatMoney(cutNeededForGoalMinor, cur), tone: cutNeededForGoalMinor > 0 ? 'danger' : 'good' },
+      { label: 'Projected Net', value: formatMoney(monthlyTrajectory, cur, { showSign: true }), tone: monthlyTrajectory >= 0 ? 'good' : 'danger' },
+    ],
+    pillars,
+    recommendations: recommendations.slice(0, 3),
+    followUps: [
+      { label: 'Where is money leaking?', prompt: 'Where is my money leaking?' },
+      { label: '3-month forecast', prompt: 'Forecast my next 3 months' },
+    ],
+    assumptionNote: buildAssumptionNote(baseline),
+    scenario: {
+      kind: 'goal_plan',
+      amountMinor: remainingBase,
+      currencyCode: cur,
+      itemLabel: targetGoal.name,
+    },
+  };
+
+  return {
+    id: createMessageId(),
+    role: 'assistant',
+    source: 'offline_advisor',
+    createdAt: now.toISOString(),
+    content: formatAdvisorMessageContent(report),
+    advisorReport: report,
+  };
+}
+
+function evaluateDebtPayoffScenario(
+  intent: Extract<ParsedAdvisorIntent, { type: 'debt_payoff' }>,
+  baseline: AdvisorBaseline,
+  ctx: AdvisorContext,
+): AssistantMessage {
+  const now = baseline.asOf;
+  const cur = baseline.baseCurrency;
+
+  const liabilityAccounts = ctx.accounts.filter(
+    (a) =>
+      a.deletedAt == null &&
+      !a.isArchived &&
+      (a.type === 'credit_card' || a.type === 'loan'),
+  );
+
+  let totalDebtBaseMinor = 0;
+  for (const acc of liabilityAccounts) {
+    const conv = convertToBase(acc.currentBalanceMinor, acc.currencyCode, cur, ctx.exchangeRates);
+    if (conv !== null && conv < 0) {
+      totalDebtBaseMinor += Math.abs(conv);
+    }
+  }
+
+  let payoffBaseMinor = totalDebtBaseMinor;
+  if (intent.amountMinor && intent.amountMinor > 0) {
+    const conv = convertToBase(
+      intent.amountMinor,
+      intent.currencyCode ?? cur,
+      cur,
+      ctx.exchangeRates,
+    );
+    if (conv === null) {
+      return {
+        id: createMessageId(),
+        role: 'assistant',
+        source: 'offline_advisor',
+        createdAt: now.toISOString(),
+        content: `No exchange rate is saved for ${intent.currencyCode ?? cur} → ${cur}. Add one in Settings → Currencies.`,
+      };
+    }
+    payoffBaseMinor = conv;
+  }
+
+  if (payoffBaseMinor <= 0) {
+    return {
+      id: createMessageId(),
+      role: 'assistant',
+      source: 'offline_advisor',
+      createdAt: now.toISOString(),
+      content: 'You have $0.00 in active credit card or loan balances to pay off right now.',
+    };
+  }
+
+  const startingCash = intent.includeSavingsAccounts
+    ? baseline.spendableCashMinor + baseline.protectedSavingsMinor
+    : baseline.spendableCashMinor;
+
+  const scheduledThisMonth = getScheduledOccurrencesInWindow(
+    ctx.recurringRules,
+    ctx.recurringOccurrences,
+    toDateKey(now),
+    baseline.monthEndDateKey,
+    cur,
+    ctx.exchangeRates,
+  );
+
+  const afterPayoff = simulateRestOfMonthRunway({
+    now,
+    startingCashMinor: startingCash,
+    extraPurchaseTodayMinor: payoffBaseMinor,
+    projectedDailyVariableMinor: baseline.projectedDailyVariableMinor,
+    scheduledEvents: scheduledThisMonth,
+    monthEndDay: baseline.totalDaysInMonth,
+  });
+
+  const runsOut = afterPayoff.firstNegativeDateKey !== null;
+  const tightBuffer = !runsOut && afterPayoff.lowestBalanceMinor < baseline.safetyBufferMinor;
+  const maxSafePayNowMinor = Math.min(payoffBaseMinor, baseline.cashSafeToSpendMinor);
+
+  const primaryCard = liabilityAccounts.find((a) => a.currentBalanceMinor < 0) ?? liabilityAccounts[0];
+  const cardLabel = primaryCard ? primaryCard.name : 'your credit card';
+  const triggerText = afterPayoff.triggerBill
+    ? `${afterPayoff.triggerBill.title} (${formatMoney(afterPayoff.triggerBill.amountMinor, cur)} on ${formatDateKeyShort(afterPayoff.triggerBill.dateKey)})`
+    : null;
+
+  const verdict: AdvisorVerdict = runsOut ? 'high_risk' : tightBuffer ? 'caution' : 'safe';
+
+  const report: AdvisorReport = {
+    verdict,
+    verdictTitle: runsOut
+      ? 'Wait or pay partial — full payoff overdrafts checking'
+      : tightBuffer
+        ? 'Payable now, but leaves a thin cash cushion'
+        : `Pay off ${formatMoney(payoffBaseMinor, cur)} now`,
+    verdictSubtitle: runsOut
+      ? `Paying ${formatMoney(payoffBaseMinor, cur)} toward ${cardLabel} from checking right now leaves you ${formatMoney(Math.abs(afterPayoff.lowestBalanceMinor), cur)} short around ${formatDateKeyShort(afterPayoff.firstNegativeDateKey!)}${triggerText ? ` when ${triggerText} hits` : ''}.`
+      : `Paying ${formatMoney(payoffBaseMinor, cur)} toward ${cardLabel} clears the debt and leaves ${formatMoney(afterPayoff.endingCashMinor, cur)} in everyday cash by ${baseline.monthEndLabel}.`,
+    currencyCode: cur,
+    metrics: [
+      { label: 'Debt Payoff', value: formatMoney(payoffBaseMinor, cur), tone: 'neutral' },
+      {
+        label: `${baseline.monthEndLabel} Cash`,
+        value: formatMoney(afterPayoff.endingCashMinor, cur),
+        tone: runsOut ? 'danger' : tightBuffer ? 'warning' : 'good',
+      },
+      {
+        label: 'Safe Pay Now',
+        value: formatMoney(maxSafePayNowMinor, cur),
+        tone: maxSafePayNowMinor >= payoffBaseMinor ? 'good' : 'warning',
+      },
+    ],
+    pillars: [
+      {
+        id: 'runway',
+        label: 'Checking Runway After Payoff',
+        status: runsOut ? 'danger' : tightBuffer ? 'warning' : 'good',
+        headline: runsOut
+          ? `Overdrafts around ${formatDateKeyShort(afterPayoff.firstNegativeDateKey!)} (${formatMoney(Math.abs(afterPayoff.lowestBalanceMinor), cur)} short)`
+          : `Ends ${baseline.monthEndLabel} at ${formatMoney(afterPayoff.endingCashMinor, cur)}`,
+        detail: `Everyday cash starts at ${formatMoney(baseline.spendableCashMinor, cur)} with ${formatMoney(afterPayoff.upcomingBillsMinor, cur)} in remaining bills and ~${formatMoney(afterPayoff.projectedVariableMinor, cur)} projected variable spend.${
+          baseline.protectedSavingsMinor > 0 && !intent.includeSavingsAccounts
+            ? ` Savings (${formatMoney(baseline.protectedSavingsMinor, cur)}) stays protected.`
+            : ''
+        }`,
+        beforeValue: formatMoney(baseline.runway.endingCashMinor, cur),
+        afterValue: formatMoney(afterPayoff.endingCashMinor, cur),
+      },
+      {
+        id: 'savings',
+        label: 'Debt vs. Buffer Tradeoff',
+        status: runsOut ? 'warning' : 'good',
+        headline: runsOut
+          ? 'Avoid overdrafting checking to pay the full balance'
+          : 'Eliminates interest drag without breaking cashflow',
+        detail:
+          totalDebtBaseMinor > 0
+            ? `Tracked credit/loan liabilities total ${formatMoney(totalDebtBaseMinor, cur)}. Paying minimum/safe amount now and clearing the rest right after next payday protects bill coverage.`
+            : `No negative liability balance is recorded in accounts; simulated a ${formatMoney(payoffBaseMinor, cur)} lump-sum outflow from checking.`,
+      },
+    ],
+    recommendations: runsOut
+      ? [
+          maxSafePayNowMinor > 0
+            ? `Pay ${formatMoney(maxSafePayNowMinor, cur)} now and pay the remaining ${formatMoney(payoffBaseMinor - maxSafePayNowMinor, cur)} after next payday.`
+            : `Pay at least the statement minimum to avoid late fees, wait until next payday for the full ${formatMoney(payoffBaseMinor, cur)} payoff, or trim daily spend first.`,
+          ...(baseline.protectedSavingsMinor >= payoffBaseMinor
+            ? [
+                `If the card carries high APR (18%+), using ${formatMoney(payoffBaseMinor, cur)} from your ${formatMoney(baseline.protectedSavingsMinor, cur)} savings avoids both overdrafts and interest—then refill savings next month.`,
+              ]
+            : []),
+        ]
+      : [
+          `Pay the full ${formatMoney(payoffBaseMinor, cur)} now to avoid interest charges while keeping ${formatMoney(afterPayoff.endingCashMinor, cur)} in checking through ${baseline.monthEndLabel}.`,
+        ],
+    followUps: [
+      { label: 'Dip into savings?', prompt: 'What if I dip into savings to pay off my credit card?' },
+      { label: 'Where is money leaking?', prompt: 'Where is my money leaking?' },
+      { label: '3-month forecast', prompt: 'Forecast my next 3 months' },
+    ],
+    assumptionNote: buildAssumptionNote(baseline),
+    scenario: {
+      kind: 'debt_payoff',
+      amountMinor: payoffBaseMinor,
+      currencyCode: cur,
+      itemLabel: cardLabel,
+      includeSavingsAccounts: intent.includeSavingsAccounts,
+    },
+  };
+
+  return {
+    id: createMessageId(),
+    role: 'assistant',
+    source: 'offline_advisor',
+    createdAt: now.toISOString(),
+    content: formatAdvisorMessageContent(report),
+    advisorReport: report,
+  };
+}
+
 /**
  * Main entry point for the 100% Offline Financial Agent Advisor.
  */
@@ -3520,6 +4144,10 @@ export function answerWithOfflineAdvisor(
       return evaluateIncomeWhatIfScenario(intent, baseline, ctx);
     case 'diagnostic':
       return evaluateDiagnosticScenario(baseline, ctx);
+    case 'goal_plan':
+      return evaluateGoalPlanScenario(intent, baseline, ctx);
+    case 'debt_payoff':
+      return evaluateDebtPayoffScenario(intent, baseline, ctx);
     case 'make_room':
       return evaluateMakeRoomScenario(intent.scenario, baseline, ctx);
   }

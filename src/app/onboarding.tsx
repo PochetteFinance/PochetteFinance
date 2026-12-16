@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text } from '@/components/Typography';
@@ -67,6 +67,7 @@ import { applyVoicePreferencesAfterOnboarding, getActiveVoiceScope } from '@/voi
 import { requestPermission } from '@/voice/speech';
 import { changeInbox } from '@/capture/inbox';
 import {
+  AccentSwitch,
   Badge,
   BottomSheet,
   Button,
@@ -136,14 +137,12 @@ function ConfigSwitchRow({
         <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{title}</Text>
         <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>{subtitle}</Text>
       </View>
-      <Switch
+      <AccentSwitch
         accessibilityLabel={title}
         accessibilityHint={subtitle}
         value={value}
         disabled={disabled}
         onValueChange={onValueChange}
-        trackColor={{ false: colors.borderStrong, true: colors.accent }}
-        thumbColor="#FFFFFF"
       />
     </View>
   );
