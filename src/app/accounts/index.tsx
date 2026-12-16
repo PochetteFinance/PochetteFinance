@@ -1,23 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Platform,
   Pressable,
   StyleSheet,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
 import {
   openAccountDetailFromNode,
   preloadAccountDetailRoute,
 } from '@/utils/openAccountDetail';
 import { useFocusEffect } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Archive,
   ArrowDownUp,
   ArrowLeft,
-  ChevronRight,
-  Pencil,
+  Eye,
+  EyeOff,
   Plus,
 } from 'lucide-react-native';
 import {
@@ -28,7 +33,6 @@ import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { AccountOrderSheet } from '@/components/ui/AccountOrderSheet';
-import { AccountCardCarousel3D } from '@/components/ui/AccountCardCarousel3D';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import {
   convertMinorAmount,
@@ -40,18 +44,99 @@ import {
   AccountFormSheet,
   AnimatedBalance,
   Badge,
-  BottomSheet,
   Button,
+  Card,
   EmptyState,
+  MetricPill,
   ScreenContainer,
+  SectionHeader,
+  SegmentedControl,
+  WalletCard,
 } from '@/components/ui';
 
 type AccountFilter = 'all' | 'assets' | 'liabilities';
 
+interface AccountCardCellProps {
+  account: Account;
+  index: number;
+  masked: boolean;
+  isLifted: boolean;
+  reducedMotion: boolean;
+  gridCols: 1 | 2 | 3;
+  gridGap: number;
+  onOpen: (accountId: string, node: React.ComponentRef<typeof View> | null) => void;
+  onEdit: (account: Account) => void;
+}
+
+const AccountCardCell = React.memo(function AccountCardCell({
+  account,
+  index,
+  masked,
+  isLifted,
+  reducedMotion,
+  gridCols,
+  gridGap,
+  onOpen,
+  onEdit,
+}: AccountCardCellProps) {
+  const cardRef = useRef<React.ComponentRef<typeof View> | null>(null);
+  const progress = useSharedValue(reducedMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      progress.value = 1;
+      return;
+    }
+    const delayMs = Math.min(index, 6) * 45;
+    progress.value = withDelay(
+      delayMs,
+      withTiming(1, {
+        duration: 280,
+        easing: Easing.out(Easing.cubic),
+      }),
+    );
+  }, [index, progress, reducedMotion]);
+
+  const enterStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [
+      { translateY: (1 - progress.value) * 14 },
+      { scale: 0.975 + progress.value * 0.025 },
+    ],
+  }));
+
+  const cellLayoutStyle =
+    gridCols === 3
+      ? { width: '33.3333%' as const, paddingHorizontal: gridGap / 2, marginBottom: gridGap }
+      : gridCols === 2
+        ? { width: '50%' as const, paddingHorizontal: gridGap / 2, marginBottom: gridGap }
+        : styles.mobileCardCell;
+
+  return (
+    <View style={cellLayoutStyle}>
+      <Animated.View style={[enterStyle, isLifted && { opacity: 0 }]}>
+        <View ref={cardRef} collapsable={false}>
+          <WalletCard
+            account={account}
+            masked={masked}
+            fullWidth
+            onPress={() => onOpen(account.id, cardRef.current)}
+            onLongPress={() => onEdit(account)}
+          />
+        </View>
+      </Animated.View>
+    </View>
+  );
+});
+
 export default function AccountsIndexScreen() {
-  const { colors, isDark } = useTheme();
-  const { isDesktop } = useResponsive();
-  const insets = useSafeAreaInsets();
+  const { colors, reducedMotion } = useTheme();
+  const {
+    isDesktop,
+    isTablet,
+    isWideDesktop,
+    isWideLayout,
+  } = useResponsive();
   const accounts = useFinanceStore((s) => s.accounts);
   const transactions = useFinanceStore((s) => s.transactions);
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
@@ -65,21 +150,14 @@ export default function AccountsIndexScreen() {
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
-  const [archivedSheetOpen, setArchivedSheetOpen] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const [orderOpen, setOrderOpen] = useState(false);
   const [filter, setFilter] = useState<AccountFilter>('all');
-  const [activeIndex, setActiveIndex] = useState(0);
   const [liftedAccountId, setLiftedAccountId] = useState<string | null>(null);
-  const [isScreenFocused, setIsScreenFocused] = useState(true);
-  const activeNodeRef = useRef<React.ComponentRef<typeof View> | null>(null);
 
   useFocusEffect(
     useCallback(() => {
-      setIsScreenFocused(true);
       setLiftedAccountId(null);
-      return () => {
-        setIsScreenFocused(false);
-      };
     }, []),
   );
 
@@ -90,10 +168,9 @@ export default function AccountsIndexScreen() {
     return () => clearTimeout(timer);
   }, []);
 
-  const handleCardPress = useCallback(
-    (acc: Account, node: React.ComponentRef<typeof View> | null) => {
-      activeNodeRef.current = node;
-      openAccountDetailFromNode(acc.id, node, setLiftedAccountId);
+  const openAccountDetail = useCallback(
+    (accountId: string, node: React.ComponentRef<typeof View> | null) => {
+      openAccountDetailFromNode(accountId, node, setLiftedAccountId);
     },
     [],
   );
@@ -133,28 +210,6 @@ export default function AccountsIndexScreen() {
     [activeAccounts],
   );
 
-  const effectiveFilter: AccountFilter =
-    (filter === 'assets' && assetAccounts.length === 0) ||
-    (filter === 'liabilities' && liabilityAccounts.length === 0)
-      ? 'all'
-      : filter;
-
-  const visibleAccounts = useMemo(() => {
-    if (effectiveFilter === 'assets') return assetAccounts;
-    if (effectiveFilter === 'liabilities') return liabilityAccounts;
-    return activeAccounts;
-  }, [activeAccounts, assetAccounts, effectiveFilter, liabilityAccounts]);
-
-  const activeAccount = visibleAccounts[Math.min(activeIndex, Math.max(0, visibleAccounts.length - 1))] ?? null;
-
-  const activeCreditPct = useMemo(() => {
-    if (!activeAccount || activeAccount.type !== 'credit_card') return null;
-    const limit = activeAccount.creditLimitMinor ?? 0;
-    if (limit <= 0) return null;
-    const used = Math.max(0, -activeAccount.currentBalanceMinor);
-    return Math.min(100, Math.round((used / limit) * 100));
-  }, [activeAccount]);
-
   const netWorthSummary = useMemo(() => {
     let assetsMinor = 0;
     let liabilitiesMinor = 0;
@@ -180,13 +235,32 @@ export default function AccountsIndexScreen() {
       }
     }
 
+    const totalGross = assetsMinor + liabilitiesMinor;
+    const assetSharePct = totalGross > 0 ? Math.round((assetsMinor / totalGross) * 100) : 100;
+
     return {
       assetsMinor,
       liabilitiesMinor,
       netWorthMinor: assetsMinor - liabilitiesMinor,
       missingRates,
+      assetSharePct,
     };
   }, [activeAccounts, baseCurrency, exchangeRates]);
+
+  const hasBothGroups = assetAccounts.length > 0 && liabilityAccounts.length > 0;
+  const effectiveFilter: AccountFilter =
+    (filter === 'assets' && assetAccounts.length === 0) ||
+    (filter === 'liabilities' && liabilityAccounts.length === 0)
+      ? 'all'
+      : filter;
+
+  const showAssetsSection = effectiveFilter === 'all' || effectiveFilter === 'assets';
+  const showLiabilitiesSection =
+    liabilityAccounts.length > 0 && (effectiveFilter === 'all' || effectiveFilter === 'liabilities');
+
+  // Percentage-based responsive grid: exact column slots on frame 0 with zero layout jump.
+  const gridCols: 1 | 2 | 3 = isWideDesktop ? 3 : isDesktop || isTablet ? 2 : 1;
+  const gridGap = isDesktop ? 20 : 16;
 
   const openAddModal = () => {
     haptics.selection();
@@ -199,6 +273,11 @@ export default function AccountsIndexScreen() {
     setEditingAccount(acc);
     setSheetOpen(true);
   }, []);
+
+  const toggleMask = useCallback(() => {
+    haptics.selection();
+    updateSettings({ hideBalances: !masked }).catch(() => {});
+  }, [masked, updateSettings]);
 
   const reorderButton = activeAccounts.length > 1 ? (
     <Button
@@ -213,34 +292,47 @@ export default function AccountsIndexScreen() {
     />
   ) : null;
 
-  const archivedButton = archivedAccounts.length > 0 ? (
-    <Button
-      title={`Archived (${archivedAccounts.length})`}
-      variant="secondary"
-      size="sm"
-      leftElement={<Archive size={14} color={colors.textSecondary} />}
-      onPress={() => {
-        haptics.selection();
-        setArchivedSheetOpen(true);
-      }}
-    />
-  ) : null;
-
-  const hasBothGroups = assetAccounts.length > 0 && liabilityAccounts.length > 0;
-  const isModalOpen = sheetOpen || orderOpen || archivedSheetOpen;
+  const renderCardGrid = (items: Account[], indexOffset = 0) => (
+    <View
+      style={
+        gridCols > 1
+          ? [
+              styles.cardsGrid,
+              {
+                marginHorizontal: -(gridGap / 2),
+                marginBottom: -gridGap,
+              },
+            ]
+          : [styles.cardsStack, { gap: gridGap }]
+      }
+    >
+      {items.map((acc, index) => (
+        <AccountCardCell
+          key={acc.id}
+          account={acc}
+          index={indexOffset + index}
+          masked={masked}
+          isLifted={liftedAccountId === acc.id}
+          reducedMotion={reducedMotion}
+          gridCols={gridCols}
+          gridGap={gridGap}
+          onOpen={openAccountDetail}
+          onEdit={openEditModal}
+        />
+      ))}
+    </View>
+  );
 
   return (
     <ScreenContainer
-      scroll={false}
-      padded={false}
-      style={{ backgroundColor: isDark ? '#000000' : colors.background }}
+      scroll
+      contentContainerStyle={styles.scrollContent}
       header={isDesktop ? (
         <ResponsiveHeader
           title="Accounts"
           hideBackOnDesktop
           right={(
             <View style={styles.headerActions}>
-              {archivedButton}
               {reorderButton}
               <Button
                 title="Add Account"
@@ -264,20 +356,6 @@ export default function AccountsIndexScreen() {
           </Pressable>
 
           <View style={styles.headerActions}>
-            {archivedAccounts.length > 0 ? (
-              <Pressable
-                onPress={() => {
-                  haptics.selection();
-                  setArchivedSheetOpen(true);
-                }}
-                hitSlop={10}
-                accessibilityRole="button"
-                accessibilityLabel={`Archived accounts (${archivedAccounts.length})`}
-                style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-              >
-                <Archive size={16} color={colors.textSecondary} />
-              </Pressable>
-            ) : null}
             {reorderButton}
             <Pressable
               onPress={openAddModal}
@@ -292,257 +370,229 @@ export default function AccountsIndexScreen() {
         </View>
       )}
     >
-      <View style={styles.screenBody}>
-        {/* Compact Net Worth & Filter Header Strip */}
-        <View
-          style={[
-            styles.summaryBar,
-            {
-              borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : colors.border,
-              backgroundColor: isDark ? 'rgba(0,0,0,0.86)' : colors.background,
-            },
-          ]}
-        >
-          <View style={isDesktop ? styles.summaryTopRow : styles.summaryStack}>
-            <View style={{ gap: 2, flex: isDesktop ? 1 : undefined }}>
+      {!isDesktop ? (
+        <View style={styles.mobileTitleRow}>
+          <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
+            Accounts
+          </Text>
+          {activeAccounts.length > 0 ? (
+            <Badge label={`${activeAccounts.length} active`} tone="neutral" />
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* Net Worth Hero Summary */}
+      <Card elevated padding="lg" style={styles.heroCard}>
+        <View style={isWideLayout ? styles.heroWideRow : styles.heroStack}>
+          <View style={styles.heroPrimary}>
+            <View style={styles.heroEyebrowRow}>
               <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
                 TOTAL NET WORTH
               </Text>
-              <AnimatedBalance
-                amountMinor={netWorthSummary.netWorthMinor}
-                currencyCode={baseCurrency}
-                masked={masked}
-                onToggleMask={() => updateSettings({ hideBalances: !masked }).catch(() => {})}
-                size="lg"
+              <Pressable
+                onPress={toggleMask}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={masked ? 'Show balances' : 'Hide balances'}
+                style={[
+                  styles.maskToggleBtn,
+                  { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                ]}
+              >
+                {masked ? (
+                  <EyeOff size={14} color={colors.textSecondary} />
+                ) : (
+                  <Eye size={14} color={colors.textSecondary} />
+                )}
+              </Pressable>
+            </View>
+            <AnimatedBalance
+              amountMinor={netWorthSummary.netWorthMinor}
+              currencyCode={baseCurrency}
+              masked={masked}
+              onToggleMask={toggleMask}
+              size="display"
+            />
+            {netWorthSummary.missingRates > 0 ? (
+              <Badge
+                label={`${netWorthSummary.missingRates} foreign account excluded (rate missing)`}
+                tone="warning"
+                style={{ alignSelf: 'flex-start', marginTop: 4 }}
               />
-            </View>
-
-            <View style={styles.compactKpis}>
-              <View style={[styles.kpiChip, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                <Text style={[styles.kpiChipLabel, { color: colors.textTertiary }]}>Assets</Text>
-                <Text
-                  style={[styles.kpiChipValue, { color: colors.income, fontVariant: ['tabular-nums'] }]}
-                  numberOfLines={1}
-                >
-                  {formatMoney(netWorthSummary.assetsMinor, baseCurrency, { masked })}
-                </Text>
-              </View>
-              {netWorthSummary.liabilitiesMinor > 0 ? (
-                <View style={[styles.kpiChip, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  <Text style={[styles.kpiChipLabel, { color: colors.textTertiary }]}>Liabilities</Text>
-                  <Text
-                    style={[styles.kpiChipValue, { color: colors.expense, fontVariant: ['tabular-nums'] }]}
-                    numberOfLines={1}
-                  >
-                    {formatMoney(netWorthSummary.liabilitiesMinor, baseCurrency, { masked })}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
+            ) : null}
           </View>
 
-          {netWorthSummary.missingRates > 0 ? (
-            <Badge
-              label={`${netWorthSummary.missingRates} foreign account excluded (rate missing)`}
-              tone="warning"
-              style={{ alignSelf: 'flex-start', marginTop: 4 }}
+          <View style={[styles.kpiRow, isWideLayout && styles.kpiRowWide]}>
+            <MetricPill
+              label="Total Assets"
+              value={formatMoney(netWorthSummary.assetsMinor, baseCurrency, { masked })}
+              tone="income"
             />
-          ) : null}
-
-          {hasBothGroups ? (
-            <View style={styles.filterRow}>
-              {(
-                [
-                  { key: 'all', label: `All (${activeAccounts.length})` },
-                  { key: 'assets', label: `Assets (${assetAccounts.length})` },
-                  { key: 'liabilities', label: `Liabilities (${liabilityAccounts.length})` },
-                ] as const
-              ).map((tab) => {
-                const selected = effectiveFilter === tab.key;
-                return (
-                  <Pressable
-                    key={tab.key}
-                    onPress={() => {
-                      haptics.selection();
-                      setFilter(tab.key);
-                      setActiveIndex(0);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    style={[
-                      styles.filterPill,
-                      {
-                        backgroundColor: selected
-                          ? colors.accent
-                          : isDark
-                            ? 'rgba(255,255,255,0.07)'
-                            : colors.surface,
-                        borderColor: selected ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.filterPillText,
-                        { color: selected ? colors.onAccent : colors.textSecondary },
-                      ]}
-                    >
-                      {tab.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : null}
+            <MetricPill
+              label="Liabilities"
+              value={formatMoney(netWorthSummary.liabilitiesMinor, baseCurrency, { masked })}
+              tone={netWorthSummary.liabilitiesMinor > 0 ? 'expense' : 'default'}
+            />
+          </View>
         </View>
 
-        {/* 3D Interactive Card Carousel Stage */}
-        {visibleAccounts.length === 0 ? (
-          <View style={styles.emptyWrap}>
+        {netWorthSummary.assetsMinor > 0 && netWorthSummary.liabilitiesMinor > 0 ? (
+          <View style={styles.ratioWrap}>
+            <View style={[styles.ratioTrack, { backgroundColor: colors.surfaceSubtle }]}>
+              <View
+                style={[
+                  styles.ratioFill,
+                  {
+                    width: `${Math.max(4, Math.min(96, netWorthSummary.assetSharePct))}%`,
+                    backgroundColor: colors.income,
+                  },
+                ]}
+              />
+              <View
+                style={[
+                  styles.ratioFill,
+                  {
+                    flex: 1,
+                    backgroundColor: colors.expense,
+                  },
+                ]}
+              />
+            </View>
+          </View>
+        ) : null}
+      </Card>
+
+      {/* Filter Control (shown when both assets and liabilities exist) */}
+      {hasBothGroups ? (
+        <View style={[styles.filterWrap, isWideLayout && styles.filterWrapWide]}>
+          <SegmentedControl<AccountFilter>
+            size="sm"
+            value={effectiveFilter}
+            onChange={(val) => {
+              haptics.selection();
+              setFilter(val);
+            }}
+            options={[
+              { value: 'all', label: `All (${activeAccounts.length})` },
+              { value: 'assets', label: `Assets (${assetAccounts.length})` },
+              { value: 'liabilities', label: `Liabilities (${liabilityAccounts.length})` },
+            ]}
+          />
+        </View>
+      ) : null}
+
+      {/* Assets Section */}
+      {showAssetsSection ? (
+        <View style={styles.section}>
+          <SectionHeader
+            title="Assets & Wallets"
+            subtitle={`${assetAccounts.length} active`}
+            rightElement={assetAccounts.length > 0 ? (
+              <Text
+                style={[
+                  TYPOGRAPHY.amountSm,
+                  { color: colors.income, fontVariant: ['tabular-nums'] },
+                ]}
+              >
+                {formatMoney(netWorthSummary.assetsMinor, baseCurrency, { masked })}
+              </Text>
+            ) : undefined}
+            actionLabel={assetAccounts.length === 0 ? '+ Add' : undefined}
+            onAction={assetAccounts.length === 0 ? openAddModal : undefined}
+          />
+
+          {assetAccounts.length === 0 ? (
             <EmptyState
               icon="wallet"
-              title="No accounts yet"
-              description="Add your cash wallet, bank account, credit card, or savings vault."
+              title="No asset accounts"
+              description="Add your cash wallet, bank account, or savings vault."
               actionLabel="Add Account"
               onAction={openAddModal}
             />
-          </View>
-        ) : (
-          <View style={styles.carouselStage}>
-            <AccountCardCarousel3D
-              accounts={visibleAccounts}
-              masked={masked}
-              onActiveIndexChange={setActiveIndex}
-              onCardPress={handleCardPress}
-              onCardLongPress={openEditModal}
-              liftedAccountId={liftedAccountId}
-              paused={isModalOpen || !isScreenFocused}
-            />
+          ) : (
+            renderCardGrid(assetAccounts)
+          )}
+        </View>
+      ) : null}
 
-            {/* Floating Active-Card Footer Controls (clears bottom-right VoiceDock FAB on mobile) */}
-            {activeAccount ? (
-              <View
+      {/* Liabilities Section */}
+      {showLiabilitiesSection ? (
+        <View style={styles.section}>
+          <SectionHeader
+            title="Credit & Liabilities"
+            subtitle={`${liabilityAccounts.length} active`}
+            rightElement={(
+              <Text
                 style={[
-                  styles.activeFooter,
-                  {
-                    borderTopColor: isDark ? 'rgba(255,255,255,0.08)' : colors.border,
-                    backgroundColor: isDark ? 'rgba(0,0,0,0.88)' : colors.background,
-                    paddingBottom: isDesktop ? SPACING.sm : Math.max(insets.bottom, 14) + 6,
-                    paddingRight: isDesktop ? SPACING.md : 78,
-                  },
+                  TYPOGRAPHY.amountSm,
+                  { color: colors.expense, fontVariant: ['tabular-nums'] },
                 ]}
               >
-                <View style={styles.activeFooterRow}>
-                  <View style={styles.activeMeta}>
-                    <View style={styles.activeTitleRow}>
-                      <Text
-                        style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flexShrink: 1 }]}
-                        numberOfLines={1}
-                      >
-                        {activeAccount.name}
-                      </Text>
-                      {visibleAccounts.length > 1 ? (
-                        <Text style={[styles.counterText, { color: colors.textTertiary }]}>
-                          {activeIndex + 1} / {visibleAccounts.length}
-                        </Text>
-                      ) : null}
-                    </View>
-                    {activeCreditPct !== null ? (
-                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                        Credit used: {masked ? '••%' : `${activeCreditPct}%`}
-                      </Text>
-                    ) : visibleAccounts.length > 1 ? (
-                      <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                        {Platform.OS === 'web'
-                          ? 'Scroll, drag, or use ↑↓ keys • Click card to open'
-                          : 'Swipe up or down to browse • Tap card to open'}
-                      </Text>
-                    ) : (
-                      <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                        Tap card to view transactions
-                      </Text>
-                    )}
-                  </View>
-
-                  <View style={styles.activeActions}>
-                    <Pressable
-                      onPress={() => openEditModal(activeAccount)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Edit ${activeAccount.name}`}
-                      style={[
-                        styles.footerActionBtn,
-                        { backgroundColor: colors.surface, borderColor: colors.border },
-                      ]}
-                    >
-                      <Pencil size={14} color={colors.textPrimary} />
-                      <Text style={[styles.footerActionText, { color: colors.textPrimary }]}>
-                        Edit
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => handleCardPress(activeAccount, activeNodeRef.current)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Open ${activeAccount.name} details`}
-                      style={[
-                        styles.footerActionBtn,
-                        { backgroundColor: colors.accent, borderColor: colors.accent },
-                      ]}
-                    >
-                      <Text style={[styles.footerActionText, { color: colors.onAccent }]}>
-                        Open
-                      </Text>
-                      <ChevronRight size={14} color={colors.onAccent} />
-                    </Pressable>
-                  </View>
-                </View>
-              </View>
-            ) : null}
-          </View>
-        )}
-      </View>
-
-      {/* Archived Accounts Sheet */}
-      <BottomSheet
-        visible={archivedSheetOpen}
-        onClose={() => setArchivedSheetOpen(false)}
-        title="Archived Accounts"
-        subtitle={`${archivedAccounts.length} archived`}
-      >
-        <View style={{ gap: SPACING.xs }}>
-          {archivedAccounts.map((acc) => (
-            <View
-              key={acc.id}
-              style={[
-                styles.archivedRow,
-                { borderBottomColor: colors.border },
-              ]}
-            >
-              <Pressable
-                onPress={() => {
-                  setArchivedSheetOpen(false);
-                  openEditModal(acc);
-                }}
-                style={{ flex: 1 }}
-                accessibilityRole="button"
-                accessibilityLabel={`Edit ${acc.name}`}
-              >
-                <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
-                  {acc.name}
-                </Text>
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                  {formatMoney(acc.currentBalanceMinor, acc.currencyCode, { masked })}
-                </Text>
-              </Pressable>
-              <Button
-                title="Restore"
-                variant="secondary"
-                size="sm"
-                onPress={() => archiveAccount(acc.id, false).catch(() => {})}
-              />
-            </View>
-          ))}
+                {formatMoney(netWorthSummary.liabilitiesMinor, baseCurrency, { masked })}
+              </Text>
+            )}
+          />
+          {renderCardGrid(liabilityAccounts, showAssetsSection ? assetAccounts.length : 0)}
         </View>
-      </BottomSheet>
+      ) : null}
+
+      {/* Archived Accounts Toggle */}
+      {archivedAccounts.length > 0 ? (
+        <View style={styles.section}>
+          <SectionHeader
+            title={`Archived (${archivedAccounts.length})`}
+            actionLabel={showArchived ? 'Hide' : 'Show'}
+            onAction={() => {
+              haptics.selection();
+              setShowArchived((s) => !s);
+            }}
+          />
+          {showArchived ? (
+            <Card padding="none">
+              {archivedAccounts.map((acc, index) => (
+                <View
+                  key={acc.id}
+                  style={[
+                    styles.archivedRow,
+                    index < archivedAccounts.length - 1 && {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: colors.border,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.archivedIconWrap,
+                      { backgroundColor: colors.surfaceSubtle },
+                    ]}
+                  >
+                    <Archive size={15} color={colors.textTertiary} />
+                  </View>
+                  <Pressable
+                    onPress={() => openEditModal(acc)}
+                    style={{ flex: 1 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${acc.name}`}
+                  >
+                    <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]} numberOfLines={1}>
+                      {acc.name}
+                    </Text>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                      {formatMoney(acc.currentBalanceMinor, acc.currencyCode, { masked })}
+                    </Text>
+                  </Pressable>
+                  <Button
+                    title="Restore"
+                    variant="secondary"
+                    size="sm"
+                    onPress={() => archiveAccount(acc.id, false).catch(() => {})}
+                  />
+                </View>
+              ))}
+            </Card>
+          ) : null}
+        </View>
+      ) : null}
 
       {/* Add / Edit Account Sheet */}
       <AccountFormSheet
@@ -574,7 +624,6 @@ export default function AccountsIndexScreen() {
           }
         }}
       />
-
       <AccountOrderSheet
         accounts={activeAccounts}
         visible={orderOpen}
@@ -586,6 +635,9 @@ export default function AccountsIndexScreen() {
 }
 
 const styles = StyleSheet.create({
+  scrollContent: {
+    paddingBottom: 96,
+  },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -606,126 +658,98 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.sm,
   },
-  screenBody: {
-    flex: 1,
-    width: '100%',
-  },
-  summaryBar: {
-    paddingHorizontal: SPACING.md,
-    paddingTop: SPACING.xs,
-    paddingBottom: SPACING.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: SPACING.xs,
-    zIndex: 20,
-  },
-  summaryTopRow: {
+  mobileTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
   },
-  summaryStack: {
-    gap: SPACING.xs,
+  heroCard: {
+    marginTop: SPACING.sm,
+    gap: SPACING.md,
   },
-  compactKpis: {
+  heroWideRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'space-between',
+    gap: SPACING.xl,
   },
-  kpiChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADII.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  heroStack: {
+    gap: SPACING.md,
   },
-  kpiChipLabel: {
-    fontSize: 10,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  kpiChipValue: {
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  filterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 2,
-  },
-  filterPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: RADII.pill,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  filterPillText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  emptyWrap: {
+  heroPrimary: {
+    gap: 4,
     flex: 1,
+  },
+  heroEyebrowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  maskToggleBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: SPACING.lg,
   },
-  carouselStage: {
-    flex: 1,
-    width: '100%',
-    position: 'relative',
-  },
-  activeFooter: {
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    zIndex: 20,
-  },
-  activeFooterRow: {
+  kpiRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACING.sm,
+    gap: 12,
   },
-  activeMeta: {
-    flex: 1,
+  kpiRowWide: {
+    minWidth: 320,
+    maxWidth: 420,
+    flex: 0.9,
+  },
+  ratioWrap: {
+    paddingTop: 2,
+  },
+  ratioTrack: {
+    height: 6,
+    borderRadius: RADII.pill,
+    overflow: 'hidden',
+    flexDirection: 'row',
     gap: 2,
   },
-  activeTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  counterText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-  activeActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  footerActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+  ratioFill: {
+    height: '100%',
     borderRadius: RADII.pill,
-    borderWidth: StyleSheet.hairlineWidth,
   },
-  footerActionText: {
-    fontSize: 12.5,
-    fontWeight: '600',
+  filterWrap: {
+    marginTop: SPACING.lg,
+  },
+  filterWrapWide: {
+    maxWidth: 420,
+  },
+  section: {
+    marginTop: SPACING.xl,
+  },
+  cardsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+  },
+  cardsStack: {
+    flexDirection: 'column',
+  },
+  mobileCardCell: {
+    width: '100%',
   },
   archivedRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 14,
+  },
+  archivedIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: RADII.md,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
