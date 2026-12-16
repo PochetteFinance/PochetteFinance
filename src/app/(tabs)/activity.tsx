@@ -189,28 +189,30 @@ export default function ActivityScreen() {
       ? parseAmountToMinor(maxAmountInput, baseCurrency)
       : null;
 
+    const typeSet = selectedTypes.length > 0 ? new Set(selectedTypes) : null;
+    const categorySet = selectedCategoryIds.length > 0 ? new Set(selectedCategoryIds) : null;
+    const accountSet = selectedAccountIds.length > 0 ? new Set(selectedAccountIds) : null;
+    const currencySet = selectedCurrencies.length > 0 ? new Set(selectedCurrencies) : null;
+
     const list: Transaction[] = [];
     for (const tx of transactions) {
       if (tx.deletedAt != null) continue;
-      if (selectedTypes.length > 0 && !selectedTypes.includes(tx.type)) continue;
+      if (typeSet && !typeSet.has(tx.type)) continue;
       if (
-        selectedCategoryIds.length > 0 &&
-        (!tx.categoryId || !selectedCategoryIds.includes(tx.categoryId)) &&
-        (!tx.subcategoryId || !selectedCategoryIds.includes(tx.subcategoryId))
+        categorySet &&
+        (!tx.categoryId || !categorySet.has(tx.categoryId)) &&
+        (!tx.subcategoryId || !categorySet.has(tx.subcategoryId))
       ) {
         continue;
       }
       if (
-        selectedAccountIds.length > 0 &&
-        !selectedAccountIds.includes(tx.accountId) &&
-        (!tx.toAccountId || !selectedAccountIds.includes(tx.toAccountId))
+        accountSet &&
+        !accountSet.has(tx.accountId) &&
+        (!tx.toAccountId || !accountSet.has(tx.toAccountId))
       ) {
         continue;
       }
-      if (
-        selectedCurrencies.length > 0 &&
-        !selectedCurrencies.includes(tx.currencyCode.toUpperCase())
-      ) {
+      if (currencySet && !currencySet.has(tx.currencyCode.toUpperCase())) {
         continue;
       }
       if (
@@ -239,7 +241,9 @@ export default function ActivityScreen() {
     }
 
     list.sort((a, b) => {
-      if (sortBy === 'date_asc') return a.occurredAt.localeCompare(b.occurredAt);
+      if (sortBy === 'date_asc') {
+        return a.occurredAt < b.occurredAt ? -1 : a.occurredAt > b.occurredAt ? 1 : 0;
+      }
       if (sortBy === 'amount_desc') {
         const va = a.convertedBaseAmountMinor ?? a.amountMinor;
         const vb = b.convertedBaseAmountMinor ?? b.amountMinor;
@@ -250,7 +254,7 @@ export default function ActivityScreen() {
         const vb = b.convertedBaseAmountMinor ?? b.amountMinor;
         return va - vb;
       }
-      return b.occurredAt.localeCompare(a.occurredAt);
+      return b.occurredAt < a.occurredAt ? -1 : b.occurredAt > a.occurredAt ? 1 : 0;
     });
 
     return list;

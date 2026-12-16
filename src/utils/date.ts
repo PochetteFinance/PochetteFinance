@@ -1,5 +1,25 @@
 import type { DatePeriodPreset, DateRange, RecurrenceFrequency } from '@/types/domain';
 
+const MONTH_YEAR_FMT = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });
+const SHORT_DATE_FMT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+const FULL_DATE_FMT = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+const TIME_FMT = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+const REL_DAY_SAME_YEAR_FMT = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+});
+const REL_DAY_OTHER_YEAR_FMT = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+
 export function toDateKey(date: Date | string): string {
   const d = typeof date === 'string' ? new Date(date) : date;
   const y = d.getFullYear();
@@ -80,7 +100,7 @@ export function getPeriodRange(
   // Default: month
   const start = new Date(ref.getFullYear(), ref.getMonth() + offset, 1);
   const end = new Date(start.getFullYear(), start.getMonth() + 1, 0);
-  const label = start.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const label = MONTH_YEAR_FMT.format(start);
   return { startIso: startOfDayIso(start), endIso: endOfDayIso(end), label, preset: 'month' };
 }
 
@@ -94,7 +114,7 @@ export function getPreviousPeriodRange(range: DateRange): DateRange {
     return {
       startIso: startOfDayIso(prevStart),
       endIso: endOfDayIso(prevEnd),
-      label: prevStart.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+      label: MONTH_YEAR_FMT.format(prevStart),
       preset: 'month',
     };
   }
@@ -122,17 +142,17 @@ export function getPreviousPeriodRange(range: DateRange): DateRange {
 
 export function formatShortDate(date: Date | string): string {
   const d = typeof date === 'string' ? new Date(date) : date;
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return SHORT_DATE_FMT.format(d);
 }
 
 export function formatFullDate(date: Date | string): string {
   const d = typeof date === 'string' ? new Date(date) : date;
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return FULL_DATE_FMT.format(d);
 }
 
 export function formatTime(date: Date | string): string {
   const d = typeof date === 'string' ? new Date(date) : date;
-  return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return TIME_FMT.format(d);
 }
 
 export function formatRelativeDayHeader(dateKey: string, now = new Date()): string {
@@ -144,13 +164,9 @@ export function formatRelativeDayHeader(dateKey: string, now = new Date()): stri
 
   const [y, m, d] = dateKey.split('-').map(Number);
   const date = new Date(y, (m ?? 1) - 1, d ?? 1);
-  const sameYear = y === now.getFullYear();
-  return date.toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  });
+  return y === now.getFullYear()
+    ? REL_DAY_SAME_YEAR_FMT.format(date)
+    : REL_DAY_OTHER_YEAR_FMT.format(date);
 }
 
 export function advanceRecurrenceDate(

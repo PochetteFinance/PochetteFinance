@@ -35,6 +35,8 @@ import {
 import { convertMinorAmount, resolveExchangeRate, safeDivide } from '@/utils/money';
 import { generateOfflineInsights } from '@/services/insights/engine';
 
+const WEEKDAY_SHORT_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
 const LIQUID_ACCOUNT_TYPES: ReadonlySet<AccountType> = new Set([
   'cash',
   'bank',
@@ -583,7 +585,7 @@ function buildTimeBuckets(range: DateRange, clampEndAtNow?: Date): TimeBucket[] 
     const mEnd = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0, 23, 59, 59, 999);
     buckets.push({
       key: `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`,
-      label: cursor.toLocaleDateString('en-US', { month: 'short' }),
+      label: MONTH_SHORT_LABELS[cursor.getMonth()],
       startMs: mStart.getTime(),
       endMs: mEnd.getTime(),
       dateIso: mEnd.toISOString(),
@@ -931,7 +933,7 @@ export function computeVehicleAnalytics(
         tx.type === 'expense' &&
         tx.vehicleId === vehicle.id,
     )
-    .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+    .sort((a, b) => (a.occurredAt < b.occurredAt ? -1 : a.occurredAt > b.occurredAt ? 1 : 0));
 
   let totalSpentMinor = 0;
   let yearlyTotalMinor = 0;
@@ -1098,7 +1100,7 @@ function buildIncomeExpenseComparison(
       const e = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate(), 23, 59, 59, 999);
       buckets.push({
         key: toDateKey(cursor),
-        label: cursor.toLocaleDateString('en-US', { weekday: 'short' }),
+        label: WEEKDAY_SHORT_LABELS[cursor.getDay()],
         startMs: s.getTime(),
         endMs: e.getTime(),
       });
@@ -1112,7 +1114,7 @@ function buildIncomeExpenseComparison(
       const e = new Date(m.getFullYear(), m.getMonth() + 1, 0, 23, 59, 59, 999);
       buckets.push({
         key: `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`,
-        label: m.toLocaleDateString('en-US', { month: 'short' }),
+        label: MONTH_SHORT_LABELS[m.getMonth()],
         startMs: s.getTime(),
         endMs: e.getTime(),
       });
@@ -1124,7 +1126,7 @@ function buildIncomeExpenseComparison(
       const e = new Date(m.getFullYear(), m.getMonth() + 1, 0, 23, 59, 59, 999);
       buckets.push({
         key: `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`,
-        label: m.toLocaleDateString('en-US', { month: 'short' }),
+        label: MONTH_SHORT_LABELS[m.getMonth()],
         startMs: s.getTime(),
         endMs: e.getTime(),
       });
@@ -1132,12 +1134,11 @@ function buildIncomeExpenseComparison(
   } else if (range.preset === 'year') {
     const year = rangeStart.getFullYear();
     for (let mIdx = 0; mIdx < 12; mIdx++) {
-      const m = new Date(year, mIdx, 1);
       const s = new Date(year, mIdx, 1, 0, 0, 0, 0);
       const e = new Date(year, mIdx + 1, 0, 23, 59, 59, 999);
       buckets.push({
         key: `${year}-${String(mIdx + 1).padStart(2, '0')}`,
-        label: m.toLocaleDateString('en-US', { month: 'short' }),
+        label: MONTH_SHORT_LABELS[mIdx],
         startMs: s.getTime(),
         endMs: e.getTime(),
       });

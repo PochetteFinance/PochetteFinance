@@ -247,26 +247,36 @@ function getScheduledOccurrencesInWindow(
   return events.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
 }
 
-function computeVariableExpensesInRange(
+function summarizeCashflowInRange(
   transactions: readonly Transaction[],
   startIso: string,
   endIso: string,
   baseCurrency: string,
-): number {
+): { incomeMinor: number; expenseMinor: number; variableExpenseMinor: number } {
   const startMs = new Date(startIso).getTime();
   const endMs = new Date(endIso).getTime();
-  let total = 0;
+  let incomeMinor = 0;
+  let expenseMinor = 0;
+  let variableExpenseMinor = 0;
 
   for (const tx of transactions) {
-    if (tx.deletedAt != null || tx.isExcludedFromReports || tx.type !== 'expense') continue;
-    if (tx.recurringId != null) continue;
+    if (tx.deletedAt != null || tx.isExcludedFromReports) continue;
+    if (tx.type !== 'expense' && tx.type !== 'income') continue;
     const ts = new Date(tx.occurredAt).getTime();
     if (ts < startMs || ts > endMs) continue;
     const amt = getTransactionBaseAmountMinor(tx, baseCurrency);
-    if (amt !== null) total += amt;
+    if (amt === null) continue;
+    if (tx.type === 'income') {
+      incomeMinor += amt;
+    } else {
+      expenseMinor += amt;
+      if (tx.recurringId == null) {
+        variableExpenseMinor += amt;
+      }
+    }
   }
 
-  return total;
+  return { incomeMinor, expenseMinor, variableExpenseMinor };
 }
 
 function simulateRestOfMonthRunway(params: {
@@ -523,12 +533,13 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
     else monthlyRecurringIncomeMinor += converted;
   }
 
-  const currentMonthVarMinor = computeVariableExpensesInRange(
+  const currentMonthCashflow = summarizeCashflowInRange(
     ctx.transactions,
     monthRange.startIso,
     monthRange.endIso,
     cur,
   );
+  const currentMonthVarMinor = currentMonthCashflow.variableExpenseMinor;
   const currentDailyVar = currentMonthVarMinor / elapsedDays;
 
   let histVarDailySum = 0;
@@ -538,37 +549,28 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
   let histNetSum = 0;
   let activeHistMonths = 0;
 
-  for (let offset = 0; offset >= -2; offset -= 1) {
-    const r = getPeriodRange('month', offset, undefined, undefined, now);
-    const b =
-      offset === 0
-        ? thisMonthBundle
-        : computeAnalyticsBundle({
-            accounts: ctx.accounts,
-            categories: ctx.categories,
-            transactions: ctx.transactions,
-            budgets: [],
-            recurringRules: [],
-            exchangeRates: ctx.exchangeRates,
-            baseCurrency: cur,
-            range: r,
-            now,
-          });
+  if (thisMonthBundle.summary.incomeMinor > 0 || thisMonthBundle.summary.expenseMinor > 0) {
+    activeHistMonths += 1;
+    histIncomeSum += thisMonthBundle.summary.incomeMinor;
+    histExpenseSum += thisMonthBundle.summary.expenseMinor;
+    histNetSum += thisMonthBundle.summary.netSavingsMinor;
+  }
 
-    if (b.summary.incomeMinor > 0 || b.summary.expenseMinor > 0) {
+  for (let offset = -1; offset >= -2; offset -= 1) {
+    const r = getPeriodRange('month', offset, undefined, undefined, now);
+    const cf = summarizeCashflowInRange(ctx.transactions, r.startIso, r.endIso, cur);
+
+    if (cf.incomeMinor > 0 || cf.expenseMinor > 0) {
       activeHistMonths += 1;
-      histIncomeSum += b.summary.incomeMinor;
-      histExpenseSum += b.summary.expenseMinor;
-      histNetSum += b.summary.netSavingsMinor;
+      histIncomeSum += cf.incomeMinor;
+      histExpenseSum += cf.expenseMinor;
+      histNetSum += cf.incomeMinor - cf.expenseMinor;
     }
 
-    if (offset < 0) {
-      const mDays = new Date(year, month + offset + 1, 0).getDate();
-      const varMinor = computeVariableExpensesInRange(ctx.transactions, r.startIso, r.endIso, cur);
-      if (varMinor > 0) {
-        histVarDailySum += varMinor / mDays;
-        histVarMonths += 1;
-      }
+    const mDays = new Date(year, month + offset + 1, 0).getDate();
+    if (cf.variableExpenseMinor > 0) {
+      histVarDailySum += cf.variableExpenseMinor / mDays;
+      histVarMonths += 1;
     }
   }
 
