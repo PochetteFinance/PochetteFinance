@@ -445,7 +445,7 @@ export default function AppSettingsScreen() {
                     Reset Data
                   </Text>
                   <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                    Erase all cloud & local ledger data to start fresh while keeping your login
+                    Erase all cloud & local financial data to start fresh while keeping your login
                   </Text>
                 </View>
                 <ChevronRight size={18} color={colors.textTertiary} />
@@ -554,7 +554,7 @@ export default function AppSettingsScreen() {
                 </Text>
                 <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, marginTop: SPACING.xs }]}>
                   {dangerAction === 'reset_cloud'
-                    ? 'Type RESET below to erase all cloud and local ledger data across all devices and start fresh.'
+                    ? 'Type RESET below to erase all cloud and local financial data across all devices and start fresh.'
                     : dangerAction === 'delete_account'
                       ? 'Type DELETE below to permanently delete your account and all cloud data.'
                       : 'Type DELETE below to clear all local financial data from this device.'}

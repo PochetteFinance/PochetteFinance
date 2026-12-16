@@ -1107,7 +1107,7 @@ export default function OnboardingScreen() {
                         <ConfigSwitchRow
                           icon={Cloud}
                           title="Automatic Cloud Sync"
-                          subtitle="Keep your ledger synced across devices when connected."
+                          subtitle="Keep your data synced across devices when connected."
                           value={cloudSyncEnabled}
                           onValueChange={(next) => {
                             haptics.selection();

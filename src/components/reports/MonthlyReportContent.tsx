@@ -793,7 +793,7 @@ export function MonthlyReportContent({
 
             {/* Interactive Month Ledger */}
             <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
-              Month Ledger ({filteredLedger.length} of {report.transactionsSnapshot.length})
+              Month Transactions ({filteredLedger.length} of {report.transactionsSnapshot.length})
             </Text>
             <View style={[styles.sectionCard, getElevation(1, isDark), { backgroundColor: colors.surface, borderColor: colors.border }]}>
               {/* Search bar */}

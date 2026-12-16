@@ -1070,7 +1070,7 @@ export default function AccountDetailScreen() {
             <Card style={{ gap: 6 }}>
               <View style={styles.creditInfoRow}>
                 <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                  Current Ledger Balance
+                  Current Balance
                 </Text>
                 <Text style={[TYPOGRAPHY.amountMd, { color: colors.textPrimary }]}>
                   {formatMoney(account.currentBalanceMinor, account.currencyCode)}

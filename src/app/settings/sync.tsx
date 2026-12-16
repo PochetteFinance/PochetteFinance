@@ -76,7 +76,7 @@ export default function CloudSyncSettingsScreen() {
       if (keepOfflineCopy) {
         setFeedback({
           ok: true,
-          text: 'Signed out. Your offline ledger stays on this device and remains locked to this account.',
+          text: 'Signed out. Your offline data stays on this device and remains locked to this account.',
         });
       } else {
         if (router.canDismiss()) router.dismissAll();
@@ -146,7 +146,7 @@ export default function CloudSyncSettingsScreen() {
               <View style={styles.copyCol}>
                 <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Saved on this device</Text>
                 <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                  Cloud sign-in isn’t set up in this build. You can still export a backup of your ledger.
+                  Cloud sign-in isn’t set up in this build. You can still export a backup of your data.
                 </Text>
               </View>
             </View>
@@ -284,7 +284,7 @@ export default function CloudSyncSettingsScreen() {
                       Sync across devices after sign-in
                     </Text>
                     <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                      Turn off if you want to sign in without syncing your local ledger yet.
+                      Turn off if you want to sign in without syncing your local data yet.
                     </Text>
                   </View>
                   <Switch

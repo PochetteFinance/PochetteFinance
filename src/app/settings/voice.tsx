@@ -279,7 +279,7 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
             </Group>
           )}
           {prefs.enabled && !hidden && (
-            <Group title="Ledger defaults">
+            <Group title="Account defaults">
               {!!active.length && picker('Expense account', wallets, prefs.expenseAccount, expenseAccount => update({ expenseAccount }))}
               {!!active.length && picker('Income account', wallets, prefs.incomeAccount, incomeAccount => update({ incomeAccount }))}
               {!!active.length && picker('Currency', currencies, prefs.currency, currency => update({ currency }))}
@@ -289,7 +289,7 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
           )}
           <Group title="Privacy">
             <Row title="Keep command history" value={prefs.history} onToggle={history => update({ history })}
-              subtitle="Keep the last five commands on this device. Turning this off clears them. Audio isn’t saved. Ledger changes use your usual sync settings." />
+              subtitle="Keep the last five commands on this device. Turning this off clears them. Audio isn’t saved. Saved entries use your usual sync settings." />
             {!!entries.length && <Row title={hidden ? 'Clear history' : 'Review or clear history'} onPress={() => setHistory(true)} />}
           </Group>
           <BottomSheet visible={!!sheet} onClose={() => setSheet(undefined)} title={sheet?.title}>
@@ -305,7 +305,7 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
             ))}
           </BottomSheet>
           <BottomSheet visible={history} title="Command history" onClose={() => setHistory(false)}>
-            <Row title="Delete all commands" subtitle="This only clears local command history. Your ledger stays intact."
+            <Row title="Delete all commands" subtitle="This only clears local command history. Your transactions stay intact."
               danger onPress={() => { clearHistory(); setHistory(false); }} />
             {!hidden && entries.map((entry, i) => <Row key={i} title={entry} />)}
           </BottomSheet>

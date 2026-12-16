@@ -17,6 +17,7 @@ export default function Membership() {
   const { busy, plus, pro, info, owner, offers, message } = useMembership();
   const { plan: requestedPlan, interval: requestedInterval } = useLocalSearchParams<{ plan?: string; interval?: string }>();
   const [chosenPlan, setPlan] = useState<MembershipPlan>();
+  const [previewNotice, setPreviewNotice] = useState<string | null>(null);
   const plan = chosenPlan ?? (requestedPlan === 'pro' ? 'pro' : 'plus');
   const [chosen, setChosen] = useState<BillingInterval>();
   const initialInterval = requestedInterval === 'year' ? 'year' : requestedInterval === 'month' ? 'month' : undefined;
@@ -99,9 +100,16 @@ export default function Membership() {
               <>
                 <Button
                   title={paidPlan === 'pro' ? 'Start 7-day free trial' : 'Subscribe to Plus'}
-                  onPress={() => openScreen('/settings/sync')}
+                  onPress={() =>
+                    setPreviewNotice(
+                      `Store checkout isn’t active in this preview build yet. Once ${store} billing is connected, this opens ${store} checkout.`,
+                    )
+                  }
                   fullWidth
                 />
+                {previewNotice ? (
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.accent }]}>{previewNotice}</Text>
+                ) : null}
                 <Text style={caption}>
                   {paidPlan === 'pro'
                     ? (prices?.[interval]?.price

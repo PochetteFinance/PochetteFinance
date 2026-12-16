@@ -213,7 +213,7 @@ export default function BackupSettingsScreen() {
             ? cloudActive
               ? `Replaced local and cloud data from backup (${importFilename}).`
               : `Restored backup (${importFilename}) cleanly.`
-            : `Merged backup (${importFilename}) into your ledger.`;
+            : `Merged backup (${importFilename}) into your data.`;
         setStatusBanner(
           syncError
             ? { ok: false, text: `${baseText} Cloud sync failed: ${syncError}` }
@@ -272,7 +272,7 @@ export default function BackupSettingsScreen() {
 
         {/* Complete JSON Backup */}
         <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
-          Complete Ledger Backup (JSON)
+          Complete Data Backup (JSON)
         </Text>
         <Card style={styles.cardBody}>
           <View style={styles.cardHeader}>
@@ -325,7 +325,7 @@ export default function BackupSettingsScreen() {
             <View style={styles.copyCol}>
               <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Pochette or Wallet by BudgetBakers</Text>
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                Preview a Pochette backup or merge a Wallet USD JSON export into your ledger.
+                Preview a Pochette backup or merge a Wallet USD JSON export into your records.
               </Text>
             </View>
           </View>

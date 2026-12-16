@@ -710,7 +710,7 @@ function AssistantChat() {
         footer={
           cloudConfigured ? (
             <Button
-              title={settings.aiLedgerConsentGranted ? 'Use offline answers' : 'Enable cloud AI with ledger access'}
+              title={settings.aiLedgerConsentGranted ? 'Use offline answers' : 'Enable cloud AI with transaction history'}
               variant={settings.aiConsentGranted ? 'secondary' : 'primary'}
               onPress={async () => {
                 haptics.selection();
@@ -745,8 +745,8 @@ function AssistantChat() {
         <View style={styles.consentBody}>
           <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, lineHeight: 22 }]}>
             Dictation and answers to dictated questions use only your device.
-            {'\n\n'}With ledger access enabled, typed questions and financial history, including merchant names and amounts, are shared with the configured AI provider. Pochette omits private notes and credentials. Custom proxies receive the summary only.
-            {'\n\n'}The assistant can answer questions about your data. Only you can change the ledger.
+            {'\n\n'}With transaction history enabled, typed questions and financial history, including merchant names and amounts, are shared with the configured AI provider. Pochette omits private notes and credentials. Custom proxies receive the summary only.
+            {'\n\n'}The assistant can answer questions about your data. Only you can change your records.
           </Text>
           {!cloudConfigured ? (
             <Card padding="sm" style={{ backgroundColor: colors.surfaceSubtle }}>
@@ -763,7 +763,7 @@ function AssistantChat() {
         visible={supportingIds !== null}
         onClose={() => setSupportingIds(null)}
         title="Supporting Transactions"
-        subtitle={`${supportingTransactions.length} real ledger entries backing this answer`}
+        subtitle={`${supportingTransactions.length} real transactions backing this answer`}
       >
         <Card padding="none">
           {supportingTransactions.map((tx, idx) => (

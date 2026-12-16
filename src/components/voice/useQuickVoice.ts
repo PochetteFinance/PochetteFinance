@@ -152,7 +152,7 @@ export function useVoiceSession(
         ? spokenReview ? session.submitSpokenReview(command) : session.submit(command, alternatives)
         : session[action]());
     } catch {
-      response = { kind: 'error', message: lesson ? 'Try the example again.' : 'I couldn’t finish that. Check your ledger before trying again.' };
+      response = { kind: 'error', message: lesson ? 'Try the example again.' : 'I couldn’t finish that. Check your transactions before trying again.' };
       session.cancel();
     }
     if (token !== generation.current || !authorized()) return;

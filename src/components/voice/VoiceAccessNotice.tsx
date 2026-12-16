@@ -23,7 +23,7 @@ export function VoiceAccessNotice({ scope }: { scope: string | null }) {
         {!canUsePro && onboarded ? 'Voice is included in Pro' : !onboarded ? 'Finish setting up Pochette' : signedIn ? 'Check your account' : 'Sign in to use Voice'}
       </Text>
       <Text style={[TYPOGRAPHY.body, styles.text, { color: colors.textSecondary }]}>
-        {!canUsePro && onboarded ? 'Compare plans in Membership.' : onboarded ? 'Voice needs the account that owns this device’s ledger.' : 'Complete setup before using Quick Voice.'}
+        {!canUsePro && onboarded ? 'Compare plans in Membership.' : onboarded ? 'Voice needs the account that owns this device’s data.' : 'Complete setup before using Quick Voice.'}
       </Text>
       <Pressable accessibilityRole="button" onPress={() => openScreen((!onboarded ? '/onboarding' : canUsePro ? '/settings/sync' : '/settings/membership?plan=pro') as Href)}
         style={({ pressed }) => [styles.button, { backgroundColor: colors.accent, opacity: pressed ? 0.65 : 1 }]}>

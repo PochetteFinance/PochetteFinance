@@ -69,7 +69,7 @@ function Course({ profile }: { profile: ReturnType<typeof useVoicePreferences> }
           </View>
           <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Practice complete</Text>
           <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>
-            Try the same commands with your own ledger. Tap the mic or open the Quick Voice widget.
+            Try the same commands with your own accounts. Tap the mic or open the Quick Voice widget.
           </Text>
           <LessonButton label="Open Pochette Voice" onPress={() => router.replace('/voice?mode=manual')} />
           <LessonButton label="Practice again" secondary onPress={() => setStep(0)} />

@@ -33,7 +33,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
   },
   {
     title: '6. Pochette AI & Financial Insights',
-    body: 'Voice dictation remains on your device. If you opt in to Cloud AI or AI ledger access, typed prompts and relevant financial summaries or transaction history are sent to the configured AI provider to generate responses. Cloud AI usage on Pochette Pro is subject to a fair-use daily limit (currently 15 requests per day, resetting at midnight UTC). AI answers may contain inaccuracies and should always be verified independently.',
+    body: 'Voice dictation remains on your device. If you opt in to Cloud AI or AI transaction history access, typed prompts and relevant financial summaries or transaction history are sent to the configured AI provider to generate responses. Cloud AI usage on Pochette Pro is subject to a fair-use daily limit (currently 15 requests per day, resetting at midnight UTC). AI answers may contain inaccuracies and should always be verified independently.',
   },
   {
     title: '7. Optional Cloud Sync & Account Responsibility',
@@ -48,11 +48,11 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
 export const PRIVACY_SECTIONS: readonly LegalSection[] = [
   {
     title: 'Membership and billing',
-    body: 'When store billing is enabled, RevenueCat processes your Pochette account ID, store purchase information and device metadata to verify access and restore purchases. Apple or Google handles checkout. We do not send your ledger to RevenueCat.',
+    body: 'When store billing is enabled, RevenueCat processes your Pochette account ID, store purchase information and device metadata to verify access and restore purchases. Apple or Google handles checkout. We do not send your financial records to RevenueCat.',
   },
   {
     title: 'Data on your device',
-    body: 'Pochette saves your ledger on your device, or in your browser on the web. You can track your finances offline without creating an account or connecting a bank.',
+    body: 'Pochette saves your data on your device, or in your browser on the web. You can track your finances offline without creating an account or connecting a bank.',
   },
   {
     title: 'Advertising and tracking',
@@ -68,11 +68,11 @@ export const PRIVACY_SECTIONS: readonly LegalSection[] = [
   },
   {
     title: 'Cloud Sync',
-    body: 'Cloud Sync is optional. When you sign in and sync, Pochette uploads your ledger to your cloud account so you can access it across mobile and web. In App Settings, you can clear only this device, reset all cloud and local data across every device to start fresh, or permanently delete your account and all cloud records.',
+    body: 'Cloud Sync is optional. When you sign in and sync, Pochette uploads your data to your cloud account so you can access it across mobile and web. In App Settings, you can reset all cloud and local data across every device to start fresh, or permanently delete your account and all cloud records.',
   },
   {
     title: 'AI assistant and dictation',
-    body: 'Pochette Voice and the in-app microphone work on your device. Dictated questions stay local, even after editing. If you turn on Cloud AI, the configured AI service receives typed questions and a financial summary. Cloud AI with ledger access also shares financial history, including merchant names and amounts.',
+    body: 'Pochette Voice and the in-app microphone work on your device. Dictated questions stay local, even after editing. If you turn on Cloud AI, the configured AI service receives typed questions and a financial summary. Cloud AI with transaction history also shares financial history, including merchant names and amounts.',
   },
   {
     title: 'Online exchange rates',

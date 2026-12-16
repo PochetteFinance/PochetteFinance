@@ -79,7 +79,7 @@ const SLIDES: readonly {
   {
     id: 'ai',
     title: 'Ask AI anything about your money',
-    body: 'Get instant spending breakdowns, monthly forecasts, and personalized financial advice grounded in your own ledger.',
+    body: 'Get instant spending breakdowns, monthly forecasts, and personalized financial advice grounded in your own numbers.',
   },
 ];
 

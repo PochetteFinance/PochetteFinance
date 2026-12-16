@@ -59,7 +59,7 @@ export default function AssistantIntegrations() {
         ) : null}
         <Card style={styles.section}>
           <Text style={title}>Privacy</Text>
-          <Text style={body}>Siri and Gemini process what you tell them under their own settings. Pochette keeps its ledger and financial results in the app. System requests expire after two minutes.</Text>
+          <Text style={body}>Siri and Gemini process what you tell them under their own settings. Pochette keeps your records and financial results in the app. System requests expire after two minutes.</Text>
         </Card>
         <Card style={styles.section}>
           <Text style={title}>Supported actions</Text>

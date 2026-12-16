@@ -341,8 +341,8 @@ export function Welcome({
               ? recovering
                 ? 'We’ll email you a link to choose a new password.'
                 : creating
-                  ? 'Protect your account with a strong password to sync your ledger privately.'
-                  : 'Sign in to sync your ledger and restore your wallets across devices.'
+                  ? 'Protect your account with a strong password to sync your finances privately.'
+                  : 'Sign in to sync your finances and restore your wallets across devices.'
               : 'See your balances, track spending and ask questions about your money. Everything starts on this device.'}
         </Text>
         {enabled && (
