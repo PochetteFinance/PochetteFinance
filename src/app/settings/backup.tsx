@@ -248,7 +248,7 @@ export default function BackupSettingsScreen() {
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}
-        showsVerticalScrollIndicator={isDesktop}
+        showsVerticalScrollIndicator={false}
       >
         {statusBanner ? (
           <Card

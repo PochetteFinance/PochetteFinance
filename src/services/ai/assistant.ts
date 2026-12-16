@@ -1,4 +1,9 @@
 import { getSupabaseClient } from '@/services/sync/supabaseClient';
+import {
+  AI_DAILY_LIMIT,
+  markDailyAiQuotaExhausted,
+  recordCloudAiRequest,
+} from '@/services/ai/quota';
 import type {
   AdvisorFollowUpChip,
   AdvisorReport,
@@ -1190,10 +1195,14 @@ export async function askOnlineAdvisor(params: {
     }
 
     if (response.status === 429) {
-      return buildAdvisorErrorMessage(
-        'Advisor is busy right now. Please wait a minute and try again.',
-        now,
-      );
+      const errBody = await response.json().catch(() => null) as { error?: unknown } | null;
+      const errMsg = typeof errBody?.error === 'string' && errBody.error.trim().length > 0
+        ? errBody.error.trim()
+        : `Daily AI limit reached (${AI_DAILY_LIMIT}/day). Resets at midnight UTC.`;
+      if (/daily/i.test(errMsg)) {
+        await markDailyAiQuotaExhausted();
+      }
+      return buildAdvisorErrorMessage(errMsg, now);
     }
 
     if (!response.ok) {
@@ -1228,6 +1237,8 @@ export async function askOnlineAdvisor(params: {
         now,
       );
     }
+
+    await recordCloudAiRequest();
 
     return {
       id: createMessageId(),
@@ -1339,6 +1350,17 @@ export async function askFinancialAssistant(
     });
 
     if (!response.ok) {
+      if (response.status === 429) {
+        const errBody = await response.json().catch(() => null) as { error?: unknown } | null;
+        const errMsg = typeof errBody?.error === 'string' ? errBody.error : '';
+        if (/daily/i.test(errMsg)) {
+          await markDailyAiQuotaExhausted();
+          return {
+            ...offlineReply,
+            disclaimer: `Daily Cloud AI limit reached (${AI_DAILY_LIMIT}/day). Answered on your device.`,
+          };
+        }
+      }
       return {
         ...offlineReply,
         disclaimer: `Cloud AI proxy returned HTTP ${response.status}; answered locally using your offline financial engine.`,
@@ -1357,6 +1379,8 @@ export async function askFinancialAssistant(
           'Cloud AI proxy returned an empty response; answered locally using your offline financial engine.',
       };
     }
+
+    await recordCloudAiRequest();
 
     return {
       id: createMessageId(),

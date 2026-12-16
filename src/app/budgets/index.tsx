@@ -246,7 +246,7 @@ export default function BudgetsScreen() {
         {({ scrollProps }) => (
           <ScrollView
             contentContainerStyle={[styles.content, desktopContentStyle]}
-            showsVerticalScrollIndicator={isDesktop}
+            showsVerticalScrollIndicator={false}
             {...scrollProps}
           >
         {!isDesktop ? (

@@ -55,20 +55,97 @@ import {
   SUGGESTED_ADVISOR_PROMPTS,
   SUGGESTED_ASSISTANT_PROMPTS,
 } from '@/services/ai/assistant';
+import {
+  AI_DAILY_LIMIT,
+  getDailyAiQuota,
+  type DailyAiQuota,
+} from '@/services/ai/quota';
 import { useDictation } from '@/components/useDictation';
 import { generateId } from '@/utils/id';
 import { haptics } from '@/utils/haptics';
 
+const PRO_GATE_HIGHLIGHTS = [
+  {
+    icon: Compass,
+    title: 'Cashflow & Purchase Forecasts',
+    detail: 'Model trips, big purchases, and monthly runway against your real balances.',
+  },
+  {
+    icon: FileSearch,
+    title: 'Instant Answers From Your Data',
+    detail: 'Ask about spending trends, subscriptions, budgets, or vehicle costs in plain language.',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Private by Design',
+    detail: `Up to ${AI_DAILY_LIMIT} Cloud AI requests/day plus unlimited offline answers — strictly read-only.`,
+  },
+] as const;
+
 export default function AssistantScreen() {
   const { canUsePro } = useMembershipAccess();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   if (canUsePro) return <AssistantChat />;
+
+  const goldTint = isDark ? '#F0D095' : '#9A6B1E';
+  const goldBg = isDark ? 'rgba(240, 208, 149, 0.12)' : 'rgba(154, 107, 30, 0.10)';
+  const goldBorder = isDark ? 'rgba(240, 208, 149, 0.28)' : 'rgba(154, 107, 30, 0.24)';
+
   return (
-    <ScreenContainer scroll cloudRefresh={false} maxWidth={600}>
+    <ScreenContainer scroll cloudRefresh={false} maxWidth={560}>
       <ResponsiveHeader title="Ask Pochette" backFallback="/(tabs)" />
-      <View style={{ gap: 12, marginTop: 20 }}>
-        <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary }]}>AI is included in Pochette Pro</Text>
-        <Button title="View Pro" onPress={() => openScreen('/settings/membership?plan=pro')} />
+      <View style={styles.proGateWrap}>
+        <View style={styles.proGateHero}>
+          <View style={[styles.proGateMarkRing, { backgroundColor: goldBg, borderColor: goldBorder }]}>
+            <AssistantMark size={48} />
+          </View>
+          <View style={[styles.proGateBadge, { backgroundColor: goldBg, borderColor: goldBorder }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: goldTint, fontWeight: '700', letterSpacing: 0.8 }]}>
+              POCHETTE PRO
+            </Text>
+          </View>
+          <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary, textAlign: 'center' }]}>
+            Your private AI financial advisor
+          </Text>
+          <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, textAlign: 'center', lineHeight: 22 }]}>
+            Ask anything about your spending, test what-if plans, and get clear answers backed by your real transactions.
+          </Text>
+        </View>
+
+        <Card padding="md" style={styles.proGateCard}>
+          {PRO_GATE_HIGHLIGHTS.map((item, idx) => {
+            const Icon = item.icon;
+            return (
+              <React.Fragment key={item.title}>
+                <View style={styles.proGateRow}>
+                  <View style={[styles.proGateIconWrap, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+                    <Icon size={17} color={goldTint} strokeWidth={2} />
+                  </View>
+                  <View style={styles.proGateRowCopy}>
+                    <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}>
+                      {item.title}
+                    </Text>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 18 }]}>
+                      {item.detail}
+                    </Text>
+                  </View>
+                </View>
+                {idx < PRO_GATE_HIGHLIGHTS.length - 1 ? <Divider inset={48} /> : null}
+              </React.Fragment>
+            );
+          })}
+        </Card>
+
+        <View style={styles.proGateActions}>
+          <Button
+            title="Start 7-day free trial"
+            onPress={() => openScreen('/settings/membership?plan=pro')}
+            fullWidth
+          />
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, textAlign: 'center' }]}>
+            7 days free on Pro · Cancel anytime
+          </Text>
+        </View>
       </View>
     </ScreenContainer>
   );
@@ -108,15 +185,21 @@ function AssistantChat() {
   const [thinking, setThinking] = useState(false);
   const [advisorMode, setAdvisorMode] = useState(false);
   const [isScreenFocused, setIsScreenFocused] = useState(true);
+  const [dailyQuota, setDailyQuota] = useState<DailyAiQuota | null>(null);
   const advisorProgress = useSharedValue(0);
+
+  const refreshDailyQuota = useCallback(() => {
+    void getDailyAiQuota().then(setDailyQuota);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
       setIsScreenFocused(true);
+      refreshDailyQuota();
       return () => {
         setIsScreenFocused(false);
       };
-    }, []),
+    }, [refreshDailyQuota]),
   );
 
   useEffect(() => {
@@ -277,6 +360,7 @@ function AssistantChat() {
                 : undefined,
           });
       setMessages((prev) => [...prev, reply]);
+      refreshDailyQuota();
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
     } finally {
       setThinking(false);
@@ -491,7 +575,7 @@ function AssistantChat() {
                           if (msg.actionPrompt === 'enable_cloud_ai') {
                             setConsentSheetOpen(true);
                           } else if (msg.actionPrompt === 'sign_in') {
-                            openScreen('/settings' as never);
+                            openScreen('/settings/sync' as never);
                           }
                         }}
                         style={[
@@ -619,6 +703,28 @@ function AssistantChat() {
                 </Animated.View>
               </Pressable>
             </Animated.View>
+            {(advisorMode || (cloudActive && signedIn)) && dailyQuota ? (
+              <Text
+                accessibilityLabel={`${dailyQuota.remaining} of ${dailyQuota.limit} Cloud AI requests left today`}
+                style={[
+                  TYPOGRAPHY.caption,
+                  {
+                    color:
+                      dailyQuota.remaining === 0
+                        ? colors.expense
+                        : dailyQuota.remaining <= 5
+                          ? colors.warning
+                          : colors.textTertiary,
+                    fontVariant: ['tabular-nums'],
+                    fontSize: 11.5,
+                  },
+                ]}
+              >
+                {dailyQuota.remaining === 0
+                  ? `0/${dailyQuota.limit} left · Resets UTC midnight`
+                  : `${dailyQuota.remaining}/${dailyQuota.limit} left today`}
+              </Text>
+            ) : null}
           </View>
 
           <View style={[styles.inputBox, messages.length > 0 && { paddingLeft: 6 }, getElevation(1, isDark), { backgroundColor: colors.surface, borderColor: colors.border }]}>
@@ -846,6 +952,8 @@ const styles = StyleSheet.create({
   modeRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
     marginBottom: 8,
   },
   advisorToggleWrap: {
@@ -900,5 +1008,55 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 8,
+  },
+  proGateWrap: {
+    gap: SPACING.lg,
+    paddingTop: SPACING.lg,
+    paddingBottom: SPACING.xl,
+  },
+  proGateHero: {
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.sm,
+  },
+  proGateMarkRing: {
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  proGateBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  proGateCard: {
+    gap: SPACING.sm,
+  },
+  proGateRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    paddingVertical: 4,
+  },
+  proGateIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  proGateRowCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  proGateActions: {
+    gap: 8,
   },
 });

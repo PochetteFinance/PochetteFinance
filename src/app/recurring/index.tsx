@@ -486,7 +486,7 @@ export default function RecurringScreen() {
         {({ scrollProps }) => (
           <ScrollView
             contentContainerStyle={[styles.content, desktopContentStyle]}
-            showsVerticalScrollIndicator={isDesktop}
+            showsVerticalScrollIndicator={false}
             {...scrollProps}
           >
         {/* Subscription & Recurring Expense Summary */}

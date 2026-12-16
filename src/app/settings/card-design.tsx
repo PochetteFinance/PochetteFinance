@@ -100,7 +100,7 @@ export default function CardDesignScreen() {
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}
-        showsVerticalScrollIndicator={isDesktop}
+        showsVerticalScrollIndicator={false}
       >
         {/* Live Hero Card Preview */}
         <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>

@@ -120,7 +120,7 @@ export default function MonthlyReportsArchiveScreen() {
         {({ scrollProps }) => (
           <ScrollView
             contentContainerStyle={[styles.content, desktopContentStyle]}
-            showsVerticalScrollIndicator={isDesktop}
+            showsVerticalScrollIndicator={false}
             {...scrollProps}
           >
         <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginBottom: SPACING.md }]}>

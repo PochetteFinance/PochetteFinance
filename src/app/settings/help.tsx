@@ -59,7 +59,7 @@ export default function HelpScreen() {
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}
-        showsVerticalScrollIndicator={isDesktop}
+        showsVerticalScrollIndicator={false}
       >
         <View style={[styles.headerCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={[styles.iconBox, { backgroundColor: colors.accentSoft }]}>

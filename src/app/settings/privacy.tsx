@@ -34,7 +34,7 @@ export default function PrivacyPolicyScreen() {
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}
-        showsVerticalScrollIndicator={isDesktop}
+        showsVerticalScrollIndicator={false}
       >
         <View style={[styles.heroCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={[styles.iconBadge, { backgroundColor: colors.accentSoft }]}>

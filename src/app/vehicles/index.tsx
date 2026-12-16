@@ -399,7 +399,7 @@ export default function VehiclesScreen() {
         {({ scrollProps }) => (
           <ScrollView
             contentContainerStyle={[styles.content, desktopContentStyle]}
-            showsVerticalScrollIndicator={isDesktop}
+            showsVerticalScrollIndicator={false}
             {...scrollProps}
           >
         {activeVehicles.length === 0 ? (

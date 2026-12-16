@@ -321,7 +321,7 @@ export default function CategoriesSettingsScreen() {
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}
-        showsVerticalScrollIndicator={isDesktop}
+        showsVerticalScrollIndicator={false}
       >
         <SegmentedControl
           options={[

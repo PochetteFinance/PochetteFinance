@@ -162,7 +162,7 @@ export default function NotificationsSettingsScreen() {
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}
-        showsVerticalScrollIndicator={isDesktop}
+        showsVerticalScrollIndicator={false}
       >
         {/* Permission Status Card */}
         <Card style={styles.permissionCard}>

@@ -399,7 +399,7 @@ export function MonthlyReportContent({
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}
-        showsVerticalScrollIndicator={isDesktop}
+        showsVerticalScrollIndicator={false}
       >
         {report.isEmpty ? (
           <View

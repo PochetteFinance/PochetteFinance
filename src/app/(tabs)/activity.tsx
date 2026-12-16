@@ -651,7 +651,7 @@ export default function ActivityScreen() {
               isDesktop && { paddingHorizontal: SPACING.xl },
               { paddingBottom: isDesktop ? 56 : dockClearance(bottomInset) },
             ]}
-            showsVerticalScrollIndicator={isDesktop}
+            showsVerticalScrollIndicator={false}
             initialNumToRender={20}
             maxToRenderPerBatch={20}
             windowSize={9}

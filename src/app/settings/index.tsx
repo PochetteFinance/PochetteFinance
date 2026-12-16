@@ -170,7 +170,7 @@ export default function AppSettingsScreen() {
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}
-        showsVerticalScrollIndicator={isDesktop}
+        showsVerticalScrollIndicator={false}
       >
         <Card style={{ marginBottom: SPACING.lg }}>
           <Pressable accessibilityRole="button" onPress={() => openScreen('/settings/membership')} style={styles.cardDesignRow}>

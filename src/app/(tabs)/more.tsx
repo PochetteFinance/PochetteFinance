@@ -160,7 +160,7 @@ export default function MoreHubScreen() {
               },
               { paddingBottom: isDesktop ? 56 : dockClearance(bottomInset) },
             ]}
-            showsVerticalScrollIndicator={isDesktop}
+            showsVerticalScrollIndicator={false}
             {...scrollProps}
           >
         <View style={[styles.header, isDesktop && { paddingHorizontal: 0 }]}>

@@ -36,7 +36,7 @@ export default function TermsOfServiceScreen() {
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}
-        showsVerticalScrollIndicator={isDesktop}
+        showsVerticalScrollIndicator={false}
       >
         <View
           style={[styles.heroCard, { backgroundColor: colors.surface, borderColor: colors.border }]}

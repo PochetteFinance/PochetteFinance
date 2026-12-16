@@ -322,7 +322,7 @@ export default function SavingsGoalsScreen() {
         {({ scrollProps }) => (
           <ScrollView
             contentContainerStyle={[styles.content, desktopContentStyle]}
-            showsVerticalScrollIndicator={isDesktop}
+            showsVerticalScrollIndicator={false}
             {...scrollProps}
           >
         <Card elevated style={styles.summaryCard}>

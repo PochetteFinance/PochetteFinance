@@ -215,7 +215,7 @@ export default function SecuritySettingsScreen() {
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}
-        showsVerticalScrollIndicator={isDesktop}
+        showsVerticalScrollIndicator={false}
       >
         {statusMessage ? (
           <Card style={[styles.banner, { borderColor: colors.accent }]} padding="sm">
