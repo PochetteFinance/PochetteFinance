@@ -15,7 +15,9 @@
         "NSPrivacyAccessedAPITypes": [
           {
             "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
-            "NSPrivacyAccessedAPITypeReasons": ["CA92.1"]
+            "NSPrivacyAccessedAPITypeReasons": [
+              "CA92.1"
+            ]
           }
         ]
       },
@@ -74,7 +76,17 @@
           "color": "#34C796"
         }
       ],
-      ["expo-sharing", { "android": { "enabled": true, "singleShareMimeTypes": ["text/plain"] } }],
+      [
+        "expo-sharing",
+        {
+          "android": {
+            "enabled": true,
+            "singleShareMimeTypes": [
+              "text/plain"
+            ]
+          }
+        }
+      ],
       "./plugins/withWidgetLogo",
       "./plugins/withAssistantShortcuts",
       [
@@ -89,7 +101,10 @@
               "displayName": "Pochette Quick Voice",
               "description": "Ask about spending or log a purchase offline.",
               "ios": {
-                "supportedFamilies": ["systemSmall", "systemMedium"],
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium"
+                ],
                 "contentMarginsDisabled": true,
                 "initialLayout": "src/widgets/QuickVoiceIOS.tsx"
               },
@@ -161,7 +176,9 @@
               "displayName": "Monthly spending",
               "description": "See spending and income for the current month.",
               "ios": {
-                "supportedFamilies": ["systemSmall"],
+                "supportedFamilies": [
+                  "systemSmall"
+                ],
                 "contentMarginsDisabled": true,
                 "initialLayout": "src/widgets/MonthSpendingIOS.tsx"
               },
@@ -183,10 +200,22 @@
           "microphonePermission": "Use the microphone for offline commands when you open Quick Voice or tap the mic.",
           "speechRecognitionPermission": "Transcribe your commands on this device with Pochette Voice."
         }
+      ],
+      [
+        "@sentry/react-native/expo",
+        {
+          "url": "https://sentry.io/",
+          "organization": "pochettefinance",
+          "project": "pochette"
+        }
       ]
     ],
     "experiments": {
-      "inlineModules": { "watchedDirectories": ["app-intents"] },
+      "inlineModules": {
+        "watchedDirectories": [
+          "app-intents"
+        ]
+      },
       "typedRoutes": true
     },
     "runtimeVersion": {

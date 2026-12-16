@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, AppState, Platform, StyleSheet } from 'react-native';
+import { AccessibilityInfo, AppState, Platform, Pressable, StyleSheet, Text as RNText, useColorScheme, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useReducedMotion } from 'react-native-reanimated';
-import { DarkTheme, DefaultTheme, ThemeProvider, Stack, router, useSegments } from 'expo-router';
+import { DarkTheme, DefaultTheme, ThemeProvider, Stack, router, useSegments, type ErrorBoundaryProps } from 'expo-router';
 import { CardStyleInterpolators, TransitionSpecs } from 'expo-router/js-stack';
 import { AndroidStack } from '@/components/navigation/AndroidStack';
 import { StatusBar } from 'expo-status-bar';
@@ -28,10 +28,55 @@ import { CaptureDelivery } from '@/capture/CaptureDelivery';
 import { CaptureReviewPrompt } from '@/capture/CaptureReviewPrompt';
 import { CaptureNotificationLink } from '@/capture/CaptureNotificationLink';
 import { DesktopShell } from '@/components/web/DesktopShell';
+import { captureError, initSentry, wrapWithSentry } from '@/services/monitoring/sentry';
 
+initSentry();
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export const unstable_settings = { anchor: '(tabs)' };
+
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  const isDark = useColorScheme() !== 'light';
+
+  useEffect(() => {
+    SplashScreen.hideAsync().catch(() => {});
+    captureError(error, { boundary: 'root' });
+  }, [error]);
+
+  return (
+    <View style={[styles.errorRoot, { backgroundColor: isDark ? '#000000' : '#FFFFFF' }]}>
+      <View style={styles.errorCard}>
+        <RNText style={[styles.errorTitle, { color: isDark ? '#FFFFFF' : '#09090B' }]}>
+          Something went wrong
+        </RNText>
+        <RNText style={[styles.errorBody, { color: isDark ? '#A1A1AA' : '#52525B' }]}>
+          Pochette ran into an unexpected error. Your local data is safe.
+        </RNText>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => void retry()}
+          style={({ pressed }) => [
+            styles.errorButton,
+            { backgroundColor: isDark ? '#FFFFFF' : '#09090B', opacity: pressed ? 0.78 : 1 },
+          ]}
+        >
+          <RNText style={[styles.errorButtonText, { color: isDark ? '#09090B' : '#FFFFFF' }]}>
+            Reload Pochette
+          </RNText>
+        </Pressable>
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => void Linking.openURL('mailto:pochette.finance@gmail.com')}
+          style={({ pressed }) => [styles.errorSupport, pressed && { opacity: 0.6 }]}
+        >
+          <RNText style={[styles.errorSupportText, { color: isDark ? '#71717A' : '#71717A' }]}>
+            Need help? pochette.finance@gmail.com
+          </RNText>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
 
 function RootNavigator() {
   const { canUseCloud: canUsePro } = useMembership();
@@ -267,7 +312,7 @@ function ThemedRootContainer({ fontsReady }: { fontsReady: boolean }) {
   );
 }
 
-export default function RootLayout() {
+function RootLayout() {
   const [loaded, fontError] = useFonts({
     MontserratExtraBold: require('@expo-google-fonts/montserrat/800ExtraBold/Montserrat_800ExtraBold.ttf'),
     DMSansRegular: require('@expo-google-fonts/dm-sans/400Regular/DMSans_400Regular.ttf'),
@@ -431,4 +476,48 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  errorRoot: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  errorCard: {
+    width: '100%',
+    maxWidth: 360,
+    alignItems: 'center',
+    gap: 12,
+  },
+  errorTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  errorBody: {
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  errorButton: {
+    width: '100%',
+    minHeight: 48,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  errorButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  errorSupport: {
+    marginTop: 4,
+    paddingVertical: 6,
+  },
+  errorSupportText: {
+    fontSize: 13,
+  },
 });
+
+export default wrapWithSentry(RootLayout);
