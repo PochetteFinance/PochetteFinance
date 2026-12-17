@@ -28,6 +28,8 @@ import { CaptureDelivery } from '@/capture/CaptureDelivery';
 import { CaptureReviewPrompt } from '@/capture/CaptureReviewPrompt';
 import { CaptureNotificationLink } from '@/capture/CaptureNotificationLink';
 import { DesktopShell } from '@/components/web/DesktopShell';
+import { LandingPage } from '@/components/landing/LandingPage';
+import { seedIsolatedWebDemo } from '@/components/landing/seedDemoApp';
 import { captureError, initSentry, wrapWithSentry } from '@/services/monitoring/sentry';
 
 initSentry();
@@ -87,17 +89,51 @@ function RootNavigator() {
   const firstSegment = segments[0];
   const inOnboarding = firstSegment === 'onboarding';
   const inAuthFlow = firstSegment === 'reset-password' || firstSegment === 'auth';
+  const isWebDemoIframe =
+    Platform.OS === 'web' &&
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('demo') === '1';
+  const [forceWebLanding, setForceWebLanding] = useState<boolean>(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('landing') === '1';
+  });
+  const showWebLanding =
+    Platform.OS === 'web' &&
+    !isWebDemoIframe &&
+    !inAuthFlow &&
+    !inOnboarding &&
+    (!hasCompletedOnboarding || forceWebLanding);
+
+  // Sync live phone demo iframe with parent landing page theme & accent changes
+  useEffect(() => {
+    if (!isWebDemoIframe || typeof window === 'undefined') return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as { type?: string; theme?: 'dark' | 'light'; accent?: 'jade' | 'slate' | 'bronze' | 'graphite' } | null;
+      if (data?.type !== 'pochette-demo-theme') return;
+      const patch: Record<string, string> = {};
+      if (data.theme === 'dark' || data.theme === 'light') patch.appearanceMode = data.theme;
+      if (data.accent === 'jade' || data.accent === 'slate' || data.accent === 'bronze' || data.accent === 'graphite') {
+        patch.accentPreset = data.accent;
+      }
+      if (Object.keys(patch).length > 0) {
+        void useFinanceStore.getState().updateSettings(patch);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [isWebDemoIframe]);
 
   useEffect(() => {
-    if (isHydrated && (inAuthFlow || (hasCompletedOnboarding ? !inOnboarding : inOnboarding))) {
+    if (isHydrated && (inAuthFlow || showWebLanding || (hasCompletedOnboarding ? !inOnboarding : inOnboarding))) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [hasCompletedOnboarding, inOnboarding, inAuthFlow, isHydrated]);
+  }, [hasCompletedOnboarding, inOnboarding, inAuthFlow, isHydrated, showWebLanding]);
 
   useEffect(() => {
     if (!isHydrated || inAuthFlow) return;
 
-    if (!hasCompletedOnboarding && !inOnboarding) {
+    if (Platform.OS !== 'web' && !hasCompletedOnboarding && !inOnboarding) {
       if (firstSegment !== '(tabs)' && router.canDismiss()) router.dismissAll();
       router.replace('/onboarding');
     }
@@ -105,6 +141,27 @@ function RootNavigator() {
 
   if (!isHydrated) {
     return null;
+  }
+
+  if (showWebLanding) {
+    const enterApp = (mode: 'signup' | 'signin' | 'offline') => {
+      if (forceWebLanding) setForceWebLanding(false);
+      if (hasCompletedOnboarding) {
+        if (typeof window !== 'undefined' && window.location.search.includes('landing=1')) {
+          window.history.replaceState({}, '', '/');
+        }
+        router.replace('/(tabs)' as never);
+        return;
+      }
+      router.push(`/onboarding?mode=${mode}` as never);
+    };
+    return (
+      <LandingPage
+        onOpenApp={() => enterApp('signup')}
+        onSignIn={() => enterApp('signin')}
+        onStartLocal={() => enterApp('offline')}
+      />
+    );
   }
 
   const baseTheme = isDark ? DarkTheme : DefaultTheme;
@@ -273,9 +330,18 @@ function RootNavigator() {
 function ThemedRootContainer({ fontsReady }: { fontsReady: boolean }) {
   const { colors } = useTheme();
   const isHydrated = useFinanceStore((s) => s.isHydrated);
-  const [revealApp, setRevealApp] = useState(false);
-  const [loadingDone, setLoadingDone] = useState(false);
+  const hasCompletedOnboarding = useFinanceStore((s) => s.settings.hasCompletedOnboarding);
+  const skipWebSplash =
+    Platform.OS === 'web' &&
+    (typeof window === 'undefined' ||
+      (!hasCompletedOnboarding && !window.location.pathname.startsWith('/onboarding')) ||
+      window.location.search.includes('landing=1') ||
+      window.location.search.includes('demo=1'));
+  const [revealApp, setRevealApp] = useState(skipWebSplash);
+  const [loadingDone, setLoadingDone] = useState(skipWebSplash);
   const splashHiddenRef = useRef(false);
+  const effectiveReveal = revealApp || skipWebSplash;
+  const effectiveLoadingDone = loadingDone || skipWebSplash;
 
   const handleLoadingDisplay = useCallback(() => {
     if (splashHiddenRef.current) return;
@@ -297,8 +363,8 @@ function ThemedRootContainer({ fontsReady }: { fontsReady: boolean }) {
     <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.background }]}>
       <SafeAreaProvider style={[styles.root, { backgroundColor: colors.background }]}>
         <AppLockGate>
-          {appReady && revealApp ? <RootNavigator /> : null}
-          {fontsReady && !loadingDone ? (
+          {appReady && effectiveReveal ? <RootNavigator /> : null}
+          {fontsReady && !effectiveLoadingDone ? (
             <AppLoadingScreen
               isReady={appReady}
               onReadyToDisplay={handleLoadingDisplay}
@@ -343,7 +409,22 @@ function RootLayout() {
   }, []);
 
   useEffect(() => {
-    hydrate().catch(() => {});
+    hydrate()
+      .then(() => {
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          const qs = new URLSearchParams(window.location.search);
+          if (qs.get('demo') === '1') {
+            const themeParam = qs.get('theme') === 'light' ? 'light' : 'dark';
+            const accentParam = qs.get('accent');
+            const validAccent =
+              accentParam === 'slate' || accentParam === 'bronze' || accentParam === 'graphite'
+                ? accentParam
+                : 'jade';
+            void seedIsolatedWebDemo(themeParam, validAccent);
+          }
+        }
+      })
+      .catch(() => {});
   }, [hydrate]);
 
   useEffect(() => {

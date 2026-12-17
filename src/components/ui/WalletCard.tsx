@@ -1296,6 +1296,21 @@ export function WalletCard({
   const nameColor = artworkIssuer ? '#FAFAFA' : palette.muted;
   const balanceColor = artworkIssuer ? '#FFFFFF' : palette.text;
   const artTextShadow = artworkIssuer && styles.artTextShadow;
+  const formattedBalance = formatMoney(account.currentBalanceMinor, account.currencyCode, { masked });
+  const balanceLength = formattedBalance.length;
+  const responsiveBalanceStyle = compact
+    ? balanceLength >= 13
+      ? { fontSize: 16, lineHeight: 21 }
+      : balanceLength >= 10
+        ? { fontSize: 18, lineHeight: 24 }
+        : undefined
+    : balanceLength >= 15
+      ? { fontSize: 20, lineHeight: 26, letterSpacing: -0.5 }
+      : balanceLength >= 12
+        ? { fontSize: 23, lineHeight: 30, letterSpacing: -0.5 }
+        : balanceLength >= 10
+          ? { fontSize: 26, lineHeight: 33, letterSpacing: -0.55 }
+          : undefined;
   const accountDetails = (
     <View style={[styles.accountDetails, compact && styles.accountDetailsCompact]} pointerEvents="none">
       <Text style={[styles.name, { color: nameColor }, artTextShadow]} numberOfLines={1}>
@@ -1304,6 +1319,7 @@ export function WalletCard({
       <Text
         style={[
           compact ? TYPOGRAPHY.amountLg : styles.balanceText,
+          responsiveBalanceStyle,
           { color: balanceColor, fontVariant: ['tabular-nums'] },
           artTextShadow,
         ]}
@@ -1311,7 +1327,7 @@ export function WalletCard({
         adjustsFontSizeToFit
         minimumFontScale={0.72}
       >
-        {formatMoney(account.currentBalanceMinor, account.currencyCode, { masked })}
+        {formattedBalance}
       </Text>
     </View>
   );

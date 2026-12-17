@@ -187,13 +187,16 @@ export function ScrubLineChart({
       if (pt.valueMinor > max) max = pt.valueMinor;
     }
 
-    const span = max - min;
+    const rawSpan = max - min;
+    const domainPad = rawSpan > 0 ? rawSpan * 0.1 : 0;
+    const domainMin = min - domainPad;
+    const domainSpan = rawSpan + domainPad * 2;
     const computed: Coord[] = data.map((pt, idx) => {
       const x =
         data.length === 1
           ? padH + plotW / 2
           : padH + (idx / (data.length - 1)) * plotW;
-      const ratio = span === 0 ? 0.5 : (pt.valueMinor - min) / span;
+      const ratio = domainSpan === 0 ? 0.5 : (pt.valueMinor - domainMin) / domainSpan;
       const y = padTop + (1 - ratio) * plotH;
       return { x, y };
     });

@@ -538,8 +538,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.md,
-    paddingTop: SPACING.lg,
-    paddingBottom: SPACING.sm,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.xs,
   },
   brandBtn: {
     flexDirection: 'row',
@@ -587,29 +587,30 @@ const styles = StyleSheet.create({
   },
   navScroll: {
     flex: 1,
+    minHeight: 0,
   },
   navScrollContent: {
     paddingHorizontal: SPACING.sm,
     paddingTop: SPACING.xs,
-    paddingBottom: SPACING.lg,
-    gap: SPACING.md,
+    paddingBottom: SPACING.md,
+    gap: 12,
   },
   navSection: {
-    gap: 2,
+    gap: 1,
   },
   sectionLabel: {
     fontSize: 10.5,
     fontWeight: '700',
     letterSpacing: 0.7,
     paddingHorizontal: 10,
-    marginBottom: 4,
+    marginBottom: 3,
   },
   navItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingHorizontal: 10,
-    paddingVertical: 9,
+    paddingVertical: 7.5,
     borderRadius: RADII.sm,
   },
   navBadge: {
