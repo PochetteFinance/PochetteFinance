@@ -46,6 +46,7 @@ import {
   recalculateAccountBalance,
 } from '@/db/ledger';
 import { isSupabaseConfigured, signOutSupabase } from '@/services/sync/supabaseClient';
+import { clearAppPin } from '@/services/security/auth';
 import {
   createOutboxItem,
   deleteCloudAccount,
@@ -281,6 +282,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     if (isSupabaseConfigured()) {
       await signOutSupabase().catch(() => {});
     }
+    await clearAppPin().catch(() => {});
     const db = getDatabase();
     const fresh = await db.wipeAllData({
       hasCompletedOnboarding: false,
@@ -389,6 +391,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       }
 
       await signOutSupabase().catch(() => {});
+      await clearAppPin().catch(() => {});
       const db = getDatabase();
       const fresh = await db.wipeAllData({
         hasCompletedOnboarding: false,
@@ -454,6 +457,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       return { ok: true };
     }
 
+    await clearAppPin().catch(() => {});
     const db = getDatabase();
     const fresh = await db.wipeAllData({
       hasCompletedOnboarding: false,

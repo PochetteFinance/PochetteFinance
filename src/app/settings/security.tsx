@@ -43,7 +43,7 @@ const TIMEOUT_OPTIONS = [
   { value: -1, label: 'Never' },
 ] as const;
 
-type PinSheetMode = 'set' | 'change' | 'remove' | null;
+type PinSheetMode = 'set' | 'change' | 'remove' | 'disable_lock' | null;
 
 export default function SecuritySettingsScreen() {
   const { colors } = useTheme();
@@ -105,14 +105,37 @@ export default function SecuritySettingsScreen() {
       haptics.success();
       await updateSettings({ appLockEnabled: true });
     } else {
+      if (pinConfigured) {
+        openPinSheet('disable_lock');
+        return;
+      }
+      if (settings.biometricsEnabled && bioCap.enrolled) {
+        const res = await authenticateBiometrics('Disable App Lock for Pochette');
+        if (!res.success) {
+          if (res.error && res.error !== 'Cancelled') {
+            setStatusMessage(res.error);
+          }
+          return;
+        }
+      }
       haptics.selection();
       await updateSettings({ appLockEnabled: false });
+      setStatusMessage('App Lock disabled.');
     }
   };
 
   const handleToggleBiometrics = async (next: boolean) => {
     setStatusMessage(null);
     if (!next) {
+      if (bioCap.enrolled) {
+        const res = await authenticateBiometrics(`Disable ${bioCap.label} for Pochette`);
+        if (!res.success) {
+          if (res.error && res.error !== 'Cancelled') {
+            setStatusMessage(res.error);
+          }
+          return;
+        }
+      }
       haptics.selection();
       const disableLockToo = !pinConfigured;
       await updateSettings({
@@ -145,6 +168,20 @@ export default function SecuritySettingsScreen() {
     setPinError(null);
     setPinBusy(true);
     try {
+      if (pinMode === 'disable_lock') {
+        const ok = await verifyAppPin(currentPin);
+        if (!ok) {
+          setPinError('Current PIN is incorrect.');
+          haptics.error();
+          return;
+        }
+        await updateSettings({ appLockEnabled: false });
+        haptics.success();
+        setPinMode(null);
+        setStatusMessage('App Lock disabled.');
+        return;
+      }
+
       if (pinMode === 'remove') {
         const ok = await verifyAppPin(currentPin);
         if (!ok) {
@@ -374,23 +411,27 @@ export default function SecuritySettingsScreen() {
         visible={pinMode !== null}
         onClose={() => setPinMode(null)}
         title={
-          pinMode === 'remove'
-            ? 'Remove 6-Digit PIN'
-            : pinMode === 'change'
-              ? 'Change 6-Digit PIN'
-              : 'Set 6-Digit PIN'
+          pinMode === 'disable_lock'
+            ? 'Disable App Lock'
+            : pinMode === 'remove'
+              ? 'Remove 6-Digit PIN'
+              : pinMode === 'change'
+                ? 'Change 6-Digit PIN'
+                : 'Set 6-Digit PIN'
         }
         subtitle="Your App Lock PIN stays on this device."
         footer={
           <Button
             title={
-              pinMode === 'remove'
-                ? 'Verify & Remove PIN'
-                : pinMode === 'change'
-                  ? 'Update PIN'
-                  : 'Save PIN & Enable Lock'
+              pinMode === 'disable_lock'
+                ? 'Verify & Disable Lock'
+                : pinMode === 'remove'
+                  ? 'Verify & Remove PIN'
+                  : pinMode === 'change'
+                    ? 'Update PIN'
+                    : 'Save PIN & Enable Lock'
             }
-            variant={pinMode === 'remove' ? 'danger' : 'primary'}
+            variant={pinMode === 'remove' || pinMode === 'disable_lock' ? 'danger' : 'primary'}
             onPress={handlePinSubmit}
             loading={pinBusy}
             fullWidth
@@ -398,7 +439,7 @@ export default function SecuritySettingsScreen() {
         }
       >
         <View style={styles.sheetFields}>
-          {(pinMode === 'change' || pinMode === 'remove') && (
+          {(pinMode === 'change' || pinMode === 'remove' || pinMode === 'disable_lock') && (
             <InputField
               label="Current 6-Digit PIN"
               value={currentPin}
@@ -412,10 +453,11 @@ export default function SecuritySettingsScreen() {
               onSubmitEditing={() => {
                 if (pinMode === 'change') newPinRef.current?.focus();
               }}
+              error={pinMode === 'remove' || pinMode === 'disable_lock' ? pinError : undefined}
             />
           )}
 
-          {pinMode !== 'remove' && (
+          {pinMode !== 'remove' && pinMode !== 'disable_lock' && (
             <>
               <InputField
                 ref={newPinRef}
