@@ -7,7 +7,8 @@ export function isSignupConfirmationUrl(url: string): boolean {
     if (parsed.protocol === 'pochette:') {
       return [parsed.hostname, parsed.pathname.replace(/^\//, '')].filter(Boolean).join('/') === SIGNUP_CONFIRMATION_PATH;
     }
-    return ['https:', 'http:'].includes(parsed.protocol) && parsed.pathname === '/' + SIGNUP_CONFIRMATION_PATH;
+    const normalizedPath = parsed.pathname.replace(/^\/app(?=\/)/, '');
+    return ['https:', 'http:'].includes(parsed.protocol) && normalizedPath === '/' + SIGNUP_CONFIRMATION_PATH;
   } catch {
     return false;
   }

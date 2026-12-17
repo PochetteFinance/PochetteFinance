@@ -144,6 +144,11 @@ export async function signInWithSupabase(
 async function signupConfirmationRedirect() {
   const { Platform } = await import('react-native');
   if (Platform.OS !== 'web') return NATIVE_SIGNUP_CONFIRMATION_URL;
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    const baseUrl = (process.env.EXPO_BASE_URL || '').replace(/\/+$/, '');
+    const prefix = baseUrl || (window.location.pathname === '/app' || window.location.pathname.startsWith('/app/') ? '/app' : '');
+    return `${window.location.origin}${prefix}/${SIGNUP_CONFIRMATION_PATH}`;
+  }
   const { createURL } = await import('expo-linking');
   return createURL('/' + SIGNUP_CONFIRMATION_PATH);
 }
@@ -226,7 +231,7 @@ function authLinkParams(url: string): URLSearchParams {
 export function isPasswordRecoveryUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    return parsed.pathname.replace(/^\/(?:--\/)?/, '') === PASSWORD_RESET_PATH
+    return parsed.pathname.replace(/^\/(?:app\/|--\/)?/, '') === PASSWORD_RESET_PATH
       || (parsed.protocol === 'pochette:' && parsed.hostname === PASSWORD_RESET_PATH)
       || authLinkParams(url).get('type') === 'recovery';
   } catch {

@@ -8,6 +8,8 @@ test('recognizes confirmation deep links and supports session fragments, codes, 
   expect(parseSignupConfirmation('pochette:///auth/confirmed?code=code')).toEqual({ kind: 'code', code: 'code' });
   expect(parseSignupConfirmation('https://example.com/auth/confirmed?type=email&token_hash=hash'))
     .toEqual({ kind: 'otp', type: 'email', tokenHash: 'hash' });
+  expect(parseSignupConfirmation('https://example.com/app/auth/confirmed?type=email&token_hash=hash'))
+    .toEqual({ kind: 'otp', type: 'email', tokenHash: 'hash' });
 });
 
 test('keeps recovery and invalid confirmation links out of the signup exchange', () => {

@@ -721,11 +721,10 @@ export const PochetteLanding: React.FC<PochetteLandingProps> = ({ className }) =
     }
   };
 
-  const APP_WEB_URL =
-    import.meta.env.VITE_APP_WEB_URL || 'https://pochette-finance.onrender.com/';
+  const APP_WEB_URL = import.meta.env.VITE_APP_WEB_URL || '/app';
 
   const handleOpenApp = () => {
-    window.open(APP_WEB_URL, '_blank', 'noopener,noreferrer');
+    window.location.assign(APP_WEB_URL);
   };
 
   return (

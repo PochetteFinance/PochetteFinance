@@ -28,7 +28,7 @@ type PhoneTheme = 'dark' | 'light';
 type PhoneAccentId = 'jade' | 'slate' | 'bronze' | 'graphite';
 
 const APP_DEMO_BASE_URL = (
-  import.meta.env.VITE_APP_WEB_URL || 'https://pochette-finance.onrender.com'
+  import.meta.env.VITE_APP_WEB_URL || '/app'
 ).replace(/\/+$/, '');
 
 const ACCENT_OPTIONS: readonly {
@@ -54,7 +54,9 @@ export const ExperienceSandboxSection: React.FC<{
   const [accentId, setAccentId] = useState<PhoneAccentId>('jade');
 
   const isDark = phoneTheme === 'dark';
-  const iframeSrc = `${APP_DEMO_BASE_URL}/?demo=1&theme=${phoneTheme}&accent=${accentId}`;
+  const isNestedInIframe = typeof window !== 'undefined' && window.self !== window.top;
+  // Keep src stable so toggling theme/accent updates the live app via postMessage instead of reloading the iframe.
+  const iframeSrc = `${APP_DEMO_BASE_URL}/?demo=1&theme=dark&accent=jade`;
 
   useEffect(() => {
     const el = sectionRef.current;
@@ -232,7 +234,7 @@ export const ExperienceSandboxSection: React.FC<{
                   </div>
                 )}
 
-                {mountIframe && (
+                {mountIframe && !isNestedInIframe && (
                   <iframe
                     ref={iframeRef}
                     title="Live Pochette App Demo"
@@ -1436,6 +1438,23 @@ export const GetAppModal: React.FC<{ open: boolean; onClose: () => void }> = ({
               <div className="text-[13px] font-medium leading-tight">Google Play</div>
               <div className="text-[11px] opacity-70 mt-0.5">
                 {platform === 'android' ? 'Recommended for your Android device' : 'Android · Phones & Tablets'}
+              </div>
+            </div>
+          </div>
+          <ArrowRight className="w-4 h-4 shrink-0 opacity-75" aria-hidden="true" />
+        </a>
+
+        {/* Web App */}
+        <a
+          href={APP_DEMO_BASE_URL}
+          className="w-full px-4 py-3.5 rounded-[2px] border flex items-center justify-between gap-3 transition-colors bg-[var(--surface-control)] text-[var(--text-primary)] border-[var(--border-strong)] hover:bg-[var(--surface-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
+        >
+          <div className="flex items-center gap-3">
+            <PochetteMark className="w-5 h-5 shrink-0" color="var(--text-primary)" />
+            <div className="text-left">
+              <div className="text-[13px] font-medium leading-tight">Web App</div>
+              <div className="text-[11px] opacity-70 mt-0.5">
+                Open Pochette directly in your browser
               </div>
             </div>
           </div>
