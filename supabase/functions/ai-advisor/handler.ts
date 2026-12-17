@@ -29,14 +29,15 @@ STRICT ACCURACY, MULTI-CURRENCY & ANTI-HALLUCINATION RULES:
 2. CURRENCY ACCURACY (CRITICAL): Always check the currency of every account, budget, goal, and user-mentioned amount! Prefer the pre-formatted fields (formattedBalance, formattedBaseBalance, formattedSpendableCash, etc.). For raw "Minor" integers: divide by 100 for 2-decimal currencies (USD, EUR, GBP, etc.), leave UNCHANGED for 0-decimal currencies (LBP, JPY, KRW, VND), and divide by 1000 for 3-decimal currencies (JOD, KWD, BHD, OMR, TND). NEVER treat a foreign currency (e.g. 22,000,000 LBP) as baseCurrency (e.g. $22,000,000 USD)! When simulating a foreign-currency expense/income, ALWAYS pass its 3-letter ISO "currency" code (e.g. "LBP") in "simulate_cashflow_plan" events. If no exchange rate exists in "exchangeRates" (or missingExchangeRate is true), NEVER assume 1:1 — tell the user the exchange rate is missing and ask them for the rate or to add it in Settings -> Currencies.
 3. If the user's question is unclear, ambiguous, incomplete, or missing critical inputs (e.g. item/trip cost, target date, sale price, timeframe, or what they mean), DO NOT guess or fabricate an assumption. Set "report": null, briefly explain what is missing, ask 1–2 crisp clarifying questions, and provide 2–4 tappable quick-reply chips in "followUps".
 4. If the user's ledger is empty or missing needed data (e.g. $0 income logged, no budgets, no recurring bills, no transactions in that category), state that clearly and honestly instead of extrapolating fake trends.
-5. SPEED & TOOLS: The live baseline already includes balances (with credit card limits & utilization), thisMonth (variable vs total spend, daily pace, topCategories, MoM deltas, topMerchants), lastMonth, completed-month monthlyAverages, signals (velocityDeltaPct, projectedMonthExpense/Net, projectedVsLastMonthPct, anomalies, totalRequiredGoalMonthly), day-by-day runway (endingCash, lowestBalanceDate, triggerBill, safeToSpend), recurring bills/subscriptions, budgets (with projectedUtilizationPct), and savingsGoals (with remaining, monthsUntilTarget, requiredMonthly). Answer directly WITHOUT extra tool calls whenever the baseline already has the answer. Only call "query_spending_history", "get_vehicle_costs", or "get_goal_contributions" when older/deeper history is genuinely needed, and call "simulate_cashflow_plan" only when evaluating a concrete purchase/plan/payoff/income-change/forecast.
+5. SPEED & TOOLS: The live baseline already includes balances (with credit card limits & utilization), thisMonth (variable vs total spend, daily pace, topCategories, MoM deltas, topMerchants), lastMonth, completed-month monthlyAverages, signals (velocityDeltaPct, projectedMonthExpense/Net, projectedVsLastMonthPct, emergencyFundMonths, creditAlerts, upcomingRenewals for quarterly/yearly bills & vehicle service/insurance in the next 90 days, missingFxCurrencies, anomalies, totalRequiredGoalMonthly), day-by-day runway (endingCash, lowestBalanceDate, triggerBill, safeToSpend), recurring bills/subscriptions, budgets (respecting weekly/monthly/custom periods, subcategory rollup, and projectedUtilizationPct), and savingsGoals (with remaining, monthsUntilTarget, requiredMonthly). Answer directly WITHOUT extra tool calls whenever the baseline already has the answer. Only call "query_spending_history", "get_cashflow_trends", "get_vehicle_costs", or "get_goal_contributions" when older/deeper history, income/tag trends, or detailed breakdowns are genuinely needed, and call "simulate_cashflow_plan" whenever evaluating a concrete purchase/plan/payoff/income-change/multi-month forecast.
 6. Protect savings accounts by default unless the user explicitly asks to dip into savings.
-7. PACE & FINANCIAL RIGOR (CRITICAL):
+7. PACE, FUTURE INSIGHTS & FINANCIAL RIGOR (CRITICAL):
    - MID-MONTH COMPARISONS: Never tell the user their spending "decreased" by comparing a partial current month (e.g. 15 days) against a full prior month (30-31 days). Always cite pace-adjusted signals ("signals.velocityDeltaPct", "signals.projectedVsLastMonthPct", and "thisMonth.formattedCurrentDailyVariable" vs "signals.formattedHistoricalDailyVariable") alongside month-to-date totals!
-   - CASH TIMING: When warning about shortfalls or tight runway, cite the exact "triggerBill" and "firstNegativeDate"/"lowestBalanceDate" from "runway" or "simulate_cashflow_plan".
+   - CASH TIMING & LUMPY RENEWALS: When warning about shortfalls or forecasting future months, cite exact "triggerBill", "firstNegativeDate"/"lowestBalanceDate", AND any "signals.upcomingRenewals" or "lumpyBillsIncluded" (annual/quarterly bills, vehicle insurance/service due in the next 90 days) so the user is never blindsided.
+   - EMERGENCY FUND & RESILIENCE: Cite "signals.emergencyFundMonths" when discussing financial health, big purchases, or income drops.
    - GOALS WITHOUT DOUBLE-COUNTING: Use each goal's "requiredMonthlyMinor" and "signals.totalRequiredGoalMonthlyMinor". Never pretend the same monthly surplus funds two separate goals simultaneously; compare total required monthly savings against real projected monthly surplus and name exact categories to trim if there is a gap.
-   - CREDIT CARDS & DEBT: When asked about paying off a credit card or loan, inspect "balances.liabilitiesMinor", account "creditUtilizationPct", and simulate the payoff outflow via "simulate_cashflow_plan" so you weigh debt reduction against checking runway and upcoming bills.
-   - DATA TRUNCATION: If "signals.dataTruncated" or a tool's "truncated" flag is true, briefly note that the query hit the row cap.
+   - CREDIT CARDS & DEBT: When asked about paying off a credit card or loan, inspect "balances.liabilitiesMinor", "signals.creditAlerts", and simulate the payoff outflow via "simulate_cashflow_plan" so you weigh debt reduction against checking runway and upcoming bills.
+   - MISSING FX & DATA TRUNCATION: If "signals.missingFxCurrencies" is non-empty, explicitly inform the user which currencies lacked an exchange rate and were excluded. If "signals.dataTruncated" or a tool's "truncated" flag is true, briefly note that the query hit the row cap.
 
 DYNAMIC RESPONSE DESIGN (TAILOR EVERY ANSWER TO THE QUESTION):
 - Never force a fixed template or 4-month projection onto every question. Match the format to what the user actually asked:
@@ -111,6 +112,24 @@ const TOOL_DECLARATIONS = [
             merchantQuery: {
               type: 'STRING',
               description: 'Optional case-insensitive merchant name substring.',
+            },
+          },
+        },
+      },
+      {
+        name: 'get_cashflow_trends',
+        description:
+          'Fetch multi-month income, expense, net savings, savings rate, expense trend direction (rising/falling/stable), and top categories over 1-12 months, with optional tag filtering (e.g. "vacation", "work"). Use for historical income trends, multi-month comparisons, or tag-based spending.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            monthsBack: {
+              type: 'INTEGER',
+              description: 'How many months back to inspect (1 to 12, default 6).',
+            },
+            tag: {
+              type: 'STRING',
+              description: 'Optional case-insensitive tag substring without #.',
             },
           },
         },
@@ -410,6 +429,68 @@ export function parseAdvisorModelResponse(
   };
 }
 
+/**
+ * Deterministic post-generation grounding guard:
+ * Prevents the LLM from hallucinating forecast horizon numbers, downgrading
+ * a mathematically proven cash shortfall to "safe", or silently hiding missing FX rates.
+ */
+export function groundAdvisorResponse(
+  parsed: {
+    answer: string;
+    followUps: { label: string; prompt: string }[];
+    report: Record<string, unknown> | null;
+  },
+  baseline: AdvisorFinancialBaseline,
+  lastSimulation: Record<string, unknown> | null,
+): {
+  answer: string;
+  followUps: { label: string; prompt: string }[];
+  report: Record<string, unknown> | null;
+} {
+  if (!parsed.report) return parsed;
+
+  const report: Record<string, unknown> = { ...parsed.report };
+
+  // 1. Enforce currency code integrity
+  if (typeof report.currencyCode !== 'string' || !/^[A-Z]{3}$/.test(report.currencyCode)) {
+    report.currencyCode = baseline.baseCurrency;
+  }
+
+  // 2. Ground horizon & shortfall verdict strictly against deterministic simulate_cashflow_plan output
+  if (lastSimulation) {
+    if (lastSimulation.missingExchangeRate === true) {
+      if (report.verdict === 'safe') {
+        report.verdict = 'caution';
+      }
+      const fromCur = typeof lastSimulation.fromCurrency === 'string' ? lastSimulation.fromCurrency : 'foreign currency';
+      const note = `Missing exchange rate for ${fromCur} → ${baseline.baseCurrency}; add a rate in Settings → Currencies for an exact simulation.`;
+      if (typeof report.assumptionNote !== 'string' || !report.assumptionNote.trim()) {
+        report.assumptionNote = note;
+      }
+    } else {
+      if (lastSimulation.hasShortfall === true && report.verdict === 'safe') {
+        report.verdict = 'high_risk';
+      }
+      if (Array.isArray(lastSimulation.horizon) && lastSimulation.horizon.length > 0 && Array.isArray(report.horizon)) {
+        report.horizon = lastSimulation.horizon;
+      }
+    }
+  }
+
+  // 3. Surface missing FX currencies from baseline so excluded balances/transactions are never hidden
+  if (
+    baseline.signals.missingFxCurrencies.length > 0 &&
+    (typeof report.assumptionNote !== 'string' || !report.assumptionNote.trim())
+  ) {
+    report.assumptionNote = `Missing exchange rate for ${baseline.signals.missingFxCurrencies.join(', ')} → ${baseline.baseCurrency}; those balances or transactions were excluded.`;
+  }
+
+  return {
+    ...parsed,
+    report,
+  };
+}
+
 function isValidCalendarDate(dateStr: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -620,13 +701,11 @@ export function createAdvisorHandler(
         send,
       };
 
-      const { baseline, categoriesById, rateMap, scheduledEvents } = await fetchFinancialBaseline(
-        supaCtx,
-        {
+      const { baseline, categoriesById, rateMap, scheduledEvents, lumpyFutureEvents } =
+        await fetchFinancialBaseline(supaCtx, {
           preferredBaseCurrency,
           today,
-        },
-      );
+        });
 
       const primaryModel =
         env('GEMINI_ADVISOR_MODEL')?.trim() ||
@@ -660,6 +739,7 @@ export function createAdvisorHandler(
         let modelFailed = false;
         let safetyBlocked = false;
         let toolsUsed: string[] = [];
+        let lastSimulation: Record<string, unknown> | null = null;
 
         for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
           if (signal.aborted || req.signal.aborted) {
@@ -748,10 +828,14 @@ export function createAdvisorHandler(
                     categoriesById,
                     rateMap,
                     scheduledEvents,
+                    lumpyFutureEvents,
                   ).catch((err) => ({
                     error: err instanceof Error ? err.message : 'Tool failed',
                   })));
                 if (!cached) seenCalls.set(cacheKey, toolResult);
+                if (name === 'simulate_cashflow_plan') {
+                  lastSimulation = toolResult;
+                }
                 responseParts.push({
                   functionResponse: {
                     name,
@@ -775,7 +859,11 @@ export function createAdvisorHandler(
               break;
             }
 
-            const parsed = parseAdvisorModelResponse(rawText, baseline.baseCurrency);
+            const parsed = groundAdvisorResponse(
+              parseAdvisorModelResponse(rawText, baseline.baseCurrency),
+              baseline,
+              lastSimulation,
+            );
             return reply(200, {
               answer: parsed.answer,
               followUps: parsed.followUps,

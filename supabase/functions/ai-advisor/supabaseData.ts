@@ -36,6 +36,9 @@ interface BudgetRow {
   amount_minor: number;
   currency_code: string;
   period: string;
+  start_date?: string | null;
+  end_date?: string | null;
+  alert_threshold_pct?: number | null;
   rollover_enabled: boolean;
   is_active: boolean;
 }
@@ -87,12 +90,16 @@ interface TransactionRow {
   recurring_id?: string | null;
   vehicle_id?: string | null;
   vehicle_expense_kind?: string | null;
+  fuel_liters?: number | null;
+  odometer_km?: number | null;
+  tags_json?: string | null;
 }
 
 interface RecurringOccurrenceRow {
   recurring_id: string;
   due_date: string;
   status: string;
+  rescheduled_to?: string | null;
 }
 
 export interface ScheduledCashflowEvent {
@@ -103,6 +110,15 @@ export interface ScheduledCashflowEvent {
   dateKey: string;
 }
 
+export interface LumpyFutureEvent {
+  ruleId: string;
+  title: string;
+  dateKey: string;
+  monthOffset: number;
+  amountMinor: number;
+  smoothedMonthlyMinor: number;
+}
+
 interface VehicleRow {
   id: string;
   name: string;
@@ -110,6 +126,8 @@ interface VehicleRow {
   model: string;
   year: number | null;
   current_odometer_km: number;
+  mileage_unit?: string | null;
+  next_service_odometer_km?: number | null;
   currency_code: string;
   next_service_date: string | null;
   next_insurance_date: string | null;
@@ -118,6 +136,7 @@ interface VehicleRow {
 interface GoalContributionRow {
   goal_id: string;
   amount_minor: number;
+  currency_code?: string | null;
   occurred_at: string;
 }
 
@@ -211,6 +230,25 @@ export interface AdvisorFinancialBaseline {
     projectedVsLastMonthPct: number | null;
     totalRequiredGoalMonthlyMinor: number;
     formattedTotalRequiredGoalMonthly: string;
+    emergencyFundMonths: number | null;
+    missingFxCurrencies: string[];
+    creditAlerts: {
+      accountName: string;
+      currency: string;
+      balanceMinor: number;
+      formattedBalance: string;
+      creditLimitMinor: number;
+      formattedCreditLimit: string;
+      utilizationPct: number;
+    }[];
+    upcomingRenewals: {
+      kind: 'lumpy_bill' | 'vehicle_service' | 'vehicle_insurance';
+      title: string;
+      date: string;
+      daysUntil: number;
+      amountMinor: number | null;
+      formattedAmount: string | null;
+    }[];
     anomalies: {
       merchant: string;
       category: string;
@@ -344,9 +382,17 @@ function expandScheduledInWindow(
   rateMap: Map<string, number>,
 ): ScheduledCashflowEvent[] {
   const settledKeys = new Set<string>();
+  const rescheduledByKey = new Map<string, string>();
   for (const occ of occurrences) {
     if (occ.status === 'confirmed' || occ.status === 'skipped') {
       settledKeys.add(`${occ.recurring_id}::${occ.due_date}`);
+    } else if (
+      occ.status === 'rescheduled' &&
+      typeof occ.rescheduled_to === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(occ.rescheduled_to)
+    ) {
+      settledKeys.add(`${occ.recurring_id}::${occ.due_date}`);
+      rescheduledByKey.set(`${occ.recurring_id}::${occ.due_date}`, occ.rescheduled_to);
     }
   }
 
@@ -355,6 +401,19 @@ function expandScheduledInWindow(
     if (rule.is_paused || (rule.type !== 'expense' && rule.type !== 'income')) continue;
     const baseAmt = convertMinor(rule.amount_minor, rule.currency_code, baseCurrency, rateMap);
     if (baseAmt === null || baseAmt <= 0) continue;
+
+    for (const [key, targetDate] of rescheduledByKey.entries()) {
+      if (!key.startsWith(`${rule.id}::`)) continue;
+      if (targetDate >= startDateKey && targetDate <= endDateKey) {
+        events.push({
+          ruleId: rule.id,
+          title: sanitizeUntrustedLabel(rule.title, 48) || 'Scheduled bill',
+          type: rule.type,
+          amountMinor: baseAmt,
+          dateKey: targetDate,
+        });
+      }
+    }
 
     let due = rule.next_due_date;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) continue;
@@ -620,6 +679,22 @@ function formatDateKey(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
+function resolveRootCategoryId(
+  categoryId: string | null,
+  categoriesById: Map<string, CategoryRow>,
+): string | null {
+  if (!categoryId) return null;
+  let current = categoriesById.get(categoryId);
+  let guard = 0;
+  while (current && current.parent_id && guard < 10) {
+    const parent = categoriesById.get(current.parent_id);
+    if (!parent) break;
+    current = parent;
+    guard += 1;
+  }
+  return current?.id ?? categoryId;
+}
+
 export async function fetchFinancialBaseline(
   ctx: SupabaseAuthContext,
   options: { preferredBaseCurrency?: string; today?: string },
@@ -628,6 +703,7 @@ export async function fetchFinancialBaseline(
   categoriesById: Map<string, CategoryRow>;
   rateMap: Map<string, number>;
   scheduledEvents: ScheduledCashflowEvent[];
+  lumpyFutureEvents: LumpyFutureEvent[];
 }> {
   const now = parseIsoDate(options.today);
   const asOfDate = formatDateKey(now);
@@ -657,6 +733,7 @@ export async function fetchFinancialBaseline(
     savingsGoals,
     exchangeRates,
     recentTxs,
+    vehicles,
   ] = await Promise.all([
     queryRest<{ base_currency: string | null }>(
       ctx,
@@ -672,7 +749,7 @@ export async function fetchFinancialBaseline(
     ),
     queryRest<BudgetRow>(
       ctx,
-      'budgets?select=id,name,category_id,amount_minor,currency_code,period,rollover_enabled,is_active&deleted_at=is.null&is_active=eq.true&limit=100',
+      'budgets?select=id,name,category_id,amount_minor,currency_code,period,start_date,end_date,alert_threshold_pct,rollover_enabled,is_active&deleted_at=is.null&is_active=eq.true&limit=100',
     ),
     queryRest<RecurringRuleRow>(
       ctx,
@@ -680,7 +757,7 @@ export async function fetchFinancialBaseline(
     ),
     queryRest<RecurringOccurrenceRow>(
       ctx,
-      `recurring_occurrences?select=recurring_id,due_date,status&due_date=gte.${encodeURIComponent(monthPrefix + '-01')}&limit=200`,
+      `recurring_occurrences?select=recurring_id,due_date,status,rescheduled_to&due_date=gte.${encodeURIComponent(monthPrefix + '-01')}&limit=200`,
     ).catch(() => []),
     queryRest<SavingsGoalRow>(
       ctx,
@@ -694,6 +771,10 @@ export async function fetchFinancialBaseline(
       ctx,
       `transactions?select=type,amount_minor,currency_code,base_currency_code,exchange_rate,converted_base_amount_minor,category_id,subcategory_id,merchant,occurred_at,is_excluded_from_reports,recurring_id&deleted_at=is.null&occurred_at=gte.${encodeURIComponent(ninetyDaysAgo)}&order=occurred_at.desc&limit=1000`,
     ),
+    queryRest<VehicleRow>(
+      ctx,
+      'vehicles?select=id,name,make,model,year,current_odometer_km,mileage_unit,next_service_odometer_km,currency_code,next_service_date,next_insurance_date&deleted_at=is.null&is_archived=eq.false&limit=20',
+    ).catch(() => []),
   ]);
 
   const baseCurrency = (
@@ -715,9 +796,12 @@ export async function fetchFinancialBaseline(
   let liabilitiesMinor = 0;
   let netWorthAssetsMinor = 0;
   let netWorthLiabilitiesMinor = 0;
+  const missingFxSet = new Set<string>();
+  const creditAlerts: AdvisorFinancialBaseline['signals']['creditAlerts'] = [];
 
   const accountSummaries = accounts.map((a) => {
     const baseBal = convertMinor(a.current_balance_minor, a.currency_code, baseCurrency, rateMap);
+    if (baseBal === null) missingFxSet.add(a.currency_code.toUpperCase());
     const val = baseBal ?? 0;
     const includeNW = a.include_in_net_worth !== false;
 
@@ -751,6 +835,18 @@ export async function fetchFinancialBaseline(
       creditLimitMinor && a.current_balance_minor < 0
         ? Number(((Math.abs(a.current_balance_minor) / creditLimitMinor) * 100).toFixed(1))
         : null;
+
+    if (creditLimitMinor && creditUtilizationPct !== null && creditUtilizationPct >= 30) {
+      creditAlerts.push({
+        accountName: sanitizeUntrustedLabel(a.name, 48) || 'Credit Card',
+        currency: a.currency_code,
+        balanceMinor: Math.abs(a.current_balance_minor),
+        formattedBalance: formatMinor(Math.abs(a.current_balance_minor), a.currency_code),
+        creditLimitMinor,
+        formattedCreditLimit: formatMinor(creditLimitMinor, a.currency_code),
+        utilizationPct: creditUtilizationPct,
+      });
+    }
 
     return {
       name: sanitizeUntrustedLabel(a.name, 48) || 'Account',
@@ -788,6 +884,7 @@ export async function fetchFinancialBaseline(
   let thisMonthVarExpense = 0;
   const thisMonthVarItems: { merchant: string; category: string; amountMinor: number; date: string }[] = [];
   const thisMonthCatTotals = new Map<string, number>();
+  const thisMonthRootCatIdTotals = new Map<string, number>();
   const prevMonthCatTotals = new Map<string, number>();
   const thisMonthMerchants = new Map<string, { amountMinor: number; count: number }>();
   const monthlyBuckets = new Map<string, { income: number; expense: number; variableExpense: number }>();
@@ -795,6 +892,14 @@ export async function fetchFinancialBaseline(
   for (const tx of recentTxs) {
     if (tx.is_excluded_from_reports) continue;
     if (tx.type !== 'expense' && tx.type !== 'income') continue;
+    if (
+      tx.currency_code.toUpperCase() !== baseCurrency.toUpperCase() &&
+      !(tx.converted_base_amount_minor != null && tx.base_currency_code.toUpperCase() === baseCurrency.toUpperCase()) &&
+      resolveRate(tx.currency_code, baseCurrency, rateMap) === null
+    ) {
+      missingFxSet.add(tx.currency_code.toUpperCase());
+      continue;
+    }
     const amt = txBaseAmount(tx, baseCurrency, rateMap);
     const ym = tx.occurred_at.slice(0, 7);
     const bucket = monthlyBuckets.get(ym) ?? { income: 0, expense: 0, variableExpense: 0 };
@@ -811,9 +916,13 @@ export async function fetchFinancialBaseline(
         thisMonthIncome += amt;
       } else {
         thisMonthExpense += amt;
+        const rootCatId = resolveRootCategoryId(tx.category_id, categoriesById);
+        if (rootCatId) {
+          thisMonthRootCatIdTotals.set(rootCatId, (thisMonthRootCatIdTotals.get(rootCatId) ?? 0) + amt);
+        }
         const catName =
           sanitizeUntrustedLabel(
-            tx.category_id ? categoriesById.get(tx.category_id)?.name : null,
+            rootCatId ? categoriesById.get(rootCatId)?.name : null,
             40,
           ) || 'Uncategorized';
         thisMonthCatTotals.set(catName, (thisMonthCatTotals.get(catName) ?? 0) + amt);
@@ -936,15 +1045,28 @@ export async function fetchFinancialBaseline(
   // Recurring & ALL upcoming occurrences in rest of month (handles weekly/biweekly/custom!)
   let monthlyRecurringExpenseMinor = 0;
   let monthlyRecurringIncomeMinor = 0;
+  const lumpyRuleIds = new Set<string>();
+  const lumpyMonthlySmoothedByRule = new Map<string, number>();
   const subscriptionList: { title: string; monthlyMinor: number; formattedMonthly: string; frequency: string }[] = [];
 
   for (const rule of recurringRules) {
     if (rule.type === 'transfer') continue;
-    const baseAmt =
-      convertMinor(rule.amount_minor, rule.currency_code, baseCurrency, rateMap) ?? 0;
-    const monthlyAmt = normalizeToMonthly(baseAmt, rule.frequency, rule.custom_interval_days);
+    const convAmt = convertMinor(rule.amount_minor, rule.currency_code, baseCurrency, rateMap);
+    if (convAmt === null) {
+      missingFxSet.add(rule.currency_code.toUpperCase());
+      continue;
+    }
+    const monthlyAmt = normalizeToMonthly(convAmt, rule.frequency, rule.custom_interval_days);
     if (rule.type === 'expense') {
       monthlyRecurringExpenseMinor += monthlyAmt;
+      const isLumpy =
+        rule.frequency === 'quarterly' ||
+        rule.frequency === 'yearly' ||
+        (rule.frequency === 'custom_days' && (rule.custom_interval_days ?? 30) > 45);
+      if (isLumpy) {
+        lumpyRuleIds.add(rule.id);
+        lumpyMonthlySmoothedByRule.set(rule.id, monthlyAmt);
+      }
       if (rule.is_subscription) {
         subscriptionList.push({
           title: sanitizeUntrustedLabel(rule.title, 48) || 'Subscription',
@@ -1036,17 +1158,60 @@ export async function fetchFinancialBaseline(
     }
   }
 
-  // Budget status (this month) — never mix currencies when FX rate is missing
+  // Budget status (respecting weekly, custom, monthly periods, alert_threshold_pct, and subcategory rollup)
+  const weekStartMs = now.getTime() - 6 * 86_400_000;
+  const weekStartKey = formatDateKey(new Date(weekStartMs));
   const budgetSummaries = budgets.map((b) => {
+    const rootBudgetCatId = resolveRootCategoryId(b.category_id, categoriesById);
     const catName = b.category_id
       ? (sanitizeUntrustedLabel(categoriesById.get(b.category_id)?.name, 40) || null)
       : null;
-    const spentBase = b.category_id
-      ? (thisMonthCatTotals.get(catName ?? '') ?? 0)
-      : thisMonthExpense;
+
+    let spentBase = 0;
+    let periodTotalDays = daysInMonth;
+    let periodElapsedDays = Math.max(1, currentDay);
+
+    if (b.period === 'weekly') {
+      periodTotalDays = 7;
+      periodElapsedDays = 7;
+      for (const tx of recentTxs) {
+        if (tx.is_excluded_from_reports || tx.type !== 'expense') continue;
+        const dKey = tx.occurred_at.slice(0, 10);
+        if (dKey < weekStartKey || dKey > asOfDate) continue;
+        if (rootBudgetCatId) {
+          const txRoot = resolveRootCategoryId(tx.category_id, categoriesById);
+          if (txRoot !== rootBudgetCatId && tx.category_id !== b.category_id) continue;
+        }
+        spentBase += txBaseAmount(tx, baseCurrency, rateMap);
+      }
+    } else if (b.period === 'custom' && b.start_date && b.end_date) {
+      const sDate = parseIsoDate(b.start_date);
+      const eDate = parseIsoDate(b.end_date);
+      periodTotalDays = Math.max(1, Math.round((eDate.getTime() - sDate.getTime()) / 86_400_000) + 1);
+      periodElapsedDays = Math.max(
+        1,
+        Math.min(periodTotalDays, Math.round((now.getTime() - sDate.getTime()) / 86_400_000) + 1),
+      );
+      for (const tx of recentTxs) {
+        if (tx.is_excluded_from_reports || tx.type !== 'expense') continue;
+        const dKey = tx.occurred_at.slice(0, 10);
+        if (dKey < b.start_date || dKey > b.end_date) continue;
+        if (rootBudgetCatId) {
+          const txRoot = resolveRootCategoryId(tx.category_id, categoriesById);
+          if (txRoot !== rootBudgetCatId && tx.category_id !== b.category_id) continue;
+        }
+        spentBase += txBaseAmount(tx, baseCurrency, rateMap);
+      }
+    } else {
+      spentBase = rootBudgetCatId
+        ? (thisMonthRootCatIdTotals.get(rootBudgetCatId) ?? 0)
+        : thisMonthExpense;
+    }
+
     const spentInBudgetCur = convertMinor(spentBase, baseCurrency, b.currency_code, rateMap);
     const safeName = sanitizeUntrustedLabel(b.name, 48) || 'Budget';
     if (spentInBudgetCur === null) {
+      missingFxSet.add(b.currency_code.toUpperCase());
       return {
         name: safeName,
         category: catName,
@@ -1063,11 +1228,15 @@ export async function fetchFinancialBaseline(
     }
     const pct =
       b.amount_minor > 0 ? Number(((spentInBudgetCur / b.amount_minor) * 100).toFixed(1)) : 0;
-    const projectedSpend = Math.round((spentInBudgetCur / Math.max(1, currentDay)) * daysInMonth);
+    const projectedSpend = Math.round((spentInBudgetCur / periodElapsedDays) * periodTotalDays);
     const projectedPct =
       b.amount_minor > 0 ? Number(((projectedSpend / b.amount_minor) * 100).toFixed(1)) : 0;
+    const alertThreshold =
+      typeof b.alert_threshold_pct === 'number' && b.alert_threshold_pct > 0
+        ? b.alert_threshold_pct
+        : 80;
     const health: 'healthy' | 'approaching' | 'exceeded' =
-      pct >= 100 ? 'exceeded' : pct >= 80 ? 'approaching' : 'healthy';
+      pct >= 100 ? 'exceeded' : pct >= alertThreshold ? 'approaching' : 'healthy';
     return {
       name: safeName,
       category: catName,
@@ -1155,6 +1324,82 @@ export async function fetchFinancialBaseline(
         )
       : null;
 
+  // Lumpy future bills (next 12 months for simulation, next 90 days for proactive renewals)
+  const ninetyDaysOutKey = formatDateKey(new Date(now.getTime() + 90 * 86_400_000));
+  const twelveMonthsOutKey = formatDateKey(new Date(Date.UTC(year, month + 12, currentDay, 12, 0, 0)));
+  const lumpyFutureEvents: LumpyFutureEvent[] = [];
+  const upcomingRenewals: AdvisorFinancialBaseline['signals']['upcomingRenewals'] = [];
+
+  if (lumpyRuleIds.size > 0) {
+    const lumpyRules = recurringRules.filter((r) => lumpyRuleIds.has(r.id));
+    const expandedLumpy = expandScheduledInWindow(
+      lumpyRules,
+      recurringOccurrences,
+      asOfDate,
+      twelveMonthsOutKey,
+      baseCurrency,
+      rateMap,
+    );
+    for (const ev of expandedLumpy) {
+      if (ev.type !== 'expense') continue;
+      const evDate = parseIsoDate(ev.dateKey);
+      const monthOffset = (evDate.getUTCFullYear() - year) * 12 + (evDate.getUTCMonth() - month);
+      if (monthOffset >= 1 && monthOffset <= 12) {
+        lumpyFutureEvents.push({
+          ruleId: ev.ruleId,
+          title: ev.title,
+          dateKey: ev.dateKey,
+          monthOffset,
+          amountMinor: ev.amountMinor,
+          smoothedMonthlyMinor: lumpyMonthlySmoothedByRule.get(ev.ruleId) ?? 0,
+        });
+      }
+      if (ev.dateKey <= ninetyDaysOutKey) {
+        const daysUntil = Math.max(0, Math.round((evDate.getTime() - now.getTime()) / 86_400_000));
+        upcomingRenewals.push({
+          kind: 'lumpy_bill',
+          title: ev.title,
+          date: ev.dateKey,
+          daysUntil,
+          amountMinor: ev.amountMinor,
+          formattedAmount: formatMinor(ev.amountMinor, baseCurrency),
+        });
+      }
+    }
+  }
+
+  for (const v of vehicles) {
+    const vName = sanitizeUntrustedLabel(v.name, 40) || 'Vehicle';
+    const addRenewal = (dateStr: string | null, kind: 'vehicle_service' | 'vehicle_insurance', suffix: string) => {
+      if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return;
+      if (dateStr < asOfDate || dateStr > ninetyDaysOutKey) return;
+      const d = parseIsoDate(dateStr);
+      const daysUntil = Math.max(0, Math.round((d.getTime() - now.getTime()) / 86_400_000));
+      upcomingRenewals.push({
+        kind,
+        title: `${vName} ${suffix}`,
+        date: dateStr,
+        daysUntil,
+        amountMinor: null,
+        formattedAmount: null,
+      });
+    };
+    addRenewal(v.next_service_date, 'vehicle_service', 'service');
+    addRenewal(v.next_insurance_date, 'vehicle_insurance', 'insurance renewal');
+  }
+  upcomingRenewals.sort((a, b) => a.date.localeCompare(b.date));
+  creditAlerts.sort((a, b) => b.utilizationPct - a.utilizationPct);
+
+  const projectedMonthlyVarEst = Math.round(projectedDailyVariableMinor * 30);
+  const estMonthlyExpForEf =
+    monthlyRecurringExpenseMinor > 0
+      ? Math.max(monthlyRecurringExpenseMinor + projectedMonthlyVarEst, Math.round(avgExpenseMinor * 0.9))
+      : Math.max(avgExpenseMinor, projectedMonthlyVarEst);
+  const emergencyFundMonths =
+    estMonthlyExpForEf > 0
+      ? Number((Math.max(0, spendableCashMinor + protectedSavingsMinor) / estMonthlyExpForEf).toFixed(1))
+      : null;
+
   const baseline: AdvisorFinancialBaseline = {
     asOfDate,
     baseCurrency,
@@ -1216,6 +1461,10 @@ export async function fetchFinancialBaseline(
       projectedVsLastMonthPct,
       totalRequiredGoalMonthlyMinor,
       formattedTotalRequiredGoalMonthly: formatMinor(totalRequiredGoalMonthlyMinor, baseCurrency),
+      emergencyFundMonths,
+      missingFxCurrencies: [...missingFxSet],
+      creditAlerts: creditAlerts.slice(0, 5),
+      upcomingRenewals: upcomingRenewals.slice(0, 8),
       anomalies,
       dataTruncated: recentTxs.length >= 1000,
     },
@@ -1258,7 +1507,7 @@ export async function fetchFinancialBaseline(
     exchangeRates: exchangeRateSummary,
   };
 
-  return { baseline, categoriesById, rateMap, scheduledEvents };
+  return { baseline, categoriesById, rateMap, scheduledEvents, lumpyFutureEvents };
 }
 
 export async function runAdvisorTool(
@@ -1269,6 +1518,7 @@ export async function runAdvisorTool(
   categoriesById: Map<string, CategoryRow>,
   rateMap: Map<string, number>,
   scheduledEvents: readonly ScheduledCashflowEvent[] = [],
+  lumpyFutureEvents: readonly LumpyFutureEvent[] = [],
 ): Promise<Record<string, unknown>> {
   if (toolName === 'query_spending_history') {
     const monthsBack = Math.min(12, Math.max(1, Number(args.monthsBack) || 6));
@@ -1333,6 +1583,116 @@ export async function runAdvisorTool(
     };
   }
 
+  if (toolName === 'get_cashflow_trends') {
+    const monthsBack = Math.min(12, Math.max(1, Number(args.monthsBack) || 6));
+    const tagFilter =
+      typeof args.tag === 'string' ? args.tag.trim().toLowerCase().replace(/^#/, '').slice(0, 40) : '';
+    const since = new Date(
+      parseIsoDate(baseline.asOfDate).getTime() - monthsBack * 31 * 86_400_000,
+    ).toISOString();
+
+    const rows = await queryRest<TransactionRow>(
+      ctx,
+      `transactions?select=type,amount_minor,currency_code,base_currency_code,exchange_rate,converted_base_amount_minor,category_id,subcategory_id,merchant,tags_json,occurred_at,is_excluded_from_reports&deleted_at=is.null&occurred_at=gte.${encodeURIComponent(since)}&order=occurred_at.desc&limit=1000`,
+    );
+
+    const byMonth = new Map<string, { income: number; expense: number }>();
+    const byCategory = new Map<string, number>();
+    let totalIncomeMinor = 0;
+    let totalExpenseMinor = 0;
+    let matchingCount = 0;
+
+    for (const tx of rows) {
+      if (tx.is_excluded_from_reports) continue;
+      if (tx.type !== 'expense' && tx.type !== 'income') continue;
+      if (tagFilter) {
+        let tags: string[] = [];
+        try {
+          const parsed = tx.tags_json ? JSON.parse(tx.tags_json) : [];
+          if (Array.isArray(parsed)) tags = parsed.map((t) => String(t).toLowerCase());
+        } catch {
+          tags = [];
+        }
+        if (!tags.some((t) => t.includes(tagFilter))) continue;
+      }
+      const amt = txBaseAmount(tx, baseline.baseCurrency, rateMap);
+      matchingCount += 1;
+      const ym = tx.occurred_at.slice(0, 7);
+      const bucket = byMonth.get(ym) ?? { income: 0, expense: 0 };
+      if (tx.type === 'income') {
+        bucket.income += amt;
+        totalIncomeMinor += amt;
+      } else {
+        bucket.expense += amt;
+        totalExpenseMinor += amt;
+        const rootId = resolveRootCategoryId(tx.category_id, categoriesById);
+        const catName =
+          sanitizeUntrustedLabel(rootId ? categoriesById.get(rootId)?.name : null, 40) ||
+          'Uncategorized';
+        byCategory.set(catName, (byCategory.get(catName) ?? 0) + amt);
+      }
+      byMonth.set(ym, bucket);
+    }
+
+    const monthlySeries = [...byMonth.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([month, m]) => {
+        const net = m.income - m.expense;
+        const savingsRatePct = m.income > 0 ? Number(((net / m.income) * 100).toFixed(1)) : null;
+        return {
+          month,
+          incomeMinor: m.income,
+          formattedIncome: formatMinor(m.income, baseline.baseCurrency),
+          expenseMinor: m.expense,
+          formattedExpense: formatMinor(m.expense, baseline.baseCurrency),
+          netMinor: net,
+          formattedNet: formatMinor(net, baseline.baseCurrency),
+          savingsRatePct,
+        };
+      });
+
+    // Compare first half vs second half of completed months for expense trend
+    let expenseTrend: 'rising' | 'falling' | 'stable' | 'insufficient_data' = 'insufficient_data';
+    if (monthlySeries.length >= 3) {
+      const completed = monthlySeries.slice(0, -1);
+      if (completed.length >= 2) {
+        const mid = Math.floor(completed.length / 2);
+        const earlyAvg = completed.slice(0, mid).reduce((s, m) => s + m.expenseMinor, 0) / Math.max(1, mid);
+        const lateAvg =
+          completed.slice(mid).reduce((s, m) => s + m.expenseMinor, 0) /
+          Math.max(1, completed.length - mid);
+        if (earlyAvg > 0) {
+          const pctChange = ((lateAvg - earlyAvg) / earlyAvg) * 100;
+          expenseTrend = pctChange >= 10 ? 'rising' : pctChange <= -10 ? 'falling' : 'stable';
+        }
+      }
+    }
+
+    return {
+      currency: baseline.baseCurrency,
+      monthsBack,
+      ...(tagFilter ? { tagFilter } : {}),
+      matchingCount,
+      truncated: rows.length >= 1000,
+      totalIncomeMinor,
+      formattedTotalIncome: formatMinor(totalIncomeMinor, baseline.baseCurrency),
+      totalExpenseMinor,
+      formattedTotalExpense: formatMinor(totalExpenseMinor, baseline.baseCurrency),
+      totalNetMinor: totalIncomeMinor - totalExpenseMinor,
+      formattedTotalNet: formatMinor(totalIncomeMinor - totalExpenseMinor, baseline.baseCurrency),
+      expenseTrend,
+      monthlySeries,
+      topCategories: [...byCategory.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .map(([category, amountMinor]) => ({
+          category,
+          amountMinor,
+          formattedAmount: formatMinor(amountMinor, baseline.baseCurrency),
+        })),
+    };
+  }
+
   if (toolName === 'get_vehicle_costs') {
     const monthsBack = Math.min(12, Math.max(1, Number(args.monthsBack) || 12));
     const since = new Date(
@@ -1342,11 +1702,11 @@ export async function runAdvisorTool(
     const [vehicles, txs] = await Promise.all([
       queryRest<VehicleRow>(
         ctx,
-        'vehicles?select=id,name,make,model,year,current_odometer_km,currency_code,next_service_date,next_insurance_date&deleted_at=is.null&is_archived=eq.false&limit=20',
+        'vehicles?select=id,name,make,model,year,current_odometer_km,mileage_unit,next_service_odometer_km,currency_code,next_service_date,next_insurance_date&deleted_at=is.null&is_archived=eq.false&limit=20',
       ),
       queryRest<TransactionRow>(
         ctx,
-        `transactions?select=type,amount_minor,currency_code,base_currency_code,exchange_rate,converted_base_amount_minor,category_id,subcategory_id,merchant,occurred_at,is_excluded_from_reports,vehicle_id,vehicle_expense_kind&deleted_at=is.null&vehicle_id=not.is.null&occurred_at=gte.${encodeURIComponent(since)}&limit=300`,
+        `transactions?select=type,amount_minor,currency_code,base_currency_code,exchange_rate,converted_base_amount_minor,category_id,subcategory_id,merchant,occurred_at,is_excluded_from_reports,vehicle_id,vehicle_expense_kind,fuel_liters,odometer_km&deleted_at=is.null&vehicle_id=not.is.null&occurred_at=gte.${encodeURIComponent(since)}&limit=300`,
       ),
     ]);
 
@@ -1358,32 +1718,49 @@ export async function runAdvisorTool(
         let maintenanceMinor = 0;
         let insuranceMinor = 0;
         let otherMinor = 0;
+        let fuelLiters = 0;
         for (const tx of txs) {
           if (tx.vehicle_id !== v.id || tx.is_excluded_from_reports) continue;
           const amt = txBaseAmount(tx, baseline.baseCurrency, rateMap);
-          if (tx.vehicle_expense_kind === 'fuel') fuelMinor += amt;
-          else if (tx.vehicle_expense_kind === 'maintenance') maintenanceMinor += amt;
+          if (tx.vehicle_expense_kind === 'fuel') {
+            fuelMinor += amt;
+            if (typeof tx.fuel_liters === 'number' && tx.fuel_liters > 0) fuelLiters += tx.fuel_liters;
+          } else if (tx.vehicle_expense_kind === 'maintenance') maintenanceMinor += amt;
           else if (tx.vehicle_expense_kind === 'insurance') insuranceMinor += amt;
           else otherMinor += amt;
         }
+        const totalMinor = fuelMinor + maintenanceMinor + insuranceMinor + otherMinor;
         return {
           name: sanitizeUntrustedLabel(v.name, 48) || 'Vehicle',
           make: sanitizeUntrustedLabel(v.make, 32),
           model: sanitizeUntrustedLabel(v.model, 32),
           year: v.year,
+          currentOdometerKm: v.current_odometer_km,
+          mileageUnit: v.mileage_unit ?? 'km',
+          nextServiceOdometerKm: v.next_service_odometer_km ?? null,
           nextServiceDate: v.next_service_date,
           nextInsuranceDate: v.next_insurance_date,
-          totalMinor: fuelMinor + maintenanceMinor + insuranceMinor + otherMinor,
+          totalMinor,
+          formattedTotal: formatMinor(totalMinor, baseline.baseCurrency),
+          monthlyAvgMinor: Math.round(totalMinor / monthsBack),
+          formattedMonthlyAvg: formatMinor(Math.round(totalMinor / monthsBack), baseline.baseCurrency),
           fuelMinor,
+          formattedFuel: formatMinor(fuelMinor, baseline.baseCurrency),
+          fuelLiters: Number(fuelLiters.toFixed(1)),
           maintenanceMinor,
+          formattedMaintenance: formatMinor(maintenanceMinor, baseline.baseCurrency),
           insuranceMinor,
+          formattedInsurance: formatMinor(insuranceMinor, baseline.baseCurrency),
           otherMinor,
+          formattedOther: formatMinor(otherMinor, baseline.baseCurrency),
         };
       }),
     };
   }
 
   if (toolName === 'get_goal_contributions') {
+    const goalNameFilter =
+      typeof args.goalName === 'string' ? args.goalName.trim().toLowerCase().slice(0, 60) : '';
     const [goals, contribs] = await Promise.all([
       queryRest<SavingsGoalRow>(
         ctx,
@@ -1391,27 +1768,60 @@ export async function runAdvisorTool(
       ),
       queryRest<GoalContributionRow>(
         ctx,
-        'goal_contributions?select=goal_id,amount_minor,occurred_at&deleted_at=is.null&order=occurred_at.desc&limit=100',
+        'goal_contributions?select=goal_id,amount_minor,currency_code,occurred_at&deleted_at=is.null&order=occurred_at.desc&limit=100',
       ),
     ]);
 
+    const filteredGoals = goalNameFilter
+      ? goals.filter((g) => g.name.toLowerCase().includes(goalNameFilter))
+      : goals;
+    const filteredGoalIds = new Set(filteredGoals.map((g) => g.id));
     const goalNameMap = new Map(
       goals.map((g) => [g.id, sanitizeUntrustedLabel(g.name, 48) || 'Goal']),
     );
+    const goalCurMap = new Map(goals.map((g) => [g.id, g.currency_code]));
+    const filteredContribs = goalNameFilter
+      ? contribs.filter((c) => filteredGoalIds.has(c.goal_id))
+      : contribs;
+
+    const ninetyDaysAgoMs = parseIsoDate(baseline.asOfDate).getTime() - 90 * 86_400_000;
+    let last90DaysBaseTotal = 0;
+    for (const c of filteredContribs) {
+      if (c.amount_minor <= 0) continue;
+      const ts = Date.parse(c.occurred_at);
+      if (!Number.isFinite(ts) || ts < ninetyDaysAgoMs) continue;
+      const cur = c.currency_code ?? goalCurMap.get(c.goal_id) ?? baseline.baseCurrency;
+      const conv = convertMinor(c.amount_minor, cur, baseline.baseCurrency, rateMap);
+      if (conv !== null) last90DaysBaseTotal += conv;
+    }
+    const recentMonthlyPaceMinor = Math.round(last90DaysBaseTotal / 3);
+
     return {
-      goals: goals.map((g) => ({
+      currency: baseline.baseCurrency,
+      recentMonthlyContributionPaceMinor: recentMonthlyPaceMinor,
+      formattedRecentMonthlyPace: formatMinor(recentMonthlyPaceMinor, baseline.baseCurrency),
+      goals: filteredGoals.map((g) => ({
         name: sanitizeUntrustedLabel(g.name, 48) || 'Goal',
         currency: g.currency_code,
         currentMinor: g.current_amount_minor,
+        formattedCurrent: formatMinor(g.current_amount_minor, g.currency_code),
         targetMinor: g.target_amount_minor,
+        formattedTarget: formatMinor(g.target_amount_minor, g.currency_code),
+        remainingMinor: Math.max(0, g.target_amount_minor - g.current_amount_minor),
+        formattedRemaining: formatMinor(Math.max(0, g.target_amount_minor - g.current_amount_minor), g.currency_code),
         targetDate: g.target_date,
         isCompleted: g.is_completed,
       })),
-      recentContributions: contribs.slice(0, 20).map((c) => ({
-        goalName: goalNameMap.get(c.goal_id) ?? 'Goal',
-        amountMinor: c.amount_minor,
-        occurredAt: c.occurred_at.slice(0, 10),
-      })),
+      recentContributions: filteredContribs.slice(0, 20).map((c) => {
+        const cur = c.currency_code ?? goalCurMap.get(c.goal_id) ?? baseline.baseCurrency;
+        return {
+          goalName: goalNameMap.get(c.goal_id) ?? 'Goal',
+          currency: cur,
+          amountMinor: c.amount_minor,
+          formattedAmount: formatMinor(c.amount_minor, cur),
+          occurredAt: c.occurred_at.slice(0, 10),
+        };
+      }),
     };
   }
 
@@ -1571,11 +1981,26 @@ export async function runAdvisorTool(
       },
     ];
 
+    const lumpyIncluded: { title: string; date: string; monthOffset: number; amountMinor: number; formattedAmount: string }[] = [];
+
     for (let m = 1; m < horizonMonths; m += 1) {
       const d = new Date(Date.UTC(year, month + m, 15));
       const monthLabel = d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
 
       let monthNet = baselineMonthlyNet;
+      for (const lumpy of lumpyFutureEvents) {
+        if (lumpy.monthOffset === m) {
+          const extraAboveSmoothed = Math.max(0, lumpy.amountMinor - lumpy.smoothedMonthlyMinor);
+          monthNet -= extraAboveSmoothed;
+          lumpyIncluded.push({
+            title: lumpy.title,
+            date: lumpy.dateKey,
+            monthOffset: m,
+            amountMinor: lumpy.amountMinor,
+            formattedAmount: formatMinor(lumpy.amountMinor, baseline.baseCurrency),
+          });
+        }
+      }
       for (const ev of events) {
         if (ev.kind === 'one_time_expense' && ev.monthOffset === m) {
           monthNet -= ev.amountMinor;
@@ -1635,6 +2060,7 @@ export async function runAdvisorTool(
       endingBalanceMinor: runningBalance,
       formattedEndingBalance: formatMinor(runningBalance, baseline.baseCurrency),
       hasShortfall: lowestBalanceMinor < 0,
+      ...(lumpyIncluded.length > 0 ? { lumpyBillsIncluded: lumpyIncluded } : {}),
       horizon,
     };
   }

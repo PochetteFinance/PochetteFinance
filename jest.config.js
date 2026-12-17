@@ -5,6 +5,7 @@ module.exports = {
   roots: ['<rootDir>/__tests__'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
+    '^(\\.{1,2}/.*)\\.ts$': '$1',
   },
   transform: {
     '^.+\\.tsx?$': [
@@ -13,6 +14,8 @@ module.exports = {
         tsconfig: {
           jsx: 'react-jsx',
           esModuleInterop: true,
+          allowImportingTsExtensions: true,
+          noEmit: true,
           module: 'commonjs',
           moduleResolution: 'node',
           // Legacy Node resolution does not consult React Native's exports.types.

@@ -191,7 +191,9 @@ export interface AdvisorScenarioSnapshot {
     | 'income_what_if'
     | 'diagnostic'
     | 'goal_plan'
-    | 'debt_payoff';
+    | 'debt_payoff'
+    | 'vehicle_costs'
+    | 'financial_health';
   amountMinor: number;
   currencyCode: string;
   itemLabel?: string;

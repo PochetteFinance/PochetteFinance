@@ -28,6 +28,7 @@ import { CaptureDelivery } from '@/capture/CaptureDelivery';
 import { CaptureReviewPrompt } from '@/capture/CaptureReviewPrompt';
 import { CaptureNotificationLink } from '@/capture/CaptureNotificationLink';
 import { DesktopShell } from '@/components/web/DesktopShell';
+import { seedIsolatedWebDemo } from '@/components/landing/seedDemoApp';
 import { captureError, initSentry, wrapWithSentry } from '@/services/monitoring/sentry';
 
 initSentry();
@@ -87,6 +88,38 @@ function RootNavigator() {
   const firstSegment = segments[0];
   const inOnboarding = firstSegment === 'onboarding';
   const inAuthFlow = firstSegment === 'reset-password' || firstSegment === 'auth';
+  const isWebDemoIframe =
+    Platform.OS === 'web' &&
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('demo') === '1';
+
+  // Sync live phone demo iframe with parent landing page theme & accent changes
+  useEffect(() => {
+    if (!isWebDemoIframe || typeof window === 'undefined') return;
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as {
+        type?: string;
+        theme?: 'dark' | 'light';
+        accent?: 'jade' | 'slate' | 'bronze' | 'graphite';
+      } | null;
+      if (data?.type !== 'pochette-demo-theme') return;
+      const patch: Record<string, string> = {};
+      if (data.theme === 'dark' || data.theme === 'light') patch.appearanceMode = data.theme;
+      if (
+        data.accent === 'jade' ||
+        data.accent === 'slate' ||
+        data.accent === 'bronze' ||
+        data.accent === 'graphite'
+      ) {
+        patch.accentPreset = data.accent;
+      }
+      if (Object.keys(patch).length > 0) {
+        void useFinanceStore.getState().updateSettings(patch);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [isWebDemoIframe]);
 
   useEffect(() => {
     if (isHydrated && (inAuthFlow || (hasCompletedOnboarding ? !inOnboarding : inOnboarding))) {
@@ -95,15 +128,15 @@ function RootNavigator() {
   }, [hasCompletedOnboarding, inOnboarding, inAuthFlow, isHydrated]);
 
   useEffect(() => {
-    if (!isHydrated || inAuthFlow) return;
+    if (!isHydrated || inAuthFlow || isWebDemoIframe) return;
 
     if (!hasCompletedOnboarding && !inOnboarding) {
       if (firstSegment !== '(tabs)' && router.canDismiss()) router.dismissAll();
       router.replace('/onboarding');
     }
-  }, [isHydrated, hasCompletedOnboarding, inOnboarding, inAuthFlow, firstSegment]);
+  }, [isHydrated, hasCompletedOnboarding, inOnboarding, inAuthFlow, isWebDemoIframe, firstSegment]);
 
-  if (!isHydrated) {
+  if (!isHydrated || (isWebDemoIframe && !hasCompletedOnboarding)) {
     return null;
   }
 
@@ -273,8 +306,12 @@ function RootNavigator() {
 function ThemedRootContainer({ fontsReady }: { fontsReady: boolean }) {
   const { colors } = useTheme();
   const isHydrated = useFinanceStore((s) => s.isHydrated);
-  const [revealApp, setRevealApp] = useState(false);
-  const [loadingDone, setLoadingDone] = useState(false);
+  const skipWebSplash =
+    Platform.OS === 'web' &&
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('demo') === '1';
+  const [revealApp, setRevealApp] = useState(skipWebSplash);
+  const [loadingDone, setLoadingDone] = useState(skipWebSplash);
   const splashHiddenRef = useRef(false);
 
   const handleLoadingDisplay = useCallback(() => {
@@ -343,7 +380,22 @@ function RootLayout() {
   }, []);
 
   useEffect(() => {
-    hydrate().catch(() => {});
+    hydrate()
+      .then(() => {
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          const qs = new URLSearchParams(window.location.search);
+          if (qs.get('demo') === '1') {
+            const themeParam = qs.get('theme') === 'light' ? 'light' : 'dark';
+            const accentParam = qs.get('accent');
+            const validAccent =
+              accentParam === 'slate' || accentParam === 'bronze' || accentParam === 'graphite'
+                ? accentParam
+                : 'jade';
+            void seedIsolatedWebDemo(themeParam, validAccent);
+          }
+        }
+      })
+      .catch(() => {});
   }, [hydrate]);
 
   useEffect(() => {

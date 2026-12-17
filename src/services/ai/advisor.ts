@@ -35,6 +35,7 @@ import {
 } from '@/utils/money';
 import {
   computeAnalyticsBundle,
+  computeVehicleAnalytics,
   getTransactionBaseAmountMinor,
 } from '@/services/analytics/engine';
 import { normalizeRecurringToMonthlyMinor } from '@/services/insights/engine';
@@ -135,6 +136,23 @@ export interface AdvisorBudgetPaceRisk {
   health: 'healthy' | 'approaching' | 'exceeded';
 }
 
+export interface AdvisorCreditAlert {
+  accountId: string;
+  accountName: string;
+  currencyCode: string;
+  balanceMinor: number;
+  creditLimitMinor: number;
+  utilizationPct: number;
+}
+
+export interface AdvisorUpcomingRenewal {
+  kind: 'lumpy_bill' | 'vehicle_service' | 'vehicle_insurance';
+  title: string;
+  dateKey: string;
+  daysUntil: number;
+  amountMinor: number | null;
+}
+
 export interface AdvisorFinancialSignals {
   currentDailyVariableMinor: number;
   historicalDailyVariableMinor: number;
@@ -150,6 +168,20 @@ export interface AdvisorFinancialSignals {
   monthElapsedPct: number;
   fixedToIncomePct: number | null;
   goalFundingGapMinor: number;
+  /** Months of expected expenses covered by spendable cash + protected savings; null if expense is 0 */
+  emergencyFundMonths: number | null;
+  /** Average monthly goal contributions over the past 90 days in base currency */
+  recentGoalContributionMonthlyMinor: number;
+  /** Total active credit card & loan liabilities in base currency */
+  liabilitiesMinor: number;
+  /** Total net worth (assets minus liabilities) in base currency */
+  netWorthMinor: number;
+  /** Credit cards at or above 30% utilization */
+  creditAlerts: AdvisorCreditAlert[];
+  /** Upcoming non-monthly lumpy bills and vehicle service/insurance renewals in the next 90 days */
+  upcomingRenewals: AdvisorUpcomingRenewal[];
+  /** Currencies that could not be converted to baseCurrency due to missing exchange rates */
+  missingFxCurrencies: string[];
   categorySpikes: AdvisorCategorySpike[];
   topMerchants: AdvisorMerchantDriver[];
   anomalies: AdvisorSpendingAnomaly[];
@@ -261,10 +293,18 @@ function getScheduledOccurrencesInWindow(
   exchangeRates: readonly ExchangeRate[],
 ): ScheduledEvent[] {
   const settledKeys = new Set<string>();
+  const rescheduledByKey = new Map<string, string>();
   if (occurrences) {
     for (const occ of occurrences) {
       if (occ.status === 'confirmed' || occ.status === 'skipped') {
         settledKeys.add(`${occ.recurringId}::${occ.dueDate}`);
+      } else if (
+        occ.status === 'rescheduled' &&
+        occ.rescheduledTo &&
+        /^\d{4}-\d{2}-\d{2}$/.test(occ.rescheduledTo)
+      ) {
+        settledKeys.add(`${occ.recurringId}::${occ.dueDate}`);
+        rescheduledByKey.set(`${occ.recurringId}::${occ.dueDate}`, occ.rescheduledTo);
       }
     }
   }
@@ -276,6 +316,20 @@ function getScheduledOccurrencesInWindow(
     if (rule.type !== 'expense' && rule.type !== 'income') continue;
     const baseAmt = convertToBase(rule.amountMinor, rule.currencyCode, baseCurrency, exchangeRates);
     if (baseAmt === null || baseAmt <= 0) continue;
+
+    // Emit any occurrence explicitly rescheduled into this window
+    for (const [key, targetDate] of rescheduledByKey.entries()) {
+      if (!key.startsWith(`${rule.id}::`)) continue;
+      if (targetDate >= startDateKey && targetDate <= endDateKey) {
+        events.push({
+          ruleId: rule.id,
+          title: rule.title,
+          type: rule.type,
+          amountMinor: baseAmt,
+          dateKey: targetDate,
+        });
+      }
+    }
 
     let due = rule.nextDueDate;
     let safetyCounter = 0;
@@ -572,6 +626,11 @@ function formatAdvisorMessageContent(report: AdvisorReport): string {
 
 function buildAssumptionNote(baseline: AdvisorBaseline): string | undefined {
   const notes: string[] = [];
+  if (baseline.signals.missingFxCurrencies.length > 0) {
+    notes.push(
+      `Missing exchange rate for ${baseline.signals.missingFxCurrencies.join(', ')} → ${baseline.baseCurrency}; those balances or items were excluded.`,
+    );
+  }
   if (baseline.usedOtherFallback) {
     notes.push('No checking/cash account found — using other liquid balances.');
   }
@@ -614,20 +673,49 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
   let everydayCashMinor = 0;
   let protectedSavingsMinor = 0;
   let otherLiquidMinor = 0;
+  let liabilitiesMinor = 0;
   let hasEverydayAccounts = false;
+  const missingFxSet = new Set<string>();
+  const creditAlerts: AdvisorCreditAlert[] = [];
 
   for (const acc of activeAccounts) {
     const converted = convertToBase(acc.currentBalanceMinor, acc.currencyCode, cur, ctx.exchangeRates);
-    if (converted === null) continue;
+    if (converted === null) {
+      missingFxSet.add(acc.currencyCode.toUpperCase());
+      continue;
+    }
     if (EVERYDAY_SPENDABLE_TYPES.has(acc.type)) {
       everydayCashMinor += converted;
       hasEverydayAccounts = true;
     } else if (PROTECTED_SAVINGS_TYPES.has(acc.type)) {
       protectedSavingsMinor += converted;
+    } else if (acc.type === 'credit_card' || acc.type === 'loan') {
+      if (converted < 0) {
+        liabilitiesMinor += Math.abs(converted);
+      }
+      if (
+        acc.type === 'credit_card' &&
+        typeof acc.creditLimitMinor === 'number' &&
+        acc.creditLimitMinor > 0 &&
+        acc.currentBalanceMinor < 0
+      ) {
+        const utilPct = Number(((Math.abs(acc.currentBalanceMinor) / acc.creditLimitMinor) * 100).toFixed(1));
+        if (utilPct >= 30) {
+          creditAlerts.push({
+            accountId: acc.id,
+            accountName: acc.name,
+            currencyCode: acc.currencyCode,
+            balanceMinor: Math.abs(acc.currentBalanceMinor),
+            creditLimitMinor: acc.creditLimitMinor,
+            utilizationPct: utilPct,
+          });
+        }
+      }
     } else if (acc.type === 'other') {
       otherLiquidMinor += converted;
     }
   }
+  creditAlerts.sort((a, b) => b.utilizationPct - a.utilizationPct);
 
   const usedOtherFallback = !hasEverydayAccounts && otherLiquidMinor > 0;
   const spendableCashMinor = usedOtherFallback ? otherLiquidMinor : everydayCashMinor;
@@ -653,6 +741,8 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
 
   let monthlyRecurringExpenseMinor = 0;
   let monthlyRecurringIncomeMinor = 0;
+  const lumpyRuleIds = new Set<string>();
+  const lumpyMonthlySmoothedByRule = new Map<string, number>();
   for (const rule of ctx.recurringRules) {
     if (rule.deletedAt != null || rule.isPaused) continue;
     if (rule.type !== 'expense' && rule.type !== 'income') continue;
@@ -662,9 +752,23 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
       rule.customIntervalDays,
     );
     const converted = convertToBase(norm, rule.currencyCode, cur, ctx.exchangeRates);
-    if (converted === null) continue;
-    if (rule.type === 'expense') monthlyRecurringExpenseMinor += converted;
-    else monthlyRecurringIncomeMinor += converted;
+    if (converted === null) {
+      missingFxSet.add(rule.currencyCode.toUpperCase());
+      continue;
+    }
+    if (rule.type === 'expense') {
+      monthlyRecurringExpenseMinor += converted;
+      const isLumpy =
+        rule.frequency === 'quarterly' ||
+        rule.frequency === 'yearly' ||
+        (rule.frequency === 'custom_days' && (rule.customIntervalDays ?? 30) > 45);
+      if (isLumpy) {
+        lumpyRuleIds.add(rule.id);
+        lumpyMonthlySmoothedByRule.set(rule.id, converted);
+      }
+    } else {
+      monthlyRecurringIncomeMinor += converted;
+    }
   }
 
   const currentMonthCashflow = summarizeCashflowInRange(
@@ -828,6 +932,80 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
     thisMonthBundle.summary.incomeMinor + runway.upcomingIncomeMinor;
   const projectedCurrentMonthNet = projectedCurrentMonthIncome - projectedCurrentMonthExpense;
 
+  // Calendar-aware lumpy renewals (quarterly/yearly bills & vehicle service/insurance) in next 90 days
+  const ninetyDaysOutDate = new Date(year, month, now.getDate() + 90);
+  const ninetyDaysOutKey = toDateKey(ninetyDaysOutDate);
+  const upcomingRenewals: AdvisorUpcomingRenewal[] = [];
+  const lumpyDeltaByMonthOffset: Record<number, number> = {};
+
+  if (lumpyRuleIds.size > 0) {
+    const lumpyRules = ctx.recurringRules.filter((r) => lumpyRuleIds.has(r.id));
+    const lumpyEvents = getScheduledOccurrencesInWindow(
+      lumpyRules,
+      ctx.recurringOccurrences,
+      todayKey,
+      ninetyDaysOutKey,
+      cur,
+      ctx.exchangeRates,
+    );
+    for (const ev of lumpyEvents) {
+      if (ev.type !== 'expense') continue;
+      const evDate = parseDateKey(ev.dateKey);
+      const daysUntil = Math.max(0, Math.round((evDate.getTime() - now.getTime()) / 86_400_000));
+      upcomingRenewals.push({
+        kind: 'lumpy_bill',
+        title: ev.title,
+        dateKey: ev.dateKey,
+        daysUntil,
+        amountMinor: ev.amountMinor,
+      });
+      const monthOffset = (evDate.getFullYear() - year) * 12 + (evDate.getMonth() - month);
+      if (monthOffset >= 1 && monthOffset <= 6) {
+        const smoothed = lumpyMonthlySmoothedByRule.get(ev.ruleId) ?? 0;
+        lumpyDeltaByMonthOffset[monthOffset] =
+          (lumpyDeltaByMonthOffset[monthOffset] ?? 0) + Math.max(0, ev.amountMinor - smoothed);
+      }
+    }
+  }
+
+  for (const vehicle of ctx.vehicles) {
+    if (vehicle.deletedAt != null || vehicle.isArchived) continue;
+    const checkDate = (dateStr: string | null, kind: 'vehicle_service' | 'vehicle_insurance', label: string) => {
+      if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return;
+      if (dateStr < todayKey || dateStr > ninetyDaysOutKey) return;
+      const d = parseDateKey(dateStr);
+      const daysUntil = Math.max(0, Math.round((d.getTime() - now.getTime()) / 86_400_000));
+      upcomingRenewals.push({
+        kind,
+        title: `${vehicle.name} ${label}`,
+        dateKey: dateStr,
+        daysUntil,
+        amountMinor: null,
+      });
+    };
+    checkDate(vehicle.nextServiceDate, 'vehicle_service', 'service');
+    checkDate(vehicle.nextInsuranceDate, 'vehicle_insurance', 'insurance renewal');
+  }
+  upcomingRenewals.sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+
+  // Actual goal contribution velocity over the last 90 days
+  let recentGoalContribTotalMinor = 0;
+  if (ctx.goalContributions && ctx.goalContributions.length > 0) {
+    const ninetyDaysAgoMs = now.getTime() - 90 * 86_400_000;
+    for (const c of ctx.goalContributions) {
+      if (c.deletedAt != null || c.amountMinor <= 0) continue;
+      const ts = new Date(c.occurredAt).getTime();
+      if (!Number.isFinite(ts) || ts < ninetyDaysAgoMs || ts > now.getTime()) continue;
+      const conv = convertToBase(c.amountMinor, c.currencyCode, cur, ctx.exchangeRates);
+      if (conv !== null) {
+        recentGoalContribTotalMinor += conv;
+      } else {
+        missingFxSet.add(c.currencyCode.toUpperCase());
+      }
+    }
+  }
+  const recentGoalContributionMonthlyMinor = Math.round(recentGoalContribTotalMinor / 3);
+
   const baselineHorizon = projectMultiMonthHorizon({
     now,
     startingCashMinor: spendableCashMinor,
@@ -835,6 +1013,7 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
     currentMonthNetSavingsMinor: projectedCurrentMonthNet,
     expectedMonthlyIncomeMinor,
     expectedMonthlyExpenseMinor,
+    scenarioExtraByMonthOffset: lumpyDeltaByMonthOffset,
     monthsAhead: 3,
   });
 
@@ -901,15 +1080,29 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
     cur,
   );
 
+  const budgetById = new Map(ctx.budgets.map((b) => [b.id, b]));
   const budgetPaceRisks: AdvisorBudgetPaceRisk[] = thisMonthBundle.budgetStatuses
     .map((b) => {
+      const rawBudget = budgetById.get(b.budgetId);
+      let periodTotalDays = totalDaysInMonth;
+      let periodElapsedDays = elapsedDays;
+      if (rawBudget?.period === 'weekly') {
+        periodTotalDays = 7;
+        periodElapsedDays = Math.max(1, Math.min(7, 7 - b.daysRemaining + 1));
+      } else if (rawBudget?.period === 'custom' && rawBudget.startDate && rawBudget.endDate) {
+        const s = parseDateKey(rawBudget.startDate);
+        const e = parseDateKey(rawBudget.endDate);
+        periodTotalDays = Math.max(1, Math.round((e.getTime() - s.getTime()) / 86_400_000) + 1);
+        periodElapsedDays = Math.max(1, Math.min(periodTotalDays, periodTotalDays - b.daysRemaining + 1));
+      }
+      const periodElapsedPct = Number(((periodElapsedDays / periodTotalDays) * 100).toFixed(1));
       const projectedSpend =
-        elapsedDays > 0 ? Math.round((b.spentMinor / elapsedDays) * totalDaysInMonth) : b.spentMinor;
+        periodElapsedDays > 0 ? Math.round((b.spentMinor / periodElapsedDays) * periodTotalDays) : b.spentMinor;
       const projectedUtilizationPct =
         b.effectiveLimitMinor > 0
           ? Number(((projectedSpend / b.effectiveLimitMinor) * 100).toFixed(1))
           : 0;
-      const paceGapPct = Number((b.utilizationPct - monthElapsedPct).toFixed(1));
+      const paceGapPct = Number((b.utilizationPct - periodElapsedPct).toFixed(1));
       return {
         budgetId: b.budgetId,
         name: b.name,
@@ -930,6 +1123,12 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
     )
     .sort((a, b) => b.projectedUtilizationPct - a.projectedUtilizationPct);
 
+  const liquidReservesMinor = Math.max(0, spendableCashMinor + protectedSavingsMinor);
+  const emergencyFundMonths =
+    expectedMonthlyExpenseMinor > 0
+      ? Number((liquidReservesMinor / expectedMonthlyExpenseMinor).toFixed(1))
+      : null;
+
   const signals: AdvisorFinancialSignals = {
     currentDailyVariableMinor: Math.round(currentDailyVar),
     historicalDailyVariableMinor: Math.round(histDailyVar),
@@ -943,6 +1142,13 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
     monthElapsedPct,
     fixedToIncomePct,
     goalFundingGapMinor,
+    emergencyFundMonths,
+    recentGoalContributionMonthlyMinor,
+    liabilitiesMinor,
+    netWorthMinor: thisMonthBundle.summary.netWorthMinor,
+    creditAlerts,
+    upcomingRenewals,
+    missingFxCurrencies: [...missingFxSet],
     categorySpikes,
     topMerchants,
     anomalies,
@@ -1371,6 +1577,13 @@ export type ParsedAdvisorIntent =
       includeSavingsAccounts: boolean;
     }
   | {
+      type: 'vehicle_costs';
+      vehicleNameQuery?: string;
+    }
+  | {
+      type: 'financial_health';
+    }
+  | {
       type: 'make_room';
       scenario: AdvisorScenarioSnapshot;
     };
@@ -1400,6 +1613,10 @@ export function isAdvisorQuestion(
     /\b((?:hit|reach|fund|meet|make)\s+(?:my\s+)?[\w\s]{0,30}goal|how much (?:do i need to |should i )?(?:cut|save)[\w\s]{0,35}goal|goal\s+(?:by|deadline|plan))\b/i.test(q);
   const debtPayoffPhrase =
     /\b(pay off|pay down|pay(?:ing)?\s+(?:my\s+)?(?:\$[\d,.]+\s+)?(?:credit card|card|debt|loan)|credit card balance)\b/i;
+  const vehiclePhrase =
+    /\b(my\s+(?:car|vehicle|truck|bike|motorcycle|suv)|car\s+(?:cost|costs|expense|expenses|spending|service|insurance|maintenance|fuel)|vehicle\s+(?:cost|costs|expense|expenses|spending|service|insurance|maintenance|fuel)|fuel\s+(?:cost|costs|spending|efficiency)|next\s+(?:car\s+|vehicle\s+)?(?:service|oil change|insurance))\b/i;
+  const healthPhrase =
+    /\b(emergency\s+fund|how\s+long\s+(?:would|can|will)\s+my\s+(?:savings|cash|emergency|money)\s+last|financial\s+health|upcoming\s+(?:renewals?|annual\s+bills?|quarterly\s+bills?|big\s+bills?)|prepare\s+for\s+(?:upcoming|next)|credit\s+utilization|debt\s+to\s+income)\b/i;
 
   if (
     purchasePhrase.test(q) ||
@@ -1409,7 +1626,9 @@ export function isAdvisorQuestion(
     incomeWhatIfPhrase.test(q) ||
     diagnosticPhrase.test(q) ||
     goalPlanPhrase ||
-    debtPayoffPhrase.test(q)
+    debtPayoffPhrase.test(q) ||
+    vehiclePhrase.test(q) ||
+    healthPhrase.test(q)
   ) {
     return true;
   }
@@ -1467,6 +1686,30 @@ export function parseAdvisorIntent(
       currencyCode: extractedDebt?.currencyCode,
       includeSavingsAccounts,
     };
+  }
+
+  // 2b. Vehicle costs, fuel, maintenance & upcoming service/insurance
+  if (
+    /\b(my\s+(?:car|vehicle|truck|bike|motorcycle|suv)|car\s+(?:cost|costs|expense|expenses|spending|service|insurance|maintenance|fuel)|vehicle\s+(?:cost|costs|expense|expenses|spending|service|insurance|maintenance|fuel)|fuel\s+(?:cost|costs|spending|efficiency)|next\s+(?:car\s+|vehicle\s+)?(?:service|oil change|insurance))\b/i.test(
+      lower,
+    )
+  ) {
+    const matchedVehicle = ctx.vehicles.find(
+      (v) => v.deletedAt == null && !v.isArchived && lower.includes(v.name.toLowerCase()),
+    );
+    return {
+      type: 'vehicle_costs',
+      vehicleNameQuery: matchedVehicle?.name,
+    };
+  }
+
+  // 2c. Emergency fund, upcoming renewals & overall financial health
+  if (
+    /\b(emergency\s+fund|how\s+long\s+(?:would|can|will)\s+my\s+(?:savings|cash|emergency|money)\s+last|financial\s+health|upcoming\s+(?:renewals?|annual\s+bills?|quarterly\s+bills?|big\s+bills?)|prepare\s+for\s+(?:upcoming|next)|credit\s+utilization|debt\s+to\s+income)\b/i.test(
+      lower,
+    )
+  ) {
+    return { type: 'financial_health' };
   }
 
   // 3. Goal deadline & cutting plan ("If I want to hit my Italy Trip goal by October 1st...")
@@ -2768,6 +3011,16 @@ function evaluateForecastScenario(
   const projectedMonthIncome = signals.projectedMonthIncomeMinor;
   const projectedMonthExpense = signals.projectedMonthExpenseMinor;
 
+  const lumpyExtraByMonth: Record<number, number> = {};
+  for (const renewal of signals.upcomingRenewals) {
+    if (renewal.kind !== 'lumpy_bill' || !renewal.amountMinor) continue;
+    const evDate = parseDateKey(renewal.dateKey);
+    const offset = (evDate.getFullYear() - now.getFullYear()) * 12 + (evDate.getMonth() - now.getMonth());
+    if (offset >= 1 && offset <= intent.monthsAhead) {
+      lumpyExtraByMonth[offset] = (lumpyExtraByMonth[offset] ?? 0) + renewal.amountMinor;
+    }
+  }
+
   const horizon = projectMultiMonthHorizon({
     now,
     startingCashMinor:
@@ -2779,6 +3032,7 @@ function evaluateForecastScenario(
     currentMonthNetSavingsMinor: projectedMonthIncome - projectedMonthExpense,
     expectedMonthlyIncomeMinor: baseline.expectedMonthlyIncomeMinor,
     expectedMonthlyExpenseMinor: baseline.expectedMonthlyExpenseMinor,
+    scenarioExtraByMonthOffset: lumpyExtraByMonth,
     monthsAhead: intent.monthsAhead,
   });
 
@@ -2922,6 +3176,14 @@ function evaluateForecastScenario(
   } else if (recommendations.length === 0) {
     recommendations.push(
       `Stay under ${formatMoney(baseline.dailySafeAllowanceMinor, cur)}/day in extra discretionary spend (~${formatMoney(baseline.safeToSpendMinor, cur)} safe room left in ${baseline.monthLabel}).`,
+    );
+  }
+  if (signals.upcomingRenewals.length > 0 && recommendations.length < 3) {
+    const nextRenewal = signals.upcomingRenewals[0];
+    recommendations.push(
+      `Plan ahead for ${nextRenewal.title} on ${formatDateKeyShort(nextRenewal.dateKey)} (${nextRenewal.daysUntil}d away${
+        nextRenewal.amountMinor ? `, ${formatMoney(nextRenewal.amountMinor, cur)}` : ''
+      }).`,
     );
   }
   if (signals.anomalies.length > 0 && recommendations.length < 3) {
@@ -3828,6 +4090,10 @@ function evaluateGoalPlanScenario(
       status: verdict === 'safe' ? 'good' : verdict === 'caution' ? 'warning' : 'danger',
       headline: `Needs ~${formatMoney(requiredForTargetGoalMinor, cur)}/mo for ~${monthsLeft} months`,
       detail: `${formatMoney(remainingBase, cur)} left to reach ${formatMoney(convertToBase(targetGoal.targetAmountMinor, targetGoal.currencyCode, cur, ctx.exchangeRates) ?? targetGoal.targetAmountMinor, cur)} by ${deadlineLabel}.${
+        baseline.signals.recentGoalContributionMonthlyMinor > 0
+          ? ` Recent 90-day goal contributions average ${formatMoney(baseline.signals.recentGoalContributionMonthlyMinor, cur)}/mo.`
+          : ''
+      }${
         baseline.activeGoals.length > 1
           ? ` All ${baseline.activeGoals.length} active goals together require ~${formatMoney(totalAllGoalsMonthlyMinor, cur)}/mo.`
           : ''
@@ -4097,6 +4363,335 @@ function evaluateDebtPayoffScenario(
   };
 }
 
+function evaluateVehicleCostsScenario(
+  intent: Extract<ParsedAdvisorIntent, { type: 'vehicle_costs' }>,
+  baseline: AdvisorBaseline,
+  ctx: AdvisorContext,
+): AssistantMessage {
+  const now = baseline.asOf;
+  const cur = baseline.baseCurrency;
+  const activeVehicles = ctx.vehicles.filter((v) => v.deletedAt == null && !v.isArchived);
+
+  if (activeVehicles.length === 0) {
+    return {
+      id: createMessageId(),
+      role: 'assistant',
+      source: 'offline_advisor',
+      createdAt: now.toISOString(),
+      content:
+        'You do not have any active vehicles logged yet. Add a vehicle in More → Vehicles and tag fuel, service, or insurance expenses to track true ownership costs and upcoming renewals.',
+    };
+  }
+
+  const targetVehicles = intent.vehicleNameQuery
+    ? activeVehicles.filter((v) => v.name.toLowerCase() === intent.vehicleNameQuery!.toLowerCase())
+    : activeVehicles;
+  const summaries = targetVehicles.map((v) => ({
+    vehicle: v,
+    stats: computeVehicleAnalytics(v, ctx.transactions, cur, ctx.exchangeRates, now),
+  }));
+
+  const totalYearlyMinor = summaries.reduce((sum, s) => sum + s.stats.yearlyTotalMinor, 0);
+  const totalMonthlyMinor = Math.round(totalYearlyMinor / 12);
+  const totalFuelMinor = summaries.reduce((sum, s) => sum + s.stats.fuelSpentMinor, 0);
+  const totalMaintMinor = summaries.reduce((sum, s) => sum + s.stats.maintenanceSpentMinor, 0);
+  const totalInsMinor = summaries.reduce((sum, s) => sum + s.stats.insuranceSpentMinor, 0);
+
+  const vehicleRenewals = baseline.signals.upcomingRenewals.filter(
+    (r) => r.kind === 'vehicle_service' || r.kind === 'vehicle_insurance',
+  );
+  const urgentRenewal = vehicleRenewals.find((r) => r.daysUntil <= 30) ?? null;
+
+  const verdict: AdvisorVerdict =
+    urgentRenewal !== null
+      ? 'caution'
+      : baseline.expectedMonthlyIncomeMinor > 0 &&
+          totalMonthlyMinor > baseline.expectedMonthlyIncomeMinor * 0.2
+        ? 'caution'
+        : 'safe';
+
+  const primary = summaries[0];
+  const titleSubject = summaries.length === 1 ? primary.vehicle.name : `${summaries.length} vehicles`;
+
+  const pillars: AdvisorPillar[] = [
+    {
+      id: 'budget',
+      label: 'Cost Breakdown',
+      status: totalYearlyMinor > 0 ? 'neutral' : 'good',
+      headline:
+        totalYearlyMinor > 0
+          ? `${formatMoney(totalYearlyMinor, cur)} over the past 12 months (~${formatMoney(totalMonthlyMinor, cur)}/mo)`
+          : `No expenses logged for ${titleSubject} in the last 12 months`,
+      detail: `Fuel: ${formatMoney(totalFuelMinor, cur)} · Maintenance: ${formatMoney(totalMaintMinor, cur)} · Insurance: ${formatMoney(totalInsMinor, cur)}.${
+        primary.stats.costPerKmMinor !== null
+          ? ` Running cost: ~${formatMoney(primary.stats.costPerKmMinor, cur)}/${primary.vehicle.mileageUnit}.`
+          : ''
+      }`,
+    },
+    {
+      id: 'forecast',
+      label: 'Upcoming Service & Insurance',
+      status: urgentRenewal ? 'warning' : 'good',
+      headline:
+        vehicleRenewals.length > 0
+          ? `${vehicleRenewals[0].title} on ${formatDateKeyShort(vehicleRenewals[0].dateKey)} (${vehicleRenewals[0].daysUntil}d)`
+          : 'No service or insurance renewals due in the next 90 days',
+      detail:
+        vehicleRenewals.length > 0
+          ? vehicleRenewals
+              .slice(0, 3)
+              .map((r) => `${r.title}: ${formatDateKeyShort(r.dateKey)} (${r.daysUntil}d)`)
+              .join(' · ')
+          : 'Set next service and insurance dates on your vehicle profile to get advance cashflow alerts.',
+    },
+  ];
+
+  const recommendations: string[] = [];
+  if (urgentRenewal) {
+    recommendations.push(
+      `Set aside funds ahead of ${urgentRenewal.title} on ${formatDateKeyShort(urgentRenewal.dateKey)} (${urgentRenewal.daysUntil} days away).`,
+    );
+  }
+  if (totalMonthlyMinor > 0) {
+    recommendations.push(
+      `Budget ~${formatMoney(totalMonthlyMinor, cur)}/mo as a sinking fund so irregular maintenance and insurance bills never disrupt checking.`,
+    );
+  } else {
+    recommendations.push(
+      `Link fuel and service transactions to ${primary.vehicle.name} to track cost per ${primary.vehicle.mileageUnit} and fuel efficiency.`,
+    );
+  }
+
+  const report: AdvisorReport = {
+    verdict,
+    verdictTitle: urgentRenewal
+      ? `${urgentRenewal.title} due in ${urgentRenewal.daysUntil} days`
+      : `${titleSubject}: ~${formatMoney(totalMonthlyMinor, cur)}/mo avg`,
+    verdictSubtitle:
+      totalYearlyMinor > 0
+        ? `Tracked 12-month ownership cost for ${titleSubject} is ${formatMoney(totalYearlyMinor, cur)} (fuel ${formatMoney(totalFuelMinor, cur)}, maintenance ${formatMoney(totalMaintMinor, cur)}, insurance ${formatMoney(totalInsMinor, cur)}).`
+        : `${titleSubject} is active with ${vehicleRenewals.length} upcoming renewal${vehicleRenewals.length === 1 ? '' : 's'} in the next 90 days.`,
+    currencyCode: cur,
+    metrics: [
+      { label: '12-Mo Total', value: formatMoney(totalYearlyMinor, cur), tone: 'neutral' },
+      { label: 'Monthly Avg', value: `${formatMoney(totalMonthlyMinor, cur)}/mo`, tone: 'neutral' },
+      {
+        label: 'Next Renewal',
+        value: vehicleRenewals[0] ? `${vehicleRenewals[0].daysUntil}d` : 'None <90d',
+        tone: urgentRenewal ? 'warning' : 'good',
+      },
+    ],
+    pillars,
+    recommendations,
+    followUps: [
+      { label: '3-month forecast', prompt: 'Forecast my next 3 months' },
+      { label: 'Financial health', prompt: 'How is my financial health and emergency fund?' },
+    ],
+    assumptionNote: buildAssumptionNote(baseline),
+    scenario: {
+      kind: 'vehicle_costs',
+      amountMinor: totalYearlyMinor,
+      currencyCode: cur,
+      itemLabel: titleSubject,
+    },
+  };
+
+  const targetVehicleIds = new Set(targetVehicles.map((v) => v.id));
+  const twelveMonthsAgoMs = now.getTime() - 366 * 86_400_000;
+  const supportingTransactionIds = ctx.transactions
+    .filter(
+      (tx) =>
+        tx.deletedAt == null &&
+        tx.type === 'expense' &&
+        tx.vehicleId != null &&
+        targetVehicleIds.has(tx.vehicleId) &&
+        new Date(tx.occurredAt).getTime() >= twelveMonthsAgoMs,
+    )
+    .map((tx) => tx.id);
+
+  return {
+    id: createMessageId(),
+    role: 'assistant',
+    source: 'offline_advisor',
+    createdAt: now.toISOString(),
+    content: formatAdvisorMessageContent(report),
+    advisorReport: report,
+    ...(supportingTransactionIds.length > 0 ? { supportingTransactionIds } : {}),
+  };
+}
+
+function evaluateFinancialHealthScenario(
+  baseline: AdvisorBaseline,
+): AssistantMessage {
+  const now = baseline.asOf;
+  const cur = baseline.baseCurrency;
+  const { signals } = baseline;
+
+  const liquidReservesMinor = Math.max(0, baseline.spendableCashMinor + baseline.protectedSavingsMinor);
+  const efMonths = signals.emergencyFundMonths;
+  const topCreditAlert = signals.creditAlerts[0] ?? null;
+  const nextRenewal = signals.upcomingRenewals[0] ?? null;
+
+  const efStatus: AdvisorPillarStatus =
+    efMonths === null
+      ? 'neutral'
+      : efMonths >= 6
+        ? 'good'
+        : efMonths >= 3
+          ? 'warning'
+          : 'danger';
+
+  const debtStatus: AdvisorPillarStatus =
+    topCreditAlert && topCreditAlert.utilizationPct >= 50
+      ? 'danger'
+      : topCreditAlert || signals.liabilitiesMinor > liquidReservesMinor
+        ? 'warning'
+        : 'good';
+
+  const verdict: AdvisorVerdict =
+    efStatus === 'danger' || debtStatus === 'danger' || baseline.runway.firstNegativeDateKey !== null
+      ? 'high_risk'
+      : efStatus === 'warning' || debtStatus === 'warning' || signals.goalFundingGapMinor > 0
+        ? 'caution'
+        : 'safe';
+
+  const pillars: AdvisorPillar[] = [
+    {
+      id: 'savings',
+      label: 'Emergency Fund Runway',
+      status: efStatus,
+      headline:
+        efMonths !== null
+          ? `${efMonths} months of expenses covered (${formatMoney(liquidReservesMinor, cur)} liquid)`
+          : `${formatMoney(liquidReservesMinor, cur)} in liquid reserves`,
+      detail:
+        efMonths !== null
+          ? `Combines ${formatMoney(baseline.spendableCashMinor, cur)} everyday cash + ${formatMoney(baseline.protectedSavingsMinor, cur)} protected savings against ~${formatMoney(baseline.expectedMonthlyExpenseMinor, cur)}/mo expenses (target: 3–6 months).`
+          : 'Log at least one month of expenses to calculate your emergency fund coverage in months.',
+    },
+    {
+      id: 'runway',
+      label: 'Net Worth & Debt Load',
+      status: debtStatus,
+      headline: `Net worth ${formatMoney(signals.netWorthMinor, cur)}${
+        signals.liabilitiesMinor > 0 ? ` · ${formatMoney(signals.liabilitiesMinor, cur)} debt` : ' · debt-free'
+      }`,
+      detail: topCreditAlert
+        ? `${topCreditAlert.accountName} is at ${formatPercentage(topCreditAlert.utilizationPct, 0)} utilization (${formatMoney(topCreditAlert.balanceMinor, topCreditAlert.currencyCode)} of ${formatMoney(topCreditAlert.creditLimitMinor, topCreditAlert.currencyCode)} limit). Keeping utilization below 30% protects your credit score.`
+        : signals.liabilitiesMinor > 0
+          ? `Tracked credit/loan balances total ${formatMoney(signals.liabilitiesMinor, cur)} against ${formatMoney(liquidReservesMinor, cur)} in liquid cash.`
+          : 'No credit card or loan liabilities recorded.',
+    },
+    {
+      id: 'forecast',
+      label: 'Upcoming 90-Day Horizon',
+      status: nextRenewal && nextRenewal.daysUntil <= 30 ? 'warning' : 'good',
+      headline: nextRenewal
+        ? `Next major event: ${nextRenewal.title} on ${formatDateKeyShort(nextRenewal.dateKey)}`
+        : 'No irregular renewals or lumpy bills flagged in the next 90 days',
+      detail:
+        signals.upcomingRenewals.length > 0
+          ? signals.upcomingRenewals
+              .slice(0, 3)
+              .map(
+                (r) =>
+                  `${r.title} (${formatDateKeyShort(r.dateKey)}${
+                    r.amountMinor ? `, ${formatMoney(r.amountMinor, cur)}` : ''
+                  })`,
+              )
+              .join(' · ')
+          : `Projected ${baseline.monthLabel} net is ${formatMoney(signals.projectedMonthNetMinor, cur, { showSign: true })}${
+              signals.projectedSavingsRatePct !== null
+                ? ` (${formatPercentage(signals.projectedSavingsRatePct, 0)} savings rate)`
+                : ''
+            }.`,
+    },
+  ];
+
+  const recommendations: string[] = [];
+  if (efMonths !== null && efMonths < 3 && baseline.expectedMonthlyExpenseMinor > 0) {
+    const target3Mo = baseline.expectedMonthlyExpenseMinor * 3;
+    const gap = Math.max(0, target3Mo - liquidReservesMinor);
+    recommendations.push(
+      `Build ${formatMoney(gap, cur)} more in liquid reserves to reach a 3-month emergency buffer (${formatMoney(target3Mo, cur)}).`,
+    );
+  }
+  if (topCreditAlert) {
+    const targetBal = Math.floor(topCreditAlert.creditLimitMinor * 0.29);
+    const paydown = Math.max(0, topCreditAlert.balanceMinor - targetBal);
+    recommendations.push(
+      `Pay down ~${formatMoney(paydown, topCreditAlert.currencyCode)} on ${topCreditAlert.accountName} to bring utilization under 30%.`,
+    );
+  }
+  if (nextRenewal) {
+    recommendations.push(
+      `Ring-fence funds for ${nextRenewal.title} (${formatDateKeyShort(nextRenewal.dateKey)}, ${nextRenewal.daysUntil}d away${
+        nextRenewal.amountMinor ? `, ${formatMoney(nextRenewal.amountMinor, cur)}` : ''
+      }).`,
+    );
+  }
+  if (recommendations.length === 0) {
+    recommendations.push(
+      `Your reserves and cashflow look solid — keep automating savings toward your active goals.`,
+    );
+  }
+
+  const report: AdvisorReport = {
+    verdict,
+    verdictTitle:
+      verdict === 'high_risk'
+        ? 'Financial resilience needs attention'
+        : verdict === 'caution'
+          ? 'Solid base with a few pressure points'
+          : 'Strong financial health & reserves',
+    verdictSubtitle: `Net worth is ${formatMoney(signals.netWorthMinor, cur)}${
+      efMonths !== null ? ` with ${efMonths} months of emergency runway` : ''
+    }${signals.liabilitiesMinor > 0 ? ` and ${formatMoney(signals.liabilitiesMinor, cur)} in tracked debt` : ''}.`,
+    currencyCode: cur,
+    metrics: [
+      {
+        label: 'Emergency Fund',
+        value: efMonths !== null ? `${efMonths} mo` : '—',
+        tone: efStatus,
+      },
+      {
+        label: 'Net Worth',
+        value: formatMoney(signals.netWorthMinor, cur),
+        tone: signals.netWorthMinor >= 0 ? 'good' : 'danger',
+      },
+      {
+        label: 'Debt Load',
+        value: formatMoney(signals.liabilitiesMinor, cur),
+        tone: debtStatus,
+      },
+    ],
+    pillars,
+    recommendations: recommendations.slice(0, 3),
+    followUps: [
+      { label: '3-month forecast', prompt: 'Forecast my next 3 months' },
+      { label: 'Where is money leaking?', prompt: 'Where is my money leaking?' },
+      ...(signals.liabilitiesMinor > 0
+        ? [{ label: 'Pay off debt?', prompt: 'Should I pay off my credit card balance now?' }]
+        : [{ label: 'Safe to spend now', prompt: 'How much can I safely spend this month?' }]),
+    ],
+    assumptionNote: buildAssumptionNote(baseline),
+    scenario: {
+      kind: 'financial_health',
+      amountMinor: liquidReservesMinor,
+      currencyCode: cur,
+    },
+  };
+
+  return {
+    id: createMessageId(),
+    role: 'assistant',
+    source: 'offline_advisor',
+    createdAt: now.toISOString(),
+    content: formatAdvisorMessageContent(report),
+    advisorReport: report,
+  };
+}
+
 /**
  * Main entry point for the 100% Offline Financial Agent Advisor.
  */
@@ -4148,6 +4743,10 @@ export function answerWithOfflineAdvisor(
       return evaluateGoalPlanScenario(intent, baseline, ctx);
     case 'debt_payoff':
       return evaluateDebtPayoffScenario(intent, baseline, ctx);
+    case 'vehicle_costs':
+      return evaluateVehicleCostsScenario(intent, baseline, ctx);
+    case 'financial_health':
+      return evaluateFinancialHealthScenario(baseline);
     case 'make_room':
       return evaluateMakeRoomScenario(intent.scenario, baseline, ctx);
   }

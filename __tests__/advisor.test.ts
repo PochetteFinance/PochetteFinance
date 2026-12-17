@@ -824,4 +824,183 @@ describe('Offline AI Financial Advisor', () => {
     expect(reply.content).not.toMatch(/actually decreased/i);
     expect(reply.content).toMatch(/projects to/i);
   });
+
+  it('respects rescheduled recurring occurrences so moved bills do not trigger false cash crunches', () => {
+    const base = buildTightBudgetContext();
+    // Checking has $500; Rent $700 normally due Jun 18 (before Jun 20 paycheck of $1,000),
+    // but user rescheduled Rent to Jun 25 (after paycheck).
+    const ctx: AssistantContext = {
+      ...base,
+      accounts: [
+        makeAccount({ id: 'acc_checking', name: 'Checking', type: 'bank', currentBalanceMinor: 50_000 }),
+      ],
+      transactions: [
+        makeTx({ id: 'tx_1', type: 'expense', amountMinor: 15_000, accountId: 'acc_checking', categoryId: 'cat_food', occurredAt: '2026-06-05T12:00:00.000Z' }),
+      ],
+      recurringRules: [
+        makeRule({ id: 'r_rent', title: 'Rent', type: 'expense', amountMinor: 70_000, accountId: 'acc_checking', nextDueDate: '2026-06-18' }),
+        makeRule({ id: 'r_pay', title: 'Paycheck', type: 'income', amountMinor: 100_000, accountId: 'acc_checking', nextDueDate: '2026-06-20' }),
+      ],
+      recurringOccurrences: [
+        {
+          id: 'occ_1',
+          recurringId: 'r_rent',
+          dueDate: '2026-06-18',
+          status: 'rescheduled',
+          rescheduledTo: '2026-06-25',
+          transactionId: null,
+          createdAt: '2026-06-10T00:00:00.000Z',
+        },
+      ],
+    };
+
+    const baseline = computeAdvisorBaseline(ctx);
+    expect(baseline.runway.firstNegativeDateKey).toBeNull();
+    const rentEvent = baseline.runway.upcomingBills.find((b) => b.ruleId === 'r_rent');
+    expect(rentEvent?.dateKey).toBe('2026-06-25');
+  });
+
+  it('accounts for lumpy yearly/quarterly renewals in future horizon and surfaces vehicle costs & renewals', () => {
+    const base = buildHealthyContext();
+    const ctx: AssistantContext = {
+      ...base,
+      accounts: [
+        makeAccount({ id: 'acc_checking', name: 'Checking', type: 'bank', currentBalanceMinor: 120_000 }),
+        makeAccount({ id: 'acc_savings', name: 'Savings', type: 'savings', currentBalanceMinor: 600_000 }),
+        makeAccount({
+          id: 'acc_cc',
+          name: 'Platinum Visa',
+          type: 'credit_card',
+          currentBalanceMinor: -80_000,
+          creditLimitMinor: 100_000,
+        }),
+      ],
+      recurringRules: [
+        ...base.recurringRules,
+        makeRule({
+          id: 'r_annual_ins',
+          title: 'Annual Car Insurance',
+          type: 'expense',
+          amountMinor: 180_000, // $1,800 yearly due next month (July 10)
+          frequency: 'yearly',
+          accountId: 'acc_checking',
+          nextDueDate: '2026-07-10',
+        }),
+      ],
+      vehicles: [
+        {
+          id: 'veh_1',
+          name: 'Civic Hybrid',
+          make: 'Honda',
+          model: 'Civic',
+          year: 2024,
+          currentOdometerKm: 24_000,
+          purchasePriceMinor: 2_800_000,
+          currencyCode: 'USD',
+          mileageUnit: 'km',
+          nextServiceOdometerKm: 25_000,
+          nextServiceDate: '2026-07-05',
+          nextInsuranceDate: '2026-07-10',
+          isArchived: false,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-06-01T00:00:00.000Z',
+          version: 1,
+          deletedAt: null,
+        },
+      ],
+      transactions: [
+        ...base.transactions,
+        makeTx({
+          id: 'tx_fuel',
+          type: 'expense',
+          amountMinor: 6_500,
+          accountId: 'acc_checking',
+          categoryId: 'cat_food',
+          merchant: 'Shell',
+          vehicleId: 'veh_1',
+          vehicleExpenseKind: 'fuel',
+          fuelLiters: 42,
+          occurredAt: '2026-06-08T10:00:00.000Z',
+        }),
+        makeTx({
+          id: 'tx_maint',
+          type: 'expense',
+          amountMinor: 18_000,
+          accountId: 'acc_checking',
+          categoryId: 'cat_food',
+          merchant: 'Honda Service',
+          vehicleId: 'veh_1',
+          vehicleExpenseKind: 'maintenance',
+          occurredAt: '2026-05-10T10:00:00.000Z',
+        }),
+      ],
+      goalContributions: [
+        {
+          id: 'gc_1',
+          goalId: 'g_1',
+          amountMinor: 45_000,
+          currencyCode: 'USD',
+          accountId: 'acc_savings',
+          note: null,
+          occurredAt: '2026-05-25T10:00:00.000Z',
+          createdAt: '2026-05-25T10:00:00.000Z',
+          updatedAt: '2026-05-25T10:00:00.000Z',
+          version: 1,
+          deletedAt: null,
+        },
+      ],
+    };
+
+    const baseline = computeAdvisorBaseline(ctx);
+    expect(baseline.signals.upcomingRenewals.some((r) => r.kind === 'lumpy_bill' && r.title === 'Annual Car Insurance')).toBe(true);
+    expect(baseline.signals.upcomingRenewals.some((r) => r.kind === 'vehicle_service')).toBe(true);
+    expect(baseline.signals.creditAlerts).toHaveLength(1);
+    expect(baseline.signals.creditAlerts[0].utilizationPct).toBe(80);
+    expect(baseline.signals.emergencyFundMonths).toBeGreaterThan(0);
+    expect(baseline.signals.recentGoalContributionMonthlyMinor).toBe(15_000);
+
+    // Vehicle costs intent returns exact tracked amounts without hallucinating
+    const vehicleReply = answerFinancialQuestionOffline('How much am I spending on my car?', ctx);
+    expect(vehicleReply.source).toBe('offline_advisor');
+    expect(vehicleReply.advisorReport?.scenario?.kind).toBe('vehicle_costs');
+    expect(vehicleReply.content).toContain('Civic Hybrid');
+    expect(vehicleReply.content).toContain('$245.00');
+
+    // Financial health intent reports emergency fund, credit utilization, and upcoming renewals
+    const healthReply = answerFinancialQuestionOffline('How is my financial health and emergency fund?', ctx);
+    expect(healthReply.source).toBe('offline_advisor');
+    expect(healthReply.advisorReport?.scenario?.kind).toBe('financial_health');
+    expect(healthReply.content).toContain('Emergency Fund');
+    expect(healthReply.content).toContain('Platinum Visa');
+
+    // Forecast reflects the lumpy July insurance bill
+    const forecastReply = answerFinancialQuestionOffline('Forecast my next 3 months', ctx);
+    expect(forecastReply.source).toBe('offline_advisor');
+    const julPoint = forecastReply.advisorReport?.horizon?.[1];
+    expect(julPoint?.monthLabel).toBe('Jul');
+    expect(forecastReply.advisorReport?.recommendations.some((r) => r.includes('Civic Hybrid') || r.includes('Annual Car Insurance'))).toBe(true);
+  });
+
+  it('tracks missing FX currencies transparently in assumptionNote and never silently invents rates', () => {
+    const base = buildHealthyContext();
+    const ctx: AssistantContext = {
+      ...base,
+      accounts: [
+        ...base.accounts,
+        makeAccount({ id: 'acc_jpy', name: 'Tokyo Cash', type: 'cash', currencyCode: 'JPY', currentBalanceMinor: 50_000 }),
+      ],
+    };
+    const baseline = computeAdvisorBaseline(ctx);
+    expect(baseline.signals.missingFxCurrencies).toContain('JPY');
+
+    const reply = answerFinancialQuestionOffline('How much can I safely spend this month?', ctx);
+    expect(reply.advisorReport?.assumptionNote).toMatch(/JPY/);
+  });
+
+  it('reports honestly when no vehicles exist instead of hallucinating car costs', () => {
+    const ctx = buildHealthyContext();
+    const reply = answerFinancialQuestionOffline('What are my car expenses?', ctx);
+    expect(reply.source).toBe('offline_advisor');
+    expect(reply.content).toMatch(/do not have any active vehicles/i);
+  });
 });

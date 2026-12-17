@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   StyleSheet, View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
+  Easing,
   Extrapolation,
   FadeIn,
   interpolate,
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
+  withSequence,
   withSpring,
+  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -37,6 +42,7 @@ const plans: Record<MembershipPlan, {
   tint?: string;
   face: string;
   edge: string;
+  sheen: string;
   ink: string;
   detailInk: string;
   mutedInk: string;
@@ -48,6 +54,7 @@ const plans: Record<MembershipPlan, {
     leather: 'leather_espresso',
     face: '#E6D8C8',
     edge: '#FFF6EC',
+    sheen: 'rgba(255, 244, 230, 0.22)',
     ink: '#FFFFFF',
     detailInk: '#FFFFFF',
     mutedInk: 'rgba(255, 255, 255, 0.84)',
@@ -64,6 +71,7 @@ const plans: Record<MembershipPlan, {
     tint: 'rgba(20, 42, 78, 0.44)',
     face: '#B9C1CE',
     edge: '#EDF1F7',
+    sheen: 'rgba(220, 232, 248, 0.24)',
     ink: '#FFFFFF',
     detailInk: '#FFFFFF',
     mutedInk: 'rgba(255, 255, 255, 0.84)',
@@ -78,6 +86,7 @@ const plans: Record<MembershipPlan, {
     leather: 'leather_black',
     face: '#D4A84E',
     edge: '#F8E3AA',
+    sheen: 'rgba(248, 224, 158, 0.26)',
     ink: '#FFFFFF',
     detailInk: '#FFFFFF',
     mutedInk: 'rgba(255, 255, 255, 0.86)',
@@ -94,26 +103,67 @@ const peek = 18;
 const gap = 8;
 const logoSize = 35;
 const PLAN_SPRING = { damping: 24, stiffness: 235, mass: 0.85 };
+const ENTRANCE_SPRING = { damping: 22, stiffness: 210, mass: 0.9 };
+const EASE_OUT_CUBIC = Easing.out(Easing.cubic);
+const EASE_SHEEN = Easing.inOut(Easing.cubic);
 
 function AnimatedPlanSlide({
   slideIndex,
+  initialIndex,
   cardWidth,
   progress,
+  cardEntrance,
+  peekEntrance,
   reducedMotion,
   children,
 }: {
   slideIndex: number;
+  initialIndex: number;
   cardWidth: number;
   progress: SharedValue<number>;
+  cardEntrance: SharedValue<number>;
+  peekEntrance: SharedValue<number>;
   reducedMotion: boolean;
   children: React.ReactNode;
 }) {
+  const isInitialActive = slideIndex === initialIndex;
+
   const animatedStyle = useAnimatedStyle(() => {
     if (reducedMotion) return { transform: [{ scale: 1 }], opacity: 1 };
     const distance = Math.abs(progress.value - slideIndex);
+    const swipeScale = interpolate(distance, [0, 1], [1, 0.94], Extrapolation.CLAMP);
+    const swipeOpacity = interpolate(distance, [0, 1], [1, 0.58], Extrapolation.CLAMP);
+
+    if (isInitialActive) {
+      const enter = cardEntrance.value;
+      const enterScale = interpolate(enter, [0, 1], [0.93, 1]);
+      const enterY = interpolate(enter, [0, 1], [24, 0]);
+      const enterRotateX = interpolate(enter, [0, 1], [6, 0]);
+      const enterOpacity = interpolate(enter, [0, 0.45, 1], [0, 1, 1], Extrapolation.CLAMP);
+
+      return {
+        transform: [
+          { perspective: 1000 },
+          { translateY: enterY },
+          { rotateX: `${enterRotateX}deg` },
+          { scale: swipeScale * enterScale },
+        ],
+        opacity: swipeOpacity * enterOpacity,
+      };
+    }
+
+    const peekVal = peekEntrance.value;
+    const enterX = (slideIndex - initialIndex) * interpolate(peekVal, [0, 1], [18, 0]);
+    const enterY = interpolate(peekVal, [0, 1], [14, 0]);
+    const enterScale = interpolate(peekVal, [0, 1], [0.95, 1]);
+
     return {
-      transform: [{ scale: interpolate(distance, [0, 1], [1, 0.94], Extrapolation.CLAMP) }],
-      opacity: interpolate(distance, [0, 1], [1, 0.58], Extrapolation.CLAMP),
+      transform: [
+        { translateX: enterX },
+        { translateY: enterY },
+        { scale: swipeScale * enterScale },
+      ],
+      opacity: swipeOpacity * peekVal,
     };
   });
 
@@ -122,6 +172,113 @@ function AnimatedPlanSlide({
       {children}
     </Animated.View>
   );
+}
+
+function CardSheen({
+  color,
+  cardWidth,
+  active,
+  initialActive,
+  reducedMotion,
+}: {
+  color: string;
+  cardWidth: number;
+  active: boolean;
+  initialActive: boolean;
+  reducedMotion: boolean;
+}) {
+  const sheenProgress = useSharedValue(0);
+  const sheenOpacity = useSharedValue(0);
+  const firstRunRef = useRef(true);
+
+  useEffect(() => {
+    if (reducedMotion || !active || cardWidth <= 1) {
+      cancelAnimation(sheenProgress);
+      cancelAnimation(sheenOpacity);
+      sheenOpacity.set(0);
+      return;
+    }
+
+    const isOpening = firstRunRef.current && initialActive;
+    firstRunRef.current = false;
+    const startDelay = isOpening ? 260 : 80;
+
+    sheenProgress.set(0);
+    sheenOpacity.set(0);
+    sheenOpacity.set(
+      withDelay(
+        startDelay,
+        withSequence(
+          withTiming(1, { duration: 180, easing: EASE_OUT_CUBIC }),
+          withDelay(340, withTiming(0, { duration: 240, easing: EASE_OUT_CUBIC })),
+        ),
+      ),
+    );
+    sheenProgress.set(
+      withDelay(startDelay, withTiming(1, { duration: 760, easing: EASE_SHEEN })),
+    );
+  }, [active, cardWidth, initialActive, reducedMotion, sheenOpacity, sheenProgress]);
+
+  const sheenStyle = useAnimatedStyle(() => {
+    const travel = cardWidth + 140;
+    const translateX = interpolate(sheenProgress.value, [0, 1], [-140, travel]);
+    return {
+      opacity: sheenOpacity.value,
+      transform: [{ translateX }, { rotate: '20deg' }],
+    };
+  });
+
+  if (reducedMotion) return null;
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      accessible={false}
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+      style={[styles.sheenBand, sheenStyle]}
+    >
+      <LinearGradient
+        colors={['rgba(255,255,255,0)', color, 'rgba(255,255,255,0)']}
+        locations={[0, 0.5, 1]}
+        start={{ x: 0, y: 0.5 }}
+        end={{ x: 1, y: 0.5 }}
+        style={StyleSheet.absoluteFill}
+      />
+    </Animated.View>
+  );
+}
+
+function AnimatedBenefitRow({
+  index,
+  animateOnMount,
+  reducedMotion,
+  children,
+}: {
+  index: number;
+  animateOnMount: boolean;
+  reducedMotion: boolean;
+  children: React.ReactNode;
+}) {
+  const shouldAnimate = animateOnMount && !reducedMotion;
+  const progress = useSharedValue(shouldAnimate ? 0 : 1);
+
+  useEffect(() => {
+    if (!shouldAnimate) {
+      progress.set(1);
+      return;
+    }
+    progress.set(
+      withDelay(170 + index * 45, withTiming(1, { duration: 340, easing: EASE_OUT_CUBIC })),
+    );
+  }, [index, progress, shouldAnimate]);
+
+  const rowStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ translateY: interpolate(progress.value, [0, 1], [8, 0]) }],
+  }));
+
+  return <Animated.View style={[styles.benefit, rowStyle]}>{children}</Animated.View>;
 }
 
 function LeatherMark({ plan }: { plan: MembershipPlan }) {
@@ -136,12 +293,24 @@ function LeatherMark({ plan }: { plan: MembershipPlan }) {
   );
 }
 
-function LeatherPlanCard({ plan, status, price, interval, preview }: {
+function LeatherPlanCard({
+  plan,
+  status,
+  price,
+  interval,
+  preview,
+  active,
+  initialActive,
+  cardWidth,
+}: {
   plan: MembershipPlan;
   status?: string;
   price?: SubscriptionPrice;
   interval: BillingInterval;
   preview: boolean;
+  active: boolean;
+  initialActive: boolean;
+  cardWidth: number;
 }) {
   const selected = plans[plan];
   const { reducedMotion } = useTheme();
@@ -149,6 +318,24 @@ function LeatherPlanCard({ plan, status, price, interval, preview }: {
   const mutedInk = { color: selected.mutedInk };
   const priceInk = { color: selected.ink };
   const equivalent = price && interval === 'year' ? monthlyEquivalent(price, preview ? 'en-US' : undefined) : undefined;
+  const shouldAnimateStamp = initialActive && !reducedMotion;
+  const stampProgress = useSharedValue(shouldAnimateStamp ? 0 : 1);
+
+  useEffect(() => {
+    if (!shouldAnimateStamp) {
+      stampProgress.set(1);
+      return;
+    }
+    stampProgress.set(
+      withDelay(110, withSpring(1, { damping: 18, stiffness: 220, mass: 0.85 })),
+    );
+  }, [shouldAnimateStamp, stampProgress]);
+
+  const stampAnimStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(stampProgress.value, [0, 0.5, 1], [0, 1, 1], Extrapolation.CLAMP),
+    transform: [{ scale: interpolate(stampProgress.value, [0, 1], [0.86, 1]) }],
+  }));
+
   return (
     <HeroCard cardStyle={selected.leather} padding="none" style={styles.card}>
       {selected.tint ? (
@@ -157,9 +344,18 @@ function LeatherPlanCard({ plan, status, price, interval, preview }: {
           style={[StyleSheet.absoluteFill, { backgroundColor: selected.tint }]}
         />
       ) : null}
+      <CardSheen
+        color={selected.sheen}
+        cardWidth={cardWidth}
+        active={active}
+        initialActive={initialActive}
+        reducedMotion={reducedMotion}
+      />
       <View style={styles.face}>
         <View style={styles.heading}>
-          <LeatherMark plan={plan} />
+          <Animated.View style={stampAnimStyle}>
+            <LeatherMark plan={plan} />
+          </Animated.View>
           {!!status && <Text style={[TYPOGRAPHY.caption, styles.engraving, styles.status, detailInk]}>{status}</Text>}
         </View>
         <View style={styles.details}>
@@ -185,13 +381,18 @@ function LeatherPlanCard({ plan, status, price, interval, preview }: {
             )}
           </View>
           <View style={styles.benefits}>
-            {selected.benefits.map(({ title, Icon }) => (
-              <View key={title} style={styles.benefit}>
+            {selected.benefits.map(({ title, Icon }, benefitIndex) => (
+              <AnimatedBenefitRow
+                key={title}
+                index={benefitIndex}
+                animateOnMount={initialActive}
+                reducedMotion={reducedMotion}
+              >
                 <Icon size={17} color={selected.iconInk} strokeWidth={1.8} />
                 <View style={styles.benefitText}>
                   <Text style={[TYPOGRAPHY.body, styles.engraving, detailInk]}>{title}</Text>
                 </View>
-              </View>
+              </AnimatedBenefitRow>
             ))}
           </View>
         </View>
@@ -213,6 +414,8 @@ export function MembershipPlanPicker({
   const { reducedMotion } = useTheme();
   const [width, setWidth] = useState(0);
   const index = planOptions.findIndex(option => option.value === plan);
+  const [initialIndex] = useState(() => index);
+  const hasEnteredRef = useRef(false);
   const cardWidth = Math.max(1, width - 2 * peek);
   const stride = cardWidth + gap;
   const progress = useSharedValue(index);
@@ -220,6 +423,30 @@ export function MembershipPlanPicker({
   const strideSV = useSharedValue(stride);
   const activeIndexSV = useSharedValue(index);
   const reducedMotionSV = useSharedValue(reducedMotion);
+  const segmentEntrance = useSharedValue(reducedMotion ? 1 : 0);
+  const cardEntrance = useSharedValue(reducedMotion ? 1 : 0);
+  const peekEntrance = useSharedValue(reducedMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      segmentEntrance.set(1);
+      return;
+    }
+    segmentEntrance.set(withTiming(1, { duration: 320, easing: EASE_OUT_CUBIC }));
+  }, [reducedMotion, segmentEntrance]);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      cardEntrance.set(1);
+      peekEntrance.set(1);
+      hasEnteredRef.current = true;
+      return;
+    }
+    if (width <= 0 || hasEnteredRef.current) return;
+    hasEnteredRef.current = true;
+    cardEntrance.set(withDelay(55, withSpring(1, ENTRANCE_SPRING)));
+    peekEntrance.set(withDelay(145, withTiming(1, { duration: 420, easing: EASE_OUT_CUBIC })));
+  }, [cardEntrance, peekEntrance, reducedMotion, width]);
 
   useEffect(() => {
     strideSV.set(stride);
@@ -285,12 +512,19 @@ export function MembershipPlanPicker({
     transform: [{ translateX: peek - progress.value * strideSV.value }],
   }));
 
+  const segmentStyle = useAnimatedStyle(() => ({
+    opacity: segmentEntrance.value,
+    transform: [{ translateY: interpolate(segmentEntrance.value, [0, 1], [10, 0]) }],
+  }));
+
   return (
     <View style={styles.picker} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
-      <SegmentedControl options={planOptions} value={plan} onChange={onChange} pill />
-      {width > 0 && (
-        <GestureDetector gesture={swipeGesture}>
-          <View style={styles.viewport}>
+      <Animated.View style={segmentStyle}>
+        <SegmentedControl options={planOptions} value={plan} onChange={onChange} pill />
+      </Animated.View>
+      <View style={styles.viewport}>
+        {width > 0 && (
+          <GestureDetector gesture={swipeGesture}>
             <Animated.View style={[styles.carousel, trackStyle]}>
               {planOptions.map(({ value }, slideIndex) => (
                 <View
@@ -300,8 +534,11 @@ export function MembershipPlanPicker({
                 >
                   <AnimatedPlanSlide
                     slideIndex={slideIndex}
+                    initialIndex={initialIndex}
                     cardWidth={cardWidth}
                     progress={progress}
+                    cardEntrance={cardEntrance}
+                    peekEntrance={peekEntrance}
                     reducedMotion={reducedMotion}
                   >
                     <LeatherPlanCard
@@ -310,23 +547,27 @@ export function MembershipPlanPicker({
                       interval={interval}
                       preview={preview}
                       price={value === 'free' ? undefined : prices?.[value]?.[interval]}
+                      active={value === plan}
+                      initialActive={slideIndex === initialIndex}
+                      cardWidth={cardWidth}
                     />
                   </AnimatedPlanSlide>
                 </View>
               ))}
             </Animated.View>
-          </View>
-        </GestureDetector>
-      )}
+          </GestureDetector>
+        )}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   picker: { gap: 10 },
-  viewport: { overflow: 'hidden', paddingVertical: 6 },
+  viewport: { overflow: 'hidden', paddingVertical: 6, minHeight: 288 },
   carousel: { flexDirection: 'row', gap },
   card: { elevation: 4, shadowRadius: 12, shadowOffset: { width: 0, height: 7 } },
+  sheenBand: { position: 'absolute', top: -70, bottom: -70, left: 0, width: 110, zIndex: 2 },
   face: { padding: 22, minHeight: 276, justifyContent: 'space-between', gap: 13 },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   stamp: { width: 49, height: 39 },
