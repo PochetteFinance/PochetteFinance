@@ -2700,11 +2700,8 @@ function detectRuntimeBackend(): 'sqlite' | 'web-storage' | 'memory' {
     return 'sqlite';
   }
 
-  // Web browser runtime (isolated in-memory DB when running inside the landing page live phone demo)
+  // Web browser runtime
   if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-    if (new URLSearchParams(window.location.search).get('demo') === '1') {
-      return 'memory';
-    }
     return 'web-storage';
   }
 

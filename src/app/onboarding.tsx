@@ -152,12 +152,8 @@ export default function OnboardingScreen() {
   const { colors, isDark, reducedMotion } = useTheme();
   const { canSync, canUsePro } = useMembershipAccess();
   const { isDesktop } = useResponsive();
-  const params = useLocalSearchParams<{ preview?: string; mode?: string }>();
+  const params = useLocalSearchParams<{ preview?: string }>();
   const isPreview = Boolean(__DEV__ && params.preview === '1');
-  const webEntryMode =
-    Platform.OS === 'web' && (params.mode === 'signup' || params.mode === 'signin' || params.mode === 'offline')
-      ? params.mode
-      : null;
 
   const completeOnboarding = useFinanceStore((s) => s.completeOnboarding);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
@@ -167,9 +163,7 @@ export default function OnboardingScreen() {
   const existingTermsVersion = useFinanceStore((s) => s.settings.acceptedTermsVersion);
   const showLogin = isSupabaseConfigured() && (!email || isPreview);
   const [startedSignedIn, setStartedSignedIn] = useState(() => Boolean(email) && !isPreview);
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>(() =>
-    webEntryMode === 'signin' ? 'signin' : 'signup',
-  );
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signup');
   const [membershipPlan, setMembershipPlan] = useState<MembershipPlan>('free');
   const [membershipInterval, setMembershipInterval] = useState<BillingInterval>('month');
   const offers = useMembershipStore(state => state.offers);
@@ -178,14 +172,9 @@ export default function OnboardingScreen() {
   const paidPlan = membershipPlan === 'free' ? undefined : membershipPlan;
   const membershipPrices = billingEnabled ? offers : previewPrices;
   const selectedOffer = paidPlan ? offers[paidPlan]?.[membershipInterval] : undefined;
-  const [step, setStep] = useState<OnboardingStep>(() => {
-    if (Boolean(email) && !isPreview) return 3;
-    if (webEntryMode === 'offline') return 3;
-    if (webEntryMode === 'signin' || webEntryMode === 'signup') return showLogin ? 2 : 3;
-    return 1;
-  });
+  const [step, setStep] = useState<OnboardingStep>(() => (Boolean(email) && !isPreview ? 3 : 1));
   const [termsAccepted, setTermsAccepted] = useState<boolean>(
-    () => !isPreview && (existingTermsVersion === CURRENT_TERMS_VERSION || Boolean(webEntryMode)),
+    () => !isPreview && existingTermsVersion === CURRENT_TERMS_VERSION,
   );
   const [legalDoc, setLegalDoc] = useState<'terms' | 'privacy' | null>(null);
   const [syncedPreview, setSyncedPreview] = useState(isPreview);
@@ -528,19 +517,8 @@ export default function OnboardingScreen() {
     if (step === 6) setStep(5);
     else if (step === 5) setStep(4);
     else if (step === 4) setStep(3);
-    else if (step === 3) {
-      if (webEntryMode === 'offline' || (webEntryMode && !showLogin)) {
-        router.replace('/' as never);
-      } else {
-        setStep(showLogin ? 2 : 1);
-      }
-    } else if (step === 2) {
-      if (webEntryMode) {
-        router.replace('/' as never);
-      } else {
-        setStep(1);
-      }
-    }
+    else if (step === 3) setStep(showLogin ? 2 : 1);
+    else if (step === 2) setStep(1);
   };
 
   const BiometricIcon = bioCap.label.toLowerCase().includes('face') ? ScanFace : Fingerprint;

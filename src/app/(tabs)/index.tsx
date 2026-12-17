@@ -629,7 +629,7 @@ export default function HomeDashboardScreen() {
           </Card>
         ) : isDesktop ? (
           <View style={styles.desktopAccountsGrid}>
-            {activeAccounts.map((acc, idx) => (
+            {activeAccounts.map((acc) => (
               <View
                 key={acc.id}
                 ref={(el) => {
@@ -638,7 +638,6 @@ export default function HomeDashboardScreen() {
                 collapsable={false}
                 style={[
                   styles.desktopAccountCell,
-                  activeAccounts.length % 2 === 1 && idx === 0 && styles.desktopAccountCellFeatured,
                   liftedAccountId === acc.id && { opacity: 0 },
                 ]}
               >
@@ -678,8 +677,6 @@ export default function HomeDashboardScreen() {
                   Platform.OS === 'web'
                     ? ({
                         scrollSnapType: 'x proximity',
-                        scrollPaddingLeft: SPACING.md,
-                        scrollPaddingRight: SPACING.md,
                         scrollBehavior: 'smooth',
                         overscrollBehaviorX: 'contain',
                         WebkitOverflowScrolling: 'touch',
@@ -1451,8 +1448,5 @@ const styles = StyleSheet.create({
     width: '48.8%',
     minWidth: 240,
     flexGrow: 1,
-  },
-  desktopAccountCellFeatured: {
-    width: '100%',
   },
 });

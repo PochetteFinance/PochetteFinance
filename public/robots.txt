@@ -1,9 +1,0 @@
-User-agent: *
-Allow: /
-Allow: /landing/
-Allow: /_expo/
-Allow: /assets/
-Allow: /favicon.png
-Disallow: /settings/
-Disallow: /transaction/
-Disallow: /accounts/
