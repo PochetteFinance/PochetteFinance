@@ -178,13 +178,9 @@ const LANDING_STYLES = `
   }
 
   #top .p1-header.p1-header--glass {
-    padding-left: 20px;
-    padding-right: 14px;
-    height: 52px;
-  }
-
-  #top .p1-header.p1-header--glass .p1-header-nav {
-    gap: 4px;
+    padding-left: calc(14 * var(--u));
+    padding-right: calc(11 * var(--u));
+    height: calc(30 * var(--u));
   }
 
   #top .p1-logo-link {
@@ -201,7 +197,7 @@ const LANDING_STYLES = `
   }
 
   #top .p1-header-nav {
-    gap: calc(14 * var(--u));
+    gap: 4px;
     font-size: calc(7.5 * var(--u));
   }
 
@@ -452,6 +448,10 @@ const Header: React.FC<HeaderProps> = ({
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
+  const [viewport, setViewport] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1440,
+    h: typeof window !== 'undefined' ? window.innerHeight : 900,
+  }));
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true,
   );
@@ -459,15 +459,23 @@ const Header: React.FC<HeaderProps> = ({
 
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 768px)');
-    const onMq = () => setIsDesktop(mq.matches);
-    onMq();
-    mq.addEventListener('change', onMq);
-    return () => mq.removeEventListener('change', onMq);
+    const onResize = () => {
+      setIsDesktop(mq.matches);
+      setViewport({ w: window.innerWidth, h: window.innerHeight });
+    };
+    onResize();
+    mq.addEventListener('change', onResize);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => {
+      mq.removeEventListener('change', onResize);
+      window.removeEventListener('resize', onResize);
+    };
   }, []);
 
   useEffect(() => {
     const onScroll = () => {
-      setIsScrolled(window.scrollY > 28);
+      const y = window.scrollY;
+      setIsScrolled((prev) => (prev ? y > 16 : y > 36));
     };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -475,6 +483,11 @@ const Header: React.FC<HeaderProps> = ({
   }, []);
 
   const isGlassPill = isScrolled && isDesktop;
+  const smoothEase = 'cubic-bezier(0.32, 0.72, 0, 1)';
+  // Match CSS --u: clamp(0.86px, min(100vw / 735, 100vh / 462), 2.2px) so pill scales cleanly on zoom-out
+  const uPx = Math.min(2.2, Math.max(0.86, Math.min(viewport.w / 735, viewport.h / 462)));
+  const pillMaxWidth = Math.min(viewport.w - 32, Math.max(600, Math.round(420 * uPx)));
+  const pillRadius = Math.round(15 * uPx);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -494,92 +507,59 @@ const Header: React.FC<HeaderProps> = ({
     <>
       {/* Layout spacer so fixed header never shifts hero content */}
       <div className="p1-header-spacer h-[52px] w-full shrink-0" aria-hidden="true" />
-      <div
-        className="fixed top-0 inset-x-0 z-40 pointer-events-none flex justify-center"
-        style={{
-          paddingLeft: isGlassPill ? '16px' : '0px',
-          paddingRight: isGlassPill ? '16px' : '0px',
-          transition: 'padding 620ms cubic-bezier(0.32, 0.72, 0, 1)',
-        }}
-      >
+      <div className="fixed top-0 inset-x-0 z-40 pointer-events-none flex justify-center">
         <header
           className={cn(
             'p1-header pointer-events-auto relative w-full h-[52px] flex items-center justify-between overflow-hidden',
-            isGlassPill
-              ? 'p1-header--glass px-5'
-              : 'px-5 border-b border-[var(--border-hairline)]',
+            isGlassPill ? 'p1-header--glass px-5' : 'px-5',
           )}
           style={{
-            maxWidth: isGlassPill ? '680px' : '1680px',
-            borderRadius: isGlassPill ? '26px' : '0px',
-            transform: isGlassPill ? 'translate3d(0, 14px, 0)' : 'translate3d(0, 0, 0)',
-            backgroundColor: isScrolled
-              ? pageTheme === 'dark'
-                ? 'rgba(14, 15, 18, 0.78)'
-                : 'rgba(255, 255, 255, 0.80)'
-              : 'transparent',
-            backdropFilter: isScrolled
-              ? 'blur(24px) saturate(190%)'
-              : 'blur(0px) saturate(100%)',
-            WebkitBackdropFilter: isScrolled
-              ? 'blur(24px) saturate(190%)'
-              : 'blur(0px) saturate(100%)',
-            border: isGlassPill
-              ? pageTheme === 'dark'
-                ? '1px solid rgba(255, 255, 255, 0.18)'
-                : '1px solid rgba(15, 23, 42, 0.10)'
-              : '1px solid transparent',
-            borderBottomColor: isGlassPill
-              ? pageTheme === 'dark'
-                ? 'rgba(255, 255, 255, 0.16)'
-                : 'rgba(15, 23, 42, 0.10)'
-              : 'var(--border-hairline)',
-            boxShadow: isGlassPill
-              ? pageTheme === 'dark'
-                ? 'inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.06), 0 18px 44px -12px rgba(0, 0, 0, 0.58)'
-                : 'inset 0 1px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.05), 0 16px 38px -12px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06)'
-              : 'none',
-            willChange: 'transform, max-width, border-radius, height',
-            transition:
-              'max-width 620ms cubic-bezier(0.32, 0.72, 0, 1), height 620ms cubic-bezier(0.32, 0.72, 0, 1), border-radius 620ms cubic-bezier(0.32, 0.72, 0, 1), transform 620ms cubic-bezier(0.32, 0.72, 0, 1), padding 620ms cubic-bezier(0.32, 0.72, 0, 1), background-color 540ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 540ms cubic-bezier(0.32, 0.72, 0, 1), border-color 480ms ease, backdrop-filter 540ms ease',
+            maxWidth: isGlassPill ? `${pillMaxWidth}px` : `${viewport.w}px`,
+            borderRadius: isGlassPill ? `${pillRadius}px` : '0px',
+            transform: isGlassPill ? 'translate3d(0, 12px, 0)' : 'translate3d(0, 0, 0)',
+            borderBottom: isGlassPill ? '1px solid transparent' : '1px solid var(--border-hairline)',
+            transition: `max-width 1050ms ${smoothEase}, height 1050ms ${smoothEase}, border-radius 1050ms ${smoothEase}, transform 1050ms ${smoothEase}, padding 1050ms ${smoothEase}`,
           }}
         >
-          {/* iOS Liquid Glass Specular Refraction Sheen (sweeps across on morph) */}
-          <AnimatePresence>
-            {isGlassPill ? (
-              <>
-                <motion.div
-                  key="liquid-glass-top-refraction"
-                  aria-hidden="true"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.35 }}
-                  className="pointer-events-none absolute inset-0 rounded-full"
-                  style={{
-                    background:
-                      pageTheme === 'dark'
-                        ? 'linear-gradient(180deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.03) 38%, rgba(255,255,255,0.01) 68%, rgba(255,255,255,0.08) 100%)'
-                        : 'linear-gradient(180deg, rgba(255,255,255,0.68) 0%, rgba(255,255,255,0.10) 42%, rgba(255,255,255,0.04) 72%, rgba(255,255,255,0.34) 100%)',
-                  }}
-                />
-                <motion.div
-                  key="liquid-glass-shimmer"
-                  aria-hidden="true"
-                  initial={{ x: '-120%', opacity: 0.85 }}
-                  animate={{ x: '220%', opacity: 0 }}
-                  transition={{ duration: 0.95, ease: [0.22, 1, 0.36, 1] }}
-                  className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12"
-                  style={{
-                    background:
-                      pageTheme === 'dark'
-                        ? 'linear-gradient(90deg, transparent, rgba(255,255,255,0.22), transparent)'
-                        : 'linear-gradient(90deg, transparent, rgba(255,255,255,0.92), transparent)',
-                  }}
-                />
-              </>
-            ) : null}
-          </AnimatePresence>
+          {/* GPU-composited frosted glass backdrop (fades opacity instead of animating backdrop-filter) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-[inherit]"
+            style={{
+              opacity: isScrolled ? 1 : 0,
+              backgroundColor:
+                pageTheme === 'dark'
+                  ? 'rgba(14, 15, 18, 0.78)'
+                  : 'rgba(255, 255, 255, 0.82)',
+              backdropFilter: 'blur(20px) saturate(180%)',
+              WebkitBackdropFilter: 'blur(20px) saturate(180%)',
+              border: isGlassPill
+                ? pageTheme === 'dark'
+                  ? '1px solid rgba(255, 255, 255, 0.16)'
+                  : '1px solid rgba(15, 23, 42, 0.10)'
+                : '1px solid transparent',
+              boxShadow: isGlassPill
+                ? pageTheme === 'dark'
+                  ? 'inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 16px 36px -12px rgba(0, 0, 0, 0.55)'
+                  : 'inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 14px 32px -12px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05)'
+                : 'none',
+              transition: `opacity 820ms ${smoothEase}, box-shadow 860ms ${smoothEase}, border-color 780ms ease`,
+            }}
+          />
+
+          {/* Subtle top specular glass sheen */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-[inherit]"
+            style={{
+              opacity: isGlassPill ? 1 : 0,
+              background:
+                pageTheme === 'dark'
+                  ? 'linear-gradient(180deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.02) 40%, transparent 100%)'
+                  : 'linear-gradient(180deg, rgba(255,255,255,0.65) 0%, rgba(255,255,255,0.08) 42%, transparent 100%)',
+              transition: `opacity 820ms ${smoothEase}`,
+            }}
+          />
 
       <a
         href="#overview"
@@ -601,10 +581,7 @@ const Header: React.FC<HeaderProps> = ({
       <nav
         aria-label="Primary sections"
         onMouseLeave={() => setHoveredNav(null)}
-        className={cn(
-          'p1-header-nav relative z-10 hidden md:flex items-center text-[12px] tracking-[-0.01em] transition-all duration-300',
-          isGlassPill ? 'gap-1' : 'gap-5',
-        )}
+        className="p1-header-nav relative z-10 hidden md:flex items-center gap-1 text-[12px] tracking-[-0.01em]"
       >
         {NAV_SECTIONS.map((item) => {
           const isActive = activeSection === item.id;
@@ -620,8 +597,7 @@ const Header: React.FC<HeaderProps> = ({
               }}
               aria-current={isActive ? 'location' : undefined}
               className={cn(
-                'relative rounded-full font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]',
-                isGlassPill ? 'px-3 py-1.5' : 'px-0 py-0',
+                'relative px-3 py-1.5 rounded-full font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]',
                 isActive
                   ? 'text-[var(--accent)]'
                   : isGlassPill

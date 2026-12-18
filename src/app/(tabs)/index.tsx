@@ -1315,7 +1315,6 @@ const styles = StyleSheet.create({
     marginTop: SPACING.xl,
   },
   carouselEdgeBleed: {
-    marginHorizontal: -SPACING.md,
     marginTop: -6,
     marginBottom: -20,
   },

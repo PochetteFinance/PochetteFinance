@@ -54,7 +54,7 @@ export function PochetteLockup({
   color?: string;
   compact?: boolean;
 }) {
-  const glideEase = [0.22, 1, 0.36, 1] as const;
+  const glideEase = [0.32, 0.72, 0, 1] as const;
   const hEm = 0.76;
   const pWidthEm = +(hEm * (POCHETTE_LOCKUP_P_WIDTH / POCHETTE_LOCKUP_VB_HEIGHT)).toFixed(4);
   const ochetteTotalVbWidth = POCHETTE_OCHETTE_WIDTH + POCHETTE_LOCKUP_KERN_GAP;
@@ -82,32 +82,42 @@ export function PochetteLockup({
           <path d={POCHETTE_MARK_BOTTOM_BODY_PATH} />
         </g>
       </svg>
+
+      {/* Clean, zero-lag GPU-composited pocket slide (matches Pochette splash choreography) */}
       <motion.span
         aria-hidden="true"
         initial={false}
         animate={{
           width: compact ? '0em' : `${ochetteWidthEm}em`,
-          opacity: compact ? 0 : 1,
-          x: compact ? -4 : 0,
         }}
         transition={{
-          duration: 0.48,
+          duration: 1.05,
           ease: glideEase,
         }}
-        className="inline-flex items-center overflow-hidden shrink-0"
+        className="pointer-events-none inline-flex items-center overflow-hidden shrink-0"
         style={{ height: `${hEm}em` }}
       >
-        <svg
+        <motion.svg
           viewBox={`${-POCHETTE_LOCKUP_KERN_GAP} 0 ${ochetteTotalVbWidth} ${POCHETTE_LOCKUP_VB_HEIGHT}`}
           fill={color}
+          initial={false}
+          animate={{
+            x: compact ? '-100%' : '0%',
+            opacity: compact ? 0 : 1,
+          }}
+          transition={{
+            x: { duration: 1.05, ease: glideEase },
+            opacity: { duration: compact ? 0.65 : 0.8, ease: glideEase },
+          }}
           className="block shrink-0"
           style={{
             height: `${hEm}em`,
             width: `${ochetteWidthEm}em`,
+            willChange: 'transform, opacity',
           }}
         >
           <path d={POCHETTE_OCHETTE_PATH} />
-        </svg>
+        </motion.svg>
       </motion.span>
     </span>
   );
