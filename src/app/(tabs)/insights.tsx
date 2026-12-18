@@ -13,6 +13,7 @@ import Animated, {
   Easing,
   Extrapolation,
   FadeIn,
+  cancelAnimation,
   interpolate,
   useAnimatedStyle,
   useDerivedValue,
@@ -89,7 +90,7 @@ const TAB_LABELS: Record<InsightsTab, string> = {
   insights: 'Findings',
 };
 const TAB_TRACK_INSET = 4;
-const PAGER_SPRING = { damping: 24, stiffness: 245, mass: 0.85 };
+const PAGER_SPRING = { damping: 28, stiffness: 280, mass: 0.85, overshootClamping: true };
 
 function InsightsTabItem({
   index,
@@ -343,10 +344,11 @@ export default function InsightsScreen() {
     () =>
       Gesture.Pan()
         .enabled(!isDesktop)
-        .activeOffsetX([-16, 16])
-        .failOffsetY([-12, 12])
+        .activeOffsetX([-12, 12])
+        .failOffsetY([-18, 18])
         .onStart(() => {
           'worklet';
+          cancelAnimation(progress);
           dragStartProgress.set(progress.value);
           swipeOrigin.set(null);
           followsSwipe.set(!reducedMotion);
@@ -360,43 +362,45 @@ export default function InsightsScreen() {
           // Keep the edge page flush so the main pager can slide it away
           // without exposing an empty strip inside Insights.
           const next = Math.max(0, Math.min(maxIdx, raw));
-          if (swipeOrigin.value === null && next !== activeTabIdx) swipeOrigin.set(activeTabIdx);
+          const origin = Math.round(dragStartProgress.value);
+          if (swipeOrigin.value === null && next !== origin) swipeOrigin.set(origin);
           progress.set(next);
         })
         .onEnd((e) => {
           'worklet';
           const w = pageWidthSV.value;
           const maxIdx = INSIGHTS_TABS.length - 1;
-          const left = w > 0 && (e.translationX < -w * 0.18 || (e.translationX < -24 && e.velocityX < -360));
-          const right = w > 0 && (e.translationX > w * 0.18 || (e.translationX > 24 && e.velocityX > 360));
-          const targetIdx = activeTabIdx + (left ? 1 : right ? -1 : 0);
+          const baseIdx = Math.max(0, Math.min(maxIdx, Math.round(dragStartProgress.value)));
+          const left = w > 0 && (e.translationX < -w * 0.2 || (e.translationX < -20 && e.velocityX < -320));
+          const right = w > 0 && (e.translationX > w * 0.2 || (e.translationX > 20 && e.velocityX > 320));
+          const targetIdx = baseIdx + (left ? 1 : right ? -1 : 0);
           if (targetIdx < 0 || targetIdx > maxIdx) {
             followsSwipe.set(false);
-            progress.set(activeTabIdx);
+            progress.set(baseIdx);
             scheduleOnRN(leaveInsights, targetIdx < 0 ? 'previous' : 'next');
             return;
           }
 
-          if (targetIdx === activeTabIdx) followsSwipe.set(false);
+          if (targetIdx === baseIdx) followsSwipe.set(false);
           if (reducedMotion) {
             progress.set(targetIdx);
           } else {
-            progress.set(
-              withSpring(targetIdx, {
-                ...PAGER_SPRING,
-                velocity: w > 0 ? -e.velocityX / w : 0,
-              }),
-            );
+            const rawVel = w > 0 ? -e.velocityX / w : 0;
+            const velocity = Math.max(-4, Math.min(4, rawVel));
+            progress.set(withSpring(targetIdx, { ...PAGER_SPRING, velocity }));
           }
           scheduleOnRN(commitTabIndex, targetIdx);
         })
         .onFinalize((_, success) => {
           'worklet';
           if (success) return;
+          const maxIdx = INSIGHTS_TABS.length - 1;
+          const snapIdx = Math.max(0, Math.min(maxIdx, Math.round(progress.value)));
           followsSwipe.set(false);
-          progress.set(reducedMotion ? activeTabIdx : withSpring(activeTabIdx, PAGER_SPRING));
+          progress.set(reducedMotion ? snapIdx : withSpring(snapIdx, PAGER_SPRING));
+          scheduleOnRN(commitTabIndex, snapIdx);
         }),
-    [activeTabIdx, commitTabIndex, dragStartProgress, followsSwipe, isDesktop, leaveInsights, pageWidthSV, progress, reducedMotion, swipeOrigin],
+    [commitTabIndex, dragStartProgress, followsSwipe, isDesktop, leaveInsights, pageWidthSV, progress, reducedMotion, swipeOrigin],
   );
 
   const shouldRenderTab = (idx: number) =>

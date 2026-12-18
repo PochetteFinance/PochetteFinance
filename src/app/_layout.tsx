@@ -140,14 +140,15 @@ function RootNavigator() {
     }
   }, [hasCompletedOnboarding, inOnboarding, inAuthFlow, isHydrated]);
 
-  useEffect(() => {
-    if (!isHydrated || inAuthFlow || isWebDemoIframe) return;
+  const mustRedirectToOnboarding =
+    isHydrated && !inAuthFlow && !isWebDemoIframe && !hasCompletedOnboarding && !inOnboarding;
 
-    if (!hasCompletedOnboarding && !inOnboarding) {
-      if (firstSegment !== '(tabs)' && router.canDismiss()) router.dismissAll();
-      router.replace('/onboarding');
-    }
-  }, [isHydrated, hasCompletedOnboarding, inOnboarding, inAuthFlow, isWebDemoIframe, firstSegment]);
+  useEffect(() => {
+    if (!mustRedirectToOnboarding) return;
+
+    if (firstSegment !== '(tabs)' && router.canDismiss()) router.dismissAll();
+    router.replace('/onboarding');
+  }, [mustRedirectToOnboarding, firstSegment]);
 
   if (!isHydrated || (isWebDemoIframe && !hasCompletedOnboarding)) {
     return null;
@@ -316,6 +317,11 @@ function RootNavigator() {
           </DesktopShell>
         )}
         <EndOfMonthReportPopup />
+        {mustRedirectToOnboarding ? (
+          <View
+            style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]}
+          />
+        ) : null}
         </VoiceDockProvider>
     </ThemeProvider>
   );

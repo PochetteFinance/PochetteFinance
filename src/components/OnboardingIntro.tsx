@@ -30,11 +30,12 @@ import Svg, {
 } from 'react-native-svg';
 import {
   ArrowRight,
+  ArrowUp,
+  ArrowUpRight,
   AudioLines,
   BellRing,
   Check,
   Coffee,
-  Sparkles,
 } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import { AssistantMark } from '@/components/AssistantMark';
@@ -187,9 +188,9 @@ function LeatherPochetteVisual({ isActive }: { isActive: boolean }) {
       cancelAnimation(cardsOpacity);
       cancelAnimation(sheenX);
 
-      // Beat 1: Solid leather pochette settles smoothly into focus first
-      sleeveOpacity.set(withTiming(1, { duration: 360, easing: Easing.out(Easing.quad) }));
-      sleeveScale.set(withTiming(1, { duration: 500, easing: LUXURY_EASE }));
+      // Beat 1: Solid leather pochette is immediately visible and settles smoothly
+      sleeveOpacity.set(withTiming(1, { duration: 160, easing: Easing.out(Easing.quad) }));
+      sleeveScale.set(withTiming(1, { duration: 420, easing: LUXURY_EASE }));
 
       if (!leatherReady) {
         // Keep cards hidden and tucked inside until the leather texture is rendered
@@ -205,10 +206,10 @@ function LeatherPochetteVisual({ isActive }: { isActive: boolean }) {
       cardsOpacity.set(0);
       sheenX.set(-280);
 
-      // Beat 2: Once leather pochette is ready, cards draw smoothly out of the sleeve
-      cardsOpacity.set(withDelay(120, withTiming(1, { duration: 220, easing: Easing.out(Easing.quad) })));
-      frontProgress.set(withDelay(160, withTiming(1, { duration: 820, easing: LUXURY_EASE })));
-      backProgress.set(withDelay(280, withTiming(1, { duration: 900, easing: LUXURY_EASE })));
+      // Beat 2: Only after the pochette sleeve is fully solid, cards draw smoothly out
+      cardsOpacity.set(withDelay(200, withTiming(1, { duration: 220, easing: Easing.out(Easing.quad) })));
+      frontProgress.set(withDelay(240, withTiming(1, { duration: 820, easing: LUXURY_EASE })));
+      backProgress.set(withDelay(360, withTiming(1, { duration: 900, easing: LUXURY_EASE })));
 
       // Beat 3: Occasional slow metallic sheen catching the front card face
       sheenX.set(
@@ -805,8 +806,7 @@ function AnimatedBreakdownBar({
 }
 
 function AiShowcaseVisual({ isActive }: { isActive: boolean }) {
-  const { colors, isDark, reducedMotion } = useTheme();
-  const shadow = getElevation(3, isDark);
+  const { colors, reducedMotion } = useTheme();
   const promptY = useSharedValue(reducedMotion ? 0 : 12);
   const promptOp = useSharedValue(reducedMotion ? 1 : 0);
   const replyY = useSharedValue(reducedMotion ? 0 : 14);
@@ -854,49 +854,39 @@ function AiShowcaseVisual({ isActive }: { isActive: boolean }) {
   return (
     <View style={styles.visualStage}>
       <View style={styles.aiStage}>
-        {/* User Prompt Bubble (right-aligned in accent color like assistant.tsx) */}
+        {/* User Prompt Bubble — matches assistant.tsx (colors.hairline pill, right-aligned) */}
         <Animated.View
-          style={[styles.userPromptBubble, promptStyle, { backgroundColor: colors.accent }]}
+          style={[styles.userPromptBubble, promptStyle, { backgroundColor: colors.hairline }]}
         >
-          <Text style={[TYPOGRAPHY.callout, { color: colors.onAccent, fontWeight: '500' }]}>
+          <Text
+            style={[
+              TYPOGRAPHY.callout,
+              { color: colors.textPrimary, lineHeight: 20, fontVariant: ['tabular-nums'] },
+            ]}
+          >
             How’s my spending this month?
           </Text>
         </Animated.View>
 
-        {/* Pochette AI Advisor Response Card */}
-        <Animated.View
-          style={[
-            styles.aiReplyCard,
-            replyStyle,
-            shadow,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
+        {/* Assistant Message — matches assistant.tsx (open header + clean text + follow-up chips) */}
+        <Animated.View style={[styles.aiReplyBlock, replyStyle]}>
           <View style={styles.aiHeader}>
-            <View style={[styles.markBox, { backgroundColor: colors.accentSoft }]}>
-              <AssistantMark size={18} color={colors.accent} />
-            </View>
-            <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, flex: 1 }]}>
-              Pochette AI
+            <AssistantMark size={19} />
+            <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>
+              Pochette · Advisor
             </Text>
-            <View style={[styles.advisorPill, { backgroundColor: colors.accentSoft }]}>
-              <Sparkles size={11} color={colors.accent} strokeWidth={2.3} />
-              <Text
-                style={[
-                  TYPOGRAPHY.caption,
-                  { color: colors.accent, fontSize: 11, fontWeight: '600' },
-                ]}
-              >
-                Advisor
-              </Text>
-            </View>
           </View>
 
-          <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>
+          <Text
+            style={[
+              TYPOGRAPHY.callout,
+              { color: colors.textPrimary, lineHeight: 20, fontVariant: ['tabular-nums'] },
+            ]}
+          >
             Dining is down 18% from last month. You’re on pace to save $340 this month.
           </Text>
 
-          {/* Animated Spending Breakdown Bars */}
+          {/* Compact breakdown matching Advisor cards */}
           <View style={styles.breakdownList}>
             {AI_BREAKDOWN.map((item, idx) => {
               const barColor =
@@ -914,7 +904,7 @@ function AiShowcaseVisual({ isActive }: { isActive: boolean }) {
                     <Text
                       style={[
                         TYPOGRAPHY.caption,
-                        { color: colors.textPrimary, fontWeight: '600' },
+                        { color: colors.textPrimary, fontWeight: '600', fontVariant: ['tabular-nums'] },
                       ]}
                     >
                       {item.amount}
@@ -931,30 +921,39 @@ function AiShowcaseVisual({ isActive }: { isActive: boolean }) {
             })}
           </View>
 
-          {/* Follow-up Suggestion Chips */}
+          {/* Follow-up Suggestion Chips — matches assistant.tsx */}
           <View style={styles.aiChipsRow}>
-            <View
-              style={[
-                styles.aiChip,
-                { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontSize: 11 }]}>
-                Monthly forecast
-              </Text>
-            </View>
-            <View
-              style={[
-                styles.aiChip,
-                { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
-              ]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontSize: 11 }]}>
-                Recurring bills
-              </Text>
-            </View>
+            {['Monthly forecast', 'Recurring bills'].map((label) => (
+              <View
+                key={label}
+                style={[
+                  styles.aiChip,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600', fontSize: 11.5 }]}>
+                  {label}
+                </Text>
+                <ArrowUpRight size={12} color={colors.textSecondary} />
+              </View>
+            ))}
           </View>
         </Animated.View>
+
+        {/* Composer preview pill — matches assistant.tsx */}
+        <View
+          style={[
+            styles.aiComposerPreview,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, flex: 1 }]}>
+            Ask Pochette anything…
+          </Text>
+          <View style={[styles.aiComposerSend, { backgroundColor: colors.accent }]}>
+            <ArrowUp size={13} color={colors.onAccent} strokeWidth={2.5} />
+          </View>
+        </View>
       </View>
     </View>
   );
@@ -1522,40 +1521,31 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
 
-  /* Slide 4: Pochette AI */
+  /* Slide 4: Pochette AI (matches assistant.tsx) */
   aiStage: {
     width: '100%',
-    gap: 8,
+    gap: 10,
   },
   userPromptBubble: {
     alignSelf: 'flex-end',
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 16,
-    borderBottomRightRadius: 4,
+    maxWidth: '88%',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: RADII.lg,
   },
-  aiReplyCard: {
+  aiReplyBlock: {
     width: '100%',
-    borderRadius: 20,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 13,
+    paddingHorizontal: 2,
     gap: 8,
   },
   aiHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
-  },
-  advisorPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: RADII.pill,
+    gap: 7,
   },
   breakdownList: {
-    gap: 6,
+    gap: 5,
+    paddingTop: 2,
   },
   breakdownRow: {
     gap: 3,
@@ -1575,14 +1565,35 @@ const styles = StyleSheet.create({
   },
   aiChipsRow: {
     flexDirection: 'row',
-    gap: 6,
-    paddingTop: 1,
+    flexWrap: 'wrap',
+    gap: 7,
+    paddingTop: 2,
   },
   aiChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
     borderRadius: RADII.pill,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
+  },
+  aiComposerPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 24,
+    borderWidth: 1,
+    paddingLeft: 14,
+    paddingRight: 5,
+    paddingVertical: 5,
+    marginTop: 2,
+  },
+  aiComposerSend: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 
   /* Copy + Dots + Dock */
