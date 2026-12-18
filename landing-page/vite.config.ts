@@ -9,6 +9,41 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      // Serves the exported Expo web app (`../dist/app`) at `/app` during local Vite dev
+      {
+        name: 'serve-expo-app-dev',
+        apply: 'serve',
+        configureServer(server) {
+          const appDir = path.resolve(__dirname, '../dist/app');
+          const mimeTypes: Record<string, string> = {
+            '.html': 'text/html; charset=utf-8',
+            '.js': 'text/javascript; charset=utf-8',
+            '.css': 'text/css; charset=utf-8',
+            '.json': 'application/json',
+            '.png': 'image/png',
+            '.jpg': 'image/jpeg',
+            '.webp': 'image/webp',
+            '.svg': 'image/svg+xml',
+            '.ttf': 'font/ttf',
+            '.woff2': 'font/woff2',
+            '.ico': 'image/x-icon',
+          };
+          server.middlewares.use('/app', (req, res, next) => {
+            if (!fs.existsSync(appDir)) return next();
+            const rawUrl = (req.url || '/').split('?')[0];
+            const rel = decodeURIComponent(rawUrl === '/' ? 'index.html' : rawUrl.replace(/^\/+/, ''));
+            let filePath = path.join(appDir, rel);
+            if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+              filePath = path.join(appDir, 'index.html');
+            }
+            if (!fs.existsSync(filePath)) return next();
+            const ext = path.extname(filePath).toLowerCase();
+            res.setHeader('Content-Type', mimeTypes[ext] || 'application/octet-stream');
+            res.setHeader('Cache-Control', 'no-store');
+            fs.createReadStream(filePath).pipe(res);
+          });
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

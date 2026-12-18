@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
   Check,
@@ -50,6 +50,8 @@ export const ExperienceSandboxSection: React.FC<{
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [mountIframe, setMountIframe] = useState(false);
   const [iframeLoaded, setIframeLoaded] = useState(false);
+  const [appReady, setAppReady] = useState(false);
+  const [splashRevealed, setSplashRevealed] = useState(false);
   const [phoneTheme, setPhoneTheme] = useState<PhoneTheme>('dark');
   const [accentId, setAccentId] = useState<PhoneAccentId>('jade');
 
@@ -57,6 +59,18 @@ export const ExperienceSandboxSection: React.FC<{
   const isNestedInIframe = typeof window !== 'undefined' && window.self !== window.top;
   // Keep src stable so toggling theme/accent updates the live app via postMessage instead of reloading the iframe.
   const iframeSrc = `${APP_DEMO_BASE_URL}/?demo=1&theme=dark&accent=jade`;
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setSplashRevealed(true), 220);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    if (!iframeLoaded || appReady) return;
+    // Fallback in case pochette-demo-ready message is delayed or blocked
+    const fallback = window.setTimeout(() => setAppReady(true), 2200);
+    return () => window.clearTimeout(fallback);
+  }, [iframeLoaded, appReady]);
 
   useEffect(() => {
     const el = sectionRef.current;
@@ -78,16 +92,27 @@ export const ExperienceSandboxSection: React.FC<{
   }, []);
 
   useEffect(() => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    try {
-      win.postMessage(
-        { type: 'pochette-demo-theme', theme: phoneTheme, accent: accentId },
-        '*',
-      );
-    } catch {
-      // Ignore cross-origin postMessage restriction
-    }
+    const pushTheme = () => {
+      const win = iframeRef.current?.contentWindow;
+      if (!win) return;
+      try {
+        win.postMessage(
+          { type: 'pochette-demo-theme', theme: phoneTheme, accent: accentId },
+          '*',
+        );
+      } catch {
+        // Ignore cross-origin postMessage restriction
+      }
+    };
+    pushTheme();
+    const onMessage = (e: MessageEvent) => {
+      if (e.data && e.data.type === 'pochette-demo-ready') {
+        pushTheme();
+        window.setTimeout(() => setAppReady(true), 240);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
   }, [phoneTheme, accentId, iframeLoaded]);
 
   return (
@@ -203,36 +228,57 @@ export const ExperienceSandboxSection: React.FC<{
             </div>
           </div>
 
-          {/* Right: Live Pochette App Iframe inside Samsung Galaxy A56 (19.5:9) Frame, fitted to viewport */}
+          {/* Right: Slim Smartphone Frame Running Full 390px Native App Viewport Scaled Cleanly */}
           <div className="md:col-span-7 flex justify-center">
             <div
-              className="rounded-[34px] p-[7px] shadow-2xl border border-black/25"
+              className="rounded-[40px] p-[8px] shadow-2xl border border-black/25 shrink-0"
               style={{
-                height: 'min(76vh, 640px)',
-                aspectRatio: '9 / 19.5',
+                width: '312px',
+                height: '648px',
                 maxWidth: '100%',
                 background: 'linear-gradient(155deg, #2D2E33 0%, #111215 52%, #202126 100%)',
               }}
             >
               <div
-                className="relative w-full h-full rounded-[28px] overflow-hidden"
+                className="relative w-full h-full rounded-[32px] overflow-hidden"
                 style={{ backgroundColor: isDark ? '#09090B' : '#F4F5F7' }}
               >
-                {/* Loading Skeleton until iframe finishes */}
-                {!iframeLoaded && (
-                  <div
-                    className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-6 text-center"
-                    style={{
-                      backgroundColor: isDark ? '#09090B' : '#F8F9FA',
-                      color: isDark ? '#A1A1AA' : '#52525B',
-                    }}
-                  >
-                    <PochetteMark className="w-7 h-7" color={isDark ? '#FAFAFA' : '#09090B'} />
-                    <span className="text-[12px] font-medium">
-                      Loading live Pochette demo…
-                    </span>
-                  </div>
-                )}
+                {/* Authentic Pochette App Splash Screen until the live app finishes booting */}
+                <AnimatePresence>
+                  {!appReady ? (
+                    <motion.div
+                      key="phone-splash"
+                      initial={{ opacity: 1 }}
+                      exit={{ opacity: 0, scale: 1.02 }}
+                      transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute inset-0 z-10 flex items-center justify-center px-6 select-none"
+                      style={{
+                        backgroundColor: isDark ? '#09090B' : '#F8F9FA',
+                        color: isDark ? '#FAFAFA' : '#09090B',
+                      }}
+                    >
+                      <motion.div
+                        initial={{ opacity: 0, scale: 0.96 }}
+                        animate={{ opacity: [1, 0.78, 1], scale: 1 }}
+                        transition={{
+                          scale: { duration: 0.42, ease: [0.22, 1, 0.36, 1] },
+                          opacity: {
+                            delay: 0.75,
+                            duration: 1.5,
+                            repeat: Infinity,
+                            ease: 'easeInOut',
+                          },
+                        }}
+                      >
+                        <PochetteLockup
+                          className="text-[28px]"
+                          color={isDark ? '#FAFAFA' : '#09090B'}
+                          compact={!splashRevealed}
+                        />
+                      </motion.div>
+                    </motion.div>
+                  ) : null}
+                </AnimatePresence>
 
                 {mountIframe && !isNestedInIframe && (
                   <iframe
@@ -241,7 +287,13 @@ export const ExperienceSandboxSection: React.FC<{
                     src={iframeSrc}
                     onLoad={() => setIframeLoaded(true)}
                     allow="clipboard-read; clipboard-write"
-                    className="w-full h-full border-0 bg-transparent"
+                    className="border-0 bg-transparent block"
+                    style={{
+                      width: '390px',
+                      height: '833px',
+                      transform: 'scale(0.75897)',
+                      transformOrigin: 'top left',
+                    }}
                   />
                 )}
               </div>
@@ -304,14 +356,29 @@ export const LaunchFilmSection: React.FC<{ onOpenModal: () => void }> = ({ onOpe
               <img
                 src="/assets/pochette-film-poster.webp"
                 alt="Pochette launch film preview frame"
-                className="w-full h-full object-cover opacity-90"
+                className="w-full h-full object-cover opacity-55 scale-[1.02]"
               />
-              <div className="absolute inset-0 bg-black/30 flex flex-col items-center justify-center gap-3">
+              <div
+                aria-hidden="true"
+                className="absolute inset-0"
+                style={{
+                  background:
+                    'radial-gradient(ellipse 75% 75% at 50% 48%, rgba(8,9,11,0.28) 0%, rgba(5,6,8,0.82) 100%)',
+                }}
+              />
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 text-center">
+                <PochetteLockup
+                  className="text-[32px] sm:text-[46px] drop-shadow-[0_6px_24px_rgba(0,0,0,0.65)]"
+                  color="#FAFAFA"
+                />
+                <p className="text-[12px] sm:text-[13px] text-white/70 tracking-[0.02em]">
+                  All your wallets, one Pochette · Official Launch Film
+                </p>
                 <button
                   type="button"
                   onClick={() => setPlayingInline(true)}
                   aria-label="Play Pochette launch film"
-                  className="inline-flex items-center gap-2 px-5 h-10 bg-[#080808]/90 hover:bg-[#080808] text-white text-[12px] font-medium rounded-[2px] border border-white/20 cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+                  className="mt-1 inline-flex items-center gap-2 px-5 h-10 bg-white/12 hover:bg-white/20 backdrop-blur-md text-white text-[12px] font-medium rounded-full border border-white/25 cursor-pointer transition-all hover:scale-[1.03] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                   <span>Play Launch Film</span>
@@ -479,6 +546,94 @@ export const MembershipPrivacyFaqSection: React.FC<{
   const [exportToast, setExportToast] = useState<string | null>(null);
   const [openFaq, setOpenFaq] = useState<number>(0);
 
+  const carouselRef = useRef<HTMLDivElement | null>(null);
+  const cardRefs = useRef<Record<MembershipPlanId, HTMLButtonElement | null>>({
+    free: null,
+    plus: null,
+    pro: null,
+  });
+  const programmaticScrollRef = useRef<number | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const scrollEndTimerRef = useRef<number | null>(null);
+
+  const syncClosestPlan = useCallback(() => {
+    const container = carouselRef.current;
+    if (!container || window.innerWidth >= 768) return;
+    const centerX = container.scrollLeft + container.clientWidth / 2;
+    let closestId: MembershipPlanId = 'pro';
+    let closestDist = Infinity;
+    for (const plan of MEMBERSHIP_PLANS) {
+      const card = cardRefs.current[plan.id];
+      if (!card) continue;
+      const cardCenter = card.offsetLeft + card.clientWidth / 2;
+      const dist = Math.abs(cardCenter - centerX);
+      if (dist < closestDist) {
+        closestDist = dist;
+        closestId = plan.id;
+      }
+    }
+    setSelectedPlanId((prev) => (prev === closestId ? prev : closestId));
+  }, []);
+
+  const scrollToPlan = useCallback((planId: MembershipPlanId, behavior: ScrollBehavior = 'smooth') => {
+    const container = carouselRef.current;
+    const card = cardRefs.current[planId];
+    if (!container || !card) return;
+    if (typeof window !== 'undefined' && window.innerWidth >= 768) return;
+
+    if (programmaticScrollRef.current !== null) {
+      window.clearTimeout(programmaticScrollRef.current);
+    }
+    programmaticScrollRef.current = window.setTimeout(() => {
+      programmaticScrollRef.current = null;
+    }, behavior === 'smooth' ? 450 : 60);
+
+    const targetLeft = card.offsetLeft - (container.clientWidth - card.clientWidth) / 2;
+    container.scrollTo({ left: Math.max(0, targetLeft), behavior });
+  }, []);
+
+  const handleSelectPlan = useCallback(
+    (planId: MembershipPlanId) => {
+      setSelectedPlanId(planId);
+      scrollToPlan(planId, 'smooth');
+    },
+    [scrollToPlan],
+  );
+
+  // Align mobile carousel to the initially selected plan on mount
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => scrollToPlan('pro', 'auto'));
+    return () => {
+      window.cancelAnimationFrame(id);
+      if (programmaticScrollRef.current !== null) {
+        window.clearTimeout(programmaticScrollRef.current);
+      }
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+      if (scrollEndTimerRef.current !== null) {
+        window.clearTimeout(scrollEndTimerRef.current);
+      }
+    };
+  }, [scrollToPlan]);
+
+  const handleCarouselScroll = useCallback(() => {
+    if (programmaticScrollRef.current !== null) return;
+    if (scrollRafRef.current === null) {
+      scrollRafRef.current = window.requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        syncClosestPlan();
+      });
+    }
+    if (scrollEndTimerRef.current !== null) {
+      window.clearTimeout(scrollEndTimerRef.current);
+    }
+    scrollEndTimerRef.current = window.setTimeout(() => {
+      scrollEndTimerRef.current = null;
+      syncClosestPlan();
+    }, 120);
+  }, [syncClosestPlan]);
+
   const handleSampleExport = (format: 'csv' | 'json') => {
     const content =
       format === 'csv'
@@ -549,7 +704,7 @@ export const MembershipPrivacyFaqSection: React.FC<{
                     key={p.id}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => setSelectedPlanId(p.id)}
+                    onClick={() => handleSelectPlan(p.id)}
                     className={`px-4 py-1.5 text-[11px] font-medium cursor-pointer transition-colors ${
                       active
                         ? 'bg-[var(--accent)] text-[var(--on-accent)]'
@@ -563,8 +718,16 @@ export const MembershipPrivacyFaqSection: React.FC<{
             </div>
           </div>
 
-          {/* 3 Authentic Leather Plan Cards */}
-          <div className="mt-10 grid grid-cols-1 md:grid-cols-3 gap-5">
+          {/* 3 Authentic Leather Plan Cards — Horizontal Snap Carousel on Mobile, 3-Col Grid on Desktop */}
+          <div
+            ref={carouselRef}
+            onScroll={handleCarouselScroll}
+            className="mt-10 flex md:grid md:grid-cols-3 gap-3 md:gap-5 overflow-x-auto md:overflow-visible snap-x snap-mandatory overscroll-x-contain -mx-6 px-[8vw] py-3 md:mx-0 md:px-0 md:py-0"
+            style={{
+              WebkitOverflowScrolling: 'touch',
+              scrollSnapType: 'x mandatory',
+            }}
+          >
             {MEMBERSHIP_PLANS.map((plan, idx) => {
               const isSelected = plan.id === selectedPlanId;
               const isFree = plan.id === 'free';
@@ -578,17 +741,20 @@ export const MembershipPrivacyFaqSection: React.FC<{
               return (
                 <motion.button
                   key={plan.id}
+                  ref={(el) => {
+                    cardRefs.current[plan.id] = el;
+                  }}
                   type="button"
-                  onClick={() => setSelectedPlanId(plan.id)}
+                  onClick={() => handleSelectPlan(plan.id)}
                   aria-pressed={isSelected}
                   initial={{ opacity: 0, y: 12 }}
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true, amount: 0.2 }}
                   transition={{ duration: 0.4, delay: idx * 0.06 }}
-                  className={`group relative w-full text-left rounded-[16px] overflow-hidden cursor-pointer transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--text-primary)] ${
+                  className={`group relative w-[84vw] max-w-[324px] shrink-0 snap-center snap-always md:w-full md:max-w-none text-left rounded-[16px] overflow-hidden cursor-pointer transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--text-primary)] ${
                     isSelected
-                      ? 'scale-[1.01] shadow-2xl'
-                      : 'opacity-85 hover:opacity-100'
+                      ? 'scale-100 md:scale-[1.01] opacity-100 shadow-2xl'
+                      : 'scale-[0.94] md:scale-100 opacity-55 md:opacity-85 hover:opacity-100'
                   }`}
                   style={{
                     boxShadow: isSelected
@@ -695,6 +861,31 @@ export const MembershipPrivacyFaqSection: React.FC<{
             })}
           </div>
 
+          {/* Mobile Carousel Pagination Dots & Swipe Hint */}
+          <div className="mt-3 flex md:hidden flex-col items-center gap-2">
+            <div className="flex items-center gap-2" role="tablist" aria-label="Membership tiers">
+              {MEMBERSHIP_PLANS.map((p) => {
+                const active = p.id === selectedPlanId;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-label={`View ${p.title}`}
+                    onClick={() => handleSelectPlan(p.id)}
+                    className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
+                      active ? 'w-6 bg-[var(--accent)]' : 'w-1.5 bg-[var(--border-strong)]'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+            <span className="text-[10.5px] text-[var(--text-muted-one)]">
+              Swipe left or right to compare plans
+            </span>
+          </div>
+
           {/* BillingPeriodPicker & CTA (matching BillingPeriodPicker.tsx & membership.tsx) */}
           <div className="mt-8 max-w-[540px] mx-auto">
             {selectedPlan.id !== 'free' ? (
@@ -789,7 +980,7 @@ export const MembershipPrivacyFaqSection: React.FC<{
               <div className="text-center space-y-3">
                 <button
                   type="button"
-                  onClick={() => setSelectedPlanId('pro')}
+                  onClick={() => handleSelectPlan('pro')}
                   className="w-full h-11 bg-[var(--surface-control)] text-[var(--text-primary)] text-[12.5px] font-medium rounded-[2px] border border-[var(--border-strong)] cursor-pointer hover:bg-[var(--surface-subtle)] transition-colors"
                 >
                   Try Pro — 7 days free
@@ -810,7 +1001,13 @@ export const MembershipPrivacyFaqSection: React.FC<{
         className="relative z-20 w-full bg-[var(--bg-canvas)] border-t border-[var(--border-hairline)]"
       >
         <div className="max-w-[920px] mx-auto px-6 sm:px-10 py-20 sm:py-28">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            className="flex flex-col md:flex-row md:items-end justify-between gap-6"
+          >
             <div>
               <span className="text-[11px] font-semibold text-[var(--accent)] tabular-nums tracking-[0.04em] uppercase">
                 07 · Privacy &amp; Ownership
@@ -825,11 +1022,17 @@ export const MembershipPrivacyFaqSection: React.FC<{
             <p className="text-[13px] sm:text-[14px] text-[var(--text-secondary)] max-w-[330px] leading-relaxed">
               Built offline-first from day one. Test how Pochette protects balances, syncs only when you ask, and exports clean portable backups.
             </p>
-          </div>
+          </motion.div>
 
           <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-5">
             {/* Module 1: On-device Lock & Mask */}
-            <div className="border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-6 flex flex-col justify-between gap-5">
+            <motion.div
+              initial={{ opacity: 0, y: 18 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.46, delay: 0, ease: [0.22, 1, 0.36, 1] }}
+              className="border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-6 flex flex-col justify-between gap-5"
+            >
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-[var(--text-primary)]">
@@ -874,21 +1077,37 @@ export const MembershipPrivacyFaqSection: React.FC<{
                   </div>
 
                   {/* Interactive Face ID / PIN Lock Overlay */}
-                  {appLocked && (
-                    <div className="absolute inset-0 bg-[var(--bg-canvas)]/75 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 text-center p-3">
-                      <Lock className="w-4 h-4 text-[var(--text-primary)]" aria-hidden="true" />
-                      <span className="text-[11px] font-semibold text-[var(--text-primary)]">
-                        Locked with Face ID
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setAppLocked(false)}
-                        className="px-2.5 py-1 text-[10px] font-medium rounded-[2px] bg-[var(--cta-bg)] text-[var(--cta-text)] cursor-pointer"
+                  <AnimatePresence>
+                    {appLocked ? (
+                      <motion.div
+                        key="privacy-lock-overlay"
+                        initial={{ opacity: 0, scale: 0.94 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.96 }}
+                        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                        className="absolute inset-0 bg-[var(--bg-canvas)]/78 backdrop-blur-[4px] flex flex-col items-center justify-center gap-2 text-center p-3"
                       >
-                        Tap to unlock
-                      </button>
-                    </div>
-                  )}
+                        <motion.span
+                          initial={{ scale: 0.75, rotate: -10 }}
+                          animate={{ scale: 1, rotate: 0 }}
+                          transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+                          className="inline-flex"
+                        >
+                          <Lock className="w-4 h-4 text-[var(--text-primary)]" aria-hidden="true" />
+                        </motion.span>
+                        <span className="text-[11px] font-semibold text-[var(--text-primary)]">
+                          Locked with Face ID
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setAppLocked(false)}
+                          className="px-2.5 py-1 text-[10px] font-medium rounded-[2px] bg-[var(--cta-bg)] text-[var(--cta-text)] cursor-pointer hover:opacity-90 transition-opacity"
+                        >
+                          Tap to unlock
+                        </button>
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
                 </div>
               </div>
 
@@ -921,10 +1140,16 @@ export const MembershipPrivacyFaqSection: React.FC<{
                   <span>{appLocked ? 'Unlock' : 'Lock App'}</span>
                 </button>
               </div>
-            </div>
+            </motion.div>
 
             {/* Module 2: Optional Cloud Sync */}
-            <div className="border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-6 flex flex-col justify-between gap-5">
+            <motion.div
+              initial={{ opacity: 0, y: 18 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.46, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+              className="border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-6 flex flex-col justify-between gap-5"
+            >
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-[var(--text-primary)]">
@@ -934,12 +1159,15 @@ export const MembershipPrivacyFaqSection: React.FC<{
                     </h3>
                   </div>
                   <span
-                    className={`text-[10px] font-medium px-2 py-0.5 rounded-[2px] border ${
+                    className={`inline-flex items-center gap-1.5 text-[10px] font-medium px-2 py-0.5 rounded-[2px] border transition-colors ${
                       cloudSyncPreview
                         ? 'border-[var(--accent)] text-[var(--accent)]'
                         : 'border-[var(--border-hairline)] text-[var(--text-muted-one)]'
                     }`}
                   >
+                    {cloudSyncPreview ? (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] animate-pulse" aria-hidden="true" />
+                    ) : null}
                     {cloudSyncPreview ? 'Sync On' : 'Offline'}
                   </span>
                 </div>
@@ -948,34 +1176,45 @@ export const MembershipPrivacyFaqSection: React.FC<{
                 </p>
 
                 {/* Live Architecture State Box */}
-                <div className="mt-4 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--surface-inset)] p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-medium text-[var(--text-primary)]">
-                      {cloudSyncPreview ? 'iPhone ↔ Web ↔ Android' : 'This Device Only'}
-                    </span>
-                    <span className="text-[10px] text-[var(--accent)] font-semibold tabular-nums">
-                      {cloudSyncPreview ? 'Encrypted' : '0 KB sent'}
-                    </span>
-                  </div>
-                  <ul className="space-y-1.5 border-t border-[var(--border-hairline)] pt-2 text-[11px] text-[var(--text-secondary)]">
-                    {(cloudSyncPreview
-                      ? [
-                          'Real-time encrypted sync across devices',
-                          'Voice audio never leaves your device',
-                          'Delete cloud copy anytime in 1 tap',
-                        ]
-                      : [
-                          'No email or account required',
-                          'Works 100% in airplane mode',
-                          'Zero third-party bank credentials',
-                        ]
-                    ).map((point) => (
-                      <li key={point} className="flex items-start gap-1.5">
-                        <Check className="w-3 h-3 mt-0.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
-                        <span>{point}</span>
-                      </li>
-                    ))}
-                  </ul>
+                <div className="mt-4 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--surface-inset)] p-3.5 overflow-hidden">
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={cloudSyncPreview ? 'sync' : 'local'}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      className="space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-medium text-[var(--text-primary)]">
+                          {cloudSyncPreview ? 'iPhone ↔ Web ↔ Android' : 'This Device Only'}
+                        </span>
+                        <span className="text-[10px] text-[var(--accent)] font-semibold tabular-nums">
+                          {cloudSyncPreview ? 'Encrypted' : '0 KB sent'}
+                        </span>
+                      </div>
+                      <ul className="space-y-1.5 border-t border-[var(--border-hairline)] pt-2 text-[11px] text-[var(--text-secondary)]">
+                        {(cloudSyncPreview
+                          ? [
+                              'Real-time encrypted sync across devices',
+                              'Voice audio never leaves your device',
+                              'Delete cloud copy anytime in 1 tap',
+                            ]
+                          : [
+                              'No email or account required',
+                              'Works 100% in airplane mode',
+                              'Zero third-party bank credentials',
+                            ]
+                        ).map((point) => (
+                          <li key={point} className="flex items-start gap-1.5">
+                            <Check className="w-3 h-3 mt-0.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
+                            <span>{point}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </motion.div>
+                  </AnimatePresence>
                 </div>
               </div>
 
@@ -1010,10 +1249,16 @@ export const MembershipPrivacyFaqSection: React.FC<{
                   Cloud Sync
                 </button>
               </div>
-            </div>
+            </motion.div>
 
             {/* Module 3: Portable Backups */}
-            <div className="border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-6 flex flex-col justify-between gap-5">
+            <motion.div
+              initial={{ opacity: 0, y: 18 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.46, delay: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className="border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-6 flex flex-col justify-between gap-5"
+            >
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-[var(--text-primary)]">
@@ -1046,22 +1291,20 @@ export const MembershipPrivacyFaqSection: React.FC<{
 
                 {/* Live Sample File Preview */}
                 <div className="mt-4 rounded-[6px] border border-[var(--border-hairline)] bg-[var(--surface-inset)] p-3 font-mono text-[10px] leading-relaxed text-[var(--text-secondary)] overflow-x-auto">
-                  {backupFormat === 'csv' ? (
-                    <pre className="m-0 whitespace-pre">
-{`date,account,merchant,amount
-12-17,Everyday,Fuel,-25.00
-12-16,Cash,Bakery,-420000
-12-15,Everyday,Payroll,+2800`}
-                    </pre>
-                  ) : (
-                    <pre className="m-0 whitespace-pre">
-{`{
-  "app": "Pochette",
-  "cipher": "AES-256-GCM",
-  "accounts": 4
-}`}
-                    </pre>
-                  )}
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.pre
+                      key={backupFormat}
+                      initial={{ opacity: 0, y: 5 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -5 }}
+                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                      className="m-0 whitespace-pre"
+                    >
+                      {backupFormat === 'csv'
+                        ? `date,account,merchant,amount\n12-17,Everyday,Fuel,-25.00\n12-16,Cash,Bakery,-420000\n12-15,Everyday,Payroll,+2800`
+                        : `{\n  "app": "Pochette",\n  "cipher": "AES-256-GCM",\n  "accounts": 4\n}`}
+                    </motion.pre>
+                  </AnimatePresence>
                 </div>
               </div>
 
@@ -1096,7 +1339,7 @@ export const MembershipPrivacyFaqSection: React.FC<{
                   </button>
                 </div>
               </div>
-            </div>
+            </motion.div>
           </div>
         </div>
       </section>
@@ -1142,11 +1385,22 @@ export const MembershipPrivacyFaqSection: React.FC<{
                         aria-hidden="true"
                       />
                     </button>
-                    {isOpen ? (
-                      <p className="pb-5 text-[13px] text-[var(--text-secondary)] leading-relaxed max-w-[540px]">
-                        {item.a}
-                      </p>
-                    ) : null}
+                    <AnimatePresence initial={false}>
+                      {isOpen ? (
+                        <motion.div
+                          key="faq-body"
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: 'auto', opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                          className="overflow-hidden"
+                        >
+                          <p className="pb-5 text-[13px] text-[var(--text-secondary)] leading-relaxed max-w-[540px]">
+                            {item.a}
+                          </p>
+                        </motion.div>
+                      ) : null}
+                    </AnimatePresence>
                   </div>
                 );
               })}
@@ -1195,9 +1449,9 @@ export const FinaleAndFooter: React.FC<{
         </div>
       </div>
 
-      <footer className="border-t border-[var(--border-hairline)] max-w-[920px] mx-auto px-6 sm:px-10 py-6 flex flex-wrap items-center justify-between gap-4 text-[11px] text-[var(--text-secondary)]">
-        <PochetteLockup className="text-[14px]" color="var(--text-primary)" />
-        <div className="flex items-center gap-4">
+      <footer className="border-t border-[var(--border-hairline)] max-w-[920px] mx-auto px-6 sm:px-10 py-8 sm:py-6 flex flex-col sm:flex-row items-center justify-center sm:justify-between text-center sm:text-left gap-3.5 sm:gap-4 text-[11px] text-[var(--text-secondary)]">
+        <PochetteLockup className="text-[15px] sm:text-[14px]" color="var(--text-primary)" />
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
           <button
             type="button"
             onClick={() => onOpenLegal('privacy')}
@@ -1205,6 +1459,7 @@ export const FinaleAndFooter: React.FC<{
           >
             Privacy Policy
           </button>
+          <span className="sm:hidden opacity-40" aria-hidden="true">·</span>
           <button
             type="button"
             onClick={() => onOpenLegal('terms')}
@@ -1212,6 +1467,7 @@ export const FinaleAndFooter: React.FC<{
           >
             Terms &amp; Conditions
           </button>
+          <span className="sm:hidden opacity-40" aria-hidden="true">·</span>
           <span>© 2026 Pochette</span>
         </div>
       </footer>

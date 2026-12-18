@@ -232,9 +232,10 @@ export const AccountsAtelierSection: React.FC = () => {
                   ? 'inset 0 0 0 1px rgba(0, 0, 0, 0.09), 0 18px 34px -12px rgba(0, 0, 0, 0.16)'
                   : 'inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 18px 34px -12px rgba(0, 0, 0, 0.38)',
                 willChange: 'transform',
+                backfaceVisibility: 'hidden',
                 transition: hovered
-                  ? 'transform 60ms linear'
-                  : 'transform 450ms cubic-bezier(0.16, 1, 0.3, 1)',
+                  ? 'none'
+                  : 'transform 420ms cubic-bezier(0.16, 1, 0.3, 1)',
               }}
             >
               <AppWalletCardPatternLayer pattern={design.pattern} palette={palette} />
@@ -393,7 +394,6 @@ export const AccountsAtelierSection: React.FC = () => {
                             onClick={() =>
                               updateDesign({
                                 color: colorId,
-                                pattern: p.defaultPattern,
                               })
                             }
                             className={`h-8 rounded-[3px] relative flex items-center justify-center cursor-pointer transition-transform hover:scale-105 ${

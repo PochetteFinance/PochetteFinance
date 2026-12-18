@@ -34,6 +34,11 @@ import { captureError, initSentry, wrapWithSentry } from '@/services/monitoring/
 initSentry();
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
+const INITIAL_WEB_DEMO_IFRAME =
+  Platform.OS === 'web' &&
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('demo') === '1';
+
 export const unstable_settings = { anchor: '(tabs)' };
 
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
@@ -89,9 +94,10 @@ function RootNavigator() {
   const inOnboarding = firstSegment === 'onboarding';
   const inAuthFlow = firstSegment === 'reset-password' || firstSegment === 'auth';
   const isWebDemoIframe =
-    Platform.OS === 'web' &&
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('demo') === '1';
+    INITIAL_WEB_DEMO_IFRAME ||
+    (Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('demo') === '1');
 
   // Sync live phone demo iframe with parent landing page theme & accent changes
   useEffect(() => {
@@ -118,6 +124,13 @@ function RootNavigator() {
       }
     };
     window.addEventListener('message', onMessage);
+    if (window.parent && window.parent !== window) {
+      try {
+        window.parent.postMessage({ type: 'pochette-demo-ready' }, '*');
+      } catch {
+        // Ignore cross-origin postMessage restriction
+      }
+    }
     return () => window.removeEventListener('message', onMessage);
   }, [isWebDemoIframe]);
 

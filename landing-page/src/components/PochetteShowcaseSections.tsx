@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Check, Mic, RotateCcw } from 'lucide-react';
+import { Check, Mic, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { PochetteMark } from './PochetteAppComponents';
 
 /* -------------------------------------------------------------------------- */
@@ -565,31 +565,166 @@ const VOICE_SCENARIOS: readonly VoiceScenario[] = [
 
 const WAVE_HEIGHTS = [24, 52, 86, 44, 96, 62, 34, 78, 92, 48, 68, 30, 82, 56, 40, 26];
 
+function playVoiceTone(
+  ctxRef: React.MutableRefObject<AudioContext | null>,
+  kind: 'wake' | 'confirm',
+) {
+  if (typeof window === 'undefined') return;
+  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return;
+  try {
+    if (!ctxRef.current) {
+      ctxRef.current = new AudioCtx();
+    }
+    const ctx = ctxRef.current;
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+    const now = ctx.currentTime;
+    const notes = kind === 'wake' ? [523.25, 659.25] : [659.25, 880];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.065);
+      gain.gain.setValueAtTime(0.0001, now + i * 0.065);
+      gain.gain.exponentialRampToValueAtTime(0.055, now + i * 0.065 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.065 + 0.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.065);
+      osc.stop(now + i * 0.065 + 0.22);
+    });
+  } catch {
+    // Ignore Web Audio restriction
+  }
+}
+
+function pickPreferredVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return null;
+  return (
+    voices.find((v) => /en[-_](US|GB)/i.test(v.lang) && /(Samantha|Daniel|Google|Natural|Aria|Jenny|Guy|Siri)/i.test(v.name)) ||
+    voices.find((v) => /^en/i.test(v.lang)) ||
+    voices[0]
+  );
+}
+
 export const VoiceStageSection: React.FC = () => {
   const [scenarioIdx, setScenarioIdx] = useState(0);
   const [phase, setPhase] = useState<'listening' | 'parsed' | 'confirmed'>('parsed');
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [isSpeaking, setIsSpeaking] = useState(false);
   const timerRef = useRef<number | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const speakSeqRef = useRef(0);
 
   const scenario = VOICE_SCENARIOS[scenarioIdx] ?? VOICE_SCENARIOS[0];
+
+  const stopSpeech = () => {
+    speakSeqRef.current += 1;
+    setIsSpeaking(false);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore speech cancel error
+      }
+    }
+  };
 
   useEffect(() => {
     return () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      stopSpeech();
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close().catch(() => {});
+      }
     };
   }, []);
 
+  const speakText = (
+    text: string,
+    opts?: { rate?: number; pitch?: number; onDone?: () => void },
+  ) => {
+    if (!soundEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      opts?.onDone?.();
+      return;
+    }
+    const seq = ++speakSeqRef.current;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text.replace(/[“”]/g, ''));
+      const voice = pickPreferredVoice();
+      if (voice) utter.voice = voice;
+      utter.lang = voice?.lang || 'en-US';
+      utter.rate = opts?.rate ?? 1.02;
+      utter.pitch = opts?.pitch ?? 1.0;
+      utter.onstart = () => {
+        if (speakSeqRef.current === seq) setIsSpeaking(true);
+      };
+      utter.onend = () => {
+        if (speakSeqRef.current === seq) {
+          setIsSpeaking(false);
+          opts?.onDone?.();
+        }
+      };
+      utter.onerror = () => {
+        if (speakSeqRef.current === seq) {
+          setIsSpeaking(false);
+          opts?.onDone?.();
+        }
+      };
+      window.speechSynthesis.speak(utter);
+    } catch {
+      setIsSpeaking(false);
+      opts?.onDone?.();
+    }
+  };
+
   const runScenario = (idx: number) => {
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    stopSpeech();
+    const nextScenario = VOICE_SCENARIOS[idx] ?? VOICE_SCENARIOS[0];
     setScenarioIdx(idx);
     setPhase('listening');
-    timerRef.current = window.setTimeout(() => {
+
+    if (soundEnabled) {
+      playVoiceTone(audioCtxRef, 'wake');
+    }
+
+    let settled = false;
+    const finishListening = () => {
+      if (settled) return;
+      settled = true;
       setPhase('parsed');
-    }, 600);
+      if (nextScenario.kind === 'navigate' || nextScenario.kind === 'question') {
+        speakText(nextScenario.reply, { rate: 1.0, pitch: 1.03 });
+      }
+    };
+
+    speakText(nextScenario.transcript, {
+      rate: 1.04,
+      pitch: 0.98,
+      onDone: () => {
+        timerRef.current = window.setTimeout(finishListening, 220);
+      },
+    });
+
+    // Safety fallback if browser speech synthesis doesn't fire onend
+    timerRef.current = window.setTimeout(finishListening, 2600);
   };
 
   const handleAction = () => {
     setPhase('confirmed');
-    if (scenario.kind === 'navigate') {
+    if (soundEnabled) {
+      playVoiceTone(audioCtxRef, 'confirm');
+    }
+    if (scenario.kind === 'transaction') {
+      speakText(`Saved ${scenario.merchant} for ${scenario.amountDisplay.replace('-', '')} to ${scenario.accountName}.`);
+    } else if (scenario.kind === 'navigate') {
+      speakText('Opening Insights.');
       const target = document.getElementById('insights');
       if (target) {
         target.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -683,14 +818,34 @@ export const VoiceStageSection: React.FC = () => {
                           : 'Navigation command recognized'
                         : 'Answered from your private records'}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => runScenario(scenarioIdx)}
-                  className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
-                >
-                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                  <span>Replay</span>
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    aria-pressed={soundEnabled}
+                    aria-label={soundEnabled ? 'Mute Pochette Voice audio' : 'Enable Pochette Voice audio'}
+                    onClick={() => {
+                      const next = !soundEnabled;
+                      setSoundEnabled(next);
+                      if (!next) stopSpeech();
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
+                  >
+                    {soundEnabled ? (
+                      <Volume2 className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
+                    ) : (
+                      <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>{soundEnabled ? 'Voice on' : 'Muted'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => runScenario(scenarioIdx)}
+                    className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
+                  >
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    <span>Replay</span>
+                  </button>
+                </div>
               </div>
 
               {/* Waveform */}
@@ -698,18 +853,23 @@ export const VoiceStageSection: React.FC = () => {
                 aria-hidden="true"
                 className="mt-5 h-9 flex items-center gap-[5px]"
               >
-                {WAVE_HEIGHTS.map((h, i) => (
-                  <span
-                    key={i}
-                    className="w-[3px] rounded-full transition-all duration-300"
-                    style={{
-                      height: `${phase === 'listening' ? h : Math.max(18, Math.round(h * 0.42))}%`,
-                      backgroundColor:
-                        phase === 'listening' ? 'var(--accent)' : 'var(--text-muted-one)',
-                      opacity: phase === 'listening' ? 0.95 : 0.45,
-                    }}
-                  />
-                ))}
+                {WAVE_HEIGHTS.map((h, i) => {
+                  const activeWave = phase === 'listening' || isSpeaking;
+                  return (
+                    <span
+                      key={i}
+                      className={`w-[3px] rounded-full transition-all duration-300 ${
+                        activeWave ? 'animate-pulse' : ''
+                      }`}
+                      style={{
+                        height: `${activeWave ? h : Math.max(18, Math.round(h * 0.42))}%`,
+                        backgroundColor: activeWave ? 'var(--accent)' : 'var(--text-muted-one)',
+                        opacity: activeWave ? 0.95 : 0.45,
+                        animationDelay: `${i * 45}ms`,
+                      }}
+                    />
+                  );
+                })}
               </div>
 
               <p className="mt-4 text-[20px] sm:text-[22px] font-normal tracking-[-0.02em] text-[var(--text-primary)]">
@@ -1279,42 +1439,60 @@ export const InsightsLedgerSection: React.FC = () => {
                 />
               ))}
 
-              {/* Area Fill & Smooth Curve */}
-              <path d={areaPath} fill={`url(#${areaGradId})`} />
-              <path
+              {/* Area Fill & Smooth Curve (re-animates cleanly on Month / Quarter / Year switch) */}
+              <motion.path
+                key={`area-${range}`}
+                d={areaPath}
+                fill={`url(#${areaGradId})`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.55, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              />
+              <motion.path
+                key={`line-${range}`}
                 d={linePath}
                 fill="none"
                 stroke="var(--accent)"
                 strokeWidth="2.4"
                 strokeLinecap="round"
                 strokeLinejoin="round"
+                initial={{ pathLength: 0, opacity: 0.35 }}
+                animate={{ pathLength: 1, opacity: 1 }}
+                transition={{ duration: 0.72, ease: [0.22, 1, 0.36, 1] }}
               />
 
               {/* Scrub Vertical Guide & Active Dot */}
-              <line
-                x1={activeCoord.x}
-                y1={16}
-                x2={activeCoord.x}
-                y2={142}
-                stroke="var(--border-strong)"
-                strokeWidth="1"
-                strokeDasharray="2 3"
-              />
-              <circle
-                cx={activeCoord.x}
-                cy={activeCoord.y}
-                r="7"
-                fill="var(--accent)"
-                fillOpacity="0.22"
-              />
-              <circle
-                cx={activeCoord.x}
-                cy={activeCoord.y}
-                r="3.8"
-                fill="var(--accent)"
-                stroke="var(--surface-subtle)"
-                strokeWidth="1.8"
-              />
+              <motion.g
+                key={`cursor-${range}`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.3, delay: 0.45, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <line
+                  x1={activeCoord.x}
+                  y1={16}
+                  x2={activeCoord.x}
+                  y2={142}
+                  stroke="var(--border-strong)"
+                  strokeWidth="1"
+                  strokeDasharray="2 3"
+                />
+                <circle
+                  cx={activeCoord.x}
+                  cy={activeCoord.y}
+                  r="7"
+                  fill="var(--accent)"
+                  fillOpacity="0.22"
+                />
+                <circle
+                  cx={activeCoord.x}
+                  cy={activeCoord.y}
+                  r="3.8"
+                  fill="var(--accent)"
+                  stroke="var(--surface-subtle)"
+                  strokeWidth="1.8"
+                />
+              </motion.g>
             </svg>
 
             <div className="mt-1 flex items-center justify-between px-1 text-[10px] text-[var(--text-muted-one)] tabular-nums">
@@ -1373,23 +1551,34 @@ export const InsightsLedgerSection: React.FC = () => {
                     stroke="var(--border-hairline)"
                     strokeWidth={strokeWidth}
                   />
-                  {donutSegments.map(({ cat, dashLen, rot }) => {
+                  {donutSegments.map(({ cat, dashLen, rot }, idx) => {
                     const isSelected = activeCatId === cat.id;
                     const isDimmed = activeCatId !== null && !isSelected;
                     return (
-                      <circle
-                        key={cat.id}
+                      <motion.circle
+                        key={`${range}-${cat.id}`}
                         cx={center}
                         cy={center}
                         r={radius}
                         fill="none"
                         stroke={cat.color}
                         strokeWidth={isSelected ? strokeWidth + 3 : strokeWidth}
-                        strokeDasharray={`${dashLen} ${circumference}`}
                         strokeLinecap="butt"
                         transform={`rotate(${rot} ${center} ${center})`}
-                        opacity={isDimmed ? 0.25 : 1}
-                        className="cursor-pointer transition-all duration-200"
+                        initial={{ strokeDasharray: `0 ${circumference}`, opacity: 0.4 }}
+                        animate={{
+                          strokeDasharray: `${dashLen} ${circumference}`,
+                          opacity: isDimmed ? 0.25 : 1,
+                        }}
+                        transition={{
+                          strokeDasharray: {
+                            duration: 0.62,
+                            delay: idx * 0.055,
+                            ease: [0.22, 1, 0.36, 1],
+                          },
+                          opacity: { duration: 0.2 },
+                        }}
+                        className="cursor-pointer"
                         onMouseEnter={() => setActiveCatId(cat.id)}
                         onMouseLeave={() => setActiveCatId(null)}
                         onClick={() => setActiveCatId(isSelected ? null : cat.id)}
@@ -1399,7 +1588,13 @@ export const InsightsLedgerSection: React.FC = () => {
                 </svg>
 
                 {/* Center Readout */}
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+                <motion.div
+                  key={`donut-readout-${range}`}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+                  className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-4"
+                >
                   <span className="text-[10px] text-[var(--text-muted-one)] truncate max-w-[116px]">
                     {selectedCat ? selectedCat.name : 'Total Spent'}
                   </span>
@@ -1409,13 +1604,13 @@ export const InsightsLedgerSection: React.FC = () => {
                   <span className="text-[10px] font-medium text-[var(--accent)] tabular-nums">
                     {selectedCat ? `${selectedCat.pct}% of spend` : `${data.savingsRate} saved`}
                   </span>
-                </div>
+                </motion.div>
               </div>
             </div>
 
             {/* Clean Full-Width Category Rows with Proportional Bars */}
             <div className="divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)]">
-              {data.categories.map((cat) => {
+              {data.categories.map((cat, idx) => {
                 const isSelected = activeCatId === cat.id;
                 return (
                   <button
@@ -1441,9 +1636,17 @@ export const InsightsLedgerSection: React.FC = () => {
                     </span>
 
                     <div className="col-span-3 h-[4px] bg-[var(--border-hairline)] rounded-[1px] overflow-hidden">
-                      <div
-                        className="h-full rounded-[1px] transition-all duration-300"
-                        style={{ width: `${cat.pct}%`, backgroundColor: cat.color }}
+                      <motion.div
+                        key={`bar-${range}-${cat.id}`}
+                        className="h-full rounded-[1px]"
+                        initial={{ width: '0%' }}
+                        animate={{ width: `${cat.pct}%` }}
+                        transition={{
+                          duration: 0.52,
+                          delay: idx * 0.045,
+                          ease: [0.22, 1, 0.36, 1],
+                        }}
+                        style={{ backgroundColor: cat.color }}
                       />
                     </div>
 
@@ -1477,21 +1680,28 @@ export const InsightsLedgerSection: React.FC = () => {
               <div className="grid grid-cols-7 gap-1.5">
                 {HEATMAP_DAYS.map((d, idx) => {
                   const active = idx === activeDayIdx;
+                  const targetOpacity = d.level === 0 ? 1 : HEATMAP_OPACITY[d.level];
                   return (
-                    <button
-                      key={d.day}
+                    <motion.button
+                      key={`${range}-${d.day}`}
                       type="button"
                       title={`${d.day}: ${d.amount}`}
                       aria-label={`${d.day}: ${d.amount}, ${d.count} transactions`}
                       onMouseEnter={() => setActiveDayIdx(idx)}
                       onClick={() => setActiveDayIdx(idx)}
+                      initial={{ opacity: 0, scale: 0.74 }}
+                      animate={{ opacity: targetOpacity, scale: 1 }}
+                      transition={{
+                        duration: 0.28,
+                        delay: idx * 0.012,
+                        ease: [0.22, 1, 0.36, 1],
+                      }}
                       className={`aspect-square rounded-[3px] cursor-pointer transition-transform hover:scale-110 ${
                         active ? 'ring-1.5 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--bg-canvas)]' : ''
                       }`}
                       style={{
                         backgroundColor:
                           d.level === 0 ? 'var(--border-hairline)' : 'var(--accent)',
-                        opacity: d.level === 0 ? 1 : HEATMAP_OPACITY[d.level],
                       }}
                     />
                   );
@@ -1504,7 +1714,7 @@ export const InsightsLedgerSection: React.FC = () => {
               <div className="text-[11px] font-semibold text-[var(--text-primary)]">
                 Active Goals
               </div>
-              {SAVINGS_GOALS.map((goal) => (
+              {SAVINGS_GOALS.map((goal, idx) => (
                 <div key={goal.name} className="text-[11.5px]">
                   <div className="flex items-center justify-between">
                     <span className="text-[var(--text-secondary)] truncate">{goal.name}</span>
@@ -1513,7 +1723,17 @@ export const InsightsLedgerSection: React.FC = () => {
                     </span>
                   </div>
                   <div className="mt-1 h-[4px] w-full bg-[var(--border-hairline)] rounded-[1px] overflow-hidden">
-                    <div className="h-full bg-[var(--accent)]" style={{ width: `${goal.pct}%` }} />
+                    <motion.div
+                      key={`goal-${range}-${goal.name}`}
+                      className="h-full bg-[var(--accent)]"
+                      initial={{ width: '0%' }}
+                      animate={{ width: `${goal.pct}%` }}
+                      transition={{
+                        duration: 0.55,
+                        delay: 0.08 + idx * 0.06,
+                        ease: [0.22, 1, 0.36, 1],
+                      }}
+                    />
                   </div>
                 </div>
               ))}

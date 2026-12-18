@@ -8,7 +8,7 @@
  * while integrating all Pochette components and interactive sections from commit 2a9c026.
  */
 import React, { useEffect, useState } from 'react';
-import { MotionConfig } from 'framer-motion';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { ArrowRight, Menu, Moon, Smartphone, Sun, X } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -148,10 +148,24 @@ const LANDING_STYLES = `
     --u: clamp(0.86px, min(calc(100vw / 735), calc(100vh / 462)), 2.2px);
   }
 
-  #top .p1-header {
+  #top .p1-header,
+  #top .p1-header-spacer {
     height: calc(35 * var(--u));
+  }
+
+  #top .p1-header {
     padding-left: calc(40 * var(--u));
     padding-right: calc(38 * var(--u));
+  }
+
+  #top .p1-header.p1-header--glass {
+    padding-left: 20px;
+    padding-right: 14px;
+    height: 52px;
+  }
+
+  #top .p1-header.p1-header--glass .p1-header-nav {
+    gap: 4px;
   }
 
   #top .p1-logo-link {
@@ -418,9 +432,136 @@ const Header: React.FC<HeaderProps> = ({
   onGetApp,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 768px)').matches : true,
+  );
+  const [hoveredNav, setHoveredNav] = useState<string | null>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 768px)');
+    const onMq = () => setIsDesktop(mq.matches);
+    onMq();
+    mq.addEventListener('change', onMq);
+    return () => mq.removeEventListener('change', onMq);
+  }, []);
+
+  useEffect(() => {
+    const onScroll = () => {
+      setIsScrolled(window.scrollY > 28);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const isGlassPill = isScrolled && isDesktop;
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileMenuOpen]);
 
   return (
-    <header className="p1-header relative z-30 w-full border-b border-[var(--border-hairline)] h-[52px] flex items-center justify-between px-5">
+    <>
+      {/* Layout spacer so fixed header never shifts hero content */}
+      <div className="p1-header-spacer h-[52px] w-full shrink-0" aria-hidden="true" />
+      <div
+        className="fixed top-0 inset-x-0 z-40 pointer-events-none flex justify-center"
+        style={{
+          paddingLeft: isGlassPill ? '16px' : '0px',
+          paddingRight: isGlassPill ? '16px' : '0px',
+          transition: 'padding 620ms cubic-bezier(0.32, 0.72, 0, 1)',
+        }}
+      >
+        <header
+          className={cn(
+            'p1-header pointer-events-auto relative w-full h-[52px] flex items-center justify-between overflow-hidden',
+            isGlassPill
+              ? 'p1-header--glass px-5'
+              : 'px-5 border-b border-[var(--border-hairline)]',
+          )}
+          style={{
+            maxWidth: isGlassPill ? '680px' : '1680px',
+            borderRadius: isGlassPill ? '26px' : '0px',
+            transform: isGlassPill ? 'translate3d(0, 14px, 0)' : 'translate3d(0, 0, 0)',
+            backgroundColor: isScrolled
+              ? pageTheme === 'dark'
+                ? 'rgba(14, 15, 18, 0.78)'
+                : 'rgba(255, 255, 255, 0.80)'
+              : 'transparent',
+            backdropFilter: isScrolled
+              ? 'blur(24px) saturate(190%)'
+              : 'blur(0px) saturate(100%)',
+            WebkitBackdropFilter: isScrolled
+              ? 'blur(24px) saturate(190%)'
+              : 'blur(0px) saturate(100%)',
+            border: isGlassPill
+              ? pageTheme === 'dark'
+                ? '1px solid rgba(255, 255, 255, 0.18)'
+                : '1px solid rgba(15, 23, 42, 0.10)'
+              : '1px solid transparent',
+            borderBottomColor: isGlassPill
+              ? pageTheme === 'dark'
+                ? 'rgba(255, 255, 255, 0.16)'
+                : 'rgba(15, 23, 42, 0.10)'
+              : 'var(--border-hairline)',
+            boxShadow: isGlassPill
+              ? pageTheme === 'dark'
+                ? 'inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.06), 0 18px 44px -12px rgba(0, 0, 0, 0.58)'
+                : 'inset 0 1px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(15, 23, 42, 0.05), 0 16px 38px -12px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06)'
+              : 'none',
+            willChange: 'transform, max-width, border-radius, height',
+            transition:
+              'max-width 620ms cubic-bezier(0.32, 0.72, 0, 1), height 620ms cubic-bezier(0.32, 0.72, 0, 1), border-radius 620ms cubic-bezier(0.32, 0.72, 0, 1), transform 620ms cubic-bezier(0.32, 0.72, 0, 1), padding 620ms cubic-bezier(0.32, 0.72, 0, 1), background-color 540ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 540ms cubic-bezier(0.32, 0.72, 0, 1), border-color 480ms ease, backdrop-filter 540ms ease',
+          }}
+        >
+          {/* iOS Liquid Glass Specular Refraction Sheen (sweeps across on morph) */}
+          <AnimatePresence>
+            {isGlassPill ? (
+              <>
+                <motion.div
+                  key="liquid-glass-top-refraction"
+                  aria-hidden="true"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.35 }}
+                  className="pointer-events-none absolute inset-0 rounded-full"
+                  style={{
+                    background:
+                      pageTheme === 'dark'
+                        ? 'linear-gradient(180deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.03) 38%, rgba(255,255,255,0.01) 68%, rgba(255,255,255,0.08) 100%)'
+                        : 'linear-gradient(180deg, rgba(255,255,255,0.68) 0%, rgba(255,255,255,0.10) 42%, rgba(255,255,255,0.04) 72%, rgba(255,255,255,0.34) 100%)',
+                  }}
+                />
+                <motion.div
+                  key="liquid-glass-shimmer"
+                  aria-hidden="true"
+                  initial={{ x: '-120%', opacity: 0.85 }}
+                  animate={{ x: '220%', opacity: 0 }}
+                  transition={{ duration: 0.95, ease: [0.22, 1, 0.36, 1] }}
+                  className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12"
+                  style={{
+                    background:
+                      pageTheme === 'dark'
+                        ? 'linear-gradient(90deg, transparent, rgba(255,255,255,0.22), transparent)'
+                        : 'linear-gradient(90deg, transparent, rgba(255,255,255,0.92), transparent)',
+                  }}
+                />
+              </>
+            ) : null}
+          </AnimatePresence>
+
       <a
         href="#overview"
         onClick={(e) => {
@@ -428,53 +569,112 @@ const Header: React.FC<HeaderProps> = ({
           onJump('overview');
         }}
         aria-label="Pochette home"
-        className="p1-logo-link inline-flex items-center text-[var(--text-primary)] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--text-primary)] rounded-sm"
+        className="p1-logo-link relative z-10 inline-flex items-center text-[var(--text-primary)] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--text-primary)] rounded-sm"
       >
-        <PochetteLockup className="p1-logo-text text-[20px]" color="var(--text-primary)" />
+        <PochetteLockup
+          className="p1-logo-text text-[20px]"
+          color="var(--text-primary)"
+          compact={isGlassPill}
+        />
       </a>
 
-      {/* Subtle Centered Section Links */}
+      {/* Original Clean Centered Section Links with Interactive Hover & Active Liquid Droplets */}
       <nav
         aria-label="Primary sections"
-        className="p1-header-nav hidden md:flex items-center gap-5 text-[12px] tracking-[-0.01em]"
+        onMouseLeave={() => setHoveredNav(null)}
+        className={cn(
+          'p1-header-nav relative z-10 hidden md:flex items-center text-[12px] tracking-[-0.01em] transition-all duration-300',
+          isGlassPill ? 'gap-1' : 'gap-5',
+        )}
       >
         {NAV_SECTIONS.map((item) => {
           const isActive = activeSection === item.id;
+          const isHoveredItem = hoveredNav === item.id;
           return (
             <a
               key={item.id}
               href={`#${item.id}`}
+              onMouseEnter={() => setHoveredNav(item.id)}
               onClick={(e) => {
                 e.preventDefault();
                 onJump(item.id);
               }}
               aria-current={isActive ? 'location' : undefined}
-              className={`transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)] ${
+              className={cn(
+                'relative rounded-full font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]',
+                isGlassPill ? 'px-3 py-1.5' : 'px-0 py-0',
                 isActive
-                  ? 'text-[var(--accent)] font-semibold'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
+                  ? 'text-[var(--accent)]'
+                  : isGlassPill
+                    ? 'text-[var(--text-primary)]/75 hover:text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+              )}
             >
-              {item.label}
+              {isHoveredItem && isGlassPill && !isActive ? (
+                <motion.span
+                  layoutId="pochette-nav-hover-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="pointer-events-none absolute inset-0 rounded-full"
+                  style={{
+                    backgroundColor:
+                      pageTheme === 'dark'
+                        ? 'rgba(255, 255, 255, 0.06)'
+                        : 'rgba(15, 23, 42, 0.05)',
+                  }}
+                />
+              ) : null}
+              {isActive && isGlassPill ? (
+                <motion.span
+                  layoutId="pochette-nav-liquid-pill"
+                  transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                  className="pointer-events-none absolute inset-0 rounded-full"
+                  style={{
+                    backgroundColor:
+                      pageTheme === 'dark'
+                        ? 'rgba(255, 255, 255, 0.13)'
+                        : 'rgba(255, 255, 255, 0.68)',
+                    border:
+                      pageTheme === 'dark'
+                        ? '1px solid rgba(255, 255, 255, 0.22)'
+                        : '1px solid rgba(15, 23, 42, 0.09)',
+                    boxShadow:
+                      pageTheme === 'dark'
+                        ? 'inset 0 1px 0 rgba(255,255,255,0.32)'
+                        : 'inset 0 1px 0 rgba(255,255,255,0.98), 0 2px 8px rgba(15,23,42,0.06)',
+                  }}
+                />
+              ) : null}
+              <span className="relative z-10">{item.label}</span>
             </a>
           );
         })}
       </nav>
 
       {/* Right Actions: Theme Toggle + Open App + Mobile Menu */}
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="relative z-10 flex items-center gap-2 shrink-0">
         <button
           type="button"
           onClick={onToggleTheme}
           aria-label={pageTheme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
           aria-pressed={pageTheme === 'dark'}
-          className="p1-header-theme inline-flex items-center justify-center w-8 h-8 rounded-[2px] border border-[var(--border-strong)] bg-[var(--surface-control)] text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)]"
+          className="p1-header-theme inline-flex items-center justify-center w-8 h-8 rounded-[2px] border border-[var(--border-strong)] bg-[var(--surface-control)] text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--text-primary)] overflow-hidden"
         >
-          {pageTheme === 'light' ? (
-            <Moon className="w-3.5 h-3.5" aria-hidden="true" />
-          ) : (
-            <Sun className="w-3.5 h-3.5" aria-hidden="true" />
-          )}
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span
+              key={pageTheme}
+              initial={{ opacity: 0, rotate: -35, scale: 0.75 }}
+              animate={{ opacity: 1, rotate: 0, scale: 1 }}
+              exit={{ opacity: 0, rotate: 35, scale: 0.75 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="inline-flex items-center justify-center"
+            >
+              {pageTheme === 'light' ? (
+                <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </motion.span>
+          </AnimatePresence>
         </button>
 
         <button
@@ -490,36 +690,154 @@ const Header: React.FC<HeaderProps> = ({
           onClick={() => setMobileMenuOpen((v) => !v)}
           aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
           aria-expanded={mobileMenuOpen}
-          className="md:hidden inline-flex items-center justify-center w-8 h-8 rounded-[2px] border border-[var(--border-strong)] bg-[var(--surface-control)] text-[var(--text-primary)] cursor-pointer"
+          className="md:hidden inline-flex items-center justify-center w-8 h-8 rounded-[2px] border border-[var(--border-strong)] bg-[var(--surface-control)] text-[var(--text-primary)] cursor-pointer overflow-hidden"
         >
-          {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span
+              key={mobileMenuOpen ? 'close' : 'open'}
+              initial={{ opacity: 0, rotate: mobileMenuOpen ? -45 : 45, scale: 0.75 }}
+              animate={{ opacity: 1, rotate: 0, scale: 1 }}
+              exit={{ opacity: 0, rotate: mobileMenuOpen ? 45 : -45, scale: 0.75 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="inline-flex items-center justify-center"
+            >
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </motion.span>
+          </AnimatePresence>
         </button>
       </div>
+        </header>
+      </div>
 
-      {/* Mobile Nav Dropdown */}
-      {mobileMenuOpen ? (
-        <div className="md:hidden absolute top-full inset-x-0 bg-[var(--bg-canvas)] border-b border-[var(--border-hairline)] px-5 py-4 flex flex-col gap-3 shadow-lg z-40">
-          {NAV_SECTIONS.map((item) => (
-            <a
-              key={item.id}
-              href={`#${item.id}`}
-              onClick={(e) => {
-                e.preventDefault();
-                setMobileMenuOpen(false);
-                onJump(item.id);
-              }}
-              className={`text-[13px] py-1 ${
-                activeSection === item.id
-                  ? 'text-[var(--text-primary)] font-medium'
-                  : 'text-[var(--text-secondary)]'
-              }`}
+      {/* Animated Slide-In Mobile Sidebar Drawer (kept outside transformed header) */}
+      <AnimatePresence>
+        {mobileMenuOpen ? (
+          <motion.div
+            key="mobile-sidebar-root"
+            className="md:hidden fixed inset-0 z-50 flex justify-end"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.22 }}
+          >
+            {/* Blurred Backdrop */}
+            <motion.div
+              aria-hidden="true"
+              onClick={() => setMobileMenuOpen(false)}
+              className="absolute inset-0 bg-black/45 backdrop-blur-[4px]"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.24 }}
+            />
+
+            {/* Slide-In Sidebar Panel */}
+            <motion.aside
+              role="dialog"
+              aria-modal="true"
+              aria-label="Mobile navigation"
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+              className="relative z-10 w-[min(310px,84vw)] h-full bg-[var(--bg-canvas)] border-l border-[var(--border-strong)] shadow-2xl flex flex-col justify-between p-6"
             >
-              {item.label}
-            </a>
-          ))}
-        </div>
-      ) : null}
-    </header>
+              <div>
+                <div className="flex items-center justify-between pb-5 border-b border-[var(--border-hairline)]">
+                  <PochetteLockup className="text-[19px]" color="var(--text-primary)" />
+                  <button
+                    type="button"
+                    onClick={() => setMobileMenuOpen(false)}
+                    aria-label="Close navigation menu"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-[2px] border border-[var(--border-strong)] bg-[var(--surface-control)] text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <nav aria-label="Mobile sections" className="mt-6 flex flex-col gap-1">
+                  {NAV_SECTIONS.map((item, idx) => {
+                    const isActive = activeSection === item.id;
+                    return (
+                      <motion.a
+                        key={item.id}
+                        href={`#${item.id}`}
+                        initial={{ opacity: 0, x: 18 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: 10 }}
+                        transition={{
+                          duration: 0.26,
+                          delay: 0.05 + idx * 0.035,
+                          ease: [0.22, 1, 0.36, 1],
+                        }}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setMobileMenuOpen(false);
+                          window.setTimeout(() => onJump(item.id), 180);
+                        }}
+                        className={`flex items-center justify-between px-3 py-3 rounded-[4px] text-[15px] transition-colors ${
+                          isActive
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                            : 'text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]'
+                        }`}
+                      >
+                        <span>{item.label}</span>
+                        {isActive ? (
+                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+                        ) : (
+                          <ArrowRight className="w-3.5 h-3.5 opacity-40" aria-hidden="true" />
+                        )}
+                      </motion.a>
+                    );
+                  })}
+                </nav>
+              </div>
+
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 8 }}
+                transition={{ duration: 0.24, delay: 0.14 }}
+                className="pt-5 border-t border-[var(--border-hairline)] space-y-3"
+              >
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  className="w-full h-10 px-3.5 rounded-[2px] border border-[var(--border-strong)] bg-[var(--surface-control)] text-[var(--text-primary)] text-[12px] font-medium flex items-center justify-between cursor-pointer"
+                >
+                  <span>Appearance</span>
+                  <span className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+                    {pageTheme === 'light' ? (
+                      <>
+                        <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Light</span>
+                      </>
+                    ) : (
+                      <>
+                        <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Dark</span>
+                      </>
+                    )}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    window.setTimeout(() => onGetApp(), 180);
+                  }}
+                  className="w-full h-10 bg-[var(--cta-bg)] text-[var(--cta-text)] text-[12px] font-medium rounded-[2px] border border-[var(--cta-bg)] flex items-center justify-center gap-2 cursor-pointer hover:opacity-90 transition-opacity"
+                >
+                  <span>Get Pochette</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </motion.div>
+            </motion.aside>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </>
   );
 };
 

@@ -1,9 +1,22 @@
 import React, { useId, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import { Eye, EyeOff } from 'lucide-react';
+import {
+  POCHETTE_LOCKUP_KERN_GAP,
+  POCHETTE_LOCKUP_P_SCALE,
+  POCHETTE_LOCKUP_P_WIDTH,
+  POCHETTE_LOCKUP_P_Y,
+  POCHETTE_LOCKUP_VB_HEIGHT,
+  POCHETTE_MARK_BOTTOM_BODY_PATH,
+  POCHETTE_MARK_TOP_FLAP_PATH,
+  POCHETTE_MARK_VIEWBOX,
+  POCHETTE_OCHETTE_PATH,
+  POCHETTE_OCHETTE_WIDTH,
+} from './PochetteBrandVectors';
 
 /**
- * Authentic Pochette brand mark rendered via CSS mask over the real app asset
- * (`assets/images/pochette-mark.png`), allowing crisp tinting to any surface ink.
+ * Authentic Pochette folded-P brand mark rendered as a crisp inline vector SVG
+ * (zero padding, zero raster blur, zero browser cache drift).
  */
 export function PochetteMark({
   className = 'w-4 h-4',
@@ -13,50 +26,89 @@ export function PochetteMark({
   color?: string;
 }) {
   return (
-    <span
+    <svg
       aria-hidden="true"
+      viewBox={POCHETTE_MARK_VIEWBOX}
+      fill={color}
       className={`inline-block shrink-0 ${className}`}
-      style={{
-        backgroundColor: color,
-        WebkitMaskImage: 'url(/assets/pochette-mark.png)',
-        maskImage: 'url(/assets/pochette-mark.png)',
-        WebkitMaskSize: 'contain',
-        maskSize: 'contain',
-        WebkitMaskRepeat: 'no-repeat',
-        maskRepeat: 'no-repeat',
-        WebkitMaskPosition: 'center',
-        maskPosition: 'center',
-      }}
-    />
+    >
+      <path d={POCHETTE_MARK_TOP_FLAP_PATH} />
+      <path d={POCHETTE_MARK_BOTTOM_BODY_PATH} />
+    </svg>
   );
 }
 
 /**
- * Exact Pochette app lockup (`[P-mark]ochette` in Montserrat ExtraBold),
- * matching DesktopShell.tsx and Onboarding.
+ * Unified vector Pochette wordmark (`[P-mark]ochette` in Montserrat ExtraBold).
+ * Both the folded P mark and "ochette" share the exact same vector vertical
+ * coordinate space (y=0 top of 'h', y=100 baseline, y=101.21 round overshoot),
+ * guaranteeing identical optical alignment and true vertical centering on every
+ * OS, browser, viewport, and theme.
  */
 export function PochetteLockup({
   className = '',
   color = 'currentColor',
+  compact = false,
 }: {
   className?: string;
   color?: string;
+  compact?: boolean;
 }) {
+  const glideEase = [0.22, 1, 0.36, 1] as const;
+  const hEm = 0.76;
+  const pWidthEm = +(hEm * (POCHETTE_LOCKUP_P_WIDTH / POCHETTE_LOCKUP_VB_HEIGHT)).toFixed(4);
+  const ochetteTotalVbWidth = POCHETTE_OCHETTE_WIDTH + POCHETTE_LOCKUP_KERN_GAP;
+  const ochetteWidthEm = +(hEm * (ochetteTotalVbWidth / POCHETTE_LOCKUP_VB_HEIGHT)).toFixed(4);
+
   return (
     <span
+      role="img"
+      aria-label="Pochette"
       className={`inline-flex items-center select-none leading-none ${className}`}
-      style={{
-        fontFamily: '"PochetteDisplay", "Montserrat", sans-serif',
-        fontWeight: 800,
-        letterSpacing: '-0.057em',
-        color,
-      }}
+      style={{ color }}
     >
-      <PochetteMark
-        className="w-[0.82em] h-[0.82em]"
-        color={color}
-      />
-      <span style={{ marginLeft: '-0.03em' }}>ochette</span>
+      <svg
+        aria-hidden="true"
+        viewBox={`0 0 ${POCHETTE_LOCKUP_P_WIDTH} ${POCHETTE_LOCKUP_VB_HEIGHT}`}
+        fill={color}
+        className="relative z-10 block shrink-0"
+        style={{
+          height: `${hEm}em`,
+          width: `${pWidthEm}em`,
+        }}
+      >
+        <g transform={`translate(0, ${POCHETTE_LOCKUP_P_Y}) scale(${POCHETTE_LOCKUP_P_SCALE})`}>
+          <path d={POCHETTE_MARK_TOP_FLAP_PATH} />
+          <path d={POCHETTE_MARK_BOTTOM_BODY_PATH} />
+        </g>
+      </svg>
+      <motion.span
+        aria-hidden="true"
+        initial={false}
+        animate={{
+          width: compact ? '0em' : `${ochetteWidthEm}em`,
+          opacity: compact ? 0 : 1,
+          x: compact ? -4 : 0,
+        }}
+        transition={{
+          duration: 0.48,
+          ease: glideEase,
+        }}
+        className="inline-flex items-center overflow-hidden shrink-0"
+        style={{ height: `${hEm}em` }}
+      >
+        <svg
+          viewBox={`${-POCHETTE_LOCKUP_KERN_GAP} 0 ${ochetteTotalVbWidth} ${POCHETTE_LOCKUP_VB_HEIGHT}`}
+          fill={color}
+          className="block shrink-0"
+          style={{
+            height: `${hEm}em`,
+            width: `${ochetteWidthEm}em`,
+          }}
+        >
+          <path d={POCHETTE_OCHETTE_PATH} />
+        </svg>
+      </motion.span>
     </span>
   );
 }
@@ -228,11 +280,10 @@ export const PochetteHeroCard: React.FC = () => {
       rafRef.current = null;
       const nx = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1);
       const ny = Math.min(Math.max((clientY - rect.top) / rect.height, 0), 1);
-      const motionReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const rx = motionReduced ? 0 : (0.5 - ny) * 8;
-      const ry = motionReduced ? 0 : (nx - 0.5) * 10;
+      const rx = (0.5 - ny) * 8;
+      const ry = (nx - 0.5) * 10;
 
-      el.style.transform = `rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+      el.style.transform = `rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) translateZ(0)`;
       if (sheenRef.current) {
         const tx = (nx - 0.5) * rect.width;
         const ty = (ny - 0.5) * rect.height;
@@ -249,11 +300,15 @@ export const PochetteHeroCard: React.FC = () => {
       rafRef.current = null;
     }
     if (cardRef.current) {
-      cardRef.current.style.transform = 'rotateX(0deg) rotateY(0deg)';
+      cardRef.current.style.transform = 'rotateX(0deg) rotateY(0deg) translateZ(0)';
     }
     if (sheenRef.current) {
       sheenRef.current.style.transform = 'translate3d(0px, 0px, 0)';
     }
+  };
+
+  const handleCardPress = () => {
+    setMode((prev) => (prev === 'net_worth' ? 'spending' : 'net_worth'));
   };
 
   return (
@@ -268,8 +323,11 @@ export const PochetteHeroCard: React.FC = () => {
           className="p1-card-shadow animate-shadow-pulse pointer-events-none absolute left-[4%] right-[4%] -bottom-2.5 h-5 rounded-full bg-black/45 blur-md"
         />
 
-        {/* Subtle idle float wrapper */}
-        <div className="animate-card-float w-full h-full">
+        {/* Subtle idle float wrapper (pauses while interacting to prevent Z-fighting flicker) */}
+        <div
+          className="animate-card-float w-full h-full"
+          style={{ animationPlayState: isHovered ? 'paused' : 'running' }}
+        >
           {/* Interactive 3D tilt Pochette CarbonFiber HeroCard (GPU-composited, zero-rerender pointer tracking) */}
           <div
             ref={cardRef}
@@ -282,9 +340,10 @@ export const PochetteHeroCard: React.FC = () => {
               boxShadow:
                 'inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -1px 0 rgba(0, 0, 0, 0.72), 0 10px 24px -8px rgba(0, 0, 0, 0.42)',
               willChange: 'transform',
+              backfaceVisibility: 'hidden',
               transition: isHovered
-                ? 'transform 60ms linear'
-                : 'transform 450ms cubic-bezier(0.16, 1, 0.3, 1)',
+                ? 'none'
+                : 'transform 420ms cubic-bezier(0.16, 1, 0.3, 1)',
             }}
           >
             {/* Authentic Pochette 2x2 Twill Carbon Fiber Weave */}
