@@ -203,10 +203,9 @@ function SwipeableTabs() {
       last: Math.min(TAB_ORDER.length - 1, Math.max(loaded.last, index + 1)),
     });
   }
-  const isWeb = Platform.OS === 'web';
   const [visitedWebTabs, setVisitedWebTabs] = useState<string[]>(() => [TAB_ORDER[index]]);
   const activeTabName = TAB_ORDER[index];
-  if ((isDesktop || isWeb) && !visitedWebTabs.includes(activeTabName)) {
+  if (isDesktop && !visitedWebTabs.includes(activeTabName)) {
     setVisitedWebTabs((prev) =>
       prev.includes(activeTabName) ? prev : [...prev, activeTabName],
     );
@@ -308,7 +307,7 @@ function SwipeableTabs() {
     transform: [{ translateX: -pageWidthSV.value * progress.value }],
   }));
 
-  if (isDesktop || isWeb) {
+  if (isDesktop) {
     return (
       <NavigationContent>
         {activeRoute?.name === 'add' ? <Redirect href="/transaction/new" /> : null}
