@@ -368,8 +368,8 @@ export const LaunchFilmSection: React.FC<{ onOpenModal: () => void }> = ({ onOpe
         >
           {playingInline ? (
             <video
-              src="/assets/pochette-film.mp4"
-              poster="/assets/pochette-film-poster.webp"
+              src="/assets/pochette-film.mp4?v=5dd1eb5"
+              poster="/assets/pochette-film-poster.webp?v=5dd1eb5"
               controls
               autoPlay
               playsInline
@@ -378,7 +378,7 @@ export const LaunchFilmSection: React.FC<{ onOpenModal: () => void }> = ({ onOpe
           ) : (
             <>
               <img
-                src="/assets/pochette-film-poster.webp"
+                src="/assets/pochette-film-poster.webp?v=5dd1eb5"
                 alt="Pochette launch film preview frame"
                 className="w-full h-full object-cover opacity-55 scale-[1.02]"
               />
@@ -1548,8 +1548,8 @@ export const FilmModal: React.FC<{ open: boolean; onClose: () => void }> = ({ op
         </button>
       </div>
       <video
-        src="/assets/pochette-film.mp4"
-        poster="/assets/pochette-film-poster.webp"
+        src="/assets/pochette-film.mp4?v=5dd1eb5"
+        poster="/assets/pochette-film-poster.webp?v=5dd1eb5"
         controls
         autoPlay
         playsInline
