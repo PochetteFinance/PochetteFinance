@@ -125,7 +125,13 @@ export const ExperienceSandboxSection: React.FC<{
       <div className="max-w-[920px] mx-auto px-6 sm:px-10 py-20 sm:py-28">
         <div className="grid grid-cols-1 md:grid-cols-12 items-center gap-12 md:gap-14">
           {/* Left: Editorial Controls */}
-          <div className="md:col-span-5">
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+            className="md:col-span-5"
+          >
             <span className="text-[11px] font-semibold text-[var(--accent)] tabular-nums tracking-[0.04em] uppercase">
               04 · Live Product Sandbox
             </span>
@@ -226,10 +232,16 @@ export const ExperienceSandboxSection: React.FC<{
                 </button>
               </div>
             </div>
-          </div>
+          </motion.div>
 
           {/* Right: Slim Smartphone Frame Running Full 390px Native App Viewport Scaled Cleanly */}
-          <div className="md:col-span-7 flex justify-center">
+          <motion.div
+            initial={{ opacity: 0, y: 18 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.14 }}
+            transition={{ duration: 0.58, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+            className="md:col-span-7 flex justify-center"
+          >
             <div
               className="rounded-[40px] p-[8px] shadow-2xl border border-black/25 shrink-0"
               style={{
@@ -298,7 +310,7 @@ export const ExperienceSandboxSection: React.FC<{
                 )}
               </div>
             </div>
-          </div>
+          </motion.div>
         </div>
       </div>
     </section>
@@ -318,7 +330,13 @@ export const LaunchFilmSection: React.FC<{ onOpenModal: () => void }> = ({ onOpe
       className="relative z-20 w-full bg-[var(--bg-canvas)] border-t border-[var(--border-hairline)]"
     >
       <div className="max-w-[920px] mx-auto px-6 sm:px-10 py-20 sm:py-28">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+          className="flex flex-col md:flex-row md:items-end justify-between gap-6"
+        >
           <div>
             <span className="text-[11px] font-semibold text-[var(--accent)] tabular-nums tracking-[0.04em] uppercase">
               05 · Launch Film
@@ -339,9 +357,15 @@ export const LaunchFilmSection: React.FC<{ onOpenModal: () => void }> = ({ onOpe
             <Play className="w-3 h-3" aria-hidden="true" />
             <span>Open cinema view</span>
           </button>
-        </div>
+        </motion.div>
 
-        <div className="mt-10 relative w-full aspect-video rounded-[6px] overflow-hidden border border-[var(--border-hairline)] bg-[#0A0A0B]">
+        <motion.div
+          initial={{ opacity: 0, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.14 }}
+          transition={{ duration: 0.58, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+          className="mt-10 relative w-full aspect-video rounded-[6px] overflow-hidden border border-[var(--border-hairline)] bg-[#0A0A0B]"
+        >
           {playingInline ? (
             <video
               src="/assets/pochette-film.mp4"
@@ -386,7 +410,7 @@ export const LaunchFilmSection: React.FC<{ onOpenModal: () => void }> = ({ onOpe
               </div>
             </>
           )}
-        </div>
+        </motion.div>
       </div>
     </section>
   );
@@ -676,7 +700,13 @@ export const MembershipPrivacyFaqSection: React.FC<{
         className="relative z-20 w-full bg-[var(--bg-canvas)] border-t border-[var(--border-hairline)]"
       >
         <div className="max-w-[920px] mx-auto px-6 sm:px-10 py-20 sm:py-28">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+            className="flex flex-col md:flex-row md:items-end justify-between gap-6"
+          >
             <div>
               <span className="text-[11px] font-semibold text-[var(--accent)] tabular-nums tracking-[0.04em] uppercase">
                 06 · Membership
@@ -716,7 +746,7 @@ export const MembershipPrivacyFaqSection: React.FC<{
                 );
               })}
             </div>
-          </div>
+          </motion.div>
 
           {/* 3 Authentic Leather Plan Cards — Horizontal Snap Carousel on Mobile, 3-Col Grid on Desktop */}
           <div

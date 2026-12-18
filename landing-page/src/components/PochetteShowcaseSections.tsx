@@ -1321,7 +1321,13 @@ export const InsightsLedgerSection: React.FC = () => {
     >
       <div className="max-w-[920px] mx-auto px-6 sm:px-10 py-20 sm:py-28">
         {/* Header + Range Switcher */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+          className="flex flex-col md:flex-row md:items-end justify-between gap-6"
+        >
           <div>
             <span className="text-[11px] font-semibold text-[var(--accent)] tabular-nums tracking-[0.04em] uppercase">
               03 · Insights, Cashflow &amp; Goals
@@ -1368,10 +1374,16 @@ export const InsightsLedgerSection: React.FC = () => {
               );
             })}
           </div>
-        </div>
+        </motion.div>
 
         {/* Card 1: Full-Width Interactive Net Worth ScrubLineChart */}
-        <div className="mt-10 border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-6 sm:p-7">
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.12 }}
+          transition={{ duration: 0.55, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+          className="mt-10 border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-6 sm:p-7"
+        >
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
               <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted-one)]">
@@ -1513,7 +1525,7 @@ export const InsightsLedgerSection: React.FC = () => {
               ))}
             </div>
           </div>
-        </div>
+        </motion.div>
 
         {/* Bottom Bento Row: Balanced 50/50 Grid — Spending Breakdown + Daily Pulse & Goals */}
         <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">

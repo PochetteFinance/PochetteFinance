@@ -7,26 +7,45 @@
  * proportional hero, rocky shoreline horizon, hairline dividers, square-corner CTAs)
  * while integrating all Pochette components and interactive sections from commit 2a9c026.
  */
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { ArrowRight, Menu, Moon, Smartphone, Sun, X } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { PochetteHeroCard, PochetteLockup } from './PochetteAppComponents';
-import { AccountsAtelierSection } from './PochetteCardAtelier';
-import {
-  InsightsLedgerSection,
-  VoiceStageSection,
-} from './PochetteShowcaseSections';
-import {
-  ExperienceSandboxSection,
-  FilmModal,
-  FinaleAndFooter,
-  GetAppModal,
-  LaunchFilmSection,
-  LegalModal,
-  MembershipPrivacyFaqSection,
-} from './PochetteExperienceAndTrust';
+
+const AccountsAtelierSection = lazy(() =>
+  import('./PochetteCardAtelier').then((m) => ({ default: m.AccountsAtelierSection })),
+);
+const VoiceStageSection = lazy(() =>
+  import('./PochetteShowcaseSections').then((m) => ({ default: m.VoiceStageSection })),
+);
+const InsightsLedgerSection = lazy(() =>
+  import('./PochetteShowcaseSections').then((m) => ({ default: m.InsightsLedgerSection })),
+);
+const ExperienceSandboxSection = lazy(() =>
+  import('./PochetteExperienceAndTrust').then((m) => ({ default: m.ExperienceSandboxSection })),
+);
+const LaunchFilmSection = lazy(() =>
+  import('./PochetteExperienceAndTrust').then((m) => ({ default: m.LaunchFilmSection })),
+);
+const MembershipPrivacyFaqSection = lazy(() =>
+  import('./PochetteExperienceAndTrust').then((m) => ({
+    default: m.MembershipPrivacyFaqSection,
+  })),
+);
+const FinaleAndFooter = lazy(() =>
+  import('./PochetteExperienceAndTrust').then((m) => ({ default: m.FinaleAndFooter })),
+);
+const GetAppModal = lazy(() =>
+  import('./PochetteExperienceAndTrust').then((m) => ({ default: m.GetAppModal })),
+);
+const FilmModal = lazy(() =>
+  import('./PochetteExperienceAndTrust').then((m) => ({ default: m.FilmModal })),
+);
+const LegalModal = lazy(() =>
+  import('./PochetteExperienceAndTrust').then((m) => ({ default: m.LegalModal })),
+);
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -1077,38 +1096,41 @@ export const PochetteLanding: React.FC<PochetteLandingProps> = ({ className }) =
           </main>
         </div>
 
-        {/* 01 · Accounts & Card Atelier */}
-        <AccountsAtelierSection />
+        {/* Below-the-fold sections code-split for faster initial mobile paint */}
+        <Suspense fallback={null}>
+          {/* 01 · Accounts & Card Atelier */}
+          <AccountsAtelierSection />
 
-        {/* 02 · Pochette Voice — Interactive Voice-to-Ledger Simulator */}
-        <VoiceStageSection />
+          {/* 02 · Pochette Voice — Interactive Voice-to-Ledger Simulator */}
+          <VoiceStageSection />
 
-        {/* 03 · Clarity, Ledger & Goals */}
-        <InsightsLedgerSection />
+          {/* 03 · Clarity, Ledger & Goals */}
+          <InsightsLedgerSection />
 
-        {/* 04 · Live Product Sandbox (Phone Preview) */}
-        <ExperienceSandboxSection onOpenApp={handleOpenApp} />
+          {/* 04 · Live Product Sandbox (Phone Preview) */}
+          <ExperienceSandboxSection onOpenApp={handleOpenApp} />
 
-        {/* 05 · Launch Film */}
-        <LaunchFilmSection onOpenModal={() => setFilmModalOpen(true)} />
+          {/* 05 · Launch Film */}
+          <LaunchFilmSection onOpenModal={() => setFilmModalOpen(true)} />
 
-        {/* 06 · Membership, 07 · Privacy & Ownership, 08 · FAQ */}
-        <MembershipPrivacyFaqSection
-          onOpenLegal={setLegalDoc}
-          onGetApp={() => setGetAppModalOpen(true)}
-        />
+          {/* 06 · Membership, 07 · Privacy & Ownership, 08 · FAQ */}
+          <MembershipPrivacyFaqSection
+            onOpenLegal={setLegalDoc}
+            onGetApp={() => setGetAppModalOpen(true)}
+          />
 
-        {/* Finale CTA & Minimal Footer */}
-        <FinaleAndFooter
-          onOpenApp={handleOpenApp}
-          onGetApp={() => setGetAppModalOpen(true)}
-          onOpenLegal={setLegalDoc}
-        />
+          {/* Finale CTA & Minimal Footer */}
+          <FinaleAndFooter
+            onOpenApp={handleOpenApp}
+            onGetApp={() => setGetAppModalOpen(true)}
+            onOpenLegal={setLegalDoc}
+          />
 
-        {/* Accessible Modals */}
-        <GetAppModal open={getAppModalOpen} onClose={() => setGetAppModalOpen(false)} />
-        <FilmModal open={filmModalOpen} onClose={() => setFilmModalOpen(false)} />
-        <LegalModal doc={legalDoc} onClose={() => setLegalDoc(null)} />
+          {/* Accessible Modals */}
+          <GetAppModal open={getAppModalOpen} onClose={() => setGetAppModalOpen(false)} />
+          <FilmModal open={filmModalOpen} onClose={() => setFilmModalOpen(false)} />
+          <LegalModal doc={legalDoc} onClose={() => setLegalDoc(null)} />
+        </Suspense>
       </div>
     </MotionConfig>
   );
