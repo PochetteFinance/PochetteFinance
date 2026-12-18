@@ -342,7 +342,7 @@ export default function InsightsScreen() {
   const swipeGesture = useMemo(
     () =>
       Gesture.Pan()
-        .enabled(!isWideLayout)
+        .enabled(!isDesktop)
         .activeOffsetX([-16, 16])
         .failOffsetY([-12, 12])
         .onStart(() => {
@@ -396,7 +396,7 @@ export default function InsightsScreen() {
           followsSwipe.set(false);
           progress.set(reducedMotion ? activeTabIdx : withSpring(activeTabIdx, PAGER_SPRING));
         }),
-    [activeTabIdx, commitTabIndex, dragStartProgress, followsSwipe, isWideLayout, leaveInsights, pageWidthSV, progress, reducedMotion, swipeOrigin],
+    [activeTabIdx, commitTabIndex, dragStartProgress, followsSwipe, isDesktop, leaveInsights, pageWidthSV, progress, reducedMotion, swipeOrigin],
   );
 
   const shouldRenderTab = (idx: number) =>

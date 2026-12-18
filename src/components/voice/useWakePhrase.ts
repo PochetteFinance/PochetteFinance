@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { cancelListening, getCapabilities, listen } from '@/voice/speech';
 import { reportWakeMatch, reportWakeTranscript } from '@/voice/wakeCheck';
 import { createWakePhraseDetector } from '@/voice/wakePhrase';
@@ -123,16 +123,16 @@ export function useWakePhrase(enabled: boolean, authorized: () => boolean, activ
       }
       else stop();
     });
-    const blur = AppState.addEventListener('blur', stop);
-    const focus = AppState.addEventListener('focus', () => { if (!ownsMicrophone) schedule(250); });
+    const blur = Platform.OS === 'android' ? AppState.addEventListener('blur', stop) : undefined;
+    const focus = Platform.OS === 'android' ? AppState.addEventListener('focus', () => { if (!ownsMicrophone) schedule(250); }) : undefined;
     schedule(250);
     return () => {
       disposed = true;
       stop();
       setNotice('');
       app.remove();
-      blur.remove();
-      focus.remove();
+      blur?.remove();
+      focus?.remove();
     };
   }, [enabled, wakeOnHey]);
 

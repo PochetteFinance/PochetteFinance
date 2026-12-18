@@ -18,6 +18,9 @@
     "preview": {
       "distribution": "internal",
       "channel": "preview",
+      "env": {
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
+      },
       "android": {
         "buildType": "apk"
       }
@@ -25,6 +28,9 @@
     "android-apk": {
       "distribution": "internal",
       "channel": "preview",
+      "env": {
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
+      },
       "android": {
         "buildType": "apk",
         "gradleCommand": ":app:assembleRelease"
@@ -34,7 +40,8 @@
       "distribution": "internal",
       "channel": "preview",
       "env": {
-        "POCHETTE_ANDROID_SIDE_BY_SIDE": "1"
+        "POCHETTE_ANDROID_SIDE_BY_SIDE": "1",
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
       },
       "android": {
         "buildType": "apk",

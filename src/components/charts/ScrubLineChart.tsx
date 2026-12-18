@@ -1,11 +1,11 @@
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import {
   StyleSheet,
   View,
-  type GestureResponderEvent,
   type LayoutChangeEvent,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from '@/components/Typography';
 import { useTabSwipeGesture } from '@/components/ui/NativeTabSwipeWrapper';
 import Animated, {
@@ -108,26 +108,13 @@ export function ScrubLineChart({
 }: ScrubLineChartProps) {
   const { colors, isDark, reducedMotion } = useTheme();
   const tabSwipeGesture = useTabSwipeGesture();
-  const scrubBlockGesture = useMemo(() => {
-    const horizontalLock = Gesture.Pan()
-      .enabled(data.length > 0 && Boolean(tabSwipeGesture))
-      .activeOffsetX([-3, 3])
-      .failOffsetY([-24, 24])
-      .cancelsTouchesInView(false);
-    if (tabSwipeGesture) {
-      horizontalLock.blocksExternalGesture(tabSwipeGesture);
-    }
-    return horizontalLock;
-  }, [data.length, tabSwipeGesture]);
   const gradientId = useId().replace(/:/g, '');
   const strokeColor = lineColor ?? colors.chartPrimary;
 
   const [chartWidth, setChartWidth] = useState(280);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [cachedCompactPoint, setCachedCompactPoint] = useState<TimeSeriesPoint | null>(null);
-  const lastIndexRef = useRef<number | null>(null);
-  const containerRef = useRef<React.ComponentRef<typeof View>>(null);
-  const originXRef = useRef<number>(0);
+  const activeIdxSV = useSharedValue(-1);
 
   const compactPillProgress = useSharedValue(0);
   const isCompactActive = compact && activeIndex !== null && Boolean(data[activeIndex]);
@@ -208,65 +195,66 @@ export function ScrubLineChart({
     return { coords: computed, minVal: min, maxVal: max, linePath: path, areaPath: area };
   }, [data, padH, padTop, plotW, plotH]);
 
-  const updateIndexFromLocalX = useCallback(
-    (localX: number) => {
-      if (data.length === 0) return;
-      const clamped = Math.max(padH, Math.min(padH + plotW, localX));
-      const ratio = data.length === 1 ? 0 : (clamped - padH) / plotW;
-      const idx = Math.max(0, Math.min(data.length - 1, Math.round(ratio * (data.length - 1))));
-      if (idx !== lastIndexRef.current) {
-        lastIndexRef.current = idx;
-        setActiveIndex(idx);
-        setCachedCompactPoint(data[idx]);
-        haptics.selection();
-        onActivePointChange?.(data[idx], idx);
-      }
+  const selectPointAtIndex = useCallback(
+    (idx: number) => {
+      if (idx < 0 || idx >= data.length) return;
+      setActiveIndex(idx);
+      setCachedCompactPoint(data[idx]);
+      haptics.selection();
+      onActivePointChange?.(data[idx], idx);
     },
-    [data, padH, plotW, onActivePointChange],
+    [data, onActivePointChange],
   );
 
   const clearActive = useCallback(() => {
-    lastIndexRef.current = null;
     setActiveIndex(null);
     onActivePointChange?.(null, null);
   }, [onActivePointChange]);
 
-  const measureOrigin = useCallback(() => {
-    containerRef.current?.measureInWindow((x) => {
-      if (Number.isFinite(x)) {
-        originXRef.current = x;
-      }
-    });
-  }, []);
-
-  const handleResponderGrant = useCallback(
-    (evt: GestureResponderEvent) => {
-      measureOrigin();
-      const lx = evt.nativeEvent.locationX;
-      if (Number.isFinite(lx)) {
-        updateIndexFromLocalX(lx);
-      }
-    },
-    [measureOrigin, updateIndexFromLocalX],
-  );
-
-  const handleResponderMove = useCallback(
-    (evt: GestureResponderEvent) => {
-      if (originXRef.current > 0 && Number.isFinite(evt.nativeEvent.pageX)) {
-        updateIndexFromLocalX(evt.nativeEvent.pageX - originXRef.current);
-      } else if (Number.isFinite(evt.nativeEvent.locationX)) {
-        updateIndexFromLocalX(evt.nativeEvent.locationX);
-      }
-    },
-    [updateIndexFromLocalX],
-  );
+  const dataLen = data.length;
+  const scrubGesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .enabled(dataLen > 0)
+      .minDistance(0)
+      .activeOffsetX([-2, 2])
+      .failOffsetY([-28, 28])
+      .shouldCancelWhenOutside(false)
+      .onBegin((e) => {
+        'worklet';
+        const clamped = Math.max(padH, Math.min(padH + plotW, e.x));
+        const ratio = dataLen <= 1 ? 0 : (clamped - padH) / plotW;
+        const idx = Math.max(0, Math.min(dataLen - 1, Math.round(ratio * (dataLen - 1))));
+        if (idx !== activeIdxSV.value) {
+          activeIdxSV.set(idx);
+          scheduleOnRN(selectPointAtIndex, idx);
+        }
+      })
+      .onUpdate((e) => {
+        'worklet';
+        const clamped = Math.max(padH, Math.min(padH + plotW, e.x));
+        const ratio = dataLen <= 1 ? 0 : (clamped - padH) / plotW;
+        const idx = Math.max(0, Math.min(dataLen - 1, Math.round(ratio * (dataLen - 1))));
+        if (idx !== activeIdxSV.value) {
+          activeIdxSV.set(idx);
+          scheduleOnRN(selectPointAtIndex, idx);
+        }
+      })
+      .onFinalize(() => {
+        'worklet';
+        activeIdxSV.set(-1);
+        scheduleOnRN(clearActive);
+      });
+    if (tabSwipeGesture) {
+      pan.blocksExternalGesture(tabSwipeGesture);
+    }
+    return pan;
+  }, [activeIdxSV, clearActive, dataLen, padH, plotW, selectPointAtIndex, tabSwipeGesture]);
 
   const handleLayout = (e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
     if (w > 0 && Math.abs(w - chartWidth) > 1) {
       setChartWidth(w);
     }
-    measureOrigin();
   };
 
   if (data.length === 0) {
@@ -399,17 +387,10 @@ export function ScrubLineChart({
         </Animated.View>
       ) : null}
 
-      <GestureDetector gesture={scrubBlockGesture}>
+      <GestureDetector gesture={scrubGesture} touchAction="pan-y">
         <View
-          ref={containerRef}
           style={[styles.svgContainer, { height }]}
           onLayout={handleLayout}
-          onStartShouldSetResponder={() => data.length > 0}
-          onMoveShouldSetResponder={() => data.length > 0}
-          onResponderGrant={handleResponderGrant}
-          onResponderMove={handleResponderMove}
-          onResponderRelease={clearActive}
-          onResponderTerminate={clearActive}
         >
         <Animated.View style={clipRevealStyle}>
           <Svg width={chartWidth} height={height}>

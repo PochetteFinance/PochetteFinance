@@ -676,8 +676,9 @@ export default function HomeDashboardScreen() {
                   styles.carouselEdgeBleed,
                   Platform.OS === 'web'
                     ? ({
-                        scrollSnapType: 'x proximity',
-                        scrollBehavior: 'smooth',
+                        scrollSnapType: 'x mandatory',
+                        scrollPaddingLeft: SPACING.md,
+                        scrollPaddingInlineStart: SPACING.md,
                         overscrollBehaviorX: 'contain',
                         WebkitOverflowScrolling: 'touch',
                       } as object)
@@ -694,7 +695,7 @@ export default function HomeDashboardScreen() {
                     style={[
                       { width: cardWidth },
                       Platform.OS === 'web'
-                        ? ({ scrollSnapAlign: 'start' } as object)
+                        ? ({ scrollSnapAlign: 'start', scrollSnapStop: 'always' } as object)
                         : undefined,
                       liftedAccountId === acc.id && { opacity: 0 },
                     ]}
@@ -1315,6 +1316,7 @@ const styles = StyleSheet.create({
     marginTop: SPACING.xl,
   },
   carouselEdgeBleed: {
+    marginHorizontal: -SPACING.md,
     marginTop: -6,
     marginBottom: -20,
   },

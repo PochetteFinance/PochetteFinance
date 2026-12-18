@@ -1,0 +1,53 @@
+# EAS Build archive ignore list (replaces .gitignore during EAS archive compression)
+
+# dependencies
+node_modules/
+landing-page/
+
+# Expo & web builds
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native & Signing
+.kotlin/
+*.orig.*
+*.jks
+*.keystore
+keystore.properties
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro & debug
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+*.pem
+
+# local env files
+.env
+.env.*
+!.env.example
+
+# typescript
+*.tsbuildinfo
+
+# generated native & build folders
+/ios
+/android
+/builds
+.vercel
+/modules/*/android/build/
+/modules/*/android/.gradle/
+
+# non-app marketing, docs, tests & video renders
+marketing/
+flow-assets/
+docs/
+__tests__/
+*.mp4

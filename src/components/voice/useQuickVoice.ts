@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AppState, Keyboard } from 'react-native';
+import { AppState, Keyboard, Platform } from 'react-native';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { useSharedValue } from 'react-native-reanimated';
 import { useFinanceStore } from '@/store/useFinanceStore';
@@ -346,7 +346,7 @@ export function useVoiceSession(
       if (state === 'active') open();
       else if (state === 'background' || !permissionDialog.current) reset();
     });
-    const blur = AppState.addEventListener('blur', () => { if (!permissionDialog.current) reset(); });
+    const blur = Platform.OS === 'android' ? AppState.addEventListener('blur', () => { if (!permissionDialog.current) reset(); }) : undefined;
     const unsubscribeFromWidget = lesson || inline ? undefined : onQuickVoice(() => open(true));
     // Wait until the focused route commits before entering a native permission prompt.
     const frame = requestAnimationFrame(() => open());
@@ -355,7 +355,7 @@ export function useVoiceSession(
       mounted = false;
       focused.current = false;
       app.remove();
-      blur.remove();
+      blur?.remove();
       unsubscribeFromWidget?.();
       widgetPending.current = false;
       if (started.current || busy.current !== 'idle') reset();

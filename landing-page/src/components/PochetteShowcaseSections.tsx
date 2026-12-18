@@ -496,6 +496,7 @@ type VoiceScenario =
       currency: string;
       beforeBalance: string;
       afterBalance: string;
+      reply: string;
       finishId: AtelierFinishId;
     }
   | {
@@ -534,6 +535,7 @@ const VOICE_SCENARIOS: readonly VoiceScenario[] = [
     currency: 'USD',
     beforeBalance: '$4,145.50',
     afterBalance: '$4,120.50',
+    reply: 'Drafted a $25 Fuel expense under Transport from Everyday. Ready to confirm.',
     finishId: 'obsidian',
   },
   {
@@ -600,15 +602,36 @@ function playVoiceTone(
   }
 }
 
+const FEMALE_VOICE_PATTERNS = [
+  /Google UK English Female/i,
+  /Google US English/i,
+  /Microsoft (Aria|Jenny|Zira|Libby|Sonia|Natasha|Clara|Neerja|Ava|Emma)/i,
+  /\b(Samantha|Karen|Moira|Tessa|Fiona|Victoria|Susan|Allison|Ava|Zoe|Serena|Martha|Kate|Nicky|Female)\b/i,
+  /\b(Aria|Jenny|Zira|Libby|Sonia|Natasha|Clara|Emma|Sara|Sarah|Emily|Olivia|Mia|Chloe|Grace|Hannah|Ella|Maya|Nora|Lucy|Alice|Laura|Julia|Claire|Rachel|Jessica|Amanda|Heather|Melissa|Stephanie|Kimberly|Nicole|Amy|Anna|Lisa|Linda|Maria|Elena|Sofia|Sophia)\b/i,
+];
+
+const MALE_VOICE_PATTERN =
+  /\b(Male|David|Mark|Daniel|Guy|George|Ryan|Andrew|Brian|Christopher|Eric|Roger|Steffan|Alex|Fred|Thomas|Oliver|Arthur|James|William|Richard|Robert|Michael|John|Paul|Peter|Kevin|Jason|Matthew|Joshua|Joseph|Charles|Henry|Edward|Liam|Noah|Ben|Benjamin|Sam|Samuel|Tom|Tim|Nick|Jack|Luke|Owen|Ethan|Caleb|Nathan|Aaron|Sean|Shane|Gordon|Rishi|Albert|Bruce|Ralph|Junior)\b/i;
+
 function pickPreferredVoice(): SpeechSynthesisVoice | null {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
   const voices = window.speechSynthesis.getVoices();
   if (!voices.length) return null;
-  return (
-    voices.find((v) => /en[-_](US|GB)/i.test(v.lang) && /(Samantha|Daniel|Google|Natural|Aria|Jenny|Guy|Siri)/i.test(v.name)) ||
-    voices.find((v) => /^en/i.test(v.lang)) ||
-    voices[0]
-  );
+  const enVoices = voices.filter((v) => /^en/i.test(v.lang));
+  const candidates = enVoices.length ? enVoices : voices;
+
+  for (const pattern of FEMALE_VOICE_PATTERNS) {
+    const match = candidates.find(
+      (v) => /en[-_](US|GB|AU|CA|IE)/i.test(v.lang) && pattern.test(v.name) && !MALE_VOICE_PATTERN.test(v.name),
+    );
+    if (match) return match;
+  }
+  for (const pattern of FEMALE_VOICE_PATTERNS) {
+    const match = candidates.find((v) => pattern.test(v.name) && !MALE_VOICE_PATTERN.test(v.name));
+    if (match) return match;
+  }
+
+  return candidates.find((v) => !MALE_VOICE_PATTERN.test(v.name)) ?? candidates[0] ?? voices[0];
 }
 
 export const VoiceStageSection: React.FC = () => {
@@ -619,6 +642,7 @@ export const VoiceStageSection: React.FC = () => {
   const timerRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const speakSeqRef = useRef(0);
+  const preferredVoiceRef = useRef<SpeechSynthesisVoice | null>(null);
 
   const scenario = VOICE_SCENARIOS[scenarioIdx] ?? VOICE_SCENARIOS[0];
 
@@ -635,6 +659,21 @@ export const VoiceStageSection: React.FC = () => {
   };
 
   useEffect(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      const updateVoice = () => {
+        preferredVoiceRef.current = pickPreferredVoice();
+      };
+      updateVoice();
+      window.speechSynthesis.addEventListener?.('voiceschanged', updateVoice);
+      return () => {
+        window.speechSynthesis.removeEventListener?.('voiceschanged', updateVoice);
+        if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+        stopSpeech();
+        if (audioCtxRef.current) {
+          void audioCtxRef.current.close().catch(() => {});
+        }
+      };
+    }
     return () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       stopSpeech();
@@ -646,7 +685,7 @@ export const VoiceStageSection: React.FC = () => {
 
   const speakText = (
     text: string,
-    opts?: { rate?: number; pitch?: number; onDone?: () => void },
+    opts?: { onDone?: () => void },
   ) => {
     if (!soundEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
       opts?.onDone?.();
@@ -656,11 +695,14 @@ export const VoiceStageSection: React.FC = () => {
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text.replace(/[“”]/g, ''));
-      const voice = pickPreferredVoice();
-      if (voice) utter.voice = voice;
+      const voice = preferredVoiceRef.current ?? pickPreferredVoice();
+      if (voice) {
+        preferredVoiceRef.current = voice;
+        utter.voice = voice;
+      }
       utter.lang = voice?.lang || 'en-US';
-      utter.rate = opts?.rate ?? 1.02;
-      utter.pitch = opts?.pitch ?? 1.0;
+      utter.rate = 1.0;
+      utter.pitch = 1.0;
       utter.onstart = () => {
         if (speakSeqRef.current === seq) setIsSpeaking(true);
       };
@@ -699,21 +741,17 @@ export const VoiceStageSection: React.FC = () => {
       if (settled) return;
       settled = true;
       setPhase('parsed');
-      if (nextScenario.kind === 'navigate' || nextScenario.kind === 'question') {
-        speakText(nextScenario.reply, { rate: 1.0, pitch: 1.03 });
-      }
+      speakText(nextScenario.reply);
     };
 
     speakText(nextScenario.transcript, {
-      rate: 1.04,
-      pitch: 0.98,
       onDone: () => {
         timerRef.current = window.setTimeout(finishListening, 220);
       },
     });
 
     // Safety fallback if browser speech synthesis doesn't fire onend
-    timerRef.current = window.setTimeout(finishListening, 2600);
+    timerRef.current = window.setTimeout(finishListening, 4200);
   };
 
   const handleAction = () => {
@@ -722,7 +760,9 @@ export const VoiceStageSection: React.FC = () => {
       playVoiceTone(audioCtxRef, 'confirm');
     }
     if (scenario.kind === 'transaction') {
-      speakText(`Saved ${scenario.merchant} for ${scenario.amountDisplay.replace('-', '')} to ${scenario.accountName}.`);
+      speakText(
+        `Saved ${scenario.merchant} for ${scenario.amountDisplay.replace('-', '')} to ${scenario.accountName}. New balance ${scenario.afterBalance}.`,
+      );
     } else if (scenario.kind === 'navigate') {
       speakText('Opening Insights.');
       const target = document.getElementById('insights');

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text } from '@/components/Typography';
@@ -42,6 +42,7 @@ import { FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import { parseAmountToMinor } from '@/utils/money';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
+import { BrandLogo } from '@/components/BrandLogo';
 import { OnboardingIntro } from '@/components/OnboardingIntro';
 import { BillingPeriodPicker } from '@/membership/BillingPeriodPicker';
 import { MembershipPlanPicker, type MembershipPlan } from '@/membership/PlanCards';
@@ -193,8 +194,12 @@ export default function OnboardingScreen() {
     router.replace((promptFirstExpense ? '/(tabs)?firstExpense=1' : '/(tabs)') as never);
   };
 
+  const [restoringAccount, setRestoringAccount] = useState(false);
+
   const handleSignedInOnboarding = async () => {
+    setRestoringAccount(true);
     setSubmitting(true);
+    let navigatingHome = false;
     try {
       if (canSyncMembership()) {
         await updateSettings({ cloudSyncEnabled: true });
@@ -202,6 +207,7 @@ export default function OnboardingScreen() {
       }
       const latest = useFinanceStore.getState();
       const hasExistingCloudData =
+        latest.settings.hasCompletedOnboarding ||
         latest.accounts.length > 0 ||
         latest.transactions.length > 0 ||
         latest.budgets.length > 0 ||
@@ -209,6 +215,7 @@ export default function OnboardingScreen() {
         latest.vehicles.length > 0 ||
         latest.recurringRules.length > 0;
       if (hasExistingCloudData) {
+        navigatingHome = true;
         await updateSettings({
           hasCompletedOnboarding: true,
           acceptedTermsVersion: CURRENT_TERMS_VERSION,
@@ -220,6 +227,9 @@ export default function OnboardingScreen() {
         setStep(3);
       }
     } finally {
+      if (!navigatingHome) {
+        setRestoringAccount(false);
+      }
       setSubmitting(false);
     }
   };
@@ -533,8 +543,24 @@ export default function OnboardingScreen() {
           },
         ]}
       >
-        {/* Step 1 — Interactive Feature Intro Showcase */}
-        {step === 1 ? (
+        {/* Restoring existing account — prevents flashing setup steps while cloud data loads */}
+        {restoringAccount ? (
+          <View style={styles.restoringWrap} accessibilityLiveRegion="polite">
+            <BrandLogo size={46} />
+            <ActivityIndicator size="small" color={colors.accent} style={{ marginTop: SPACING.md }} />
+            <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, marginTop: SPACING.sm }]}>
+              Signing you in…
+            </Text>
+            <Text
+              style={[
+                TYPOGRAPHY.caption,
+                { color: colors.textSecondary, textAlign: 'center', marginTop: 4, maxWidth: 260 },
+              ]}
+            >
+              Checking your cloud backup and loading your wallets.
+            </Text>
+          </View>
+        ) : step === 1 ? (
           <OnboardingIntro
             showAccountActions={showLogin}
             termsAccepted={termsAccepted}
@@ -1129,6 +1155,16 @@ export default function OnboardingScreen() {
                     interval={membershipInterval}
                     preview={!billingEnabled}
                   />
+                  {!paidPlan && !hasPaidMembership && (
+                    <Card padding="md" style={{ gap: 6 }}>
+                      <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
+                        Free forever on your device
+                      </Text>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 18 }]}>
+                        Track unlimited wallets, budgets, goals, and monthly reports locally with no credit card required. You can upgrade to Plus or Pro anytime in Settings.
+                      </Text>
+                    </Card>
+                  )}
                   {paidPlan && !hasPaidMembership && (
                     <>
                       <BillingPeriodPicker
@@ -1332,6 +1368,12 @@ export default function OnboardingScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  restoringWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.lg,
   },
   flex: {
     flex: 1,

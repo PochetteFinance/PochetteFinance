@@ -173,7 +173,18 @@ export async function signUpWithSupabase(
       options: { emailRedirectTo },
     });
     if (error) {
-      return { ok: false, error: error.message };
+      const msg = /already\s+(registered|exists|in\s+use)|user_already_exists/i.test(error.message)
+        ? 'An account with this email already exists. Please sign in instead.'
+        : error.message;
+      return { ok: false, error: msg };
+    }
+    // Supabase obfuscates duplicate sign-ups by returning a user with an empty identities array
+    // and no session when email confirmation is enabled.
+    if (Array.isArray(data.user?.identities) && data.user.identities.length === 0) {
+      return {
+        ok: false,
+        error: 'An account with this email already exists. Please sign in instead.',
+      };
     }
     return {
       ok: true,

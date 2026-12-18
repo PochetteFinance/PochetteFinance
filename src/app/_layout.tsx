@@ -190,8 +190,11 @@ function RootNavigator() {
               },
             }}
           >
+            <AndroidStack.Protected guard={hasCompletedOnboarding}>
+              <AndroidStack.Screen name="(tabs)" />
+            </AndroidStack.Protected>
             <AndroidStack.Protected guard={!hasCompletedOnboarding}>
-              <AndroidStack.Screen name="onboarding" options={{ gestureEnabled: false }} />
+              <AndroidStack.Screen name="onboarding" options={{ gestureEnabled: false, animation: 'none' }} />
             </AndroidStack.Protected>
             <AndroidStack.Screen name="settings/membership" options={{ gestureEnabled: false }} />
             <AndroidStack.Screen
@@ -242,20 +245,22 @@ function RootNavigator() {
                 animationTypeForReplace: 'pop',
               }}
             >
-              <Stack.Screen
-                name="(tabs)"
-                options={{
-                  headerShown: false,
-                  contentStyle: { backgroundColor: colors.background },
-                }}
-              />
+              <Stack.Protected guard={hasCompletedOnboarding}>
+                <Stack.Screen
+                  name="(tabs)"
+                  options={{
+                    headerShown: false,
+                    contentStyle: { backgroundColor: colors.background },
+                  }}
+                />
+              </Stack.Protected>
               <Stack.Protected guard={!hasCompletedOnboarding}>
                 <Stack.Screen
                   name="onboarding"
                   options={{
                     headerShown: false,
                     gestureEnabled: false,
-                    animation: reducedMotion ? 'none' : 'fade',
+                    animation: 'none',
                   }}
                 />
               </Stack.Protected>
