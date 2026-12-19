@@ -9,6 +9,7 @@ import {
   formatSignedPct,
   formatUsdPrice,
 } from '../formatters';
+import { CoinLogo } from '../CoinLogo';
 import { BentoTile } from './BentoPrimitives';
 
 /* -------------------------------------------------------------------------- */
@@ -162,15 +163,18 @@ export function BentoCoinRangeTile({
         }
         style={{ flex: 1, justifyContent: 'space-between' }}
       >
-        <View>
-          <Text
-            style={[TYPOGRAPHY.headline, TABULAR_NUMS, { color: colors.textPrimary, fontSize: 22 }]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-          >
-            {formatUsdPrice(quote.priceUsd)}
-          </Text>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>current live price</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.sm }}>
+          <CoinLogo symbol={quote.symbol} size={32} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              style={[TYPOGRAPHY.headline, TABULAR_NUMS, { color: colors.textPrimary, fontSize: 22 }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {formatUsdPrice(quote.priceUsd)}
+            </Text>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>current live price</Text>
+          </View>
         </View>
 
         <View style={styles.rangeTrackWrap}>

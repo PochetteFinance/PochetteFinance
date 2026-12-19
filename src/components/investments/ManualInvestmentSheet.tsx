@@ -9,6 +9,7 @@ import {
   SegmentedControl,
 } from '@/components/ui';
 import { CRYPTO_CATALOG, getCoinDisplayName } from '@/services/investments/cryptoCatalog';
+import { CoinLogo } from './CoinLogo';
 import {
   ASSET_CLASS_META,
   computeWeightedAveragePrice,
@@ -440,6 +441,7 @@ export function ManualInvestmentSheet({
                         },
                       ]}
                     >
+                      <CoinLogo symbol={c.symbol} size={18} />
                       <Text
                         style={[
                           TYPOGRAPHY.caption,

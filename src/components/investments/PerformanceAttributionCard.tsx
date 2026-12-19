@@ -4,6 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Text } from '@/components/Typography';
 import { Card, Divider } from '@/components/ui';
 import { formatExactCurrencyAmount, formatSignedPct } from '@/components/investments/formatters';
+import { CoinLogo } from '@/components/investments/CoinLogo';
 import { SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 
@@ -83,6 +84,7 @@ export const PerformanceAttributionCard = React.memo(function PerformanceAttribu
               >
                 <View style={styles.attribHeader}>
                   <View style={styles.attribLeft}>
+                    {row.symbol ? <CoinLogo symbol={row.symbol} size={22} /> : null}
                     <Text
                       style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}
                       numberOfLines={1}

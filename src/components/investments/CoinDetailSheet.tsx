@@ -10,7 +10,8 @@ import {
 import { Text } from '@/components/Typography';
 import { BottomSheet, Button, Card, Divider } from '@/components/ui';
 import { ScrubLineChart } from '@/components/charts';
-import { getCoinAccentColor, getCoinDisplayName } from '@/services/investments/cryptoCatalog';
+import { getCoinDisplayName } from '@/services/investments/cryptoCatalog';
+import { CoinLogo } from './CoinLogo';
 import { fetchCoinChart } from '@/services/investments/marketApi';
 import { majorToMinor } from '@/services/investments/portfolioEngine';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
@@ -245,7 +246,6 @@ export function CoinDetailSheet({
 
   const upperSymbol = symbol.toUpperCase();
   const coinName = quote?.name || getCoinDisplayName(upperSymbol);
-  const accent = getCoinAccentColor(upperSymbol);
   const displayPct = intervalChangePct ?? quote?.change24hPct ?? 0;
   const isUp = displayPct >= 0;
   const rangePct =
@@ -274,9 +274,7 @@ export function CoinDetailSheet({
         {/* Hero Price Row */}
         <View style={styles.priceRow}>
           <View style={styles.priceLeft}>
-            <View style={[styles.coinDot, { backgroundColor: accent }]}>
-              <Text style={styles.coinDotText}>{upperSymbol.slice(0, 3)}</Text>
-            </View>
+            <CoinLogo symbol={upperSymbol} size={42} />
             <View style={{ gap: 2 }}>
               <Text style={[TYPOGRAPHY.pageTitle, TABULAR_NUMS, { color: colors.textPrimary }]}>
                 {quote ? formatUsdPrice(quote.priceUsd) : '—'}
@@ -795,19 +793,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.sm + 2,
     flex: 1,
-  },
-  coinDot: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  coinDotText: {
-    color: '#FFFFFF',
-    fontSize: 11.5,
-    fontWeight: '700',
-    letterSpacing: 0.4,
   },
   starBtn: {
     width: 38,

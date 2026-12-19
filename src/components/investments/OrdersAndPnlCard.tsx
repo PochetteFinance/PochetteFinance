@@ -7,6 +7,7 @@ import {
   formatExactCurrencyAmount,
   formatUsdPrice,
 } from '@/components/investments/formatters';
+import { CoinLogo } from '@/components/investments/CoinLogo';
 import { SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import type { BinanceOpenOrder } from '@/types/investments';
 
@@ -173,6 +174,7 @@ export const OrdersAndPnlCard = React.memo(function OrdersAndPnlCard({
             const isBuy = ord.side === 'BUY';
             return (
               <View key={ord.id} style={styles.ledgerRow}>
+                <CoinLogo symbol={ord.asset} size={26} />
                 <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                   <View style={styles.ledgerTitleLine}>
                     <Text

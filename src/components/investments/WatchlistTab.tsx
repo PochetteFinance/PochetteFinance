@@ -9,11 +9,9 @@ import {
 } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import { Card, Divider, EmptyState, InputField } from '@/components/ui';
+import { CoinLogo } from './CoinLogo';
 import { CoinSparkline } from './CoinSparkline';
-import {
-  CRYPTO_CATALOG,
-  getCoinAccentColor,
-} from '@/services/investments/cryptoCatalog';
+import { CRYPTO_CATALOG } from '@/services/investments/cryptoCatalog';
 import {
   type SearchableCoin,
   fetchTradableUsdtCoins,
@@ -184,14 +182,7 @@ export function WatchlistTab({
                       pressed && { backgroundColor: colors.surfacePressed },
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.miniDot,
-                        { backgroundColor: getCoinAccentColor(coin.symbol) },
-                      ]}
-                    >
-                      <Text style={styles.miniDotText}>{coin.symbol.slice(0, 3)}</Text>
-                    </View>
+                    <CoinLogo symbol={coin.symbol} size={30} />
                     <View style={{ flex: 1 }}>
                       <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}>
                         {coin.symbol}
@@ -251,7 +242,6 @@ export function WatchlistTab({
             const pct = q?.change24hPct ?? 0;
             const isUp = pct >= 0;
             const isStable = Math.abs(pct) < 0.06;
-            const accent = getCoinAccentColor(sym);
             const sparkColor = isStable
               ? colors.textTertiary
               : isUp
@@ -271,9 +261,7 @@ export function WatchlistTab({
                     pressed && { backgroundColor: colors.surfacePressed },
                   ]}
                 >
-                  <View style={[styles.coinAvatar, { backgroundColor: accent }]}>
-                    <Text style={styles.coinAvatarText}>{sym.slice(0, 3)}</Text>
-                  </View>
+                  <CoinLogo symbol={sym} size={38} />
 
                   <View style={styles.coinInfo}>
                     <View style={styles.coinTitleRow}>
@@ -389,18 +377,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.xs,
     borderRadius: RADII.sm,
   },
-  miniDot: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  miniDotText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '700',
-  },
   coinRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -424,19 +400,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,
-  },
-  coinAvatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  coinAvatarText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.3,
   },
   coinInfo: {
     flex: 1,

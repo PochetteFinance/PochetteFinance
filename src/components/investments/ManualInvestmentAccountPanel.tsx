@@ -22,7 +22,7 @@ import {
 import { ScrubLineChart } from '@/components/charts';
 import { EMPTY_BINANCE_SNAPSHOT } from '@/db/investmentsDb';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
-import { getCoinAccentColor } from '@/services/investments/cryptoCatalog';
+import { CoinLogo } from './CoinLogo';
 import {
   ASSET_CLASS_META,
   computePortfolioSummary,
@@ -444,7 +444,6 @@ export function ManualInvestmentAccountPanel({
                 const { item } = entry;
                 const meta = ASSET_CLASS_META[item.assetClass];
                 const isCrypto = item.mode === 'crypto_holding' && Boolean(item.symbol);
-                const dotColor = isCrypto ? getCoinAccentColor(item.symbol!) : meta.color;
                 const hasItemGain = entry.gainBaseMinor !== null && entry.gainPct !== null;
                 const itemUp = (entry.gainBaseMinor ?? 0) >= 0;
                 const sharePct =
@@ -479,11 +478,15 @@ export function ManualInvestmentAccountPanel({
                         pressed && { backgroundColor: colors.surfacePressed },
                       ]}
                     >
-                      <View style={[styles.coinAvatar, { backgroundColor: dotColor }]}>
-                        <Text style={styles.coinAvatarText}>
-                          {isCrypto ? item.symbol!.slice(0, 3) : meta.label.slice(0, 2).toUpperCase()}
-                        </Text>
-                      </View>
+                      {isCrypto ? (
+                        <CoinLogo symbol={item.symbol!} size={38} />
+                      ) : (
+                        <View style={[styles.coinAvatar, { backgroundColor: meta.color }]}>
+                          <Text style={styles.coinAvatarText}>
+                            {meta.label.slice(0, 2).toUpperCase()}
+                          </Text>
+                        </View>
+                      )}
 
                       <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
                         <View style={styles.holdingTitleRow}>

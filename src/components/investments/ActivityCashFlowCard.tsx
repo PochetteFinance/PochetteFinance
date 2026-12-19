@@ -8,6 +8,7 @@ import {
   formatRelativeSyncTime,
   formatUsdPrice,
 } from '@/components/investments/formatters';
+import { CoinLogo } from '@/components/investments/CoinLogo';
 import { SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import type {
   BinanceTradeFill,
@@ -279,6 +280,7 @@ export const ActivityCashFlowCard = React.memo(function ActivityCashFlowCard({
               const isBuy = tr.side === 'BUY';
               return (
                 <View key={tr.id} style={styles.ledgerRow}>
+                  <CoinLogo symbol={tr.asset} size={26} />
                   <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                     <View style={styles.ledgerTitleLine}>
                       <Text
@@ -339,6 +341,7 @@ export const ActivityCashFlowCard = React.memo(function ActivityCashFlowCard({
               const isDeposit = tr.kind === 'deposit';
               return (
                 <View key={tr.id} style={styles.ledgerRow}>
+                  <CoinLogo symbol={tr.asset} size={26} />
                   <View style={{ flex: 1, gap: 1 }}>
                     <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}>
                       {isDeposit ? 'Deposit' : 'Withdrawal'} · {tr.asset}
@@ -385,6 +388,7 @@ export const ActivityCashFlowCard = React.memo(function ActivityCashFlowCard({
           </View>
           {yieldRewards.slice(0, 6).map((y) => (
             <View key={y.id} style={styles.ledgerRow}>
+              <CoinLogo symbol={y.asset} size={26} />
               <View style={{ flex: 1, gap: 1 }}>
                 <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}>
                   {y.asset} · Simple Earn

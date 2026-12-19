@@ -32,7 +32,7 @@ import {
   InputField,
 } from '@/components/ui';
 import { ScrubLineChart } from '@/components/charts';
-import { getCoinAccentColor } from '@/services/investments/cryptoCatalog';
+import { CoinLogo } from './CoinLogo';
 import { usdToBaseMinor } from '@/services/investments/portfolioEngine';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import type { TimeSeriesPoint } from '@/types/analytics';
@@ -381,7 +381,6 @@ export function BinanceTab({
               const sharePct = binance.totalUsd > 0 ? (h.valueUsd / binance.totalUsd) * 100 : 0;
               const isUp = (h.change24hPct ?? 0) >= 0;
               const isStable = Math.abs(h.change24hPct ?? 0) < 0.06;
-              const accent = getCoinAccentColor(h.asset);
               const sparkColor = isStable
                 ? colors.textTertiary
                 : isUp
@@ -400,9 +399,7 @@ export function BinanceTab({
                       pressed && { backgroundColor: colors.surfacePressed },
                     ]}
                   >
-                    <View style={[styles.coinAvatar, { backgroundColor: accent }]}>
-                      <Text style={styles.coinAvatarText}>{h.asset.slice(0, 3)}</Text>
-                    </View>
+                    <CoinLogo symbol={h.asset} size={36} />
 
                     <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
                       <View style={styles.holdingTitleRow}>
@@ -793,18 +790,6 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm + 4,
-  },
-  coinAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  coinAvatarText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
   },
   holdingTitleRow: {
     flexDirection: 'row',

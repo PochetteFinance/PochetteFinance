@@ -4,6 +4,8 @@ import {
   assertStrictlyReadOnlyRestrictions,
 } from '@/services/investments/binanceApi';
 import { maskApiKey } from '@/services/investments/binanceCredentials';
+import { hasCoinLogo, normalizeCoinLogoSymbol } from '@/services/investments/coinLogos';
+import { CRYPTO_CATALOG } from '@/services/investments/cryptoCatalog';
 import { hmacSha256Hex } from '@/services/investments/hmacSha256';
 import { filterCoins } from '@/services/investments/marketApi';
 import {
@@ -281,5 +283,16 @@ describe('Portfolio valuation engine', () => {
     ];
     const results = filterCoins(coins, 'btc');
     expect(results[0].symbol).toBe('BTC');
+  });
+
+  it('provides a dedicated vector logo for every coin in CRYPTO_CATALOG and common aliases', () => {
+    for (const coin of CRYPTO_CATALOG) {
+      expect(hasCoinLogo(coin.symbol)).toBe(true);
+    }
+    expect(normalizeCoinLogoSymbol('matic')).toBe('POL');
+    expect(normalizeCoinLogoSymbol('LDUSDT')).toBe('USDT');
+    expect(normalizeCoinLogoSymbol('wbtc')).toBe('BTC');
+    expect(hasCoinLogo('FDUSD')).toBe(true);
+    expect(hasCoinLogo('UNKNOWN_EXOTIC_TOKEN')).toBe(false);
   });
 });
