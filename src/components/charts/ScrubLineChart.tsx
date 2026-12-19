@@ -45,9 +45,17 @@ export interface ScrubLineChartProps {
   onLightSurface?: boolean;
   /** Smoothly fades the line and area fill in at the left edge and out at the right edge */
   fadeEdges?: boolean;
-  /** Duration in ms for the left-to-right clip reveal animation (default 640) */
+  /** Duration in ms for the left-to-right clip reveal animation (default 480) */
   revealDuration?: number;
+  /** Optional key controlling when the reveal animation replays (prevents live-refresh re-reveals) */
+  revealKey?: string | number;
   emptyLabel?: string;
+  /** Optional horizontal reference line (e.g., user's average entry/buy price) */
+  referenceLine?: {
+    valueMinor: number;
+    label: string;
+    color?: string;
+  } | null;
   onActivePointChange?: (point: TimeSeriesPoint | null, index: number | null) => void;
 }
 
@@ -102,8 +110,10 @@ export function ScrubLineChart({
   onDarkSurface = false,
   onLightSurface = false,
   fadeEdges = false,
-  revealDuration = 640,
+  revealDuration = 480,
+  revealKey,
   emptyLabel = 'No trend data for this period',
+  referenceLine = null,
   onActivePointChange,
 }: ScrubLineChartProps) {
   const { colors, isDark, reducedMotion } = useTheme();
@@ -122,7 +132,7 @@ export function ScrubLineChart({
   const gradientId = useId().replace(/:/g, '');
   const strokeColor = lineColor ?? colors.chartPrimary;
 
-  const [chartWidth, setChartWidth] = useState(280);
+  const [chartWidth, setChartWidth] = useState(0);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [cachedCompactPoint, setCachedCompactPoint] = useState<TimeSeriesPoint | null>(null);
   const lastIndexRef = useRef<number | null>(null);
@@ -155,19 +165,34 @@ export function ScrubLineChart({
     overflow: 'hidden',
   }));
 
-  const dataSignature = useMemo(
-    () =>
-      data.length === 0
-        ? 'empty'
-        : `${data.length}:${data[0].key}:${data[data.length - 1].key}:${data[data.length - 1].valueMinor}`,
-    [data],
-  );
-  const reveal = useChartReveal(dataSignature, { duration: revealDuration });
-  const clipRevealStyle = useAnimatedStyle(() => ({
-    width: `${Math.max(0.01, reveal.value) * 100}%`,
-    opacity: Math.min(1, reveal.value * 1.6),
-    overflow: 'hidden',
-  }));
+  const hasMeasured = chartWidth > 0;
+  const dataSignature = useMemo(() => {
+    if (data.length === 0) return 'empty';
+    if (revealKey !== undefined) return `key:${revealKey}`;
+    return `${data.length}:${data[0].key}:${data[data.length - 1].key}:${data[data.length - 1].valueMinor}`;
+  }, [data, revealKey]);
+  const reveal = useChartReveal(dataSignature, {
+    duration: revealDuration,
+    enabled: hasMeasured,
+  });
+  const clipOuterStyle = useAnimatedStyle(() => {
+    const shift = (1 - reveal.value) * chartWidth;
+    return {
+      width: chartWidth,
+      height,
+      overflow: 'hidden',
+      opacity: interpolate(reveal.value, [0, 0.18, 1], [0, 1, 1]),
+      transform: [{ translateX: -shift }],
+    };
+  }, [chartWidth, height]);
+  const clipInnerStyle = useAnimatedStyle(() => {
+    const shift = (1 - reveal.value) * chartWidth;
+    return {
+      width: chartWidth,
+      height,
+      transform: [{ translateX: shift }],
+    };
+  }, [chartWidth, height]);
 
   const padH = compact ? 6 : 10;
   const padTop = compact ? 10 : 16;
@@ -175,9 +200,16 @@ export function ScrubLineChart({
   const plotW = Math.max(1, chartWidth - padH * 2);
   const plotH = Math.max(1, height - padTop - padBottom);
 
-  const { coords, minVal, maxVal, linePath, areaPath } = useMemo(() => {
+  const { coords, minVal, maxVal, linePath, areaPath, referenceY } = useMemo(() => {
     if (data.length === 0) {
-      return { coords: [] as Coord[], minVal: 0, maxVal: 0, linePath: '', areaPath: '' };
+      return {
+        coords: [] as Coord[],
+        minVal: 0,
+        maxVal: 0,
+        linePath: '',
+        areaPath: '',
+        referenceY: null as number | null,
+      };
     }
 
     let min = data[0].valueMinor;
@@ -185,6 +217,10 @@ export function ScrubLineChart({
     for (const pt of data) {
       if (pt.valueMinor < min) min = pt.valueMinor;
       if (pt.valueMinor > max) max = pt.valueMinor;
+    }
+    if (referenceLine && Number.isFinite(referenceLine.valueMinor)) {
+      if (referenceLine.valueMinor < min) min = referenceLine.valueMinor;
+      if (referenceLine.valueMinor > max) max = referenceLine.valueMinor;
     }
 
     const span = max - min;
@@ -198,6 +234,11 @@ export function ScrubLineChart({
       return { x, y };
     });
 
+    const refY =
+      referenceLine && Number.isFinite(referenceLine.valueMinor)
+        ? padTop + (1 - (span === 0 ? 0.5 : (referenceLine.valueMinor - min) / span)) * plotH
+        : null;
+
     const path = buildSmoothPath(computed, padTop, padTop + plotH);
     const baselineY = padTop + plotH;
     const area =
@@ -205,8 +246,15 @@ export function ScrubLineChart({
         ? `${path} L ${computed[computed.length - 1].x.toFixed(2)} ${baselineY.toFixed(2)} L ${computed[0].x.toFixed(2)} ${baselineY.toFixed(2)} Z`
         : '';
 
-    return { coords: computed, minVal: min, maxVal: max, linePath: path, areaPath: area };
-  }, [data, padH, padTop, plotW, plotH]);
+    return {
+      coords: computed,
+      minVal: min,
+      maxVal: max,
+      linePath: path,
+      areaPath: area,
+      referenceY: refY,
+    };
+  }, [data, padH, padTop, plotW, plotH, referenceLine]);
 
   const updateIndexFromLocalX = useCallback(
     (localX: number) => {
@@ -411,8 +459,35 @@ export function ScrubLineChart({
           onResponderRelease={clearActive}
           onResponderTerminate={clearActive}
         >
-        <Animated.View style={clipRevealStyle}>
-          <Svg width={chartWidth} height={height}>
+        {hasMeasured ? (
+          <>
+            {gridLines.length > 0 ? (
+              <Svg
+                width={chartWidth}
+                height={height}
+                pointerEvents="none"
+                style={StyleSheet.absoluteFill}
+              >
+                {gridLines.map((ratio) => {
+                  const y = padTop + ratio * plotH;
+                  return (
+                    <Line
+                      key={String(ratio)}
+                      x1={padH}
+                      y1={y}
+                      x2={padH + plotW}
+                      y2={y}
+                      stroke={colors.chartGrid}
+                      strokeWidth={1}
+                      strokeDasharray="3 4"
+                    />
+                  );
+                })}
+              </Svg>
+            ) : null}
+            <Animated.View style={clipOuterStyle}>
+              <Animated.View style={clipInnerStyle}>
+                <Svg width={chartWidth} height={height}>
           <Defs>
             <LinearGradient id={`area_${gradientId}`} x1="0" y1="0" x2="0" y2="1">
               <Stop
@@ -480,22 +555,6 @@ export function ScrubLineChart({
             ) : null}
           </Defs>
 
-          {gridLines.map((ratio) => {
-            const y = padTop + ratio * plotH;
-            return (
-              <Line
-                key={String(ratio)}
-                x1={padH}
-                y1={y}
-                x2={padH + plotW}
-                y2={y}
-                stroke={colors.chartGrid}
-                strokeWidth={1}
-                strokeDasharray="3 4"
-              />
-            );
-          })}
-
           {showArea && areaPath ? (
             <Path
               d={areaPath}
@@ -504,13 +563,26 @@ export function ScrubLineChart({
             />
           ) : null}
 
-          {linePath && fadeEdges && onDarkSurface ? (
+          {referenceLine && referenceY !== null ? (
+            <Line
+              x1={padH}
+              y1={referenceY}
+              x2={padH + plotW}
+              y2={referenceY}
+              stroke={referenceLine.color ?? colors.accent}
+              strokeWidth={1.5}
+              strokeDasharray="5 4"
+              strokeOpacity={0.9}
+            />
+          ) : null}
+
+          {linePath ? (
             <Path
               d={linePath}
               fill="none"
-              stroke={`url(#stroke_${gradientId})`}
-              strokeOpacity={0.22}
-              strokeWidth={5.5}
+              stroke={fadeEdges && onDarkSurface ? `url(#stroke_${gradientId})` : strokeColor}
+              strokeOpacity={fadeEdges && onDarkSurface ? 0.22 : isDark ? 0.18 : 0.11}
+              strokeWidth={6}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
@@ -571,7 +643,38 @@ export function ScrubLineChart({
             </>
           ) : null}
           </Svg>
-        </Animated.View>
+              </Animated.View>
+            </Animated.View>
+          </>
+        ) : null}
+        {referenceLine && referenceY !== null && !hideBalances ? (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.refTag,
+              {
+                top: Math.max(4, Math.min(height - 24, referenceY - 11)),
+                right: padH,
+                backgroundColor: colors.surfaceElevated,
+                borderColor: referenceLine.color ?? colors.accent,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                TYPOGRAPHY.caption,
+                TABULAR_NUMS,
+                {
+                  color: referenceLine.color ?? colors.accent,
+                  fontWeight: '700',
+                  fontSize: 10,
+                },
+              ]}
+            >
+              {referenceLine.label}
+            </Text>
+          </View>
+        ) : null}
         </View>
       </GestureDetector>
 
@@ -621,9 +724,17 @@ const styles = StyleSheet.create({
   rangeLabels: {
     alignItems: 'flex-end',
   },
+  refTag: {
+    position: 'absolute',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: RADII.xs,
+    borderWidth: 1,
+  },
   svgContainer: {
     width: '100%',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   axisRow: {
     flexDirection: 'row',

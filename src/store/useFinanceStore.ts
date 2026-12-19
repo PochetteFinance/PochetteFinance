@@ -533,6 +533,17 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     const state = get();
     const currencyCode = input.currencyCode.toUpperCase();
 
+    if (input.type === 'investment') {
+      const activeInvestmentCount = state.accounts.filter(
+        (a) => !a.deletedAt && !a.isArchived && a.type === 'investment',
+      ).length;
+      if (activeInvestmentCount >= 2) {
+        throw new LedgerValidationError(
+          'You can only have 2 investment accounts (1 Manual and 1 Automated).',
+        );
+      }
+    }
+
     const account: Account = {
       id: generateId(),
       name: input.name.trim(),
@@ -581,10 +592,13 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         ? assertSafeMinorInteger(patch.openingBalanceMinor, 'openingBalanceMinor')
         : existing.openingBalanceMinor;
 
+    const nextType = existing.type === 'investment' ? 'investment' : (patch.type ?? existing.type);
+
     const draft: Account = {
       ...existing,
       ...patch,
       id: existing.id,
+      type: nextType,
       currencyCode: (patch.currencyCode ?? existing.currencyCode).toUpperCase(),
       openingBalanceMinor,
       updatedAt: nowIso,

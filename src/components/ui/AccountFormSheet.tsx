@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { Archive, Check, Trash2 } from 'lucide-react-native';
+import { Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Archive, Check, Lock, Trash2 } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import {
   isLiabilityAccount,
@@ -8,6 +8,7 @@ import {
   type AccountCardStyle,
   type AccountType,
 } from '@/types/domain';
+import type { InvestmentAccountMode } from '@/types/investments';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import { minorToMajorNumber, parseAmountToMinor } from '@/utils/money';
@@ -60,6 +61,7 @@ export interface AccountFormSubmitPayload {
   cardStyle: AccountCardStyle;
   includeInNetWorth: boolean;
   notes: string | null;
+  investmentMode?: InvestmentAccountMode;
 }
 
 export interface AccountFormSheetProps {
@@ -69,6 +71,8 @@ export interface AccountFormSheetProps {
   baseCurrency: string;
   masked?: boolean;
   transactionCount?: number;
+  hasManualInvestmentAccount?: boolean;
+  hasAutomatedInvestmentAccount?: boolean;
   onSubmit: (payload: AccountFormSubmitPayload) => Promise<void>;
   onArchiveToggle?: (account: Account) => Promise<void>;
   onDelete?: (account: Account) => Promise<void>;
@@ -81,6 +85,8 @@ export function AccountFormSheet({
   baseCurrency,
   masked = false,
   transactionCount = 0,
+  hasManualInvestmentAccount = false,
+  hasAutomatedInvestmentAccount = false,
   onSubmit,
   onArchiveToggle,
   onDelete,
@@ -96,6 +102,8 @@ export function AccountFormSheet({
   const [activeTab, setActiveTab] = useState<SheetTab>('details');
   const [name, setName] = useState('');
   const [type, setType] = useState<AccountType>('bank');
+  const [investmentMode, setInvestmentMode] = useState<InvestmentAccountMode>('manual');
+  const [investmentModeModalOpen, setInvestmentModeModalOpen] = useState(false);
   const [currencyCode, setCurrencyCode] = useState(baseCurrency);
   const [openingBalance, setOpeningBalance] = useState('');
   const [creditLimit, setCreditLimit] = useState('');
@@ -113,6 +121,7 @@ export function AccountFormSheet({
       setActiveTab('details');
       setDeleting(false);
       setErrorMsg(null);
+      setInvestmentModeModalOpen(false);
       if (account) {
         setName(account.name);
         setType(account.type);
@@ -131,6 +140,7 @@ export function AccountFormSheet({
       } else {
         setName('');
         setType('bank');
+        setInvestmentMode(hasManualInvestmentAccount && !hasAutomatedInvestmentAccount ? 'automated' : 'manual');
         setCurrencyCode(baseCurrency);
         setOpeningBalance('');
         setCreditLimit('');
@@ -142,9 +152,35 @@ export function AccountFormSheet({
   }
 
   const typeMeta = ALL_ACCOUNT_TYPES.find((item) => item.type === type) ?? ALL_ACCOUNT_TYPES[0];
+  const isLockedInvestment = isEditing && account?.type === 'investment';
+  const bothInvestmentSlotsUsed =
+    !isEditing && type === 'investment' && hasManualInvestmentAccount && hasAutomatedInvestmentAccount;
+
+  const selectInvestmentMode = (nextMode: InvestmentAccountMode) => {
+    if (nextMode === 'manual' && hasManualInvestmentAccount) return;
+    if (nextMode === 'automated' && hasAutomatedInvestmentAccount) return;
+    haptics.selection();
+    setType('investment');
+    setInvestmentMode(nextMode);
+    if (
+      !name.trim() ||
+      name.trim() === 'Manual Investments' ||
+      name.trim() === 'Automated Investments'
+    ) {
+      setName(nextMode === 'manual' ? 'Manual Investments' : 'Automated Investments');
+    }
+    setCardStyle(nextMode === 'manual' ? 'amethyst:orbit' : 'obsidian:circuit');
+    setErrorMsg(null);
+    setInvestmentModeModalOpen(false);
+  };
 
   const handleSave = async () => {
     setErrorMsg(null);
+    if (bothInvestmentSlotsUsed) {
+      haptics.error();
+      setErrorMsg('You already have both Manual and Automated Investment cards.');
+      return;
+    }
     if (!name.trim()) {
       haptics.error();
       setActiveTab('details');
@@ -157,24 +193,31 @@ export function AccountFormSheet({
         ? parseAmountToMinor(creditLimit, currencyCode)
         : null;
 
-    const parsedOpening = openingBalance.trim()
-      ? (parseAmountToMinor(openingBalance, currencyCode, true) ?? 0)
-      : 0;
+    const parsedOpening =
+      !isEditing && type === 'investment'
+        ? 0
+        : openingBalance.trim()
+          ? (parseAmountToMinor(openingBalance, currencyCode, true) ?? 0)
+          : 0;
     const normalizedOpening =
       isLiabilityAccount(type) && parsedOpening > 0 ? -parsedOpening : parsedOpening;
+
+    const effectiveType: AccountType = isLockedInvestment ? 'investment' : type;
+    const effectiveIcon = isLockedInvestment ? 'trending-up' : typeMeta.icon;
 
     setSaving(true);
     try {
       await onSubmit({
         name: name.trim(),
-        type,
+        type: effectiveType,
         currencyCode,
         openingBalanceMinor: normalizedOpening,
         creditLimitMinor: parsedLimit,
-        icon: typeMeta.icon,
+        icon: effectiveIcon,
         cardStyle,
         includeInNetWorth,
         notes: notes.trim() || null,
+        investmentMode: !isEditing && effectiveType === 'investment' ? investmentMode : undefined,
       });
       haptics.success();
       onClose();
@@ -277,7 +320,12 @@ export function AccountFormSheet({
     >
       <View style={styles.body}>
         {/* Live Card Preview */}
-        <WalletCard account={previewAccount} masked={masked} fullWidth />
+        <WalletCard
+          account={previewAccount}
+          masked={masked}
+          fullWidth
+          investmentMode={!isEditing && type === 'investment' ? investmentMode : undefined}
+        />
 
         {/* Section Switcher: Details | Card Design */}
         <SegmentedControl
@@ -327,22 +375,72 @@ export function AccountFormSheet({
                   </Text>
                   <View style={[styles.activePill, { backgroundColor: colors.accentSoft }]}>
                     <Text style={[styles.activePillText, { color: colors.accent }]}>
-                      {typeMeta.label}
+                      {isLockedInvestment ? 'Investment' : typeMeta.label}
                     </Text>
                   </View>
                 </View>
-                <View accessibilityRole="radiogroup" style={styles.tileGrid}>
+                {isLockedInvestment ? (
+                  <View
+                    style={[
+                      styles.lockedTypeBox,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={styles.lockedTypeRow}>
+                      <View
+                        style={[
+                          styles.typeIconBadge,
+                          { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                        ]}
+                      >
+                        <AppIcon name="trending-up" size={15} color={colors.textPrimary} />
+                      </View>
+                      <Text
+                        style={[
+                          TYPOGRAPHY.callout,
+                          { color: colors.textPrimary, fontWeight: '600', flex: 1 },
+                        ]}
+                      >
+                        Investment
+                      </Text>
+                      <Lock size={14} color={colors.textTertiary} />
+                    </View>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 17 }]}>
+                      Investment cards stay as Investment and cannot be switched to another type. Delete this card below if you want to remove it.
+                    </Text>
+                  </View>
+                ) : (
+                  <View accessibilityRole="radiogroup" style={styles.tileGrid}>
                   {ACCOUNT_TYPE_ROWS.map((row, rowIdx) => (
                     <View key={rowIdx} style={styles.tileRow}>
                       {row.map((item) => {
                         const active = type === item.type;
+                        const investmentUnavailable =
+                          item.type === 'investment' &&
+                          !isEditing &&
+                          hasManualInvestmentAccount &&
+                          hasAutomatedInvestmentAccount;
                         return (
                           <Pressable
                             key={item.type}
                             accessibilityRole="radio"
                             accessibilityLabel={item.label}
-                            accessibilityState={{ checked: active }}
+                            accessibilityState={{ checked: active, disabled: investmentUnavailable }}
+                            disabled={investmentUnavailable}
                             onPress={() => {
+                              if (!isEditing && item.type === 'investment') {
+                                if (hasManualInvestmentAccount && hasAutomatedInvestmentAccount) {
+                                  haptics.error();
+                                  setErrorMsg(
+                                    'You already have both Manual and Automated investment accounts (max 2).',
+                                  );
+                                  return;
+                                }
+                                haptics.selection();
+                                setErrorMsg(null);
+                                setInvestmentModeModalOpen(true);
+                                return;
+                              }
                               haptics.selection();
                               setType(item.type);
                             }}
@@ -351,7 +449,7 @@ export function AccountFormSheet({
                               {
                                 backgroundColor: active ? colors.accentSoft : colors.surface,
                                 borderColor: active ? colors.accent : colors.border,
-                                opacity: pressed ? 0.78 : 1,
+                                opacity: investmentUnavailable ? 0.42 : pressed ? 0.78 : 1,
                               },
                             ]}
                           >
@@ -393,6 +491,39 @@ export function AccountFormSheet({
                     </View>
                   ))}
                 </View>
+                )}
+
+                {!isEditing && type === 'investment' ? (
+                  <View
+                    style={[
+                      styles.selectedModeRow,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                        Investment Mode
+                      </Text>
+                      <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}>
+                        {investmentMode === 'manual' ? 'Manual' : 'Automated'}
+                      </Text>
+                    </View>
+                    {!(hasManualInvestmentAccount || hasAutomatedInvestmentAccount) ? (
+                      <Pressable
+                        onPress={() => {
+                          haptics.selection();
+                          setInvestmentModeModalOpen(true);
+                        }}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                      >
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
+                          Change
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : null}
               </View>
             </View>
 
@@ -600,6 +731,108 @@ export function AccountFormSheet({
           <Text style={[TYPOGRAPHY.caption, { color: colors.expense }]}>{errorMsg}</Text>
         ) : null}
       </View>
+
+      {/* Popup asking whether the new investment account is Automated or Manual */}
+      <Modal
+        visible={investmentModeModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setInvestmentModeModalOpen(false)}
+      >
+        <View style={styles.modeModalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setInvestmentModeModalOpen(false)}
+          />
+          <View
+            style={[
+              styles.modeModalCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={{ gap: 4 }}>
+              <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                Choose Investment Type
+              </Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 18 }]}>
+                Do you want this investment account to be Manual or Automated? You can have 1 of each (max 2).
+              </Text>
+            </View>
+
+            <View style={{ gap: SPACING.sm }}>
+              <Pressable
+                onPress={() => selectInvestmentMode('manual')}
+                disabled={hasManualInvestmentAccount}
+                style={({ pressed }) => [
+                  styles.modeOptionCard,
+                  {
+                    backgroundColor: colors.surfaceSubtle,
+                    borderColor:
+                      type === 'investment' && investmentMode === 'manual' && !hasManualInvestmentAccount
+                        ? colors.accent
+                        : colors.border,
+                    opacity: hasManualInvestmentAccount ? 0.45 : pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <View style={styles.modeOptionHeader}>
+                  <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '700' }]}>
+                    Manual
+                  </Text>
+                  {hasManualInvestmentAccount ? (
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                      Already created
+                    </Text>
+                  ) : null}
+                </View>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 17 }]}>
+                  Track your own holdings, entry prices, Buy/Sell &amp; Watchlist.
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => selectInvestmentMode('automated')}
+                disabled={hasAutomatedInvestmentAccount}
+                style={({ pressed }) => [
+                  styles.modeOptionCard,
+                  {
+                    backgroundColor: colors.surfaceSubtle,
+                    borderColor:
+                      type === 'investment' &&
+                      investmentMode === 'automated' &&
+                      !hasAutomatedInvestmentAccount
+                        ? colors.accent
+                        : colors.border,
+                    opacity: hasAutomatedInvestmentAccount ? 0.45 : pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <View style={styles.modeOptionHeader}>
+                  <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '700' }]}>
+                    Automated
+                  </Text>
+                  {hasAutomatedInvestmentAccount ? (
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                      Already created
+                    </Text>
+                  ) : null}
+                </View>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 17 }]}>
+                  Connect your read-only Binance API for automatic live balance sync.
+                </Text>
+              </Pressable>
+            </View>
+
+            <Button
+              title="Cancel"
+              variant="secondary"
+              size="sm"
+              fullWidth
+              onPress={() => setInvestmentModeModalOpen(false)}
+            />
+          </View>
+        </View>
+      </Modal>
     </BottomSheet>
   );
 }
@@ -638,6 +871,54 @@ const styles = StyleSheet.create({
   },
   tileGrid: {
     gap: 8,
+  },
+  lockedTypeBox: {
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    padding: SPACING.sm + 2,
+    gap: SPACING.xs + 2,
+  },
+  lockedTypeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  selectedModeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    paddingHorizontal: SPACING.sm + 2,
+    paddingVertical: SPACING.xs + 4,
+    marginTop: 4,
+  },
+  modeModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: SPACING.lg,
+  },
+  modeModalCard: {
+    width: '100%',
+    maxWidth: 380,
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    padding: SPACING.lg,
+    gap: SPACING.md,
+  },
+  modeOptionCard: {
+    borderRadius: RADII.md,
+    borderWidth: 1,
+    padding: SPACING.md,
+    gap: 4,
+  },
+  modeOptionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
   },
   tileRow: {
     flexDirection: 'row',

@@ -14,6 +14,7 @@ import { AppThemeProvider, useTheme } from '@/theme';
 import { WidgetSync } from '@/widgets/WidgetSync';
 import { setVoiceOwner } from '@/voice/preferences';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { useInvestmentStore } from '@/store/useInvestmentStore';
 import { WEB_STORAGE_KEY } from '@/db/database';
 import { getSupabaseClient, handleSupabaseAuthUrl } from '@/services/sync/supabaseClient';
 import { subscribeToRealtimeSync } from '@/services/sync/syncEngine';
@@ -299,6 +300,7 @@ function RootNavigator() {
                 }}
               />
               <Stack.Screen name="accounts/index" options={{ headerShown: false }} />
+              <Stack.Screen name="investments/overview" options={{ headerShown: false }} />
               <Stack.Screen name="reports/index" options={{ headerShown: false }} />
               <Stack.Screen
                 name="reports/[monthYear]"
@@ -395,6 +397,7 @@ function RootLayout() {
   useEffect(() => {
     hydrate()
       .then(() => {
+        void useInvestmentStore.getState().hydrate();
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
           const qs = new URLSearchParams(window.location.search);
           if (qs.get('demo') === '1') {

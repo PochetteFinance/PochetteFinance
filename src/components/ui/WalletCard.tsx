@@ -19,6 +19,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { Account, AccountCardIssuer, AccountCardPattern, AccountType } from '@/types/domain';
+import type { InvestmentAccountMode } from '@/types/investments';
+import { useInvestmentStore } from '@/store/useInvestmentStore';
 import {
   useTheme,
   MOTION,
@@ -1246,6 +1248,7 @@ export interface WalletCardProps {
   fullWidth?: boolean;
   artworkOnly?: boolean;
   hideCreditBar?: boolean;
+  investmentMode?: InvestmentAccountMode | null;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -1258,11 +1261,25 @@ export function WalletCard({
   fullWidth = false,
   artworkOnly = false,
   hideCreditBar = false,
+  investmentMode: investmentModeProp,
   style,
 }: WalletCardProps) {
   const { colors, isDark, reducedMotion } = useTheme();
+  const manualInvestmentAccountId = useInvestmentStore((s) => s.preferences.manualAccountId);
+  const automatedInvestmentAccountId = useInvestmentStore((s) => s.preferences.automatedAccountId);
   const pressProgress = useSharedValue(0);
   const chipGradId = `chip-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+
+  const resolvedInvestmentMode: InvestmentAccountMode | null =
+    account.type !== 'investment'
+      ? null
+      : investmentModeProp !== undefined
+        ? investmentModeProp
+        : account.id === manualInvestmentAccountId
+          ? 'manual'
+          : account.id === automatedInvestmentAccountId
+            ? 'automated'
+            : null;
 
   const selection = parseWalletCardStyle(account.cardStyle);
   const { palette, pattern, issuer } = selection;
@@ -1292,6 +1309,12 @@ export function WalletCard({
 
   const cardWidth = fullWidth ? styles.fullWidth : compact ? styles.compactWidth : styles.standardWidth;
   const showHardwareRow = !compact && ['credit_card', 'bank', 'debit'].includes(account.type);
+  const accessibleTypeLabel =
+    resolvedInvestmentMode === 'manual'
+      ? 'Manual Investment'
+      : resolvedInvestmentMode === 'automated'
+        ? 'Automated Investment'
+        : ACCOUNT_TYPE_LABELS[account.type];
 
   const nameColor = artworkIssuer ? '#FAFAFA' : palette.muted;
   const balanceColor = artworkIssuer ? '#FFFFFF' : palette.text;
@@ -1354,25 +1377,32 @@ export function WalletCard({
     >
       <WalletCardPatternLayer pattern={pattern} palette={palette} />
       <View style={styles.topRow}>
-        {issuer ? (
-          <WalletIssuerMark issuer={issuer} small={compact} />
-        ) : (
-          <View
-            style={[
-              styles.iconCircle,
-              {
-                backgroundColor: palette.isLight
-                  ? 'rgba(9,9,11,0.065)'
-                  : 'rgba(255,255,255,0.11)',
-                borderColor: palette.isLight
-                  ? 'rgba(9,9,11,0.08)'
-                  : 'rgba(255,255,255,0.12)',
-              },
-            ]}
-          >
-            <AppIcon name={account.icon} size={17} color={palette.text} />
-          </View>
-        )}
+        <View style={styles.topLeft}>
+          {issuer ? (
+            <WalletIssuerMark issuer={issuer} small={compact} />
+          ) : (
+            <View
+              style={[
+                styles.iconCircle,
+                {
+                  backgroundColor: palette.isLight
+                    ? 'rgba(9,9,11,0.065)'
+                    : 'rgba(255,255,255,0.11)',
+                  borderColor: palette.isLight
+                    ? 'rgba(9,9,11,0.08)'
+                    : 'rgba(255,255,255,0.12)',
+                },
+              ]}
+            >
+              <AppIcon name={account.icon} size={17} color={palette.text} />
+            </View>
+          )}
+          {resolvedInvestmentMode ? (
+            <Text style={[styles.investmentModeLabel, { color: palette.text }]} numberOfLines={1}>
+              {resolvedInvestmentMode === 'automated' ? 'Automated' : 'Manual'}
+            </Text>
+          ) : null}
+        </View>
 
         <View style={styles.topMeta}>
           <Text style={[styles.typeLabel, { color: palette.muted }]} numberOfLines={1}>
@@ -1553,7 +1583,7 @@ export function WalletCard({
           }
         }}
         accessibilityRole="button"
-        accessibilityLabel={`${account.name}, ${issuer ? WALLET_CARD_ISSUERS[issuer].label + ', ' : ''}${ACCOUNT_TYPE_LABELS[account.type]} account`}
+        accessibilityLabel={`${account.name}, ${issuer ? WALLET_CARD_ISSUERS[issuer].label + ', ' : ''}${accessibleTypeLabel} account`}
       >
         {cardBody}
       </Pressable>
@@ -1618,6 +1648,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.xs,
+  },
+  topLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 1,
+  },
+  investmentModeLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.2,
+    flexShrink: 1,
   },
   iconCircle: {
     width: 36,

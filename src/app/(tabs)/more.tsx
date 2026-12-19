@@ -28,6 +28,7 @@ import {
   Sparkles,
   Tags,
   Target,
+  TrendingUp,
   Wallet,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -58,6 +59,7 @@ export default function MoreHubScreen() {
 
   const financeItems: HubRowItem[] = [
     { id: 'accounts', label: 'Accounts', route: '/accounts', icon: Wallet },
+    { id: 'investments', label: 'Investments', route: '/investments/overview', icon: TrendingUp },
     { id: 'budgets', label: 'Budgets', route: '/budgets', icon: PieChart },
     { id: 'goals', label: 'Savings goals', route: '/goals', icon: Target },
     { id: 'recurring', label: 'Recurring payments', route: '/recurring', icon: Repeat },

@@ -1,4 +1,4 @@
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 export interface SchemaMigration {
   version: number;
@@ -279,6 +279,49 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     statements: [
       'ALTER TABLE exchange_rates ADD COLUMN deleted_at TEXT;',
       'CREATE INDEX IF NOT EXISTS idx_fx_deleted ON exchange_rates(deleted_at);',
+    ],
+  },
+  {
+    version: 4,
+    name: '004_investments_module',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS investment_items (
+        id TEXT PRIMARY KEY NOT NULL,
+        mode TEXT NOT NULL CHECK (mode IN ('crypto_holding', 'platform_balance')),
+        name TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        asset_class TEXT NOT NULL CHECK (asset_class IN ('crypto', 'forex', 'stocks', 'commodities', 'other')),
+        symbol TEXT,
+        quantity REAL,
+        avg_buy_price_usd REAL,
+        currency_code TEXT NOT NULL DEFAULT 'USD',
+        current_value_minor INTEGER NOT NULL DEFAULT 0,
+        cost_basis_minor INTEGER,
+        notes TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );`,
+      `CREATE TABLE IF NOT EXISTS investment_snapshots (
+        id TEXT PRIMARY KEY NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('portfolio', 'binance', 'manual')),
+        investment_id TEXT,
+        date_key TEXT NOT NULL,
+        value_usd REAL NOT NULL,
+        created_at TEXT NOT NULL
+      );`,
+      'CREATE INDEX IF NOT EXISTS idx_inv_snapshots_source_date ON investment_snapshots(source, date_key DESC);',
+      `CREATE TABLE IF NOT EXISTS investment_watchlist (
+        symbol TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL,
+        pair TEXT NOT NULL,
+        added_at TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0
+      );`,
+      `CREATE TABLE IF NOT EXISTS investment_cache (
+        key TEXT PRIMARY KEY NOT NULL,
+        value_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );`,
     ],
   },
 ];

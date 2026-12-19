@@ -28,14 +28,18 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from '@/components/Typography';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
+  ArrowDownLeft,
   ArrowLeft,
   ArrowLeftRight,
   Eye,
   EyeOff,
+  LayoutGrid,
   MoreHorizontal,
   Pencil,
   Plus,
+  RefreshCw,
   Scale,
+  ShieldCheck,
 } from 'lucide-react-native';
 import { isLiabilityAccount, type AccountType } from '@/types/domain';
 import {
@@ -49,9 +53,15 @@ import {
   parseWalletCardStyle,
 } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { useInvestmentStore } from '@/store/useInvestmentStore';
+import { ManualInvestmentAccountPanel } from '@/components/investments/ManualInvestmentAccountPanel';
+import { AutomatedInvestmentAccountPanel } from '@/components/investments/AutomatedInvestmentAccountPanel';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { computeAccountBalanceHistory } from '@/services/analytics/engine';
-import { formatMoney, minorToMajorNumber, parseAmountToMinor } from '@/utils/money';
+import { formatMoney, minorToMajorNumber, parseAmountToMinor, resolveExchangeRate } from '@/utils/money';
+import { formatExactCurrencyAmount } from '@/components/investments/formatters';
+import { computePortfolioSummary } from '@/services/investments/portfolioEngine';
+import { EMPTY_BINANCE_SNAPSHOT } from '@/db/investmentsDb';
 import { getPeriodRange } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { ChartCard, ScrubLineChart } from '@/components/charts';
@@ -92,7 +102,7 @@ const ACCOUNT_TYPE_LABELS: Partial<Record<AccountType, string>> = {
 };
 
 function splitFormattedAmount(formatted: string): { whole: string; decimals: string } {
-  const match = formatted.match(/^(.+?)([.,]\d{2,3})(\s*[A-Z]{3})?$/);
+  const match = formatted.match(/^(.+?)([.,]\d{1,8})(\s*[A-Z]{3})?$/);
   if (!match) return { whole: formatted, decimals: '' };
   return {
     whole: match[1],
@@ -118,6 +128,7 @@ export default function AccountDetailScreen() {
   const accounts = useFinanceStore((s) => s.accounts);
   const categories = useFinanceStore((s) => s.categories);
   const transactions = useFinanceStore((s) => s.transactions);
+  const exchangeRates = useFinanceStore((s) => s.exchangeRates);
   const settings = useFinanceStore((s) => s.settings);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   const updateAccount = useFinanceStore((s) => s.updateAccount);
@@ -125,6 +136,25 @@ export default function AccountDetailScreen() {
   const deleteAccount = useFinanceStore((s) => s.deleteAccount);
   const reconcileAccountBalance = useFinanceStore((s) => s.reconcileAccountBalance);
   const deleteTransaction = useFinanceStore((s) => s.deleteTransaction);
+  const manualInvestmentAccountId = useInvestmentStore((s) => s.preferences.manualAccountId);
+  const automatedInvestmentAccountId = useInvestmentStore((s) => s.preferences.automatedAccountId);
+  const hideDust = useInvestmentStore((s) => s.preferences.hideDust);
+  const manualInvestments = useInvestmentStore((s) => s.investments);
+  const investmentQuotes = useInvestmentStore((s) => s.quotes);
+  const investmentSnapshots = useInvestmentStore((s) => s.snapshots);
+  const binanceSnapshot = useInvestmentStore((s) => s.binance);
+  const hydrateInvestments = useInvestmentStore((s) => s.hydrate);
+  const refreshBinance = useInvestmentStore((s) => s.refreshBinance);
+  const setInvestmentPreferences = useInvestmentStore((s) => s.setPreferences);
+  const linkInvestmentAccount = useInvestmentStore((s) => s.linkInvestmentAccount);
+
+  const [manualBuySignal, setManualBuySignal] = useState(0);
+  const [manualSellSignal, setManualSellSignal] = useState(0);
+  const [automatedSecuritySignal, setAutomatedSecuritySignal] = useState(0);
+
+  useEffect(() => {
+    void hydrateInvestments();
+  }, [hydrateInvestments]);
 
   const account = useMemo(
     () => accounts.find((a) => a.id === id && !a.deletedAt),
@@ -551,12 +581,51 @@ export default function AccountDetailScreen() {
   const heroGlassPressed = isLightHero ? 'rgba(15,23,42,0.16)' : 'rgba(255,255,255,0.28)';
   const heroGlassBorder = isLightHero ? 'rgba(15,23,42,0.10)' : 'rgba(255,255,255,0.20)';
 
-  const formattedBalance = formatMoney(account.currentBalanceMinor, account.currencyCode, { masked });
+  const investmentMode =
+    account.id === manualInvestmentAccountId
+      ? 'manual'
+      : account.id === automatedInvestmentAccountId
+        ? 'automated'
+        : null;
+
+  const formattedBalance = (() => {
+    if (investmentMode === 'automated') {
+      const rate =
+        account.currencyCode.toUpperCase() === 'USD'
+          ? 1
+          : (resolveExchangeRate('USD', account.currencyCode, exchangeRates)?.rate ?? 1);
+      const exactTotal = binanceSnapshot.connected ? binanceSnapshot.totalUsd * rate : 0;
+      return formatExactCurrencyAmount(exactTotal, account.currencyCode, { masked });
+    }
+    if (investmentMode === 'manual') {
+      const manualSummary = computePortfolioSummary({
+        investments: manualInvestments,
+        quotes: investmentQuotes,
+        binance: EMPTY_BINANCE_SNAPSHOT,
+        snapshots: investmentSnapshots,
+        baseCurrency: account.currencyCode,
+        exchangeRates,
+      });
+      const rate =
+        account.currencyCode.toUpperCase() === 'USD'
+          ? 1
+          : (resolveExchangeRate('USD', account.currencyCode, exchangeRates)?.rate ?? 1);
+      return formatExactCurrencyAmount(manualSummary.totalUsd * rate, account.currencyCode, {
+        masked,
+      });
+    }
+    return formatMoney(account.currentBalanceMinor, account.currencyCode, { masked });
+  })();
   const { whole: balanceWhole, decimals: balanceDecimals } = masked
     ? { whole: formattedBalance, decimals: '' }
     : splitFormattedAmount(formattedBalance);
 
-  const typeLabel = ACCOUNT_TYPE_LABELS[account.type] ?? 'Account';
+  const typeLabel =
+    investmentMode === 'manual'
+      ? 'Manual Investment'
+      : investmentMode === 'automated'
+        ? 'Automated Investment'
+        : (ACCOUNT_TYPE_LABELS[account.type] ?? 'Account');
   const pillLabel = issuer
     ? `${WALLET_CARD_ISSUERS[issuer].label} · ${account.currencyCode}`
     : `${palette.label} · ${account.currencyCode}`;
@@ -607,44 +676,129 @@ export default function AccountDetailScreen() {
   const actionCircleBg = colors.isDark ? 'rgba(255,255,255,0.13)' : colors.surfaceElevated;
   const actionCircleBorder = colors.isDark ? 'rgba(255,255,255,0.12)' : colors.border;
 
-  const quickActions = [
-    {
-      key: 'add',
-      label: 'Add money',
-      Icon: Plus,
-      onPress: () => {
-        haptics.light();
-        openTransactionEditor({
-          pathname: '/transaction/new',
-          params: { accountId: account.id },
-        });
-      },
-    },
-    {
-      key: 'move',
-      label: 'Move',
-      Icon: ArrowLeftRight,
-      onPress: () => {
-        haptics.light();
-        openTransactionEditor({
-          pathname: '/transaction/new',
-          params: { accountId: account.id, type: 'transfer' },
-        });
-      },
-    },
-    {
-      key: 'reconcile',
-      label: 'Reconcile',
-      Icon: Scale,
-      onPress: openReconcile,
-    },
-    {
-      key: 'details',
-      label: 'Details',
-      Icon: MoreHorizontal,
-      onPress: openEdit,
-    },
-  ] as const;
+  const openInvestmentsStudio = () => {
+    haptics.selection();
+    const targetScope = investmentMode ?? 'all';
+    router.push({
+      pathname: '/investments/overview',
+      params: { scope: targetScope },
+    });
+  };
+
+  const quickActions =
+    investmentMode === 'manual'
+      ? [
+          {
+            key: 'buy',
+            label: 'Buy / Add',
+            Icon: Plus,
+            onPress: () => {
+              haptics.light();
+              setManualBuySignal((n) => n + 1);
+            },
+          },
+          {
+            key: 'sell',
+            label: 'Sell',
+            Icon: ArrowDownLeft,
+            onPress: () => {
+              haptics.light();
+              setManualSellSignal((n) => n + 1);
+            },
+          },
+          {
+            key: 'studio',
+            label: 'Overview',
+            Icon: LayoutGrid,
+            onPress: openInvestmentsStudio,
+          },
+          {
+            key: 'details',
+            label: 'Details',
+            Icon: MoreHorizontal,
+            onPress: openEdit,
+          },
+        ]
+      : investmentMode === 'automated'
+        ? [
+            {
+              key: 'refresh',
+              label: 'Sync Now',
+              Icon: RefreshCw,
+              onPress: () => {
+                haptics.light();
+                void refreshBinance();
+              },
+            },
+            {
+              key: 'studio',
+              label: 'Overview',
+              Icon: LayoutGrid,
+              onPress: openInvestmentsStudio,
+            },
+            {
+              key: 'dust',
+              label: hideDust ? 'Show Dust' : 'Hide Dust',
+              Icon: hideDust ? Eye : EyeOff,
+              onPress: () => {
+                haptics.light();
+                void setInvestmentPreferences({ hideDust: !hideDust });
+              },
+            },
+            {
+              key: 'security',
+              label: 'Security',
+              Icon: ShieldCheck,
+              onPress: () => {
+                haptics.light();
+                setAutomatedSecuritySignal((n) => n + 1);
+              },
+            },
+            {
+              key: 'details',
+              label: 'Details',
+              Icon: MoreHorizontal,
+              onPress: openEdit,
+            },
+          ]
+        : [
+            {
+              key: 'add',
+              label: 'Add money',
+              Icon: Plus,
+              onPress: () => {
+                haptics.light();
+                openTransactionEditor({
+                  pathname: '/transaction/new',
+                  params: { accountId: account.id },
+                });
+              },
+            },
+            {
+              key: 'move',
+              label: 'Move',
+              Icon: ArrowLeftRight,
+              onPress: () => {
+                haptics.light();
+                openTransactionEditor({
+                  pathname: '/transaction/new',
+                  params: { accountId: account.id, type: 'transfer' },
+                });
+              },
+            },
+            {
+              key: 'reconcile',
+              label: 'Reconcile',
+              Icon: Scale,
+              onPress: openReconcile,
+            },
+            {
+              key: 'details',
+              label: 'Details',
+              Icon: MoreHorizontal,
+              onPress: openEdit,
+            },
+          ];
 
   const heroPaddingTop = isDesktop ? SPACING.lg : insets.top + SPACING.sm;
 
@@ -932,7 +1086,60 @@ export default function AccountDetailScreen() {
           <Animated.View
             style={[styles.body, isDesktop && styles.desktopContainer, bodyAnimatedStyle]}
           >
-            {/* Balance History Scrub Chart */}
+            {investmentMode === 'manual' ? (
+              <ManualInvestmentAccountPanel
+                account={account}
+                masked={masked}
+                buyActionSignal={manualBuySignal}
+                sellActionSignal={manualSellSignal}
+              />
+            ) : investmentMode === 'automated' ? (
+              <AutomatedInvestmentAccountPanel
+                account={account}
+                masked={masked}
+                securityActionSignal={automatedSecuritySignal}
+              />
+            ) : (
+              <>
+                {account.type === 'investment' &&
+                (!manualInvestmentAccountId || !automatedInvestmentAccountId) ? (
+                  <Card style={{ marginBottom: SPACING.md, gap: SPACING.sm }}>
+                    <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                      Activate Investment Mode
+                    </Text>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      Turn this card into your Manual Investments tracker (with entry-price charts, Buy/Sell &amp; Watchlist) or Automated Investments (Binance read-only sync).
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: SPACING.sm }}>
+                      {!manualInvestmentAccountId ? (
+                        <Button
+                          title="Set as Manual"
+                          size="sm"
+                          variant="primary"
+                          style={{ flex: 1 }}
+                          onPress={() => {
+                            haptics.success();
+                            void linkInvestmentAccount('manual', account.id);
+                          }}
+                        />
+                      ) : null}
+                      {!automatedInvestmentAccountId ? (
+                        <Button
+                          title="Set as Automated"
+                          size="sm"
+                          variant="secondary"
+                          style={{ flex: 1 }}
+                          onPress={() => {
+                            haptics.success();
+                            void linkInvestmentAccount('automated', account.id);
+                          }}
+                        />
+                      ) : null}
+                    </View>
+                  </Card>
+                ) : null}
+
+                {/* Balance History Scrub Chart */}
             <ChartCard
               title="Balance History"
               subtitle={historyRange.label}
@@ -1043,6 +1250,8 @@ export default function AccountDetailScreen() {
                 </Card>
               )}
             </View>
+              </>
+            )}
           </Animated.View>
         ) : null}
       </ScrollView>
@@ -1132,10 +1341,20 @@ export default function AccountDetailScreen() {
         transactionCount={accountTransactions.length}
         onArchiveToggle={async (acc) => {
           await archiveAccount(acc.id, !acc.isArchived);
-          if (!acc.isArchived) router.back();
+          if (!acc.isArchived) {
+            if (acc.id === manualInvestmentAccountId) await linkInvestmentAccount('manual', null);
+            if (acc.id === automatedInvestmentAccountId) {
+              await linkInvestmentAccount('automated', null);
+            }
+            router.back();
+          }
         }}
         onDelete={async (acc) => {
           await deleteAccount(acc.id);
+          if (acc.id === manualInvestmentAccountId) await linkInvestmentAccount('manual', null);
+          if (acc.id === automatedInvestmentAccountId) {
+            await linkInvestmentAccount('automated', null);
+          }
           safeGoBack('/accounts');
         }}
         onSubmit={async (payload) => {

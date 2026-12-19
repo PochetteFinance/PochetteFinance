@@ -34,6 +34,7 @@ import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { AccountOrderSheet } from '@/components/ui/AccountOrderSheet';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { useInvestmentStore } from '@/store/useInvestmentStore';
 import {
   convertMinorAmount,
   formatMoney,
@@ -147,6 +148,10 @@ export default function AccountsIndexScreen() {
   const archiveAccount = useFinanceStore((s) => s.archiveAccount);
   const deleteAccount = useFinanceStore((s) => s.deleteAccount);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
+  const manualInvestmentAccountId = useInvestmentStore((s) => s.preferences.manualAccountId);
+  const automatedInvestmentAccountId = useInvestmentStore((s) => s.preferences.automatedAccountId);
+  const linkInvestmentAccount = useInvestmentStore((s) => s.linkInvestmentAccount);
+  const hydrateInvestments = useInvestmentStore((s) => s.hydrate);
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
@@ -162,11 +167,12 @@ export default function AccountsIndexScreen() {
   );
 
   useEffect(() => {
+    void hydrateInvestments();
     const timer = setTimeout(() => {
       preloadAccountDetailRoute();
     }, 250);
     return () => clearTimeout(timer);
-  }, []);
+  }, [hydrateInvestments]);
 
   const openAccountDetail = useCallback(
     (accountId: string, node: React.ComponentRef<typeof View> | null) => {
@@ -389,22 +395,24 @@ export default function AccountsIndexScreen() {
               <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
                 TOTAL NET WORTH
               </Text>
-              <Pressable
-                onPress={toggleMask}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel={masked ? 'Show balances' : 'Hide balances'}
-                style={[
-                  styles.maskToggleBtn,
-                  { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
-                ]}
-              >
-                {masked ? (
-                  <EyeOff size={14} color={colors.textSecondary} />
-                ) : (
-                  <Eye size={14} color={colors.textSecondary} />
-                )}
-              </Pressable>
+              {!isDesktop ? (
+                <Pressable
+                  onPress={toggleMask}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={masked ? 'Show balances' : 'Hide balances'}
+                  style={[
+                    styles.maskToggleBtn,
+                    { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                  ]}
+                >
+                  {masked ? (
+                    <EyeOff size={14} color={colors.textSecondary} />
+                  ) : (
+                    <Eye size={14} color={colors.textSecondary} />
+                  )}
+                </Pressable>
+              ) : null}
             </View>
             <AnimatedBalance
               amountMinor={netWorthSummary.netWorthMinor}
@@ -602,11 +610,25 @@ export default function AccountsIndexScreen() {
         baseCurrency={baseCurrency}
         masked={masked}
         transactionCount={editingAccountTransactionCount}
+        hasManualInvestmentAccount={Boolean(
+          manualInvestmentAccountId &&
+            activeAccounts.some((a) => a.id === manualInvestmentAccountId),
+        )}
+        hasAutomatedInvestmentAccount={Boolean(
+          automatedInvestmentAccountId &&
+            activeAccounts.some((a) => a.id === automatedInvestmentAccountId),
+        )}
         onArchiveToggle={async (acc) => {
           await archiveAccount(acc.id, !acc.isArchived);
+          if (!acc.isArchived) {
+            if (acc.id === manualInvestmentAccountId) await linkInvestmentAccount('manual', null);
+            if (acc.id === automatedInvestmentAccountId) await linkInvestmentAccount('automated', null);
+          }
         }}
         onDelete={async (acc) => {
           await deleteAccount(acc.id);
+          if (acc.id === manualInvestmentAccountId) await linkInvestmentAccount('manual', null);
+          if (acc.id === automatedInvestmentAccountId) await linkInvestmentAccount('automated', null);
         }}
         onSubmit={async (payload) => {
           if (editingAccount) {
@@ -620,7 +642,10 @@ export default function AccountsIndexScreen() {
               notes: payload.notes,
             });
           } else {
-            await addAccount(payload);
+            const created = await addAccount(payload);
+            if (payload.type === 'investment' && payload.investmentMode) {
+              await linkInvestmentAccount(payload.investmentMode, created.id);
+            }
           }
         }}
       />

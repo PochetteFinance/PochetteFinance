@@ -31,6 +31,7 @@ import {
   Sun,
   Tags,
   Target,
+  TrendingUp,
   Wallet,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -161,6 +162,13 @@ function DesktopShellLayout({ children }: { children: React.ReactNode }) {
       href: '/accounts',
       icon: Wallet,
       match: (p, segs) => p.startsWith('/accounts') || segs[0] === 'accounts',
+    },
+    {
+      id: 'investments',
+      label: 'Investments',
+      href: '/investments/overview',
+      icon: TrendingUp,
+      match: (p, segs) => p.startsWith('/investments') || segs[0] === 'investments',
     },
     {
       id: 'budgets',
