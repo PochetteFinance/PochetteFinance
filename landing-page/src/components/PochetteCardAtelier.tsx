@@ -169,7 +169,7 @@ export const AccountsAtelierSection: React.FC = () => {
     <section
       id="accounts"
       aria-labelledby="accounts-heading"
-      className="relative z-20 w-full bg-[var(--bg-canvas)] border-t border-[var(--border-hairline)]"
+      className="relative z-20 w-full bg-[var(--bg-canvas)]"
     >
       <div className="max-w-[920px] mx-auto px-6 sm:px-10 py-20 sm:py-28">
         <motion.div

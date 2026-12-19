@@ -78,7 +78,7 @@ const LANDING_STYLES = `
   --text-muted-one: #767e85;
   --border-hairline: rgba(0, 0, 0, 0.08);
   --border-strong: rgba(0, 0, 0, 0.14);
-  --cta-bg: #080808;
+  --cta-bg: #087654;
   --cta-text: #ffffff;
   --accent: #087654;
   --accent-hover: #065e43;
@@ -127,8 +127,8 @@ const LANDING_STYLES = `
   --text-muted-one: #7d858c;
   --border-hairline: rgba(255, 255, 255, 0.09);
   --border-strong: rgba(255, 255, 255, 0.16);
-  --cta-bg: #f2f2ef;
-  --cta-text: #080808;
+  --cta-bg: #34c796;
+  --cta-text: #041a12;
   --accent: #34c796;
   --accent-hover: #28ad81;
   --accent-soft: rgba(52, 199, 150, 0.14);
@@ -1006,6 +1006,17 @@ const RockyLandscape: React.FC<{ pageTheme: 'light' | 'dark' }> = ({ pageTheme }
           />
         )}
       </div>
+
+      {/* Smooth edge fade into the next section */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-14"
+        style={{
+          background:
+            'linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--bg-canvas) 15%, transparent) 45%, color-mix(in srgb, var(--bg-canvas) 60%, transparent) 80%, var(--bg-canvas) 100%)',
+          transition: 'background 550ms cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
+      />
     </div>
   );
 };

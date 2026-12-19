@@ -1478,7 +1478,7 @@ export const FinaleAndFooter: React.FC<{
     <section className="relative z-20 w-full bg-[var(--bg-canvas)] border-t border-[var(--border-hairline)]">
       <div className="max-w-[920px] mx-auto px-6 sm:px-10 py-20 sm:py-24 flex flex-col items-center text-center">
         <h2 className="text-[30px] sm:text-[42px] font-normal leading-[1.06] tracking-[-0.03em] text-[var(--text-primary)] max-w-[460px] [text-wrap:balance]">
-          All your wallets, <span className="text-[var(--accent)]">one Pochette.</span>
+          Start tracking <span className="text-[var(--accent)]">today.</span>
         </h2>
         <p className="mt-4 text-[13px] sm:text-[14px] text-[var(--text-secondary)] max-w-[360px] leading-relaxed">
           Start locally in seconds with zero bank credentials required.
