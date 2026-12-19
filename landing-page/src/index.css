@@ -127,3 +127,70 @@ body::-webkit-scrollbar,
     animation: pochetteDialogIn 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   }
 }
+
+/* Membership leather plan cards — tactile hover lift, sheen & press feedback */
+.membership-plan-card {
+  translate: 0 0;
+  box-shadow: var(--plan-shadow);
+  transition:
+    translate 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    scale 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 260ms ease-out,
+    box-shadow 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.membership-plan-sheen {
+  transform: translate3d(-135%, 0, 0) skewX(-18deg);
+  opacity: 0;
+  transition:
+    transform 700ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 260ms ease-out;
+}
+
+.membership-plan-texture {
+  scale: 1;
+  transition: scale 550ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.membership-plan-mark {
+  translate: 0 0;
+  scale: 1;
+  transition:
+    translate 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    scale 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) {
+  .membership-plan-card:hover {
+    box-shadow:
+      0 28px 48px -14px rgba(0, 0, 0, 0.52),
+      0 0 0 1.5px var(--plan-face, rgba(255, 255, 255, 0.35)),
+      0 0 28px -8px color-mix(in srgb, var(--plan-face, #ffffff) 32%, transparent);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .membership-plan-card:hover {
+    translate: 0 -6px;
+  }
+
+  .membership-plan-card:active {
+    translate: 0 -2px;
+    scale: 0.985;
+    transition-duration: 120ms;
+  }
+
+  .membership-plan-card:hover .membership-plan-sheen {
+    transform: translate3d(155%, 0, 0) skewX(-18deg);
+    opacity: 1;
+  }
+
+  .membership-plan-card:hover .membership-plan-texture {
+    scale: 1.045;
+  }
+
+  .membership-plan-card:hover .membership-plan-mark {
+    translate: 0 -2px;
+    scale: 1.06;
+  }
+}

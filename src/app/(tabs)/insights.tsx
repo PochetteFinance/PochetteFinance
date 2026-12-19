@@ -48,8 +48,6 @@ import { AnimatedPageTitle } from '@/components/web/DesktopPage';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import { useInvestmentStore } from '@/store/useInvestmentStore';
-import { computePortfolioSummary } from '@/services/investments/portfolioEngine';
 import type { CategoryBreakdownItem, MerchantBreakdownItem } from '@/types/analytics';
 import {
   BottomSheet,
@@ -225,17 +223,6 @@ export default function InsightsScreen() {
   const recurringRules = useFinanceStore((s) => s.recurringRules);
   const savingsGoals = useFinanceStore((s) => s.savingsGoals);
   const vehicles = useFinanceStore((s) => s.vehicles);
-  const manualInvestments = useInvestmentStore((s) => s.investments);
-  const investmentQuotes = useInvestmentStore((s) => s.quotes);
-  const binanceSnapshot = useInvestmentStore((s) => s.binance);
-  const investmentSnapshots = useInvestmentStore((s) => s.snapshots);
-  const manualInvestmentAccountId = useInvestmentStore((s) => s.preferences.manualAccountId);
-  const automatedInvestmentAccountId = useInvestmentStore((s) => s.preferences.automatedAccountId);
-  const hydrateInvestments = useInvestmentStore((s) => s.hydrate);
-
-  React.useEffect(() => {
-    void hydrateInvestments();
-  }, [hydrateInvestments]);
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
   const settings = useFinanceStore((s) => s.settings);
 
@@ -476,26 +463,6 @@ export default function InsightsScreen() {
       totalFuel,
     };
   }, [activeVehicles, exchangeRates, settings.baseCurrency, transactions]);
-
-  const investmentPortfolioSummary = useMemo(
-    () =>
-      computePortfolioSummary({
-        investments: manualInvestments,
-        quotes: investmentQuotes,
-        binance: binanceSnapshot,
-        snapshots: investmentSnapshots,
-        baseCurrency: settings.baseCurrency,
-        exchangeRates,
-      }),
-    [
-      manualInvestments,
-      investmentQuotes,
-      binanceSnapshot,
-      investmentSnapshots,
-      settings.baseCurrency,
-      exchangeRates,
-    ],
-  );
 
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
@@ -1037,36 +1004,6 @@ export default function InsightsScreen() {
                             <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
                               {formatMoney(vehicleFleetSummary.totalYearly, base, { masked })} this year · Avg{' '}
                               {formatMoney(vehicleFleetSummary.totalMonthlyAvg, base, { masked })}/mo
-                            </Text>
-                          </View>
-                          <ChevronRight size={18} color={colors.textTertiary} />
-                        </View>
-                      </Card>
-                    ) : null}
-
-                    {investmentPortfolioSummary.hasAnyInvestments ? (
-                      <Card
-                        onPress={() => {
-                          const targetId = manualInvestmentAccountId ?? automatedInvestmentAccountId;
-                          if (targetId) {
-                            openScreen(`/accounts/${targetId}` as never);
-                          } else {
-                            openScreen('/accounts' as never);
-                          }
-                        }}
-                        accessibilityLabel="Open Investments Card"
-                      >
-                        <View style={styles.vehicleCardRow}>
-                          <View style={[styles.vehicleIconBox, { backgroundColor: colors.accentSoft }]}>
-                            <TrendingUp size={20} color={colors.accent} strokeWidth={1.9} />
-                          </View>
-                          <View style={styles.vehicleCopy}>
-                            <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                              Investments Portfolio
-                            </Text>
-                            <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
-                              {formatMoney(investmentPortfolioSummary.totalBaseMinor, base, { masked })} total
-                              {binanceSnapshot.connected ? ' · Binance synced' : ''}
                             </Text>
                           </View>
                           <ChevronRight size={18} color={colors.textTertiary} />

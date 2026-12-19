@@ -781,23 +781,26 @@ export const MembershipPrivacyFaqSection: React.FC<{
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true, amount: 0.2 }}
                   transition={{ duration: 0.4, delay: idx * 0.06 }}
-                  className={`group relative w-[84vw] max-w-[324px] shrink-0 snap-center snap-always md:w-full md:max-w-none text-left rounded-[16px] overflow-hidden cursor-pointer transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--text-primary)] ${
+                  className={`membership-plan-card group relative w-[84vw] max-w-[324px] shrink-0 snap-center snap-always md:w-full md:max-w-none text-left rounded-[16px] overflow-hidden cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--text-primary)] ${
                     isSelected
                       ? 'scale-100 md:scale-[1.01] opacity-100 shadow-2xl'
                       : 'scale-[0.94] md:scale-100 opacity-55 md:opacity-85 hover:opacity-100'
                   }`}
-                  style={{
-                    boxShadow: isSelected
-                      ? `0 22px 40px -14px rgba(0,0,0,0.45), 0 0 0 1.5px ${plan.face}`
-                      : '0 14px 28px -14px rgba(0,0,0,0.32), 0 0 0 1px rgba(255,255,255,0.12)',
-                  }}
+                  style={
+                    {
+                      '--plan-face': plan.face,
+                      '--plan-shadow': isSelected
+                        ? `0 22px 40px -14px rgba(0,0,0,0.45), 0 0 0 1.5px ${plan.face}`
+                        : '0 14px 28px -14px rgba(0,0,0,0.32), 0 0 0 1px rgba(255,255,255,0.12)',
+                    } as React.CSSProperties
+                  }
                 >
                   {/* Real Leather Texture Background */}
                   <img
                     src={plan.texture}
                     alt=""
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 w-full h-full object-cover"
+                    className="membership-plan-texture pointer-events-none absolute inset-0 w-full h-full object-cover"
                   />
 
                   {/* Optional Navy Tint for Plus */}
@@ -819,22 +822,43 @@ export const MembershipPrivacyFaqSection: React.FC<{
                     }}
                   />
 
+                  {/* Soft Top-Edge Specular Glow on Hover */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+                    style={{
+                      background: `radial-gradient(120% 70% at 18% 0%, ${plan.face}26 0%, transparent 62%)`,
+                    }}
+                  />
+
+                  {/* Diagonal Specular Leather Sheen Sweep on Hover */}
+                  <div
+                    aria-hidden="true"
+                    className="membership-plan-sheen pointer-events-none absolute inset-y-0 left-0 w-2/3"
+                    style={{
+                      background:
+                        'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.14) 48%, rgba(255,255,255,0.03) 70%, transparent 100%)',
+                    }}
+                  />
+
                   {/* Subtle Stitched Inner Frame */}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-[7px] rounded-[11px] border border-dashed"
-                    style={{ borderColor: `${plan.face}38` }}
+                    className="pointer-events-none absolute inset-[7px] rounded-[11px] border border-dashed opacity-75 transition-opacity duration-300 group-hover:opacity-100"
+                    style={{ borderColor: `${plan.face}48` }}
                   />
 
                   {/* Card Content */}
                   <div className="relative z-10 p-6 min-h-[290px] flex flex-col justify-between gap-6 text-white">
                     <div>
                       <div className="flex items-start justify-between gap-3">
-                        <EmbossedLeatherMark
-                          planId={plan.id}
-                          face={plan.face}
-                          edge={plan.edge}
-                        />
+                        <div className="membership-plan-mark">
+                          <EmbossedLeatherMark
+                            planId={plan.id}
+                            face={plan.face}
+                            edge={plan.edge}
+                          />
+                        </div>
                         {isSelected ? (
                           <span
                             className="px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-[0.02em]"
