@@ -82,7 +82,29 @@ export const AccountsAtelierSection: React.FC = () => {
   const sheenRef = useRef<HTMLDivElement | null>(null);
   const rectRef = useRef<DOMRect | null>(null);
   const rafRef = useRef<number | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const chipGradId = `atelier-chip-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+
+  const handlePickerTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const touch = e.touches[0];
+    if (!touch) return;
+    swipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handlePickerTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    const touch = e.changedTouches[0];
+    if (!start || !touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    if (dx < 0 && pickerTab === 'color') {
+      setPickerTab('pattern');
+    } else if (dx > 0 && pickerTab === 'pattern') {
+      setPickerTab('color');
+    }
+  };
 
   const account = ATELIER_ACCOUNTS.find((a) => a.id === selectedAccountId) ?? ATELIER_ACCOUNTS[0];
   const design = designs[account.id] ?? INITIAL_DESIGNS.everyday;
@@ -342,9 +364,9 @@ export const AccountsAtelierSection: React.FC = () => {
                 Card Design Picker
               </span>
               <div
-                role="group"
+                role="tablist"
                 aria-label="Design category"
-                className="inline-flex border border-[var(--border-strong)] rounded-[2px] bg-[var(--surface-control)]"
+                className="relative inline-flex p-[2px] border border-[var(--border-strong)] rounded-[3px] bg-[var(--surface-control)]"
               >
                 {(
                   [
@@ -357,14 +379,22 @@ export const AccountsAtelierSection: React.FC = () => {
                     <button
                       key={t.id}
                       type="button"
-                      aria-pressed={active}
+                      role="tab"
+                      aria-selected={active}
                       onClick={() => setPickerTab(t.id)}
-                      className={`px-3 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                      className={`relative z-10 px-3 py-1 text-[11px] font-medium cursor-pointer transition-colors duration-200 ${
                         active
-                          ? 'bg-[var(--accent)] text-[var(--on-accent)]'
+                          ? 'text-[var(--on-accent)]'
                           : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
+                      {active && (
+                        <motion.span
+                          layoutId="atelier-picker-tab-pill"
+                          transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                          className="absolute inset-0 -z-10 rounded-[2px] bg-[var(--accent)]"
+                        />
+                      )}
                       {t.label}
                     </button>
                   );
@@ -372,88 +402,111 @@ export const AccountsAtelierSection: React.FC = () => {
               </div>
             </div>
 
-            {/* Tab 1: Exact 24 App Finish Colors */}
-            {pickerTab === 'color' && (
-              <div className="mt-4 space-y-4">
-                {APP_FINISH_GROUPS.map((group) => (
-                  <div key={group.title}>
-                    <div className="text-[10px] uppercase tracking-[0.06em] text-[var(--text-muted-one)] mb-2">
-                      {group.title}
+            {/* Fixed-height swipeable viewport: slides Colors left and Designs right (and vice versa) */}
+            <div
+              onTouchStart={handlePickerTouchStart}
+              onTouchEnd={handlePickerTouchEnd}
+              className="relative mt-4 h-[318px] sm:h-[222px] overflow-hidden"
+            >
+              <motion.div
+                initial={false}
+                animate={{ x: pickerTab === 'color' ? '0%' : '-50%' }}
+                transition={{ type: 'spring', stiffness: 320, damping: 32, mass: 0.85 }}
+                style={{ willChange: 'transform' }}
+                className="flex w-[200%] h-full"
+              >
+                {/* Panel 1: Exact 24 App Finish Colors */}
+                <div
+                  role="tabpanel"
+                  aria-hidden={pickerTab !== 'color'}
+                  inert={pickerTab !== 'color'}
+                  className="w-1/2 shrink-0 h-full overflow-y-auto px-1 py-1 space-y-3.5 sm:space-y-4"
+                >
+                  {APP_FINISH_GROUPS.map((group) => (
+                    <div key={group.title}>
+                      <div className="text-[10px] uppercase tracking-[0.06em] text-[var(--text-muted-one)] mb-2">
+                        {group.title}
+                      </div>
+                      <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+                        {group.colors.map((colorId) => {
+                          const p = APP_WALLET_CARD_PALETTES[colorId];
+                          const active = design.color === colorId;
+                          return (
+                            <button
+                              key={colorId}
+                              type="button"
+                              title={p.label}
+                              aria-label={p.label}
+                              aria-pressed={active}
+                              onClick={() =>
+                                updateDesign({
+                                  color: colorId,
+                                })
+                              }
+                              className={`h-8 rounded-[3px] relative flex items-center justify-center cursor-pointer transition-transform hover:scale-105 ${
+                                active
+                                  ? 'ring-2 ring-offset-2 ring-[var(--accent)] ring-offset-[var(--surface-subtle)]'
+                                  : 'border border-black/15'
+                              }`}
+                              style={{
+                                background: `linear-gradient(135deg, ${p.bg[0]} 0%, ${p.bg[1]} 55%, ${p.bg[2]} 100%)`,
+                              }}
+                            >
+                              {active && (
+                                <Check
+                                  className="w-3.5 h-3.5"
+                                  style={{ color: p.text }}
+                                  strokeWidth={2.5}
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
-                      {group.colors.map((colorId) => {
-                        const p = APP_WALLET_CARD_PALETTES[colorId];
-                        const active = design.color === colorId;
-                        return (
-                          <button
-                            key={colorId}
-                            type="button"
-                            title={p.label}
-                            aria-label={p.label}
-                            aria-pressed={active}
-                            onClick={() =>
-                              updateDesign({
-                                color: colorId,
-                              })
-                            }
-                            className={`h-8 rounded-[3px] relative flex items-center justify-center cursor-pointer transition-transform hover:scale-105 ${
-                              active
-                                ? 'ring-2 ring-offset-2 ring-[var(--accent)] ring-offset-[var(--bg-canvas)]'
-                                : 'border border-black/15'
-                            }`}
+                  ))}
+                </div>
+
+                {/* Panel 2: Exact 20 App Card Patterns */}
+                <div
+                  role="tabpanel"
+                  aria-hidden={pickerTab !== 'pattern'}
+                  inert={pickerTab !== 'pattern'}
+                  className="w-1/2 shrink-0 h-full overflow-y-auto px-1 py-1"
+                >
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    {APP_WALLET_CARD_PATTERNS.map(({ pattern, label }) => {
+                      const active = design.pattern === pattern;
+                      return (
+                        <button
+                          key={pattern}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => updateDesign({ pattern })}
+                          className={`p-1.5 rounded-[3px] border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                              : 'border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                          }`}
+                        >
+                          <div
+                            className="w-full aspect-[1.6/1] rounded-[4px] relative overflow-hidden"
                             style={{
-                              background: `linear-gradient(135deg, ${p.bg[0]} 0%, ${p.bg[1]} 55%, ${p.bg[2]} 100%)`,
+                              background: `linear-gradient(135deg, ${palette.bg[0]} 0%, ${palette.bg[1]} 52%, ${palette.bg[2]} 100%)`,
                             }}
                           >
-                            {active && (
-                              <Check
-                                className="w-3.5 h-3.5"
-                                style={{ color: p.text }}
-                                strokeWidth={2.5}
-                              />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
+                            <AppWalletCardPatternLayer pattern={pattern} palette={palette} />
+                          </div>
+                          <div className="mt-1 text-[10px] font-medium text-[var(--text-primary)] truncate">
+                            {label}
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
-                ))}
-              </div>
-            )}
-
-            {/* Tab 2: Exact 20 App Card Patterns */}
-            {pickerTab === 'pattern' && (
-              <div className="mt-4 grid grid-cols-2 sm:grid-cols-5 gap-2 max-h-[280px] overflow-y-auto pr-0.5">
-                {APP_WALLET_CARD_PATTERNS.map(({ pattern, label }) => {
-                  const active = design.pattern === pattern;
-                  return (
-                    <button
-                      key={pattern}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => updateDesign({ pattern })}
-                      className={`p-1.5 rounded-[3px] border text-left transition-colors cursor-pointer ${
-                        active
-                          ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                          : 'border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
-                      }`}
-                    >
-                      <div
-                        className="w-full aspect-[1.6/1] rounded-[4px] relative overflow-hidden"
-                        style={{
-                          background: `linear-gradient(135deg, ${palette.bg[0]} 0%, ${palette.bg[1]} 52%, ${palette.bg[2]} 100%)`,
-                        }}
-                      >
-                        <AppWalletCardPatternLayer pattern={pattern} palette={palette} />
-                      </div>
-                      <div className="mt-1 text-[10px] font-medium text-[var(--text-primary)] truncate">
-                        {label}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+                </div>
+              </motion.div>
+            </div>
           </div>
         </div>
       </div>

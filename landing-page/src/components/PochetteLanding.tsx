@@ -7,7 +7,7 @@
  * proportional hero, rocky shoreline horizon, hairline dividers, square-corner CTAs)
  * while integrating all Pochette components and interactive sections from commit 2a9c026.
  */
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { ArrowRight, Menu, Moon, Smartphone, Sun, X } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
@@ -313,10 +313,10 @@ const LANDING_STYLES = `
 @keyframes pochetteCardFloat {
   0%,
   100% {
-    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) rotateZ(0deg);
+    transform: translate3d(0, 0, 0);
   }
   50% {
-    transform: translate3d(0, -3px, 0) rotateX(1deg) rotateY(-0.7deg) rotateZ(0.55deg);
+    transform: translate3d(0, -3.5px, 0);
   }
 }
 
@@ -376,7 +376,6 @@ const LANDING_STYLES = `
 @media (prefers-reduced-motion: no-preference) {
   #top .animate-card-float {
     animation: pochetteCardFloat 7.5s ease-in-out infinite;
-    transform-style: preserve-3d;
     will-change: transform;
   }
 
@@ -409,6 +408,7 @@ const LANDING_STYLES = `
 #top .card-border-mask {
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
 }
 
@@ -923,7 +923,7 @@ const ROCKY_LANDSCAPE_LIGHT_URL = '/assets/light-rocks.jpg';
 const ROCKY_LANDSCAPE_DARK_URL = '/assets/dark-snow-rocks.jpg';
 
 const RockyLandscape: React.FC<{ pageTheme: 'light' | 'dark' }> = ({ pageTheme }) => {
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const parallaxRef = useRef<HTMLDivElement | null>(null);
   const [lightFailed, setLightFailed] = useState(false);
   const [darkFailed, setDarkFailed] = useState(false);
   const isDark = pageTheme === 'dark';
@@ -932,17 +932,32 @@ const RockyLandscape: React.FC<{ pageTheme: 'light' | 'dark' }> = ({ pageTheme }
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     if (motionQuery.matches) return;
 
+    let rafId: number | null = null;
+    let targetX = 0;
+    let targetY = 0;
+
+    const applyTransform = () => {
+      rafId = null;
+      if (parallaxRef.current) {
+        parallaxRef.current.style.transform = `translate3d(${targetX.toFixed(2)}px, ${targetY.toFixed(2)}px, 0)`;
+      }
+    };
+
     const handleMouseMove = (e: MouseEvent) => {
       const nx = (e.clientX / window.innerWidth - 0.5) * 2;
       const ny = (e.clientY / window.innerHeight - 0.5) * 2;
-      setOffset({
-        x: Number((-nx * 3).toFixed(2)),
-        y: Number((-ny * 1.5).toFixed(2)),
-      });
+      targetX = -nx * 3;
+      targetY = -ny * 1.5;
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(applyTransform);
+      }
     };
 
     window.addEventListener('mousemove', handleMouseMove, { passive: true });
-    return () => window.removeEventListener('mousemove', handleMouseMove);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
   }, []);
 
   return (
@@ -951,10 +966,9 @@ const RockyLandscape: React.FC<{ pageTheme: 'light' | 'dark' }> = ({ pageTheme }
       className="p1-landscape pointer-events-none select-none absolute inset-0 z-10 overflow-hidden"
     >
       <div
+        ref={parallaxRef}
         className="relative w-[calc(100%+12px)] h-[calc(100%+6px)] -ml-[6px] transition-transform duration-500 ease-out"
-        style={{
-          transform: `translate3d(${offset.x}px, ${offset.y}px, 0)`,
-        }}
+        style={{ willChange: 'transform' }}
       >
         {/* Unified Full-Hero Light Sky + Coastal Rocks (base layer) */}
         {!lightFailed ? (

@@ -1,4 +1,4 @@
-import React, { useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Eye, EyeOff } from 'lucide-react';
 import {
@@ -257,12 +257,29 @@ const SPENDING_PATH =
 const SPENDING_AREA = `${SPENDING_PATH} L 200 44 L 0 44 Z`;
 
 export const PochetteHeroCard: React.FC = () => {
+  const boxRef = useRef<HTMLDivElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const weaveLightRef = useRef<HTMLDivElement | null>(null);
   const sheenRef = useRef<HTMLDivElement | null>(null);
+  const shadowRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
-  const rectRef = useRef<DOMRect | null>(null);
+  const lastTimeRef = useRef<number>(0);
+  const motionRef = useRef({
+    hovered: false,
+    targetRx: 0,
+    targetRy: 0,
+    targetLx: 0.5,
+    targetLy: 0.5,
+    targetHover: 0,
+    rx: 0,
+    ry: 0,
+    lx: 0.5,
+    ly: 0.5,
+    hover: 0,
+    width: 260,
+    height: 164,
+  });
   const sparkGradId = `spark-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
-  const [isHovered, setIsHovered] = useState(false);
   const [mode, setMode] = useState<BalanceMode>('net_worth');
   const [masked, setMasked] = useState(false);
 
@@ -271,114 +288,213 @@ export const PochetteHeroCard: React.FC = () => {
   const amountText = masked ? '••••••' : isNetWorth ? '$24,890.40' : '$2,140.80';
   const deltaText = masked ? '••%' : isNetWorth ? '+4.8% this month' : '-12% vs last month';
 
-  const handlePointerEnter = () => {
-    setIsHovered(true);
-    if (cardRef.current) {
-      rectRef.current = cardRef.current.getBoundingClientRect();
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, []);
+
+  const stepAnimation = (now: number) => {
+    const s = motionRef.current;
+    const dt = lastTimeRef.current
+      ? Math.min((now - lastTimeRef.current) / 1000, 0.05)
+      : 1 / 60;
+    lastTimeRef.current = now;
+
+    const tiltAlpha = 1 - Math.exp(-dt * (s.hovered ? 10 : 7));
+    const lightAlpha = 1 - Math.exp(-dt * 9);
+    const hoverAlpha = 1 - Math.exp(-dt * (s.hovered ? 8 : 5.5));
+
+    s.rx += (s.targetRx - s.rx) * tiltAlpha;
+    s.ry += (s.targetRy - s.ry) * tiltAlpha;
+    s.lx += (s.targetLx - s.lx) * lightAlpha;
+    s.ly += (s.targetLy - s.ly) * lightAlpha;
+    s.hover += (s.targetHover - s.hover) * hoverAlpha;
+
+    const el = cardRef.current;
+    if (el) {
+      const liftY = -s.hover * 2;
+      const scale = 1 + s.hover * 0.014;
+      // Apply perspective directly in transform (no preserve-3d ancestor) to prevent Z-plane clipping & cursor hit-test flicker
+      el.style.transform = `perspective(1000px) rotateX(${s.rx.toFixed(3)}deg) rotateY(${s.ry.toFixed(3)}deg) translate3d(0, ${liftY.toFixed(2)}px, 0) scale3d(${scale.toFixed(4)}, ${scale.toFixed(4)}, 1)`;
     }
+
+    const tx = (s.lx - 0.5) * s.width;
+    const ty = (s.ly - 0.5) * s.height;
+
+    if (weaveLightRef.current) {
+      weaveLightRef.current.style.transform = `translate3d(${(tx * 0.85).toFixed(1)}px, ${(ty * 0.85).toFixed(1)}px, 0)`;
+      weaveLightRef.current.style.opacity = s.hover.toFixed(3);
+    }
+
+    if (sheenRef.current) {
+      const glareX = (0.5 - s.lx) * s.width * 0.5;
+      const glareY = (0.5 - s.ly) * s.height * 0.35;
+      sheenRef.current.style.transform = `translate3d(${glareX.toFixed(1)}px, ${glareY.toFixed(1)}px, 0)`;
+      sheenRef.current.style.opacity = s.hover.toFixed(3);
+    }
+
+    if (shadowRef.current) {
+      const sx = -s.ry * 1.1;
+      const sy = s.rx * 0.6 + s.hover * 2.5;
+      const sScale = 1 - s.hover * 0.03;
+      shadowRef.current.style.transform = `translate3d(${sx.toFixed(2)}px, ${sy.toFixed(2)}px, 0) scale(${sScale.toFixed(4)})`;
+    }
+
+    const settled =
+      !s.hovered &&
+      Math.abs(s.rx) < 0.005 &&
+      Math.abs(s.ry) < 0.005 &&
+      s.hover < 0.003;
+
+    if (settled) {
+      s.rx = 0;
+      s.ry = 0;
+      s.hover = 0;
+      if (el) el.style.transform = 'perspective(1000px) rotateX(0deg) rotateY(0deg) translate3d(0, 0, 0) scale3d(1, 1, 1)';
+      if (weaveLightRef.current) weaveLightRef.current.style.opacity = '0';
+      if (sheenRef.current) sheenRef.current.style.opacity = '0';
+      if (shadowRef.current) shadowRef.current.style.transform = '';
+      rafRef.current = null;
+      lastTimeRef.current = 0;
+      return;
+    }
+
+    rafRef.current = window.requestAnimationFrame(stepAnimation);
+  };
+
+  const ensureLoop = () => {
+    if (rafRef.current === null) {
+      lastTimeRef.current = 0;
+      rafRef.current = window.requestAnimationFrame(stepAnimation);
+    }
+  };
+
+  const handlePointerEnter = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const box = boxRef.current;
+    if (box) {
+      const rect = box.getBoundingClientRect();
+      motionRef.current.width = rect.width;
+      motionRef.current.height = rect.height;
+      const nx = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1);
+      const ny = Math.min(Math.max((e.clientY - rect.top) / rect.height, 0), 1);
+      if (motionRef.current.hover < 0.05) {
+        motionRef.current.lx = nx;
+        motionRef.current.ly = ny;
+      }
+      motionRef.current.targetLx = nx;
+      motionRef.current.targetLy = ny;
+      motionRef.current.targetRx = (0.5 - ny) * 6.5;
+      motionRef.current.targetRy = (nx - 0.5) * 8.5;
+    }
+    motionRef.current.hovered = true;
+    motionRef.current.targetHover = 1;
+    ensureLoop();
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const el = cardRef.current;
-    if (!el) return;
-    const rect = rectRef.current ?? el.getBoundingClientRect();
-    const clientX = e.clientX;
-    const clientY = e.clientY;
-
-    if (rafRef.current !== null) return;
-    rafRef.current = window.requestAnimationFrame(() => {
-      rafRef.current = null;
-      const nx = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1);
-      const ny = Math.min(Math.max((clientY - rect.top) / rect.height, 0), 1);
-      const rx = (0.5 - ny) * 8;
-      const ry = (nx - 0.5) * 10;
-
-      el.style.transform = `rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) translateZ(0)`;
-      if (sheenRef.current) {
-        const tx = (nx - 0.5) * rect.width;
-        const ty = (ny - 0.5) * rect.height;
-        sheenRef.current.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0)`;
-      }
-    });
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const box = boxRef.current;
+    if (!box) return;
+    const rect = box.getBoundingClientRect();
+    const s = motionRef.current;
+    s.width = rect.width;
+    s.height = rect.height;
+    const nx = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1);
+    const ny = Math.min(Math.max((e.clientY - rect.top) / rect.height, 0), 1);
+    s.targetLx = nx;
+    s.targetLy = ny;
+    s.targetRx = (0.5 - ny) * 6.5;
+    s.targetRy = (nx - 0.5) * 8.5;
+    s.hovered = true;
+    s.targetHover = 1;
+    ensureLoop();
   };
 
   const handlePointerLeave = () => {
-    setIsHovered(false);
-    rectRef.current = null;
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    if (cardRef.current) {
-      cardRef.current.style.transform = 'rotateX(0deg) rotateY(0deg) translateZ(0)';
-    }
-    if (sheenRef.current) {
-      sheenRef.current.style.transform = 'translate3d(0px, 0px, 0)';
-    }
-  };
-
-  const handleCardPress = () => {
-    setMode((prev) => (prev === 'net_worth' ? 'spending' : 'net_worth'));
+    const s = motionRef.current;
+    s.hovered = false;
+    s.targetRx = 0;
+    s.targetRy = 0;
+    s.targetHover = 0;
+    ensureLoop();
   };
 
   return (
-    <div
-      className="p1-card-wrap relative z-20 flex justify-center mt-6"
-      style={{ perspective: '900px' }}
-    >
-      <div className="p1-card-box relative w-[260px] h-[164px]">
-        {/* Resting ground shadow */}
+    <div className="p1-card-wrap relative z-20 flex justify-center mt-6">
+      <div
+        ref={boxRef}
+        onPointerEnter={handlePointerEnter}
+        onPointerMove={handlePointerMove}
+        onPointerLeave={handlePointerLeave}
+        className="p1-card-box relative w-[260px] h-[164px] cursor-default"
+      >
+        {/* Resting & tilt-reactive ground shadow (outer handles tilt shift, inner handles idle pulse) */}
         <div
+          ref={shadowRef}
           aria-hidden="true"
-          className="p1-card-shadow animate-shadow-pulse pointer-events-none absolute left-[4%] right-[4%] -bottom-2.5 h-5 rounded-full bg-black/45 blur-md"
-        />
-
-        {/* Subtle idle float wrapper (pauses while interacting to prevent Z-fighting flicker) */}
-        <div
-          className="animate-card-float w-full h-full"
-          style={{ animationPlayState: isHovered ? 'paused' : 'running' }}
+          className="p1-card-shadow pointer-events-none absolute left-[4%] right-[4%] -bottom-2.5 h-5 blur-md"
+          style={{ willChange: 'transform' }}
         >
-          {/* Interactive 3D tilt Pochette CarbonFiber HeroCard (GPU-composited, zero-rerender pointer tracking) */}
+          <div className="animate-shadow-pulse w-full h-full rounded-full bg-black/45" />
+        </div>
+
+        {/* Subtle idle vertical levitation (strictly 2D stacking, no preserve-3d Z-fighting) */}
+        <div className="animate-card-float w-full h-full">
+          {/* Interactive 3D tilt Pochette CarbonFiber HeroCard (pure hardware-composited, zero blend/mask readback) */}
           <div
             ref={cardRef}
-            onPointerEnter={handlePointerEnter}
-            onPointerMove={handlePointerMove}
-            onPointerLeave={handlePointerLeave}
-            className="p1-card relative w-full h-full rounded-[10px] overflow-hidden select-none cursor-pointer"
+            className="p1-card relative w-full h-full rounded-[10px] overflow-hidden select-none"
             style={{
               backgroundColor: '#0A0B0D',
+              isolation: 'isolate',
               boxShadow:
-                'inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -1px 0 rgba(0, 0, 0, 0.72), 0 10px 24px -8px rgba(0, 0, 0, 0.42)',
+                'inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.78), 0 12px 28px -8px rgba(0, 0, 0, 0.46)',
               willChange: 'transform',
-              backfaceVisibility: 'hidden',
-              transition: isHovered
-                ? 'none'
-                : 'transform 420ms cubic-bezier(0.16, 1, 0.3, 1)',
+              transform:
+                'perspective(1000px) rotateX(0deg) rotateY(0deg) translate3d(0, 0, 0) scale3d(1, 1, 1)',
             }}
           >
             {/* Authentic Pochette 2x2 Twill Carbon Fiber Weave */}
             <CarbonWeaveBackdrop />
 
-            {/* Epoxy Clear-Coat Diagonal Specular Reflection */}
+            {/* Subtle resting epoxy clear-coat sheen */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0"
               style={{
                 background:
-                  'linear-gradient(138deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.02) 28%, rgba(255, 255, 255, 0.06) 46%, rgba(0, 0, 0, 0.18) 74%, rgba(0, 0, 0, 0.34) 100%)',
+                  'linear-gradient(138deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.015) 32%, rgba(0, 0, 0, 0.12) 72%, rgba(0, 0, 0, 0.30) 100%)',
               }}
             />
 
-            {/* GPU-composited pointer-reactive jade/silver specular light (pure translate3d, zero repaint) */}
+            {/* Layer 1: Soft alpha-composited specular catchlight (zero mix-blend-mode flicker) */}
+            <div
+              ref={weaveLightRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-[50%]"
+              style={{
+                opacity: 0,
+                willChange: 'transform, opacity',
+                background:
+                  'radial-gradient(ellipse 52% 48% at 50% 50%, rgba(255, 255, 255, 0.10) 0%, rgba(220, 245, 236, 0.04) 40%, transparent 74%)',
+              }}
+            />
+
+            {/* Layer 2: Broad angled epoxy clear-coat reflection band */}
             <div
               ref={sheenRef}
               aria-hidden="true"
-              className="pointer-events-none absolute -inset-[50%] transition-opacity duration-300"
+              className="pointer-events-none absolute -inset-[65%]"
               style={{
-                opacity: isHovered ? 1 : 0,
+                opacity: 0,
                 willChange: 'transform, opacity',
                 background:
-                  'radial-gradient(circle 130px at 50% 50%, rgba(255, 255, 255, 0.14) 0%, rgba(52, 199, 150, 0.09) 35%, transparent 70%)',
+                  'linear-gradient(122deg, transparent 30%, rgba(255, 255, 255, 0.025) 43%, rgba(255, 255, 255, 0.075) 50%, rgba(210, 242, 232, 0.03) 56%, transparent 68%)',
               }}
             />
 
@@ -491,13 +607,11 @@ export const PochetteHeroCard: React.FC = () => {
               </div>
             </div>
 
-            {/* Crisp static hairline metallic rim */}
+            {/* Crisp resting hairline metallic rim */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-[inherit] border transition-colors duration-300"
-              style={{
-                borderColor: isHovered ? 'rgba(52, 199, 150, 0.38)' : 'rgba(255, 255, 255, 0.10)',
-              }}
+              className="pointer-events-none absolute inset-0 rounded-[inherit] border"
+              style={{ borderColor: 'rgba(255, 255, 255, 0.12)' }}
             />
           </div>
         </div>

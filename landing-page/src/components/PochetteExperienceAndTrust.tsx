@@ -562,7 +562,7 @@ export const MembershipPrivacyFaqSection: React.FC<{
   onGetApp: () => void;
 }> = ({ onOpenLegal, onGetApp }) => {
   const [selectedPlanId, setSelectedPlanId] = useState<MembershipPlanId>('pro');
-  const [billing, setBilling] = useState<'month' | 'year'>('year');
+  const [billing, setBilling] = useState<'month' | 'year'>('month');
   const [balancesHidden, setBalancesHidden] = useState(false);
   const [appLocked, setAppLocked] = useState(false);
   const [cloudSyncPreview, setCloudSyncPreview] = useState(false);
