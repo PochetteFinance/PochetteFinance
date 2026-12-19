@@ -125,12 +125,12 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
         setSheet(undefined);
       }
     });
-    const blur = AppState.addEventListener('blur', clearWakeCheck);
+    const blur = Platform.OS === 'android' ? AppState.addEventListener('blur', clearWakeCheck) : undefined;
     return () => {
       focused = false;
       clearWakeCheck();
       sub.remove();
-      blur.remove();
+      blur?.remove();
     };
   }, [ready]));
 

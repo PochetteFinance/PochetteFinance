@@ -255,7 +255,7 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   periodOptionsInline: {
-    width: 244,
+    width: 288,
     borderRadius: RADII.pill,
     borderWidth: StyleSheet.hairlineWidth,
     paddingVertical: 1,
@@ -266,10 +266,10 @@ const styles = StyleSheet.create({
   },
   periodOptionInline: {
     minHeight: 32,
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
   },
   segmentedInlineWrap: {
-    width: 244,
+    width: 288,
   },
   navRow: {
     flexDirection: 'row',

@@ -235,6 +235,11 @@ export function Welcome({
       const result = await (creating ? signUpWithSupabase : signInWithSupabase)(email, password);
       if (!result.ok) {
         if (result.needsEmailConfirmation) setConfirmationEmail(email.trim());
+        if (creating && /already exists/i.test(result.error ?? '')) {
+          setMode('signin');
+          setConfirmPassword('');
+          setAttemptedSubmit(false);
+        }
         haptics.error();
         setNotice(result.error || 'Unable to sign in. Please try again.');
       } else if (result.needsEmailConfirmation) {

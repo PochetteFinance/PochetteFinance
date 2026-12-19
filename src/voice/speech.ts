@@ -255,6 +255,47 @@ export async function listen(callbacks: Callbacks, wakePhrase = false, hints?: s
 
 let playback = 0;
 let speaking = false;
+let preferredVoiceId: string | null | undefined;
+
+const PREFERRED_FEMALE_PATTERNS = [
+  /Google UK English Female/i,
+  /Google US English/i,
+  /en[-_]gb[-_]x[-_](gba|gbc|rjs)/i,
+  /en[-_]us[-_]x[-_](sfg|tpf|iog|iol)/i,
+  /Microsoft (Aria|Jenny|Zira|Libby|Sonia|Natasha|Clara|Neerja|Ava|Emma)/i,
+  /\b(Samantha|Karen|Moira|Tessa|Fiona|Victoria|Susan|Allison|Ava|Zoe|Serena|Martha|Kate|Nicky|Female)\b/i,
+  /\b(Aria|Jenny|Zira|Libby|Sonia|Natasha|Clara|Emma|Sara|Sarah|Emily|Olivia|Mia|Chloe|Grace|Hannah|Ella|Maya|Nora|Lucy|Alice|Laura|Julia|Claire|Rachel|Jessica|Amanda|Heather|Melissa|Stephanie|Kimberly|Nicole|Amy|Anna|Lisa|Linda|Maria|Elena|Sofia|Sophia)\b/i,
+];
+
+const EXCLUDED_MALE_PATTERN =
+  /\b(Male|David|Mark|Daniel|Guy|George|Ryan|Andrew|Brian|Christopher|Eric|Roger|Steffan|Alex|Fred|Thomas|Oliver|Arthur|James|William|Richard|Robert|Michael|John|Paul|Peter|Kevin|Jason|Matthew|Joshua|Joseph|Charles|Henry|Edward|Liam|Noah|Ben|Benjamin|Sam|Samuel|Tom|Tim|Nick|Jack|Luke|Owen|Ethan|Caleb|Nathan|Aaron|Sean|Shane|Gordon|Rishi|Albert|Bruce|Ralph|Junior)\b|en[-_]gb[-_]x[-_](gbb|gbd)|en[-_]us[-_]x[-_](tpd|iom|iob)/i;
+
+function pickPreferredVoiceId(voices: { id: string; name: string }[]): string | null {
+  if (!voices.length) return null;
+  const label = (v: { id: string; name: string }) => `${v.name} ${v.id}`;
+  const isEnglish = (v: { id: string; name: string }) => /\b(en[-_]|English)/i.test(label(v));
+  const enVoices = voices.filter(isEnglish);
+  const candidates = enVoices.length ? enVoices : voices;
+
+  for (const pattern of PREFERRED_FEMALE_PATTERNS) {
+    const match = candidates.find((v) => pattern.test(label(v)) && !EXCLUDED_MALE_PATTERN.test(label(v)));
+    if (match) return match.id;
+  }
+
+  return candidates.find((v) => !EXCLUDED_MALE_PATTERN.test(label(v)))?.id ?? candidates[0]?.id ?? null;
+}
+
+async function resolveDefaultVoiceId(): Promise<string | null> {
+  if (preferredVoiceId !== undefined) return preferredVoiceId;
+  if (!native) return null;
+  try {
+    const voices = await native.voices();
+    preferredVoiceId = pickPreferredVoiceId(voices);
+    return preferredVoiceId;
+  } catch {
+    return null;
+  }
+}
 
 export function stopSpeaking() {
   playback++;
@@ -273,7 +314,9 @@ export async function speak(text: string, voiceId: string | undefined, speed: nu
   try {
     await draining;
     if (token !== playback || AppState.currentState !== 'active') return;
-    const played = await native.speak(text, voiceId ?? null, rate);
+    const chosenVoiceId = voiceId ?? (await resolveDefaultVoiceId());
+    if (token !== playback || AppState.currentState !== 'active') return;
+    const played = await native.speak(text, chosenVoiceId, rate);
     if (!played && token === playback) throw new Error('The selected offline voice was unavailable or interrupted.');
   } finally {
     if (token === playback) {

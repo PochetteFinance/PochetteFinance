@@ -141,14 +141,15 @@ function RootNavigator() {
     }
   }, [hasCompletedOnboarding, inOnboarding, inAuthFlow, isHydrated]);
 
-  useEffect(() => {
-    if (!isHydrated || inAuthFlow || isWebDemoIframe) return;
+  const mustRedirectToOnboarding =
+    isHydrated && !inAuthFlow && !isWebDemoIframe && !hasCompletedOnboarding && !inOnboarding;
 
-    if (!hasCompletedOnboarding && !inOnboarding) {
-      if (firstSegment !== '(tabs)' && router.canDismiss()) router.dismissAll();
-      router.replace('/onboarding');
-    }
-  }, [isHydrated, hasCompletedOnboarding, inOnboarding, inAuthFlow, isWebDemoIframe, firstSegment]);
+  useEffect(() => {
+    if (!mustRedirectToOnboarding) return;
+
+    if (firstSegment !== '(tabs)' && router.canDismiss()) router.dismissAll();
+    router.replace('/onboarding');
+  }, [mustRedirectToOnboarding, firstSegment]);
 
   if (!isHydrated || (isWebDemoIframe && !hasCompletedOnboarding)) {
     return null;
@@ -191,8 +192,11 @@ function RootNavigator() {
               },
             }}
           >
+            <AndroidStack.Protected guard={hasCompletedOnboarding}>
+              <AndroidStack.Screen name="(tabs)" />
+            </AndroidStack.Protected>
             <AndroidStack.Protected guard={!hasCompletedOnboarding}>
-              <AndroidStack.Screen name="onboarding" options={{ gestureEnabled: false }} />
+              <AndroidStack.Screen name="onboarding" options={{ gestureEnabled: false, animation: 'none' }} />
             </AndroidStack.Protected>
             <AndroidStack.Screen name="settings/membership" options={{ gestureEnabled: false }} />
             <AndroidStack.Screen
@@ -243,20 +247,22 @@ function RootNavigator() {
                 animationTypeForReplace: 'pop',
               }}
             >
-              <Stack.Screen
-                name="(tabs)"
-                options={{
-                  headerShown: false,
-                  contentStyle: { backgroundColor: colors.background },
-                }}
-              />
+              <Stack.Protected guard={hasCompletedOnboarding}>
+                <Stack.Screen
+                  name="(tabs)"
+                  options={{
+                    headerShown: false,
+                    contentStyle: { backgroundColor: colors.background },
+                  }}
+                />
+              </Stack.Protected>
               <Stack.Protected guard={!hasCompletedOnboarding}>
                 <Stack.Screen
                   name="onboarding"
                   options={{
                     headerShown: false,
                     gestureEnabled: false,
-                    animation: reducedMotion ? 'none' : 'fade',
+                    animation: 'none',
                   }}
                 />
               </Stack.Protected>
@@ -313,6 +319,11 @@ function RootNavigator() {
           </DesktopShell>
         )}
         <EndOfMonthReportPopup />
+        {mustRedirectToOnboarding ? (
+          <View
+            style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]}
+          />
+        ) : null}
         </VoiceDockProvider>
     </ThemeProvider>
   );
