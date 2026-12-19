@@ -1,7 +1,7 @@
 // Merchant names are optional. A receipt header needs business evidence before
 // it is safe to use as a payee. In particular, a customer name can precede a logo.
-const business = /\b(?:sdn\.?\s*bhd\.?|s\s*\/\s*b|bhd|llc|ltd|limited|inc|corp(?:oration)?|company|enterprise|trading|perniagaan|resources|industries|group|co\.?|store|shop|mart|market|supermarket|grocer(?:y|s)?|restaurant|restoran|bistro|caf[eé]|coffee|bakery|pizzeria|pizza|grill|kitchen|diner|depot|fuel|petrol|station|pharmacy|clinic|hospital|hardware|electrical|book(?:s|shop)?|stationery|motor|automotive|hotel|parking|salon|boutique|mcdonald(?:['’]s)?|starbucks|kfc|burger king|carrefour|spinneys|walmart|shell|netflix|spotify|uber|ikea|aldi|lidl|costco|target|adidas|nike)\b/i;
-const legalName = /\b(?:sdn\.?\s*bhd\.?|s\s*\/\s*b|bhd|llc|ltd|limited|inc|corp(?:oration)?|enterprise|trading|perniagaan|co\.?)\s*\.?$/i;
+const business = /\b(?:sdn\.?\s*bhd\.?|s\s*\/\s*b|s\.?\s*a\.?\s*l\.?|bhd|llc|ltd|limited|inc|corp(?:oration)?|company|enterprise|trading|perniagaan|resources|industries|group|co\.?|store|shop|mart|market|supermarket|charcutier|grocer(?:y|s)?|restaurant|restoran|bistro|caf[eé]|coffee|bakery|pizzeria|pizza|grill|kitchen|diner|depot|fuel|petrol|station|pharmacy|clinic|hospital|hardware|electrical|book(?:s|shop)?|stationery|motor|automotive|hotel|parking|salon|boutique|mcdonald(?:['’]s)?|starbucks|kfc|burger king|carrefour|spinneys|walmart|shell|netflix|spotify|uber|ikea|aldi|lidl|costco|target|adidas|nike)\b/i;
+const legalName = /\b(?:sdn\.?\s*bhd\.?|s\s*\/\s*b|s\.?\s*a\.?\s*l\.?|bhd|llc|ltd|limited|inc|corp(?:oration)?|enterprise|trading|perniagaan|co\.?)\s*\.?$/i;
 const legalSuffixOnly = /^(?:sdn\.?\s*bhd\.?|s\s*\/\s*b|bhd|llc|ltd|limited|inc|corp(?:oration)?|enterprise|trading|co\.?)\s*$/i;
 const businessDescriptor = /^(?:bistro|caf[eé]|restaurant|restoran|shop|store|supermarket|market|grocery|grocer|groceries|bakery|coffee)(?:\s*(?:&|and|\/)?\s*(?:bistro|caf[eé]|restaurant|restoran|shop|store|supermarket|market|grocery|grocer|groceries|bakery|coffee))*$/i;
 const address = /\b(?:street|st\.|road|rd\.|avenue|ave\.|boulevard|lane|drive|jalan|jln|taman|bandar|seksyen|postal|postcode|zip|suite|floor|level|building|block|lot|unit|branch)\b|^(?:no\.?\s*[:.#-]?\s*\d|\d{3,}\s+)|,\s*[A-Z]{2}\s+\d{5}\b/i;
@@ -54,6 +54,28 @@ export function findReceiptMerchant(lines: readonly string[]): string | undefine
     if (wrappedLegal || plausibleName(next) && (/[&,(]$/.test(value) || (businessName && !company && /^(?:enterprise|trading|sdn\.?\s*bhd|ltd|inc|corp(?:oration)?)\b/i.test(next) && !enteredBody))) {
       name = `${value} ${next}`;
       score = Math.max(score, legalName.test(name) ? 10 : 7);
+    }
+    // Recover multi-line merchant headers when the legal suffix sits on line 2/3
+    // (e.g. "POPULAR BOOK" / "CO. (M) SDN BHD", or "AIK HUAT HARDWARE" / "ENTERPRISE (SETIA" / "ALAM) SDN BHD").
+    if (company && !enteredBody && !explicit) {
+      let start = index;
+      while (start > 0 && index - start < 2) {
+        const prev = cleanName(header[start - 1] ?? '');
+        const head = cleanName(header[start] ?? '');
+        if (!plausibleName(prev)) break;
+        const openParen = (head.match(/\)/g)?.length ?? 0) > (head.match(/\(/g)?.length ?? 0) && prev.includes('(');
+        const continuation = /^(?:&|(?:co\.?|sdn\.?|bhd\.?|s\s*\/\s*b|llc|ltd\.?|inc\.?|corp\.?|enterprise|trading|stationery|restaurant|restoran|hardware|electrical|mart|supermarket|store|shop)\b)/i.test(head);
+        const shortLegalTail = /^[A-Za-z0-9&.]+\s+(?:sdn\.?\s*bhd\.?|s\s*\/\s*b|bhd\.?|ltd\.?|inc\.?|llc)$/i.test(head) && !legalName.test(prev);
+        const prevEndsOpen = /[&,(-]$/.test(prev);
+        if (!openParen && !continuation && !shortLegalTail && !prevEndsOpen) break;
+        // Stop before a separate business brand line that stands on its own.
+        if (!openParen && !prevEndsOpen && !shortLegalTail && !/^(?:&|(?:co\.?|sdn\.?|bhd\.?|s\s*\/\s*b|llc|ltd\.?|inc\.?|corp\.?|enterprise|trading|stationery|restaurant|restoran)\b)/i.test(head) && business.test(prev)) break;
+        name = `${prev} ${name}`;
+        start--;
+      }
+      if (start < index) {
+        score = Math.max(score, 10);
+      }
     }
     candidates.push({ value: name, score: score - Math.min(index, 8) * 0.35, index });
   }

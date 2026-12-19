@@ -20,8 +20,8 @@ const symbolCodes: Record<string, string> = {
   '€': 'EUR', '£': 'GBP', '₺': 'TRY', LL: 'LBP', 'L.L': 'LBP', 'L.L.': 'LBP', 'ل.ل': 'LBP',
   RM: 'MYR',
 };
-const totalLabel = /^(?:[ *#-]*)(?:grand\s*total|(?:amount|balance|total)\s+due|total\s+(?:amount|amt|paid|payable|ttc|rounded|sales|gross|incl(?:usive)?\.?\s*(?:of\s*)?(?:gst|vat|tax)|incl(?:usive)?\.?\s*\d+%\s*(?:gst|vat))|(?:rounded|round[ -]?d)\s+total|amount\s+(?:paid|payable)|net\s+(?:total|payable|amount)|takeout\s+total|total)\b/i;
-const excluded = /\b(?:sub[ -]*total|discount|change|tender(?:ed)?|savings|tip|gratuity|deposit|items?|qty|quantity|tax\s+total|total\s+(?:tax|gst|vat)|excl(?:uding|usive)?\.?|excluding|before\s+tax)\b/i;
+const totalLabel = /^(?:[ *#-]*)(?:grand\s*total|(?:amount|balance|total)\s+due|total\s+(?:sales\s+(?:incl(?:us[il]ve)?\.?\s*(?:of\s*)?(?:gst|vat|tax)(?:\s*@?\s*\d+\s*%)?)|amount|amt|paid|payable|ttc|rounded|sales|gross|(?:with|incl(?:us[il]ve)?\.?|inco\.?)\s*(?:of\s*)?(?:gst|vat|tax)(?:\s*@?\s*\d+\s*%)?|rm\s+incl(?:us[il]ve)?\.?\s*(?:of\s*)?(?:gst|vat|tax)(?:\s*@?\s*\d+\s*%)?)|(?:rounded|round[ -]?d)\s+total|amount\s+(?:paid|payable)|net\s+(?:total|payable|amount)|takeout\s+total|total)\b/i;
+const excluded = /\b(?:sub[ -]*total|discount|change|tender(?:ed)?|savings|tip|gratuity|deposit|items?|qty|quantity|tax\s+total|total\s+(?:tax|g\.?s\.?t\.?|v\.?a\.?t\.?)|excl(?:uding|usive)?\.?|excluding|before\s+tax)\b/i;
 
 function moneyCurrency(text: string, fallback: string) {
   const codes = new Set<string>();
@@ -52,7 +52,8 @@ function parseTotalNumber(raw: string, currency: string): string | undefined {
     if (extra.length || !fraction || !/^\d+$/.test(fraction) || fraction.length > Math.max(digits, 2)) return undefined;
     if (!/^\d+$/.test(major) && !groupingPattern.test(major)) return undefined;
     if (/[^0]/.test(fraction.slice(digits))) return undefined;
-    return `${major.replace(/[., ]/g, '')}.${fraction}`;
+    const cleanedMajor = major.replace(/[., ]/g, '');
+    return digits === 0 ? cleanedMajor : `${cleanedMajor}.${fraction}`;
   };
   if (/^\d+$/.test(value)) return value;
   if (value.includes('.') && value.includes(',')) {
@@ -145,7 +146,9 @@ export function parseReceipt(lines: readonly string[], defaultCurrency: string):
   lines = lines.map(line => {
     let cleaned = line.replace(/^\s*T[O0]TA[L1I](?=\b|[.$€£])/i, 'TOTAL');
     cleaned = /^\s*(?:total|cash|change|round)/i.test(cleaned) ? cleaned
-      .replace(/\blnclusive\b/gi, 'inclusive').replace(/\b6ST\b/g, 'GST')
+      .replace(/\b[il]nclus[il]ve\b/gi, 'inclusive')
+      .replace(/\binco\./gi, 'incl.')
+      .replace(/\b6ST\b/g, 'GST')
       .replace(/\bpaydble\b/gi, 'payable').replace(/\bO(?=\d%)/g, '0') : line;
     if (malaysiaReceipt && /^\s*(?:total|cash|change|round)/i.test(cleaned)) {
       cleaned = cleaned.replace(/\bRN(?=\s*[\d.])/g, 'RM').replace(/\bRM\s*O(?=\.\d{2}\b)/g, 'RM 0');
@@ -159,6 +162,15 @@ export function parseReceipt(lines: readonly string[], defaultCurrency: string):
   const headerCurrency = currencyHeaders.size === 1 ? [...currencyHeaders][0] : currencyHeaders.size === 0 ?
     usReceipt ? 'USD' : malaysiaReceipt ? 'MYR' : undefined : undefined;
   lines = recoverDetachedCashSummary(lines, headerCurrency ?? defaultCurrency);
+  lines = recoverPrecedingCashSummary(lines, headerCurrency ?? defaultCurrency);
+  // Split two-column rows where a right-hand TOTAL sits after an item count or TOTAL SAVINGS.
+  lines = lines.flatMap((line) => {
+    const trailing = /^(.*?\S)\s+((?:grand\s*total|net\s*total|total\s+(?:with|incl(?:usive)?\.?)\s*(?:of\s*)?(?:gst|vat|tax)(?:\s*@\s*\d+\s*%)?|total)\s*[:.]?\s*(?:RM|USD|EUR|GBP|MYR|[$€£])?\s*\d[\d., '’\u00a0\u202f]*)$/i.exec(line);
+    if (trailing && /\b(?:item|items|qty|saving|savings|disc|discount|count)\b/i.test(trailing[1]) && !excluded.test(trailing[2])) {
+      return [trailing[1], trailing[2]];
+    }
+    return [line];
+  });
   // Older native builds return blocks in reading order, including detached price columns.
   // Recover a subtotal/tax/total group only when its monetary values reconcile exactly.
   const detachedGroup = lines.findIndex((line, index) => /^sub[ -]*total\s*:?$/i.test(line) &&
@@ -184,13 +196,15 @@ export function parseReceipt(lines: readonly string[], defaultCurrency: string):
     lines = lines.map((line, index) => index === detachedGroup + 2 ?
       reconciled.length === 1 ? `Total ${reconciled[0]}` : '' : line);
   }
-  const totals: { amount?: string; currency?: string; rank: number; conflict: boolean; ambiguousCode?: string }[] = [];
+  const totals: { amount?: string; currency?: string; rank: number; conflict: boolean; ambiguousCode?: string; hasDollar?: boolean }[] = [];
   for (const [index, line] of lines.entries()) {
     const label = totalLabel.exec(line);
     if (!label || excluded.test(line)) continue;
     let rest = line.slice(label.index + label[0].length)
       .replace(/^\.(?=\s|[$€£])/, '')
-      .replace(/^\s*\(?\s*incl(?:usive)?\.?\s*(?:of\s*)?(?:gst|vat|tax)(?:\s*\d+\s*%)?\s*\)?/i, '')
+      .replace(/^\s*(?:payable|paid|due)\b/i, '')
+      .replace(/^\s*\(?\s*(?:with|incl(?:usive)?\.?)\s*(?:of\s*)?(?:gst|vat|tax)(?:\s*@?\s*\d+\s*%)?\s*\)?/i, '')
+      .replace(/^\s*@?\s*\d+\s*%\s*/i, '')
       .replace(/^\s*\(\s*(?:eat\s*in|dine\s*in|take\s*out)\s*\)/i, '')
       .replace(/^\s*(?:rounded|round[ -]?d)\b/i, '').trim();
     if (/^[\s:=.()-]*$/.test(rest.replace(currencyPattern, ''))) {
@@ -210,18 +224,50 @@ export function parseReceipt(lines: readonly string[], defaultCurrency: string):
     const rank = /\b(?:rounded|round[ -]?d)\b/i.test(line) ? 4 :
       /\b(?:grand|due|payable|incl(?:usive)?|ttc|paid)\b/i.test(line) ? 3 :
       /\b(?:amount|amt|net)\b/i.test(label[0]) ? 2 : 1;
-    totals.push({ amount: typeof minor === 'number' && minor > 0 ? amount : undefined, currency: currency.code, rank, conflict: currency.conflict, ambiguousCode: currency.ambiguousCode });
+    totals.push({ amount: typeof minor === 'number' && minor > 0 ? amount : undefined, currency: currency.code, rank, conflict: currency.conflict, ambiguousCode: currency.ambiguousCode, hasDollar: /\$/u.test(line) });
   }
   const bestRank = Math.max(0, ...totals.map((total) => total.rank));
   const best = totals.filter((total) => total.rank === bestRank);
   const currencies = new Set(best.flatMap((total) => total.currency ? [total.currency] : []));
-  let amountNeedsCurrency = currencies.size > 1 || best.some((total) => total.conflict);
+  const effectiveCode = (total: typeof best[number]) => total.currency ?? total.ambiguousCode ?? (total.hasDollar && currencies.has('LBP') ? 'USD' : undefined);
+  const allCurrencies = new Set(best.flatMap((total) => {
+    const code = effectiveCode(total);
+    return code ? [code] : [];
+  }));
+  // Dual-currency Lebanese receipts commonly print both "Total LL" and "Total $" on separate lines.
+  // Pick the total matching the user's active currency (or USD if neither matches) only for the LBP + USD pair.
+  let chosenTotals = best;
+  let resolvedDualCurrency = false;
+  if (allCurrencies.size === 2 && allCurrencies.has('LBP') && allCurrencies.has('USD') &&
+      best.every((total) => total.amount && (!total.conflict || total.ambiguousCode === 'USD') && effectiveCode(total))) {
+    const byCurrency = new Map<string, typeof best>();
+    for (const total of best) {
+      const code = effectiveCode(total)!;
+      const list = byCurrency.get(code) ?? [];
+      list.push(total);
+      byCurrency.set(code, list);
+    }
+    const preferred = byCurrency.has(defaultCurrency) ? defaultCurrency : 'USD';
+    const matching = byCurrency.get(preferred);
+    if (matching) {
+      const distinct = new Set(matching.map((total) => parseAmountToMinor(total.amount!, preferred)));
+      if (distinct.size === 1) {
+        chosenTotals = matching;
+        resolvedDualCurrency = true;
+      }
+    }
+  }
+  const chosenCurrencies = new Set(chosenTotals.flatMap((total) => {
+    const code = resolvedDualCurrency ? effectiveCode(total) : total.currency;
+    return code ? [code] : [];
+  }));
+  let amountNeedsCurrency = !resolvedDualCurrency && (currencies.size > 1 || best.some((total) => total.conflict));
   let currency = amountNeedsCurrency
-    ? undefined : currencies.size === 1 ? [...currencies][0] : headerCurrency;
-  const amounts = new Set(best.map(({ amount }) =>
+    ? undefined : chosenCurrencies.size === 1 ? [...chosenCurrencies][0] : headerCurrency;
+  const amounts = new Set(chosenTotals.map(({ amount }) =>
     amount === undefined ? null : parseAmountToMinor(amount, currency ?? defaultCurrency),
   ));
-  let amount = !amountNeedsCurrency && amounts.size === 1 ? best[0]?.amount : undefined;
+  let amount = !amountNeedsCurrency && amounts.size === 1 ? chosenTotals[0]?.amount : undefined;
   // Currency uncertainty need not discard a clearly printed number. The form
   // requires an explicit currency selection before this draft can be saved.
   if (amountNeedsCurrency && currencies.size === 0 && best.length && best.every(total => total.ambiguousCode && total.ambiguousCode === best[0].ambiguousCode && total.amount === best[0].amount)) {
@@ -250,6 +296,38 @@ export function parseReceipt(lines: readonly string[], defaultCurrency: string):
   // corroboration before treating that amount as a total.
   const summary = !best.length ? readLebaneseSummary(lines) : undefined;
   return { merchant, amount: creditDocument ? undefined : summary ?? amount, currency: summary ? 'LBP' : currency, date: dates.size === 1 ? [...dates][0] : undefined, amountNeedsCurrency };
+}
+
+function recoverPrecedingCashSummary(lines: readonly string[], defaultCurrency: string): string[] {
+  const recovered = [...lines];
+  const isStandaloneAmount = (line: string | undefined) => {
+    if (!line) return false;
+    const stripped = line.replace(currencyPattern, '').trim();
+    return /^\d[\d., '’\u00a0\u202f]*$/.test(stripped) && /\d/.test(stripped);
+  };
+  for (let index = 1; index + 3 < lines.length; index++) {
+    if (!/^(?:net\s+|grand\s+)?total\s*[:.]?$/i.test(lines[index])) continue;
+    if (!/^cash(?:\s+tendered)?\s*[:.]?$/i.test(lines[index + 2])) continue;
+    if (!/^change(?:\s+due)?\s*[:.]?$/i.test(lines[index + 4] ?? '')) continue;
+    const prices = [lines[index - 1], lines[index + 1], lines[index + 3]];
+    if (!prices.every(isStandaloneAmount)) continue;
+    const printCurrency = moneyCurrency(prices.join(' '), defaultCurrency);
+    if (printCurrency.conflict && !printCurrency.ambiguousCode) continue;
+    const code = printCurrency.code ?? printCurrency.ambiguousCode ?? defaultCurrency;
+    const values = prices.map(price => {
+      const amount = parseTotalNumber(price.replace(currencyPattern, '').trim(), code);
+      return amount ? parseAmountToMinor(amount, code) : null;
+    });
+    if (values.every((value): value is number => value !== null) && values[0] > 0 && values[1] >= values[0] && values[1] - values[2] === values[0]) {
+      recovered[index - 1] = '';
+      recovered[index] = `TOTAL ${prices[0]}`;
+      recovered[index + 1] = '';
+      recovered[index + 2] = `CASH ${prices[1]}`;
+      recovered[index + 3] = '';
+      recovered[index + 4] = `CHANGE ${prices[2]}`;
+    }
+  }
+  return recovered;
 }
 
 function recoverDetachedCashSummary(lines: readonly string[], defaultCurrency: string): string[] {

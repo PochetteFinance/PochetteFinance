@@ -246,4 +246,57 @@ describe('realistic receipt regressions', () => {
   it('does not invent a category if the matching category is deleted or absent', () => {
     expect(matchReceiptCategory([category('food', 'Dining', { deletedAt: '2026-12-19' }), category('misc', 'Other')], 'expense', "McDonald's", mcdonaldsOcr, 'food')).toBeUndefined();
   });
+  it('recovers multi-line merchant headers with legal suffixes', () => {
+    expect(parseReceipt(['POPULAR BOOK', 'CO. (M) SDN BHD', 'Total RM 12.00'], 'MYR').merchant)
+      .toBe('POPULAR BOOK CO. (M) SDN BHD');
+    expect(parseReceipt(['AIK HUAT HARDWARE', 'ENTERPRISE (SETIA', 'ALAM) SDN BHD', 'Total RM 15.00'], 'MYR').merchant)
+      .toBe('AIK HUAT HARDWARE ENTERPRISE (SETIA ALAM) SDN BHD');
+    expect(parseReceipt(['THE COFFEE BEAN', '& TEA LEAF (M) SDN. BHD.', 'Total RM 18.00'], 'MYR').merchant)
+      .toBe('THE COFFEE BEAN & TEA LEAF (M) SDN. BHD.');
+    expect(parseReceipt(['KEDAI UBAT & RUNCIT HONG', 'NING SDN. BHD.', 'Total RM 22.00'], 'MYR').merchant)
+      .toBe('KEDAI UBAT & RUNCIT HONG NING SDN. BHD.');
+  });
+  it('recovers swapped preceding-amount cash summaries when arithmetic reconciles', () => {
+    const draft = parseReceipt([
+      'ASO ELECTRICAL TRADING SDN BHD',
+      '99.00', 'TOTAL :', '100.00', 'CASH :', '1.00', 'CHANGE :',
+    ], 'MYR');
+    expect(draft.amount).toBe('99.00');
+  });
+  it('parses SROIE-style total variants and two-column merged rows', () => {
+    expect(parseReceipt(['TOTAL AMT PAYABLE : RM 6.35', 'CASH 10.00', 'CHANGE 3.65'], 'MYR').amount).toBe('6.35');
+    expect(parseReceipt(['TOTAL RM INCL. OF GST 140.65'], 'MYR').amount).toBe('140.65');
+    expect(parseReceipt(['TOTAL SALES INCLUSLVE OF GST: 7.30'], 'MYR').amount).toBe('7.30');
+    expect(parseReceipt(['TOTAL INCO. GST @6% RM 11.90'], 'MYR').amount).toBe('11.90');
+    expect(parseReceipt(['TOTAL SAVING 0.00 TOTAL 133.70', 'CASH 140.00', 'CHANGE 6.30'], 'MYR').amount).toBe('133.70');
+  });
+  it('handles dual-currency Lebanese receipts (Le Charcutier) cleanly in both USD and LBP', () => {
+    const leCharcutier = [
+      'Le Charcutier',
+      'JBEIL',
+      '29-736141/2',
+      'Reg #: 02 Date : 19/12/2026',
+      'Sess #: 11865 Time : 12:52:24 PM',
+      'Inv # : CJ0201913333 US $ : 89,700',
+      'PUIDOR 1L 1.000 526,539 526,539',
+      'Total LL : 526,539.00',
+      'Total $ : 5.87',
+      'Tax Included 526,539.00',
+      'Total V.A.T 11% 52,179.54',
+    ];
+    expect(parseReceipt(leCharcutier, 'USD')).toEqual({
+      merchant: 'Le Charcutier',
+      amount: '5.87',
+      currency: 'USD',
+      date: '2026-12-19',
+      amountNeedsCurrency: false,
+    });
+    expect(parseReceipt(leCharcutier, 'LBP')).toEqual({
+      merchant: 'Le Charcutier',
+      amount: '526539',
+      currency: 'LBP',
+      date: '2026-12-19',
+      amountNeedsCurrency: false,
+    });
+  });
 });

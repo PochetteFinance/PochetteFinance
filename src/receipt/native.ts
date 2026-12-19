@@ -1,8 +1,16 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 
+interface ScanDocumentResult {
+  canceled?: boolean;
+  uri?: string;
+  width?: number;
+  height?: number;
+}
+
 interface ReceiptOcrModule {
   recognizeReceipt(uri: string): Promise<{ lines: unknown; positionedLines?: unknown }>;
+  scanDocument?: () => Promise<ScanDocumentResult>;
 }
 
 const ocr = Platform.OS === 'android' || Platform.OS === 'ios'
@@ -79,16 +87,35 @@ async function pickAndRecognize(
   } satisfies import('expo-image-picker').ImagePickerOptions;
 
   try {
-    const result = source === 'camera'
-      ? await picker.launchCameraAsync(options)
-      : await picker.launchImageLibraryAsync(options);
-    if (result.canceled) return { status: 'canceled' };
-    const readAsset = async ({ uri, width, height }: import('expo-image-picker').ImagePickerAsset) => {
+    const readAsset = async ({ uri, width, height }: { uri: string; width: number; height: number }) => {
       if (width * height > 30_000_000) return [];
       const result = await recognizer.recognizeReceipt(uri);
       const positioned = readPositionedReceiptLines(result?.positionedLines);
       return positioned.length ? positioned : readReceiptLines(result?.lines);
     };
+
+    if (source === 'camera' && typeof recognizer.scanDocument === 'function') {
+      try {
+        const scanned = await recognizer.scanDocument();
+        if (scanned?.canceled) return { status: 'canceled' };
+        if (typeof scanned?.uri === 'string' && scanned.uri) {
+          onProcessing?.();
+          const lines = await readAsset({
+            uri: scanned.uri,
+            width: typeof scanned.width === 'number' && scanned.width > 0 ? scanned.width : 1,
+            height: typeof scanned.height === 'number' && scanned.height > 0 ? scanned.height : 1,
+          });
+          return lines.length ? { status: 'read', lines } : { status: 'empty' };
+        }
+      } catch {
+        // Fall back to standard camera capture if the device lacks ML Kit Document Scanner / VisionKit.
+      }
+    }
+
+    const result = source === 'camera'
+      ? await picker.launchCameraAsync(options)
+      : await picker.launchImageLibraryAsync(options);
+    if (result.canceled) return { status: 'canceled' };
     if (result.assets.length > 1) return { status: 'too-many' };
     const asset = result.assets[0];
     if (asset) onProcessing?.();
