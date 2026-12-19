@@ -15,6 +15,7 @@ export const CURRENCIES: Record<string, CurrencyInfo> = {
   EGP: { code: 'EGP', name: 'Egyptian Pound', symbol: 'EGP', minorUnitDigits: 2, symbolPosition: 'suffix' },
   JOD: { code: 'JOD', name: 'Jordanian Dinar', symbol: 'JOD', minorUnitDigits: 3, symbolPosition: 'suffix' },
   KWD: { code: 'KWD', name: 'Kuwaiti Dinar', symbol: 'KWD', minorUnitDigits: 3, symbolPosition: 'suffix' },
+  MYR: { code: 'MYR', name: 'Malaysian Ringgit', symbol: 'RM', minorUnitDigits: 2, symbolPosition: 'prefix' },
 };
 
 export const FEATURED_CURRENCIES: readonly string[] = ['USD', 'LBP', 'EUR', 'GBP', 'AED', 'SAR'];

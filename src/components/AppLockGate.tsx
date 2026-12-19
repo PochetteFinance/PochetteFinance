@@ -28,6 +28,7 @@ import {
 } from '@/services/security/auth';
 import { haptics } from '@/utils/haptics';
 import { VoiceAccess } from '@/voice/access';
+import { useReceiptScanActive } from '@/receipt/session';
 
 interface AppLockGateProps {
   children: React.ReactNode;
@@ -45,6 +46,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
   const { colors, reducedMotion } = useTheme();
   const isHydrated = useFinanceStore((s) => s.isHydrated);
   const appLockEnabled = useFinanceStore((s) => s.settings.appLockEnabled);
+  const receiptScanActive = useReceiptScanActive();
   const biometricsEnabled = useFinanceStore((s) => s.settings.biometricsEnabled);
   const autoLockTimeoutSec = useFinanceStore((s) => s.settings.autoLockTimeoutSec);
 
@@ -256,17 +258,25 @@ export function AppLockGate({ children }: AppLockGateProps) {
 
   const showBiometricButton = biometricsEnabled && biometricCap.enrolled;
   const isFaceId = biometricCap.label.toLowerCase().includes('face');
+  const showApp = isHydrated && (!appLockEnabled || (initialCheckDone && isForeground && !isLocked));
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <VoiceAccess.Provider value={{
-        unlocked: !appLockEnabled || (voiceUnlocked && !isLocked),
+        unlocked: !appLockEnabled || (voiceUnlocked && isForeground && !isLocked),
         check: () => !useFinanceStore.getState().settings.appLockEnabled ||
           (appStateRef.current === 'active' && voiceUnlockedRef.current),
       }}>
-        {isHydrated && (!appLockEnabled || (initialCheckDone && isForeground && !isLocked))
-          ? children
-          : null}
+        {(showApp || (isHydrated && initialCheckDone && receiptScanActive)) && (
+          <View
+            style={[styles.root, !showApp && styles.hiddenContent]}
+            pointerEvents={showApp ? 'auto' : 'none'}
+            importantForAccessibility={showApp ? 'auto' : 'no-hide-descendants'}
+            accessibilityElementsHidden={!showApp}
+          >
+            {children}
+          </View>
+        )}
       </VoiceAccess.Provider>
       {isLocked && (
         <View
@@ -447,6 +457,9 @@ export function AppLockGate({ children }: AppLockGateProps) {
 }
 
 const styles = StyleSheet.create({
+  hiddenContent: {
+    display: 'none',
+  },
   root: {
     flex: 1,
   },

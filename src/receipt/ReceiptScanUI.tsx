@@ -1,0 +1,162 @@
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Keyboard, Modal, Pressable, StyleSheet, View } from 'react-native';
+import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';
+import { Camera, Images, X } from 'lucide-react-native';
+import { Text } from '@/components/Typography';
+import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { haptics } from '@/utils/haptics';
+import type { ReceiptSource } from './native';
+
+export function ReceiptScanActions({ disabled, onScan }: { disabled: boolean; onScan: (source: ReceiptSource) => void }) {
+  const { colors, isDark, reducedMotion } = useTheme();
+  const [chooserVisible, setChooserVisible] = useState(false);
+  const open = useRef(false);
+  const launchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (launchTimer.current) clearTimeout(launchTimer.current);
+  }, []);
+
+  const closeChooser = () => {
+    open.current = false;
+    setChooserVisible(false);
+  };
+  const choose = (source: ReceiptSource) => {
+    if (!open.current) return;
+    haptics.selection();
+    closeChooser();
+    // Let the native modal finish dismissing before presenting the camera or picker.
+    launchTimer.current = setTimeout(() => onScan(source), 180);
+  };
+  const showSource = () => {
+    if (disabled || open.current) return;
+    open.current = true;
+    Keyboard.dismiss();
+    haptics.selection();
+    setChooserVisible(true);
+  };
+  return (
+    <>
+      <Pressable accessibilityRole="button" accessibilityLabel="Scan receipt" disabled={disabled} hitSlop={10}
+        onPress={showSource}
+        style={({ pressed }) => [styles.action, { opacity: disabled ? 0.45 : 1, backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle }]}>
+        <Camera size={18} strokeWidth={2} color={colors.textPrimary} />
+      </Pressable>
+
+      <Modal visible={chooserVisible} transparent animationType="fade" statusBarTranslucent onRequestClose={closeChooser}>
+        <View style={[styles.chooserRoot, { backgroundColor: colors.scrim }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={closeChooser} accessibilityRole="button" accessibilityLabel="Close receipt source chooser" />
+          <Animated.View
+            entering={reducedMotion ? undefined : ZoomIn.duration(180)}
+            style={[styles.chooserCard, getElevation(2, isDark), { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}
+            accessibilityViewIsModal
+          >
+            <View style={styles.chooserHeader}>
+              <Text style={[TYPOGRAPHY.headline, styles.chooserTitle, { color: colors.textPrimary }]} accessibilityRole="header">Scan receipt</Text>
+              <Pressable onPress={closeChooser} accessibilityRole="button" accessibilityLabel="Close"
+                hitSlop={10} style={({ pressed }) => [
+                  styles.chooserClose,
+                  { backgroundColor: pressed ? colors.surfacePressed : isDark ? colors.surfaceElevated : '#F4F4F5' },
+                ]}>
+                <X size={14} strokeWidth={2.2} color={colors.textSecondary} />
+              </Pressable>
+            </View>
+
+            <View style={styles.chooserGrid}>
+              <SourceTile
+                icon={<Camera size={24} strokeWidth={1.65} color={colors.textPrimary} />}
+                title="Camera"
+                accessibilityLabel="Take a photo with camera"
+                isDark={isDark}
+                colors={colors}
+                onPress={() => choose('camera')}
+              />
+              <SourceTile
+                icon={<Images size={24} strokeWidth={1.65} color={colors.textPrimary} />}
+                title="Library"
+                accessibilityLabel="Choose a photo from library"
+                isDark={isDark}
+                colors={colors}
+                onPress={() => choose('library')}
+              />
+            </View>
+          </Animated.View>
+        </View>
+      </Modal>
+    </>
+  );
+}
+
+function SourceTile({
+  icon,
+  title,
+  accessibilityLabel,
+  isDark,
+  colors,
+  onPress,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  accessibilityLabel: string;
+  isDark: boolean;
+  colors: ReturnType<typeof useTheme>['colors'];
+  onPress: () => void;
+}) {
+  const tileBg = isDark ? colors.surfaceElevated : '#F4F4F5';
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.sourceTile,
+        {
+          backgroundColor: pressed ? colors.surfacePressed : tileBg,
+          borderColor: colors.border,
+          transform: [{ scale: pressed ? 0.97 : 1 }],
+        },
+      ]}
+    >
+      {icon}
+      <Text style={[TYPOGRAPHY.callout, styles.tileTitle, { color: colors.textPrimary }]} numberOfLines={1}>{title}</Text>
+    </Pressable>
+  );
+}
+
+export function ReceiptProcessingOverlay() {
+  const { colors, reducedMotion } = useTheme();
+  return (
+    <Animated.View
+      entering={reducedMotion ? undefined : FadeIn.duration(150)}
+      accessibilityViewIsModal
+      accessibilityLiveRegion="polite"
+      accessibilityLabel="Reading receipt, please wait"
+      style={[styles.overlay, { backgroundColor: colors.background }]}
+    >
+      <ActivityIndicator size="small" color={colors.accent} />
+      <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>Reading receipt…</Text>
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  action: { width: 38, height: 38, borderRadius: 19, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
+  chooserRoot: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACING.lg },
+  chooserCard: { width: '100%', maxWidth: 268, borderWidth: StyleSheet.hairlineWidth, borderRadius: RADII.lg, padding: SPACING.md },
+  chooserHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm, marginBottom: SPACING.sm + 4 },
+  chooserTitle: { flex: 1, minWidth: 0, paddingLeft: 2 },
+  chooserClose: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  chooserGrid: { flexDirection: 'row', gap: SPACING.sm },
+  sourceTile: {
+    flex: 1,
+    aspectRatio: 1,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  tileTitle: { textAlign: 'center' },
+  overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 100, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACING.xl, gap: SPACING.sm },
+});

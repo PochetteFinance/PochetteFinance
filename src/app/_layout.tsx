@@ -28,6 +28,7 @@ import { NativeAssistantListener } from '@/components/voice/NativeAssistantListe
 import { CaptureDelivery } from '@/capture/CaptureDelivery';
 import { CaptureReviewPrompt } from '@/capture/CaptureReviewPrompt';
 import { CaptureNotificationLink } from '@/capture/CaptureNotificationLink';
+import { clearInterruptedReceiptScan } from '@/receipt/native';
 import { DesktopShell } from '@/components/web/DesktopShell';
 import { seedIsolatedWebDemo } from '@/components/landing/seedDemoApp';
 import { captureError, initSentry, wrapWithSentry } from '@/services/monitoring/sentry';
@@ -92,6 +93,9 @@ function RootNavigator() {
   const hasCompletedOnboarding = useFinanceStore((s) => s.settings.hasCompletedOnboarding);
   const segments = useSegments();
   const firstSegment = segments[0];
+  useEffect(() => {
+    void clearInterruptedReceiptScan();
+  }, []);
   const inOnboarding = firstSegment === 'onboarding';
   const inAuthFlow = firstSegment === 'reset-password' || firstSegment === 'auth';
   const isWebDemoIframe =

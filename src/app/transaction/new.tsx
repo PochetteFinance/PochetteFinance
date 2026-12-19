@@ -2,9 +2,11 @@ import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import { CategoryPicker, useVisibleCategories } from '@/components/CategoryPicker';
 import { KeyboardAwareScrollView, useKeyboardHeight } from '@/components/KeyboardAwareScrollView';
 import { MorphingNoteTab, type MorphingNoteHandle } from '@/components/MorphingNoteTab';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BackHandler,
+  AccessibilityInfo,
+  Linking,
   Dimensions,
   Platform,
   Pressable,
@@ -47,12 +49,19 @@ import type {
 import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { showAlert, showConfirm } from '@/utils/alert';
-import { useVoicePreferences } from '@/voice/preferences';
+import { getActiveVoiceScope, useVoicePreferences } from '@/voice/preferences';
+import { VoiceAccess } from '@/voice/access';
+import { canScanReceipts } from '@/receipt/native';
+import { normalizeReceiptName, resolveReceiptCategory } from '@/receipt/categories';
+import { useReceiptScan, type ReceiptReview } from '@/receipt/useReceiptScan';
+import { ReceiptScanActions, ReceiptProcessingOverlay } from '@/receipt/ReceiptScanUI';
+import { writeReceiptFeedback } from '@/receipt/feedback';
+import { openScreen } from '@/utils/openScreen';
 import { acquireCaptureReview, confirmCapture, releaseCaptureReview, useCaptureInbox } from '@/capture/inbox';
 import { candidateMatches, formatCaptureAmount, hasCaptureCurrency, possibleCrossSourceDuplicate, suggestFields, type CaptureWalletUse, type ResolvedSuggestion } from '@/capture/detect';
 import { CaptureCurrencyChoice } from '@/capture/CaptureCurrencyChoice';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import { FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
+import { ALL_CURRENCY_LIST, FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import {
   convertMinorAmount,
   formatMoney,
@@ -166,6 +175,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   captureWalletHistory?: CaptureWalletUse[];
 }) {
   const { colors, reducedMotion } = useTheme();
+  const { check: canAccessReceipt } = useContext(VoiceAccess);
   const { isWideLayout: wideViewport, contentWidth, width: windowWidth, height: windowHeight } = useResponsive();
   const keyboardHeight = useKeyboardHeight();
   const useRoomyKeypad = windowWidth >= 768;
@@ -356,6 +366,31 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   const captureSaving = useRef(false);
   const captureSaved = useRef(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [receiptReview, setReceiptReview] = useState<ReceiptReview>();
+  const [receiptCurrencyConfirmed, setReceiptCurrencyConfirmed] = useState(false);
+  const receiptSaving = useRef(false);
+  const receiptKind = txType === 'expense' || txType === 'income' ? txType : null;
+  const applyReceipt = useCallback((review: ReceiptReview) => {
+    if (closingRef.current) return;
+    const { draft, category, kind } = review;
+    const live = useFinanceStore.getState().categories;
+    const selected = resolveReceiptCategory(live, kind, category?.subcategoryId ?? category?.categoryId ?? null);
+    setAmountInput(draft.amount ?? '');
+    if (draft.currency) setCurrencyCode(draft.currency);
+    setMerchant(draft.merchant ?? '');
+    setDateKey(draft.date ?? toDateKey(new Date()));
+    setCategoryId(selected?.categoryId ?? null);
+    setSubcategoryId(selected?.subcategoryId ?? null);
+    setReceiptReview({ ...review, category: selected });
+    setReceiptCurrencyConfirmed(false);
+    setErrorMsg(null);
+    setMode('detailed');
+    AccessibilityInfo.announceForAccessibility(
+      selected ? 'Receipt scanned. Review the transaction details before saving.'
+        : 'Receipt scanned. Choose a category and review the transaction before saving.',
+    );
+  }, []);
+  const receiptScan = useReceiptScan(capture ? null : receiptKind, currencyCode, applyReceipt);
 
   // Keep currency aligned when switching source account in Quick mode
   const selectedAccount = activeAccounts.find((a) => a.id === accountId);
@@ -374,8 +409,33 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
     if (categoryId && visibleCategories.some((c) => c.id === categoryId)) {
       return categoryId;
     }
+    if (receiptReview) return null;
     return visibleCategories[0]?.id ?? null;
-  }, [txType, visibleCategories, categoryId]);
+  }, [txType, visibleCategories, categoryId, receiptReview]);
+
+  const receiptSelection = receiptReview && receiptKind
+    ? resolveReceiptCategory(categories, receiptKind, subcategoryId ?? effectiveCategoryId)
+    : undefined;
+  const receiptNeedsCategory = !!(receiptReview && receiptKind &&
+    (!receiptSelection || receiptSelection.categoryId !== effectiveCategoryId));
+  const receiptNeedsCurrency = !!(receiptReview?.draft.amountNeedsCurrency && !receiptCurrencyConfirmed);
+  const receiptFieldsToCheck = receiptReview ? [
+    !receiptReview.draft.amount && 'total',
+    !receiptReview.draft.date && 'date',
+    !receiptReview.draft.currency && !receiptCurrencyConfirmed && 'currency',
+  ].filter(Boolean).join(', ') : '';
+
+  const selectCategory = (id: string) => {
+    if (receiptReview && receiptKind) {
+      const selected = resolveReceiptCategory(useFinanceStore.getState().categories, receiptKind, id);
+      setCategoryId(selected?.categoryId ?? null);
+      setSubcategoryId(selected?.subcategoryId ?? null);
+      setErrorMsg(null);
+      return;
+    }
+    setCategoryId(id);
+    setSubcategoryId(null);
+  };
 
   const subcategories = useMemo(() => {
     if (!effectiveCategoryId) return [];
@@ -473,6 +533,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   };
 
   const handleSave = async (addAnother: boolean, duplicateAccepted = false) => {
+    if (closingRef.current || receiptScan.busy || receiptSaving.current) return;
     if (capture && (!captureScope || !captureAuthorized?.() || captureSaving.current || captureSaved.current)) return;
     if (capture && !duplicateAccepted && (useFinanceStore.getState().transactions.some(transaction => candidateMatches(capture, transaction)) ||
       (captureScope && useCaptureInbox.getState()[captureScope]?.items.some(item =>
@@ -482,6 +543,16 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
       return;
     }
     setErrorMsg(null);
+    if (receiptNeedsCurrency) {
+      setErrorMsg('Choose the receipt currency before saving.');
+      setCurrencyPickerOpen(true);
+      return;
+    }
+    if (receiptNeedsCategory) {
+      setErrorMsg('Choose an active category before saving this receipt.');
+      setCategoryPickerOpen(true);
+      return;
+    }
     if (activeAccounts.length === 0) {
       setErrorMsg('Create an account first before logging transactions.');
       return;
@@ -507,6 +578,8 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
       if (!acquireCaptureReview(capture.ledgerId)) return;
       captureSaving.current = true;
     }
+    const receiptScope = receiptReview?.scope;
+    if (receiptReview) receiptSaving.current = true;
     setSubmitting(true);
     try {
       // Save custom FX rate if user entered one and toggled persistence
@@ -581,6 +654,20 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
       if (capture && (!captureAuthorized?.() || useFinanceStore.getState().settings.hideBalances)) {
         throw new Error('Unlock Pochette to continue reviewing this capture.');
       }
+      if (receiptReview && receiptScope !== getActiveVoiceScope()) {
+        throw new Error('The active profile changed. Scan the receipt again.');
+      }
+      if (receiptReview && !canAccessReceipt()) {
+        throw new Error('Unlock Pochette to continue reviewing this receipt.');
+      }
+      if (receiptReview && receiptKind) {
+        const current = resolveReceiptCategory(
+          useFinanceStore.getState().categories, receiptKind, subcategoryId ?? effectiveCategoryId,
+        );
+        if (!current || current.categoryId !== effectiveCategoryId) {
+          throw new Error('This category has changed. Choose an active category before saving.');
+        }
+      }
       const saved = await addTransaction({
         id: capture?.ledgerId,
         type: txType,
@@ -605,6 +692,15 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         odometerKm: vehicleId && Number.isFinite(odometerKm) ? odometerKm : null,
         isFullTank: vehicleId && vehicleExpenseKind === 'fuel' ? isFullTank : null,
       });
+
+      if (receiptReview?.feedbackKey && receiptKind === receiptReview.kind &&
+          normalizeReceiptName(merchant.trim()) === normalizeReceiptName(receiptReview.draft.merchant ?? '') &&
+          receiptScope === getActiveVoiceScope() &&
+          resolveReceiptCategory(useFinanceStore.getState().categories, receiptKind, saved.subcategoryId ?? saved.categoryId)) {
+        const corrected = saved.subcategoryId ?? saved.categoryId;
+        const suggested = receiptReview.category?.subcategoryId ?? receiptReview.category?.categoryId;
+        if (corrected && corrected !== suggested) void writeReceiptFeedback(receiptReview.feedbackKey, corrected);
+      }
 
       if (capture && captureScope) {
         captureSaved.current = true;
@@ -636,6 +732,15 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
       haptics.success();
 
       if (addAnother) {
+        if (receiptReview) {
+          setReceiptReview(undefined);
+          setReceiptCurrencyConfirmed(false);
+          setDateKey(toDateKey(new Date()));
+          setCurrencyCode(selectedAccount?.currencyCode ?? settings.lastUsedCurrency ?? settings.baseCurrency);
+          setCategoryId(null);
+          setSubcategoryId(null);
+          receiptScan.clearError();
+        }
         setAmountInput('');
         setMerchant('');
         setNotes('');
@@ -656,6 +761,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
     } finally {
       if (capture) releaseCaptureReview(capture.ledgerId);
       captureSaving.current = false;
+      receiptSaving.current = false;
       setSubmitting(false);
     }
   };
@@ -684,8 +790,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         accessibilityState={{ selected: active }}
         onPress={() => {
           haptics.selection();
-          setCategoryId(cat.id);
-          setSubcategoryId(null);
+          selectCategory(cat.id);
           setCategoryPickerOpen(false);
         }}
         style={[
@@ -976,11 +1081,15 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                   <X size={18} color={colors.textPrimary} strokeWidth={2} />
                 </Pressable>
                 <Text
-                  style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}
+                  style={[TYPOGRAPHY.headline, { color: colors.textPrimary, flexShrink: 1 }]}
                   numberOfLines={1}
                 >
                   New Entry
                 </Text>
+
+                {canScanReceipts && !capture && receiptKind && (
+                  <ReceiptScanActions disabled={submitting || receiptScan.busy} onScan={source => { void receiptScan.run(source); }} />
+                )}
               </View>
 
               <View
@@ -1033,7 +1142,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                     <X size={18} color={colors.textPrimary} strokeWidth={2} />
                   </Pressable>
 
-                  <View style={{ width: 184 }}>
+                  <View style={{ width: 184, flexShrink: 1 }}>
                     <SegmentedControl
                       options={MODE_OPTIONS}
                       value={mode}
@@ -1047,7 +1156,9 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                     />
                   </View>
 
-                  <View style={{ width: 38 }} />
+                  {canScanReceipts && !capture && receiptKind ? (
+                    <ReceiptScanActions disabled={submitting || receiptScan.busy} onScan={source => { void receiptScan.run(source); }} />
+                  ) : <View style={{ width: 38 }} />}
                 </View>
 
                 {/* Transaction Type Switcher */}
@@ -1061,6 +1172,39 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 </View>
               </View>
             </GestureDetector>
+          )}
+
+          {canScanReceipts && !capture && receiptKind && !receiptScan.busy && (receiptReview || receiptScan.error) && (
+            <View style={[styles.receiptTools, { borderBottomColor: colors.hairline }]}>
+              <Pressable accessibilityRole={!receiptScan.error && (receiptNeedsCurrency || receiptNeedsCategory) ? 'button' : undefined}
+                disabled={!!receiptScan.error || (!receiptNeedsCurrency && !receiptNeedsCategory)}
+                onPress={() => receiptNeedsCurrency ? setCurrencyPickerOpen(true) : setCategoryPickerOpen(true)}
+                style={[styles.receiptNotice, { backgroundColor: receiptScan.error || receiptNeedsCategory || receiptNeedsCurrency ? colors.warningSoft : colors.accentSoft }]}>
+                <View style={styles.receiptNoticeText}>
+                  <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                    {receiptScan.error ? 'Receipt unavailable' : receiptNeedsCurrency ? 'Choose the receipt currency' : receiptNeedsCategory ? 'Choose a category' : 'Receipt ready to review'}
+                  </Text>
+                  <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                    {receiptScan.error ?? (receiptNeedsCurrency ? 'Select which currency was printed on the receipt.' : receiptNeedsCategory ? 'Select the category that best fits this purchase.' : receiptFieldsToCheck ? `Check ${receiptFieldsToCheck} before saving.` : 'Check the details before saving.')}
+                  </Text>
+                </View>
+                {!receiptScan.error && (receiptNeedsCurrency || receiptNeedsCategory) ? (
+                  <View style={[styles.receiptNoticeAction, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                    <ChevronRight size={20} color={colors.textPrimary} />
+                  </View>
+                ) : null}
+              </Pressable>
+              {receiptNeedsCategory && !receiptScan.error && (
+                <Pressable accessibilityRole="button" onPress={() => openScreen({ pathname: '/settings/categories', params: { create: receiptKind } })}
+                  style={styles.receiptCreateCategory}>
+                  <Plus size={15} color={colors.accent} />
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.accent }]}>Create a category</Text>
+                </Pressable>
+              )}
+              {receiptScan.cameraSettings && (
+                <Button title="Open camera settings" size="sm" variant="secondary" onPress={() => { void Linking.openSettings().catch(() => {}); }} />
+              )}
+            </View>
           )}
 
       {mode === 'quick' ? (
@@ -1394,7 +1538,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                       title="Save & Add"
                       variant="secondary"
                       size="md"
-                      disabled={submitting}
+                      disabled={submitting || receiptScan.busy}
                       onPress={() => handleSave(true)}
                       style={{ flex: 1 }}
                     />
@@ -1404,6 +1548,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                     variant="primary"
                     size="md"
                     loading={submitting}
+                    disabled={receiptScan.busy}
                     onPress={() => handleSave(false)}
                     style={{ flex: 1.5 }}
                   />
@@ -1664,7 +1809,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 title="Save & Add"
                 variant="secondary"
                 size="md"
-                disabled={submitting}
+                disabled={submitting || receiptScan.busy}
                 onPress={() => handleSave(true)}
                 style={{ flex: 1.15 }}
               />
@@ -1674,6 +1819,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
               variant="primary"
               size="md"
               loading={submitting}
+              disabled={receiptScan.busy}
               onPress={() => handleSave(false)}
               style={{ flex: 1.15 }}
             />
@@ -2355,7 +2501,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                   title="Save & Add"
                   variant="secondary"
                   size="md"
-                  disabled={submitting}
+                  disabled={submitting || receiptScan.busy}
                   onPress={() => handleSave(true)}
                   style={{ flex: 1 }}
                 />
@@ -2365,6 +2511,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 variant="primary"
                 size="md"
                 loading={submitting}
+                disabled={receiptScan.busy}
                 onPress={() => handleSave(false)}
                 style={{ flex: 1.4 }}
               />
@@ -2565,7 +2712,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                       onPress={() => {
                         haptics.selection();
                         setAccountId(acc.id);
-                        if (!capture) setCurrencyCode(acc.currencyCode);
+                        if (!capture && !receiptReview) setCurrencyCode(acc.currencyCode);
                       }}
                       style={[
                         styles.pillOption,
@@ -3082,7 +3229,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 title="Save & Add"
                 variant="secondary"
                 size="md"
-                disabled={submitting}
+                disabled={submitting || receiptScan.busy}
                 onPress={() => handleSave(true)}
                 style={{ flex: 1 }}
               />
@@ -3092,6 +3239,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
               variant="primary"
               size="md"
               loading={submitting}
+              disabled={receiptScan.busy}
               onPress={() => handleSave(false)}
               style={{ flex: 1.4 }}
             />
@@ -3104,8 +3252,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         onClose={() => setCategoryPickerOpen(false)}
         onSelect={id => {
           haptics.selection();
-          setCategoryId(id);
-          setSubcategoryId(null);
+          selectCategory(id);
           setCategoryPickerOpen(false);
         }} />
 
@@ -3116,7 +3263,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         title="Select Currency"
       >
         <View style={{ gap: 8 }}>
-          {FEATURED_CURRENCIES.map((code) => {
+          {(receiptReview ? ALL_CURRENCY_LIST.map(({ code }) => code) : FEATURED_CURRENCIES).map((code) => {
             const info = getCurrencyInfo(code);
             const active = currencyCode.toUpperCase() === code;
             return (
@@ -3125,6 +3272,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 onPress={() => {
                   haptics.selection();
                   setCurrencyCode(code);
+                  setReceiptCurrencyConfirmed(true);
                   setCurrencyPickerOpen(false);
                 }}
                 style={[
@@ -3288,7 +3436,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                       setToAccountId(acc.id);
                     } else {
                       setAccountId(acc.id);
-                      if (!capture) setCurrencyCode(acc.currencyCode);
+                      if (!capture && !receiptReview) setCurrencyCode(acc.currencyCode);
                     }
                     setAccountPickerTarget(null);
                   }}
@@ -3320,12 +3468,23 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         </View>
       </BottomSheet>
         </ScreenContainer>
+        {receiptScan.processing && <ReceiptProcessingOverlay />}
       </Animated.View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  receiptTools: {
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: SPACING.xs,
+  },
+  receiptNotice: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, borderRadius: RADII.lg, padding: SPACING.sm },
+  receiptNoticeText: { flex: 1, gap: 3 },
+  receiptNoticeAction: { width: 38, height: 38, borderRadius: 19, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  receiptCreateCategory: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-end', paddingVertical: SPACING.xs },
   modalRoot: {
     flex: 1,
     backgroundColor: 'transparent',

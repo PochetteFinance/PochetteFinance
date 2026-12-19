@@ -42,6 +42,10 @@
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.RECORD_AUDIO"
       ],
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
       "predictiveBackGestureEnabled": true
     },
     "web": {
@@ -51,6 +55,14 @@
     },
     "plugins": [
       "expo-router",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Take a receipt photo to fill in a transaction on this device.",
+          "photosPermission": "Choose a receipt photo to fill in a transaction on this device.",
+          "microphonePermission": "Use the microphone for offline commands when you open Quick Voice or tap the mic."
+        }
+      ],
       "./plugins/withCenteredAndroidIcon",
       "./plugins/withSmartCaptureDetector",
       [

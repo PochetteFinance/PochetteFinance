@@ -1,5 +1,6 @@
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
 import {
   Pressable,
   ScrollView,
@@ -54,6 +55,7 @@ const CATEGORY_COLORS = [
 ] as const;
 
 export default function CategoriesSettingsScreen() {
+  const { create } = useLocalSearchParams<{ create?: CategoryKind }>();
   const { colors } = useTheme();
   const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle(860);
@@ -66,10 +68,10 @@ export default function CategoriesSettingsScreen() {
   const archiveCategory = useFinanceStore((s) => s.archiveCategory);
   const deleteCategory = useFinanceStore((s) => s.deleteCategory);
 
-  const [kind, setKind] = useState<CategoryKind>('expense');
+  const [kind, setKind] = useState<CategoryKind>(create === 'income' ? 'income' : 'expense');
   const [showArchived, setShowArchived] = useState(false);
 
-  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(create === 'income' || create === 'expense');
   const [editing, setEditing] = useState<Category | null>(null);
   const [name, setName] = useState('');
   const [icon, setIcon] = useState('tag');

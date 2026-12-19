@@ -1,0 +1,5 @@
+{
+  "platforms": ["android", "apple"],
+  "android": { "modules": ["com.pochette.receipt.PochetteReceiptModule"] },
+  "apple": { "modules": ["PochetteReceiptModule"] }
+}
