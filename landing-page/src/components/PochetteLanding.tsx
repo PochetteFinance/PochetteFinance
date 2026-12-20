@@ -143,11 +143,6 @@ const LANDING_STYLES = `
   line-height: 1.1;
 }
 
-#top .p1-card-mask-btn {
-  width: 14px;
-  height: 14px;
-}
-
 #top .p1-card-mark {
   width: 14px;
   height: 14px;
@@ -289,11 +284,6 @@ const LANDING_STYLES = `
   #top .p1-card-seg {
     font-size: calc(6.5 * var(--u));
     padding: calc(2 * var(--u)) calc(5.5 * var(--u));
-  }
-
-  #top .p1-card-mask-btn {
-    width: calc(10.5 * var(--u));
-    height: calc(10.5 * var(--u));
   }
 
   #top .p1-card-mark {

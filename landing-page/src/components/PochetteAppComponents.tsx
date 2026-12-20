@@ -1,6 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Eye, EyeOff } from 'lucide-react';
 import {
   POCHETTE_LOCKUP_KERN_GAP,
   POCHETTE_LOCKUP_P_SCALE,
@@ -281,12 +280,11 @@ export const PochetteHeroCard: React.FC = () => {
   });
   const sparkGradId = `spark-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [mode, setMode] = useState<BalanceMode>('net_worth');
-  const [masked, setMasked] = useState(false);
 
   const isNetWorth = mode === 'net_worth';
   const lineColor = isNetWorth ? '#34C796' : '#E4E4E7';
-  const amountText = masked ? '••••••' : isNetWorth ? '$24,890.40' : '$2,140.80';
-  const deltaText = masked ? '••%' : isNetWorth ? '+4.8% this month' : '-12% vs last month';
+  const amountText = isNetWorth ? '$24,890.40' : '$2,140.80';
+  const deltaText = isNetWorth ? '+4.8% this month' : '-12% vs last month';
 
   useEffect(() => {
     return () => {
@@ -535,22 +533,6 @@ export const PochetteHeroCard: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setMasked((prev) => !prev);
-                    }}
-                    aria-label={masked ? 'Show balance' : 'Hide balance'}
-                    aria-pressed={masked}
-                    className="p1-card-mask-btn inline-flex items-center justify-center rounded-full text-white/60 hover:text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
-                  >
-                    {masked ? (
-                      <EyeOff className="w-full h-full" aria-hidden="true" />
-                    ) : (
-                      <Eye className="w-full h-full" aria-hidden="true" />
-                    )}
-                  </button>
                   <PochetteMark className="p1-card-mark" color="rgba(255,255,255,0.85)" />
                 </div>
               </div>
