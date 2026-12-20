@@ -479,18 +479,58 @@ const Header: React.FC<HeaderProps> = ({
   const pillMaxWidth = Math.min(viewport.w - 32, Math.max(600, Math.round(420 * uPx)));
   const pillRadius = Math.round(15 * uPx);
 
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const mobileDrawerRef = useRef<HTMLElement | null>(null);
+  const mobileCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const wasMenuOpenRef = useRef(false);
+
   useEffect(() => {
-    if (!mobileMenuOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileMenuOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
+    if (mobileMenuOpen) {
+      wasMenuOpenRef.current = true;
+      const prevOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+
+      const focusTimer = window.setTimeout(() => {
+        mobileCloseBtnRef.current?.focus();
+      }, 40);
+
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setMobileMenuOpen(false);
+          return;
+        }
+        if (e.key === 'Tab' && mobileDrawerRef.current) {
+          const focusables = mobileDrawerRef.current.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          );
+          if (focusables.length === 0) return;
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement as HTMLElement | null;
+          if (e.shiftKey) {
+            if (!active || active === first || !mobileDrawerRef.current.contains(active)) {
+              e.preventDefault();
+              last.focus();
+            }
+          } else if (!active || active === last || !mobileDrawerRef.current.contains(active)) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => {
+        window.clearTimeout(focusTimer);
+        document.body.style.overflow = prevOverflow;
+        window.removeEventListener('keydown', onKeyDown);
+      };
+    }
+
+    if (wasMenuOpenRef.current) {
+      wasMenuOpenRef.current = false;
+      menuButtonRef.current?.focus();
+    }
   }, [mobileMenuOpen]);
 
   return (
@@ -587,7 +627,7 @@ const Header: React.FC<HeaderProps> = ({
               }}
               aria-current={isActive ? 'location' : undefined}
               className={cn(
-                'relative px-3 py-1.5 rounded-full font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--accent)]',
+                'relative px-3 py-1.5 rounded-full font-medium transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',
                 isActive
                   ? 'text-[var(--accent)]'
                   : isGlassPill
@@ -671,10 +711,12 @@ const Header: React.FC<HeaderProps> = ({
         </button>
 
         <button
+          ref={menuButtonRef}
           type="button"
           onClick={() => setMobileMenuOpen((v) => !v)}
           aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
           aria-expanded={mobileMenuOpen}
+          aria-controls="mobile-nav-drawer"
           className="md:hidden inline-flex items-center justify-center w-8 h-8 rounded-[2px] border border-[var(--border-strong)] bg-[var(--surface-control)] text-[var(--text-primary)] cursor-pointer overflow-hidden"
         >
           <AnimatePresence mode="wait" initial={false}>
@@ -718,6 +760,8 @@ const Header: React.FC<HeaderProps> = ({
 
             {/* Slide-In Sidebar Panel */}
             <motion.aside
+              ref={mobileDrawerRef}
+              id="mobile-nav-drawer"
               role="dialog"
               aria-modal="true"
               aria-label="Mobile navigation"
@@ -731,6 +775,7 @@ const Header: React.FC<HeaderProps> = ({
                 <div className="flex items-center justify-between pb-5 border-b border-[var(--border-hairline)]">
                   <PochetteLockup className="text-[19px]" color="var(--text-primary)" />
                   <button
+                    ref={mobileCloseBtnRef}
                     type="button"
                     onClick={() => setMobileMenuOpen(false)}
                     aria-label="Close navigation menu"
@@ -747,6 +792,7 @@ const Header: React.FC<HeaderProps> = ({
                       <motion.a
                         key={item.id}
                         href={`#${item.id}`}
+                        aria-current={isActive ? 'location' : undefined}
                         initial={{ opacity: 0, x: 18 }}
                         animate={{ opacity: 1, x: 0 }}
                         exit={{ opacity: 0, x: 10 }}
@@ -952,7 +998,7 @@ const RockyLandscape: React.FC<{ pageTheme: 'light' | 'dark' }> = ({ pageTheme }
 
   return (
     <div
-      aria-hidden="false"
+      aria-hidden="true"
       className="p1-landscape pointer-events-none select-none absolute inset-0 z-10 overflow-hidden"
     >
       <div
@@ -964,7 +1010,7 @@ const RockyLandscape: React.FC<{ pageTheme: 'light' | 'dark' }> = ({ pageTheme }
         {!lightFailed ? (
           <img
             src={ROCKY_LANDSCAPE_LIGHT_URL}
-            alt="Dark rugged mossy coastal rock formations along a calm silver-gray water horizon"
+            alt=""
             referrerPolicy="no-referrer"
             onError={() => setLightFailed(true)}
             className="absolute inset-0 w-full h-full object-cover object-bottom"
@@ -977,7 +1023,7 @@ const RockyLandscape: React.FC<{ pageTheme: 'light' | 'dark' }> = ({ pageTheme }
         {!darkFailed ? (
           <img
             src={ROCKY_LANDSCAPE_DARK_URL}
-            alt="Snow-dusted dark volcanic coastal rock formations along a glassy obsidian water horizon"
+            alt=""
             onError={() => setDarkFailed(true)}
             className="absolute inset-0 w-full h-full object-cover object-bottom"
             style={{
@@ -1046,6 +1092,10 @@ export const PochetteLanding: React.FC<PochetteLandingProps> = ({ className }) =
     const target = document.getElementById(id);
     if (target) {
       target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (!target.hasAttribute('tabindex')) {
+        target.setAttribute('tabindex', '-1');
+      }
+      target.focus({ preventScroll: true });
     }
   };
 
@@ -1063,12 +1113,23 @@ export const PochetteLanding: React.FC<PochetteLandingProps> = ({ className }) =
         data-theme={pageTheme}
         className={cn('w-full bg-[var(--bg-canvas)] text-[var(--text-primary)]', className)}
       >
-        {/* First-fold Hero */}
+        {/* Skip link for keyboard and screen-reader users */}
+        <a
+          href="#main-content"
+          className="skip-to-content"
+          onClick={(e) => {
+            e.preventDefault();
+            handleJump('main-content');
+          }}
+        >
+          Skip to main content
+        </a>
+
+        {/* Top Navigation */}
         <div className="relative min-h-screen w-full flex flex-col overflow-hidden">
           {/* Unified full-hero sky + rocky shoreline backdrop */}
           <RockyLandscape pageTheme={pageTheme} />
 
-          {/* Top Navigation */}
           <Header
             activeSection={activeSection}
             pageTheme={pageTheme}
@@ -1078,7 +1139,7 @@ export const PochetteLanding: React.FC<PochetteLandingProps> = ({ className }) =
           />
 
           {/* Hero typography, Open App / Try Live Demo actions, highlights, and floating CarbonFiber HeroCard */}
-          <main className="p1-main relative z-20 flex-1 flex flex-col items-center pb-24">
+          <main id="main-content" tabIndex={-1} className="p1-main relative z-20 flex-1 flex flex-col items-center pb-24">
             <HeroSection
               onOpenApp={handleOpenApp}
               onTryDemo={() => handleJump('experience')}

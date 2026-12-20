@@ -194,3 +194,38 @@ body::-webkit-scrollbar,
     scale: 1.06;
   }
 }
+
+/* Global accessible keyboard focus rings (only shown for keyboard navigation) */
+#top :is(a, button, summary, input, select, textarea, [role="button"], [role="tab"], [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--accent, #087654);
+  outline-offset: 2px;
+}
+
+/* Suppress focus ring on programmatic section jumps while preserving screen-reader focus */
+#top :is(main, section)[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* Skip to main content link for keyboard & screen-reader users */
+.skip-to-content {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 100;
+  padding: 10px 14px;
+  border-radius: 4px;
+  background-color: var(--cta-bg, #087654);
+  color: var(--cta-text, #ffffff);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  transform: translateY(-200%);
+  transition: transform 140ms ease;
+}
+
+.skip-to-content:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid var(--text-primary, #111111);
+  outline-offset: 2px;
+}
