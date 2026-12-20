@@ -671,7 +671,9 @@ export function ManualInvestmentAccountPanel({
                   </Text>
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
                     {item.mode === 'crypto_holding' && item.quantity != null
-                      ? `${formatCryptoQuantity(item.quantity)} ${item.symbol}`
+                      ? masked
+                        ? `•••• ${item.symbol}`
+                        : `${formatCryptoQuantity(item.quantity)} ${item.symbol}`
                       : item.platform}
                   </Text>
                 </View>
@@ -717,7 +719,9 @@ export function ManualInvestmentAccountPanel({
         subtitle={
           activeHolding
             ? activeHolding.item.mode === 'crypto_holding' && activeHolding.item.quantity != null
-              ? `${formatCryptoQuantity(activeHolding.item.quantity)} ${activeHolding.item.symbol}`
+              ? masked
+                ? `•••• ${activeHolding.item.symbol}`
+                : `${formatCryptoQuantity(activeHolding.item.quantity)} ${activeHolding.item.symbol}`
               : `${activeHolding.item.platform} · Updated ${formatRelativeSyncTime(activeHolding.item.updatedAt)}`
             : undefined
         }
@@ -730,7 +734,7 @@ export function ManualInvestmentAccountPanel({
                   title="Buy More"
                   variant="primary"
                   style={{ flex: 1 }}
-                  leftElement={<Plus size={15} color="#FFFFFF" />}
+                  leftElement={<Plus size={15} color={colors.onAccent} />}
                   onPress={() => {
                     const target = activeHolding.item;
                     setActiveHolding(null);
@@ -745,7 +749,7 @@ export function ManualInvestmentAccountPanel({
                   title="Update Value"
                   variant="primary"
                   style={{ flex: 1 }}
-                  leftElement={<RefreshCw size={15} color="#FFFFFF" />}
+                  leftElement={<RefreshCw size={15} color={colors.onAccent} />}
                   onPress={() => {
                     const target = activeHolding.item;
                     setActiveHolding(null);

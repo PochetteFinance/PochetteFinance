@@ -11,6 +11,10 @@ export {
   type MonthlyComparisonViewMode,
 } from './MonthlyComparisonChart';
 export {
+  PeriodComparisonChart,
+  type PeriodComparisonChartProps,
+} from './PeriodComparisonChart';
+export {
   NetSavingsBarChart,
   type NetSavingsBarChartProps,
 } from './NetSavingsBarChart';

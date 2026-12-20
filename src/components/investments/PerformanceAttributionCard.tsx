@@ -86,13 +86,19 @@ export const PerformanceAttributionCard = React.memo(function PerformanceAttribu
                   <View style={styles.attribLeft}>
                     {row.symbol ? <CoinLogo symbol={row.symbol} size={22} /> : null}
                     <Text
-                      style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}
+                      style={[
+                        TYPOGRAPHY.callout,
+                        { color: colors.textPrimary, fontWeight: '600', flexShrink: 1 },
+                      ]}
                       numberOfLines={1}
                     >
                       {row.label}
                     </Text>
                     <Text
-                      style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}
+                      style={[
+                        TYPOGRAPHY.caption,
+                        { color: colors.textTertiary, flexShrink: 1 },
+                      ]}
                       numberOfLines={1}
                     >
                       {row.subLabel}

@@ -3,7 +3,7 @@ import React, { useCallback, useState } from 'react';
 import { AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { type Href, useFocusEffect } from 'expo-router';
-import { AudioLines, BookOpen, Check, ChevronRight, LayoutGrid, Mic, MicOff, type LucideIcon } from 'lucide-react-native';
+import { AudioLines, BookOpen, Check, ChevronRight, LayoutGrid, Mic, MicOff, Sparkles, type LucideIcon } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import { AccentSwitch, BottomSheet, Card, Divider } from '@/components/ui';
 import { VoiceAccessNotice } from '@/components/voice/VoiceAccessNotice';
@@ -247,6 +247,8 @@ function Settings({ profile, hidden }: { profile: ReturnType<typeof useVoicePref
               onPress={() => openScreen('/settings/voice-guide' as Href)} />
             <Row icon={Mic} title="Voice practice" subtitle="Try three short lessons using sample data."
               onPress={() => openScreen('/settings/voice-practice')} />
+            <Row icon={Sparkles} title="Assistant Integrations" subtitle="Siri, Gemini, and shortcuts."
+              onPress={() => openScreen('/settings/assistant-integrations' as Href)} />
             {native && <Row title="Add the widget" icon={LayoutGrid}
               subtitle={Platform.OS === 'android'
                 ? 'Touch and hold your Home screen, choose Widgets and find Pochette Quick Voice.'

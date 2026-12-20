@@ -901,6 +901,8 @@ export default function AccountDetailScreen() {
         style={styles.scrollView}
         showsVerticalScrollIndicator={false}
         scrollEnabled={contentReady}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
         removeClippedSubviews={false}
         contentContainerStyle={{
           paddingBottom: Math.max(insets.bottom, SPACING.lg) + SPACING.xl,

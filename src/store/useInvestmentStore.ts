@@ -344,11 +344,26 @@ export const useInvestmentStore = create<InvestmentStoreState>((set, get) => ({
       }
     }
 
+    // Fetch missing crypto quote before recording cash deduction so spendMinor is accurate
+    let liveQuotePriceUsd = isCrypto && symbol ? (get().quotes[symbol]?.priceUsd ?? 0) : 0;
+    if (isCrypto && symbol && liveQuotePriceUsd <= 0) {
+      try {
+        const fresh = await fetchCoinQuotes([symbol]);
+        if (fresh[symbol] && fresh[symbol].priceUsd > 0) {
+          liveQuotePriceUsd = fresh[symbol].priceUsd;
+          const merged = { ...get().quotes, ...fresh };
+          await saveMarketQuotesDb(merged);
+          set({ quotes: merged });
+        }
+      } catch {
+        // Offline — fallback to avgBuyPriceUsd or 0
+      }
+    }
+
     let currentValueMinor = input.currentValueMinor ?? 0;
     if (isCrypto && symbol && quantity != null) {
-      const quote = get().quotes[symbol];
-      if (quote && quote.priceUsd > 0) {
-        currentValueMinor = majorToMinor(quantity * quote.priceUsd, 'USD');
+      if (liveQuotePriceUsd > 0) {
+        currentValueMinor = majorToMinor(quantity * liveQuotePriceUsd, 'USD');
       } else if (input.avgBuyPriceUsd != null && input.avgBuyPriceUsd > 0) {
         currentValueMinor = majorToMinor(quantity * input.avgBuyPriceUsd, 'USD');
       }
@@ -389,27 +404,6 @@ export const useInvestmentStore = create<InvestmentStoreState>((set, get) => ({
         amountCurrency: currencyCode,
         label: isCrypto && symbol ? `Bought ${symbol}` : `Invested in ${item.name}`,
       });
-    }
-
-    if (isCrypto && symbol && !get().quotes[symbol]) {
-      try {
-        const fresh = await fetchCoinQuotes([symbol]);
-        if (fresh[symbol]) {
-          const merged = { ...get().quotes, ...fresh };
-          const pricedMinor =
-            quantity != null
-              ? majorToMinor(quantity * fresh[symbol].priceUsd, 'USD')
-              : item.currentValueMinor;
-          const pricedItem = { ...item, currentValueMinor: pricedMinor };
-          await Promise.all([saveMarketQuotesDb(merged), upsertManualInvestmentDb(pricedItem)]);
-          set((s) => ({
-            quotes: merged,
-            investments: s.investments.map((i) => (i.id === item.id ? pricedItem : i)),
-          }));
-        }
-      } catch {
-        // Offline — fallback value stays stored
-      }
     }
 
     await recordManualSnapshot(get, set);
@@ -946,14 +940,20 @@ async function recordManualSnapshot(
     exchangeRates: finance.exchangeRates,
   });
 
-  if (state.investments.length === 0) return;
+  const today = todayDateKey();
+  if (state.investments.length === 0) {
+    const hasToday = state.snapshots.some(
+      (s) => s.source === 'portfolio' && s.investmentId === null && s.dateKey === today,
+    );
+    if (!hasToday) return;
+  }
 
   const snap: InvestmentSnapshot = {
     id: generateId(),
     source: 'portfolio',
     investmentId: null,
-    dateKey: todayDateKey(),
-    valueUsd: manualSummary.totalUsd,
+    dateKey: today,
+    valueUsd: state.investments.length === 0 ? 0 : manualSummary.totalUsd,
     createdAt: new Date().toISOString(),
   };
   await upsertInvestmentSnapshotDb(snap);

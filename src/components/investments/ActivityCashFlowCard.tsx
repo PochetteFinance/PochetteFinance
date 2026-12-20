@@ -303,7 +303,7 @@ export const ActivityCashFlowCard = React.memo(function ActivityCashFlowCard({
                       style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary, fontSize: 11 }]}
                       numberOfLines={1}
                     >
-                      {formatCryptoQuantity(tr.quantity)} @ {formatUsdPrice(tr.priceUsd)} ·{' '}
+                      {masked ? '••••' : formatCryptoQuantity(tr.quantity)} @ {formatUsdPrice(tr.priceUsd)} ·{' '}
                       {formatRelativeSyncTime(new Date(tr.timestamp).toISOString())}
                     </Text>
                   </View>
@@ -358,10 +358,11 @@ export const ActivityCashFlowCard = React.memo(function ActivityCashFlowCard({
                         { color: isDeposit ? colors.income : colors.expense },
                       ]}
                     >
-                      {isDeposit ? '+' : '-'}
-                      {formatExactCurrencyAmount(tr.valueUsd * usdToBaseMultiplier, baseCurrency, {
-                        masked,
-                      })}
+                      {formatExactCurrencyAmount(
+                        (isDeposit ? 1 : -1) * tr.valueUsd * usdToBaseMultiplier,
+                        baseCurrency,
+                        { masked, showSign: true },
+                      )}
                     </Text>
                     <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary, fontSize: 11 }]}>
                       {masked ? '••••' : `${formatCryptoQuantity(tr.amount)} ${tr.asset}`}
@@ -399,8 +400,9 @@ export const ActivityCashFlowCard = React.memo(function ActivityCashFlowCard({
               </View>
               <View style={{ alignItems: 'flex-end', gap: 1 }}>
                 <Text style={[TYPOGRAPHY.amountSm, TABULAR_NUMS, { color: colors.income }]}>
-                  +{formatExactCurrencyAmount(y.valueUsd * usdToBaseMultiplier, baseCurrency, {
+                  {formatExactCurrencyAmount(y.valueUsd * usdToBaseMultiplier, baseCurrency, {
                     masked,
+                    showSign: true,
                   })}
                 </Text>
                 <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary, fontSize: 11 }]}>

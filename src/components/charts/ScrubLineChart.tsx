@@ -56,6 +56,8 @@ export interface ScrubLineChartProps {
     label: string;
     color?: string;
   } | null;
+  /** Optional custom value formatter (e.g. sub-cent crypto prices scaled beyond 2 decimals) */
+  formatValue?: (valueMinor: number) => string;
   onActivePointChange?: (point: TimeSeriesPoint | null, index: number | null) => void;
 }
 
@@ -114,6 +116,7 @@ export function ScrubLineChart({
   revealKey,
   emptyLabel = 'No trend data for this period',
   referenceLine = null,
+  formatValue,
   onActivePointChange,
 }: ScrubLineChartProps) {
   const { colors, isDark, reducedMotion } = useTheme();
@@ -337,11 +340,17 @@ export function ScrubLineChart({
 
   const gridLines = showGrid && !compact ? [0, 0.5, 1] : [];
 
+  const formatChartAmount = (valueMinor: number, compactVal = false) => {
+    if (hideBalances) return '••••';
+    if (formatValue) return formatValue(valueMinor);
+    return formatMoney(valueMinor, currencyCode, { compact: compactVal });
+  };
+
   return (
     <View
       style={styles.wrapper}
       accessible
-      accessibilityLabel={`Trend chart with ${data.length} points. Latest ${latestPoint.label}: ${formatMoney(latestPoint.valueMinor, currencyCode, { masked: hideBalances })}.`}
+      accessibilityLabel={`Trend chart with ${data.length} points. Latest ${latestPoint.label}: ${formatChartAmount(latestPoint.valueMinor)}.`}
     >
       {showHeaderReadout && !compact ? (
         <View style={styles.readoutRow}>
@@ -364,15 +373,15 @@ export function ScrubLineChart({
                 { color: activePoint ? colors.textPrimary : colors.textPrimary },
               ]}
             >
-              {formatMoney(displayPoint.valueMinor, currencyCode, { masked: hideBalances })}
+              {formatChartAmount(displayPoint.valueMinor)}
             </Text>
           </View>
 
           {!hideBalances ? (
             <View style={styles.rangeLabels}>
               <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary }]}>
-                {formatMoney(minVal, currencyCode, { compact: true })} –{' '}
-                {formatMoney(maxVal, currencyCode, { compact: true })}
+                {formatChartAmount(minVal, true)} –{' '}
+                {formatChartAmount(maxVal, true)}
               </Text>
             </View>
           ) : null}
@@ -427,7 +436,7 @@ export function ScrubLineChart({
                     },
                   ]}
                 >
-                  {formatMoney(pillPoint.valueMinor, currencyCode, { masked: hideBalances })}
+                  {formatChartAmount(pillPoint.valueMinor)}
                 </Text>
               </View>
             );

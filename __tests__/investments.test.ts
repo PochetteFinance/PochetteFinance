@@ -4,6 +4,7 @@ import {
   assertStrictlyReadOnlyRestrictions,
 } from '@/services/investments/binanceApi';
 import { maskApiKey } from '@/services/investments/binanceCredentials';
+import { parseFlexibleDecimal } from '@/components/investments/formatters';
 import { hasCoinLogo, normalizeCoinLogoSymbol } from '@/services/investments/coinLogos';
 import { CRYPTO_CATALOG } from '@/services/investments/cryptoCatalog';
 import { hmacSha256Hex } from '@/services/investments/hmacSha256';
@@ -16,6 +17,7 @@ import type { ExchangeRate } from '@/types/domain';
 import type {
   BinanceSyncSnapshot,
   CoinMarketQuote,
+  InvestmentSnapshot,
   ManualInvestment,
 } from '@/types/investments';
 
@@ -294,5 +296,53 @@ describe('Portfolio valuation engine', () => {
     expect(normalizeCoinLogoSymbol('wbtc')).toBe('BTC');
     expect(hasCoinLogo('FDUSD')).toBe(true);
     expect(hasCoinLogo('UNKNOWN_EXOTIC_TOKEN')).toBe(false);
+  });
+
+  it('parses both thousands-separator commas and European decimal commas cleanly', () => {
+    expect(parseFlexibleDecimal('64,000')).toBe(64000);
+    expect(parseFlexibleDecimal('64,000.50')).toBe(64000.5);
+    expect(parseFlexibleDecimal('1,250,000')).toBe(1250000);
+    expect(parseFlexibleDecimal('0,5')).toBe(0.5);
+    expect(parseFlexibleDecimal('12,34')).toBe(12.34);
+    expect(parseFlexibleDecimal('   ')).toBeNaN();
+  });
+
+  it('carries forward trend points without backfilling today manual balance onto earlier dates', () => {
+    const manualSnap: InvestmentSnapshot[] = [
+      {
+        id: 'snap-day-2',
+        source: 'portfolio',
+        investmentId: null,
+        dateKey: '2026-04-02',
+        valueUsd: 5_000,
+        createdAt: '2026-04-02T00:00:00Z',
+      },
+    ];
+    const binanceWithGap: BinanceSyncSnapshot = {
+      ...binance,
+      dailyHistory: [
+        { dateKey: '2026-04-01', totalUsd: 10_000 },
+        { dateKey: '2026-04-02', totalUsd: 10_500 },
+        { dateKey: '2026-04-03', totalUsd: 11_000 },
+      ],
+    };
+    const summary = computePortfolioSummary({
+      investments: manualItems,
+      quotes,
+      binance: binanceWithGap,
+      snapshots: manualSnap,
+      baseCurrency: 'USD',
+      exchangeRates: rates,
+    });
+
+    const day1 = summary.trendPoints.find((p) => p.key === '2026-04-01');
+    const day2 = summary.trendPoints.find((p) => p.key === '2026-04-02');
+    const day3 = summary.trendPoints.find((p) => p.key === '2026-04-03');
+    // Day 1 precedes manual history -> should not backfill today's manual balance
+    expect(day1?.valueMinor).toBe(1_000_000);
+    // Day 2 has both manual (5,000) + binance (10,500) = 15,500
+    expect(day2?.valueMinor).toBe(1_550_000);
+    // Day 3 carries forward manual (5,000) + binance (11,000) = 16,000
+    expect(day3?.valueMinor).toBe(1_600_000);
   });
 });

@@ -7,7 +7,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   AlertCircle,
@@ -47,7 +47,7 @@ import { useFinanceStore } from '@/store/useFinanceStore';
 import { useInvestmentStore } from '@/store/useInvestmentStore';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
-import { formatMoney, resolveExchangeRate } from '@/utils/money';
+import { formatMoney, minorFactor, resolveExchangeRate } from '@/utils/money';
 
 type OverviewScope = 'all' | 'manual' | 'automated';
 type ChartRange = '1W' | '1M' | '1Y';
@@ -68,6 +68,7 @@ const CHART_RANGE_OPTIONS: readonly { value: ChartRange; label: string }[] = [
 export default function InvestmentsOverviewScreen() {
   const { scope: routeScope } = useLocalSearchParams<{ scope?: string }>();
   const { colors } = useTheme();
+  const bottomInset = useSafeAreaInsets().bottom;
   const { isDesktop, isTablet, pageMaxWidth } = useResponsive();
   const isWideGrid = isDesktop;
   const isOnline = useOnlineStatus();
@@ -198,8 +199,12 @@ export default function InvestmentsOverviewScreen() {
 
   const scopedTrendPoints = useMemo(() => {
     const pts = activeSummary.trendPoints;
-    const limit = chartRange === '1W' ? 7 : chartRange === '1M' ? 30 : 365;
-    return pts.slice(-limit);
+    if (pts.length === 0) return pts;
+    const days = chartRange === '1W' ? 7 : chartRange === '1M' ? 30 : 365;
+    const latestMs = new Date(pts[pts.length - 1].dateIso).getTime();
+    const cutoffMs = latestMs - (days - 1) * 86400000;
+    const filtered = pts.filter((pt) => new Date(pt.dateIso).getTime() >= cutoffMs);
+    return filtered.length >= 2 ? filtered : pts.slice(-days);
   }, [activeSummary.trendPoints, chartRange]);
 
   const periodStats = useMemo(() => {
@@ -266,7 +271,7 @@ export default function InvestmentsOverviewScreen() {
           symbol: isCrypto ? item.symbol : null,
           valueExact: entry.valueUsd * usdToBaseMultiplier,
           gainExact:
-            entry.gainBaseMinor !== null ? entry.gainBaseMinor / 100 : null,
+            entry.gainBaseMinor !== null ? entry.gainBaseMinor / minorFactor(baseCurrency) : null,
           pct: entry.gainPct ?? entry.change24hPct,
           hasReturnBasis,
         });
@@ -334,6 +339,7 @@ export default function InvestmentsOverviewScreen() {
     return rows;
   }, [
     scope,
+    baseCurrency,
     manualSummary.valuedManualItems,
     binance.connected,
     binance.holdings,
@@ -517,9 +523,10 @@ export default function InvestmentsOverviewScreen() {
       }
     }
 
+    const baseFactor = minorFactor(baseCurrency);
     const manualUnrealizedExact =
       includeManual && manualSummary.totalGainBaseMinor !== null
-        ? manualSummary.totalGainBaseMinor / 100
+        ? manualSummary.totalGainBaseMinor / baseFactor
         : 0;
     const autoUnrealizedExact = autoUnrealizedUsd * usdToBaseMultiplier;
     const hasUnrealized = (includeManual && hasManualGain) || hasAutoEntry;
@@ -539,7 +546,7 @@ export default function InvestmentsOverviewScreen() {
     const withdrawnUsd = includeAutomated ? (binance.totalWithdrawnUsd ?? 0) : 0;
     const manualCostExact =
       includeManual && manualSummary.totalCostBasisBaseMinor !== null
-        ? manualSummary.totalCostBasisBaseMinor / 100
+        ? manualSummary.totalCostBasisBaseMinor / baseFactor
         : 0;
     const netDepositsExact =
       (depositedUsd - withdrawnUsd) * usdToBaseMultiplier + manualCostExact;
@@ -579,6 +586,7 @@ export default function InvestmentsOverviewScreen() {
     binance.totalWithdrawnUsd,
     manualSummary.totalGainBaseMinor,
     manualSummary.totalCostBasisBaseMinor,
+    baseCurrency,
     hasManualGain,
     usdToBaseMultiplier,
     activeTotalExact,
@@ -586,11 +594,7 @@ export default function InvestmentsOverviewScreen() {
 
   const kpiItems = useMemo(() => {
     const periodText = periodStats
-      ? `${periodStats.diffMinor >= 0 ? '+' : ''}${formatMoney(
-          periodStats.diffMinor,
-          baseCurrency,
-          { masked },
-        )}`
+      ? formatMoney(periodStats.diffMinor, baseCurrency, { masked, showSign: true })
       : '—';
     const periodSub = periodStats ? formatSignedPct(periodStats.pct) : `${chartRange} window`;
     const periodColor =
@@ -619,11 +623,10 @@ export default function InvestmentsOverviewScreen() {
         {
           label: 'Unrealized P/L',
           value: hasManualGain
-            ? `${manualGainPositive ? '+' : ''}${formatMoney(
-                manualSummary.totalGainBaseMinor!,
-                baseCurrency,
-                { masked },
-              )}`
+            ? formatMoney(manualSummary.totalGainBaseMinor!, baseCurrency, {
+                masked,
+                showSign: true,
+              })
             : '—',
           sub: hasManualGain ? formatSignedPct(manualSummary.totalGainPct) : 'vs entry cost',
           color: hasManualGain
@@ -1022,6 +1025,7 @@ export default function InvestmentsOverviewScreen() {
         <ScrollView
           contentContainerStyle={[
             styles.scrollContent,
+            { paddingBottom: Math.max(bottomInset, 16) + 40 },
             isTablet && !isDesktop && {
               width: '100%',
               maxWidth: 760,

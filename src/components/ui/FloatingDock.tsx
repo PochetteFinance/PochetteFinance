@@ -186,6 +186,7 @@ export function FloatingDock({ state, navigateToTab, emitter, navigation, blurTa
   const [hidden, setHidden] = useState(() => Platform.OS !== 'web' && Keyboard.isVisible());
   const active = Math.max(0, dockSlots.indexOf(state.routes[state.index]?.name));
   const position = useSharedValue(active);
+  const targetPosition = useSharedValue(active);
   const width = useSharedValue(0);
   const dragLift = useSharedValue(0);
   const tapLift = useSharedValue(0);
@@ -204,8 +205,10 @@ export function FloatingDock({ state, navigateToTab, emitter, navigation, blurTa
   }, []);
 
   useEffect(() => {
+    if (targetPosition.get() === active) return;
+    targetPosition.set(active);
     position.set(reducedMotion ? active : withSpring(active, spring));
-  }, [active, position, reducedMotion]);
+  }, [active, position, reducedMotion, targetPosition]);
 
   const select = useCallback((slot: number, fromDrag = false) => {
     if (slot === 2) {
@@ -217,6 +220,7 @@ export function FloatingDock({ state, navigateToTab, emitter, navigation, blurTa
     if (!route) return;
     const event = (emitter ?? navigation)?.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
     if (event && typeof event === 'object' && 'defaultPrevented' in event && event.defaultPrevented) {
+      targetPosition.set(active);
       position.set(reducedMotion ? active : withSpring(active, spring));
       return;
     }
@@ -224,6 +228,7 @@ export function FloatingDock({ state, navigateToTab, emitter, navigation, blurTa
       tapLift.set(withSequence(withTiming(1, { duration: 145 }), withSpring(0, spring)));
     }
     if (slot === active) return;
+    targetPosition.set(slot);
     position.set(reducedMotion ? slot : withSpring(slot, spring));
     if (!reducedMotion && !fromDrag) {
       // Match the lens deformation to travel, including a redirected spring.
@@ -234,7 +239,7 @@ export function FloatingDock({ state, navigateToTab, emitter, navigation, blurTa
     haptics.selection();
     if (navigateToTab) navigateToTab(route.key);
     else navigation?.navigate(route.name);
-  }, [active, emitter, glint, navigateToTab, navigation, position, reducedMotion, state.routes, stretch, tapLift]);
+  }, [active, emitter, glint, navigateToTab, navigation, position, reducedMotion, state.routes, stretch, tapLift, targetPosition]);
 
   const hold = useCallback((slot: number) => {
     if (slot === 2) {
@@ -284,6 +289,7 @@ export function FloatingDock({ state, navigateToTab, emitter, navigation, blurTa
         ? active : dockDestination(dockPosition(event.x, width.value), active);
       stretch.set(reducedMotion ? 0 : withSpring(0, spring));
       glint.set(reducedMotion ? 0 : withSpring(0, spring));
+      targetPosition.set(slot);
       position.set(reducedMotion ? slot : withSpring(slot, spring));
       if (slot !== active) scheduleOnRN(select, slot, true);
     },

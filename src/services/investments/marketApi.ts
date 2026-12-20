@@ -77,19 +77,26 @@ async function fetchCoinGeckoEnrichment(
   symbols: readonly string[],
 ): Promise<Map<string, { marketCapUsd: number | null; marketCapRank: number | null }>> {
   const now = Date.now();
-  if (cachedEnrichment && now - cachedEnrichment.fetchedAt < COINGECKO_TTL_MS) {
+  const isFresh = Boolean(cachedEnrichment && now - cachedEnrichment.fetchedAt < COINGECKO_TTL_MS);
+
+  const missingSymbols = symbols.filter((s) => {
+    const sym = s.toUpperCase();
+    return Boolean(getCatalogEntry(sym)?.coingeckoId) && (!isFresh || !cachedEnrichment?.bySymbol.has(sym));
+  });
+
+  if (isFresh && missingSymbols.length === 0 && cachedEnrichment) {
     return cachedEnrichment.bySymbol;
   }
 
   const ids = Array.from(
     new Set(
-      symbols
+      (isFresh ? missingSymbols : symbols)
         .map((s) => getCatalogEntry(s)?.coingeckoId)
         .filter((id): id is string => Boolean(id)),
     ),
   );
   if (ids.length === 0) {
-    return new Map();
+    return cachedEnrichment?.bySymbol ?? new Map();
   }
 
   try {
@@ -97,7 +104,9 @@ async function fetchCoinGeckoEnrichment(
       ids.join(','),
     )}&per_page=100&page=1&sparkline=false`;
     const rows = await fetchJsonWithTimeout<CoinGeckoMarketRow[]>(url, 5_000);
-    const bySymbol = new Map<string, { marketCapUsd: number | null; marketCapRank: number | null }>();
+    const bySymbol = new Map<string, { marketCapUsd: number | null; marketCapRank: number | null }>(
+      isFresh && cachedEnrichment ? cachedEnrichment.bySymbol : undefined,
+    );
     for (const row of rows) {
       const sym = row.symbol.toUpperCase();
       bySymbol.set(sym, {
@@ -331,21 +340,25 @@ export async function fetchAllUsdPrices(): Promise<AssetUsdPriceMap> {
   }
 
   const btcUsd = priceUsd.get('BTC') ?? 0;
+  const btcPct = change24hPct.get('BTC') ?? 0;
   if (btcUsd > 0) {
     for (const row of btcCross) {
       if (!priceUsd.has(row.base)) {
         priceUsd.set(row.base, row.priceInBtc * btcUsd);
-        change24hPct.set(row.base, row.pct);
+        const usdPct = ((1 + row.pct / 100) * (1 + btcPct / 100) - 1) * 100;
+        change24hPct.set(row.base, usdPct);
       }
     }
   }
 
   const ethUsd = priceUsd.get('ETH') ?? 0;
+  const ethPct = change24hPct.get('ETH') ?? 0;
   if (ethUsd > 0) {
     for (const row of ethCross) {
       if (!priceUsd.has(row.base)) {
         priceUsd.set(row.base, row.priceInEth * ethUsd);
-        change24hPct.set(row.base, row.pct);
+        const usdPct = ((1 + row.pct / 100) * (1 + ethPct / 100) - 1) * 100;
+        change24hPct.set(row.base, usdPct);
       }
     }
   }

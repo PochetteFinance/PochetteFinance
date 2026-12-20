@@ -42,20 +42,40 @@ export function DailyPnlBarChart({
 
   const deltas = useMemo<DailyDelta[]>(() => {
     if (points.length < 2) return [];
-    const list: DailyDelta[] = [];
+    const raw: DailyDelta[] = [];
     for (let i = 1; i < points.length; i += 1) {
       const prev = points[i - 1].valueMinor;
       const curr = points[i].valueMinor;
       const diffMinor = curr - prev;
       const pct = prev > 0 ? (diffMinor / prev) * 100 : 0;
-      list.push({
+      raw.push({
         key: `${points[i].key}-${i}`,
         label: points[i].label,
         diffMinor,
         pct,
       });
     }
-    return list;
+    // Bucket long series (e.g. 1Y with 364 days) into <= 28 bars so iPhone widths never collapse.
+    const MAX_BARS = 28;
+    if (raw.length <= MAX_BARS) return raw;
+    const bucketSize = Math.ceil(raw.length / MAX_BARS);
+    const bucketed: DailyDelta[] = [];
+    for (let start = 0; start < raw.length; start += bucketSize) {
+      const end = Math.min(raw.length - 1, start + bucketSize - 1);
+      const startVal = points[start].valueMinor;
+      const endVal = points[end + 1].valueMinor;
+      const diffMinor = endVal - startVal;
+      const pct = startVal > 0 ? (diffMinor / startVal) * 100 : 0;
+      const label =
+        start === end ? raw[start].label : `${raw[start].label}–${raw[end].label}`;
+      bucketed.push({
+        key: `b-${start}-${end}`,
+        label,
+        diffMinor,
+        pct,
+      });
+    }
+    return bucketed;
   }, [points]);
 
   const stats = useMemo(() => {
@@ -97,12 +117,16 @@ export function DailyPnlBarChart({
             {' · '}
             <Text
               style={{
-                color: active.diffMinor >= 0 ? colors.income : colors.expense,
+                color:
+                  active.diffMinor > 0
+                    ? colors.income
+                    : active.diffMinor < 0
+                      ? colors.expense
+                      : colors.textSecondary,
                 fontWeight: '700',
               }}
             >
-              {active.diffMinor >= 0 ? '+' : ''}
-              {formatMoney(active.diffMinor, currencyCode, { masked })} (
+              {formatMoney(active.diffMinor, currencyCode, { masked, showSign: true })} (
               {formatSignedPct(active.pct)})
             </Text>
           </Text>
@@ -130,7 +154,8 @@ export function DailyPnlBarChart({
         />
         <View style={styles.barsRow}>
           {deltas.map((d, idx) => {
-            const isUp = d.diffMinor >= 0;
+            const isUp = d.diffMinor > 0;
+            const isDown = d.diffMinor < 0;
             const ratio = Math.min(1, Math.abs(d.diffMinor) / stats.maxAbs);
             const barH = d.diffMinor === 0 ? 2 : Math.max(4, Math.round(ratio * halfHeight));
             const isSelected = selectedIdx === idx;
@@ -166,10 +191,21 @@ export function DailyPnlBarChart({
                         },
                       ]}
                     />
+                  ) : !isDown ? (
+                    <View
+                      style={[
+                        styles.barPos,
+                        {
+                          height: 2,
+                          backgroundColor: colors.border,
+                          opacity: dimmed ? 0.24 : 0.8,
+                        },
+                      ]}
+                    />
                   ) : null}
                 </View>
                 <View style={[styles.barSlotBottom, { height: halfHeight }]}>
-                  {!isUp ? (
+                  {isDown ? (
                     <LinearGradient
                       colors={['#BE123C', '#F43F5E', '#FB7185']}
                       locations={[0, 0.55, 1]}

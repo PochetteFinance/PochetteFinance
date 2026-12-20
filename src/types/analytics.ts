@@ -262,3 +262,34 @@ export interface SupportingTransactionsQuery {
   ids: string[];
   transactions: Transaction[];
 }
+
+export type PeriodComparisonMetric = 'cash_flow' | 'expenses' | 'income';
+
+export interface PeriodComparisonPoint {
+  index: number;
+  label: string;
+  fullLabel: string;
+  /** Cumulative value for the current period (null for future days not yet reached) */
+  currentCashFlowMinor: number | null;
+  currentExpensesMinor: number | null;
+  currentIncomeMinor: number | null;
+  /** Cumulative value for the immediately previous period */
+  previousCashFlowMinor: number;
+  previousExpensesMinor: number;
+  previousIncomeMinor: number;
+  /** Cumulative value for the same period one year earlier */
+  lastYearCashFlowMinor: number;
+  lastYearExpensesMinor: number;
+  lastYearIncomeMinor: number;
+}
+
+export interface PeriodComparisonData {
+  periodBannerLabel: string;
+  currentLabel: string;
+  previousLabel: string;
+  lastYearLabel: string;
+  points: PeriodComparisonPoint[];
+  /** Last index (inclusive) with current-period data (stops at today for an in-progress period) */
+  currentCutoffIndex: number;
+  hasAnyData: boolean;
+}

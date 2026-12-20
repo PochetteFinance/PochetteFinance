@@ -129,7 +129,7 @@ export const OrdersAndPnlCard = React.memo(function OrdersAndPnlCard({
             ]}
           >
             {feesExact > 0
-              ? `-${formatExactCurrencyAmount(feesExact, baseCurrency, { masked })}`
+              ? formatExactCurrencyAmount(-feesExact, baseCurrency, { masked, showSign: true })
               : '—'}
           </Text>
         </View>
@@ -203,7 +203,8 @@ export const OrdersAndPnlCard = React.memo(function OrdersAndPnlCard({
                     style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textSecondary, fontSize: 11 }]}
                     numberOfLines={1}
                   >
-                    Target {formatUsdPrice(ord.priceUsd)} · {formatCryptoQuantity(ord.quantity)} {ord.asset}
+                    Target {formatUsdPrice(ord.priceUsd)} ·{' '}
+                    {masked ? '••••' : `${formatCryptoQuantity(ord.quantity)} ${ord.asset}`}
                   </Text>
                 </View>
                 <Text

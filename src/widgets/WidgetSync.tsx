@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AppState, Image, Platform } from 'react-native';
+import Constants from 'expo-constants';
 import { File } from 'expo-file-system';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { buildThemeColors, type ThemeColors } from '@/theme/tokens';
@@ -7,6 +8,8 @@ import { formatMoney } from '@/utils/money';
 import { endOfDayIso, getPeriodRange, toDateKey } from '@/utils/date';
 import { computePeriodSummary } from '@/services/analytics/engine';
 import type { SpendingProps, WidgetPalette } from './types';
+
+const IS_EXPO_GO = Constants.executionEnvironment === 'storeClient';
 
 function widgetPalette({ surface, textPrimary, textSecondary, accent, onAccent, accentSoft }: ThemeColors): WidgetPalette {
   return { surface, primary: textPrimary, secondary: textSecondary, accent, onAccent, accentSoft };
@@ -82,7 +85,7 @@ export function WidgetSync() {
   }, [accounts, baseCurrency, exchangeRates, hideBalances, locked, ready, today, transactions]);
 
   useEffect(() => {
-    if (!ready || (Platform.OS !== 'ios' && Platform.OS !== 'android')) return;
+    if (!ready || IS_EXPO_GO || (Platform.OS !== 'ios' && Platform.OS !== 'android')) return;
     let cancelled = false;
     const theme = {
       appearance,
@@ -102,7 +105,7 @@ export function WidgetSync() {
   }, [ready, appearance, accent]);
 
   useEffect(() => {
-    if (!ready || (Platform.OS !== 'ios' && Platform.OS !== 'android')) return;
+    if (!ready || IS_EXPO_GO || (Platform.OS !== 'ios' && Platform.OS !== 'android')) return;
     let cancelled = false;
     const theme = {
       appearance,

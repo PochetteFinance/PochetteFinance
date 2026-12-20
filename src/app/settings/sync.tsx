@@ -1,6 +1,7 @@
 import { openScreen } from '@/utils/openScreen';
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Keyboard,
   Pressable,
   StyleSheet,
   View,
@@ -374,14 +375,18 @@ export default function CloudSyncSettingsScreen() {
             )}
             <Welcome
               onSignedIn={async () => {
+                Keyboard.dismiss();
                 const shouldSync = syncOnSignIn && canSyncMembership();
                 await updateSettings({ cloudSyncEnabled: shouldSync });
                 if (shouldSync) {
                   void triggerSync({ fullPull: true });
                 }
                 haptics.success();
-                if (router.canDismiss()) router.dismissAll();
-                router.replace('/(tabs)' as never);
+                if (router.canDismiss()) {
+                  router.dismissTo('/(tabs)' as never);
+                } else {
+                  router.replace('/(tabs)' as never);
+                }
               }}
             />
           </>

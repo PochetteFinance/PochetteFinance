@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import {
   ArrowDownLeft,
@@ -13,7 +13,6 @@ import { ScrubLineChart } from '@/components/charts';
 import { getCoinDisplayName } from '@/services/investments/cryptoCatalog';
 import { CoinLogo } from './CoinLogo';
 import { fetchCoinChart } from '@/services/investments/marketApi';
-import { majorToMinor } from '@/services/investments/portfolioEngine';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import type { TimeSeriesPoint } from '@/types/analytics';
 import type {
@@ -136,14 +135,29 @@ export function CoinDetailSheet({
       : null;
   const loading = Boolean(requestKey && isOnline && chartState.key !== requestKey);
 
+  // Dynamic precision multiplier so sub-cent coins (SHIB, PEPE, BONK) and sub-$1
+  // coins (DOGE, XRP, ADA) render smooth charts instead of flattening to $0.00.
+  const chartScale = useMemo(() => {
+    const maxPrice = points.reduce((m, p) => Math.max(m, p.priceUsd), 0);
+    if (maxPrice > 0 && maxPrice < 0.01) return 1_000_000_000;
+    if (maxPrice > 0 && maxPrice < 1) return 1_000_000;
+    if (maxPrice > 0 && maxPrice < 100) return 10_000;
+    return 100;
+  }, [points]);
+
   const series: TimeSeriesPoint[] = useMemo(() => {
     return points.map((p, idx) => ({
       key: `${p.timestamp}-${idx}`,
       dateIso: new Date(p.timestamp).toISOString(),
       label: p.label,
-      valueMinor: majorToMinor(p.priceUsd, 'USD'),
+      valueMinor: Math.round(p.priceUsd * chartScale),
     }));
-  }, [points]);
+  }, [points, chartScale]);
+
+  const formatScaledUsd = useCallback(
+    (scaledValue: number) => formatUsdPrice(scaledValue / chartScale),
+    [chartScale],
+  );
 
   const intervalChangePct = useMemo(() => {
     if (points.length < 2) return null;
@@ -154,23 +168,23 @@ export function CoinDetailSheet({
   }, [points]);
 
   const effectiveEntryUsd = useMemo(() => {
-    if (!readOnly && holding?.avgBuyPriceUsd && holding.avgBuyPriceUsd > 0) {
+    if (holding?.avgBuyPriceUsd && holding.avgBuyPriceUsd > 0) {
       return holding.avgBuyPriceUsd;
     }
     if (costBasis?.avgEntryPriceUsd && costBasis.avgEntryPriceUsd > 0) {
       return costBasis.avgEntryPriceUsd;
     }
     return null;
-  }, [readOnly, holding, costBasis]);
+  }, [holding, costBasis]);
 
   const entryReferenceLine = useMemo(() => {
     if (!effectiveEntryUsd) return null;
     return {
-      valueMinor: majorToMinor(effectiveEntryUsd, 'USD'),
+      valueMinor: Math.round(effectiveEntryUsd * chartScale),
       label: `Entry ${formatUsdPrice(effectiveEntryUsd)}`,
       color: colors.accent,
     };
-  }, [effectiveEntryUsd, colors.accent]);
+  }, [effectiveEntryUsd, chartScale, colors.accent]);
 
   const binancePositionStats = useMemo(() => {
     if (!symbol || binanceHoldings.length === 0) return null;
@@ -385,9 +399,10 @@ export function CoinDetailSheet({
               data={series}
               currencyCode="USD"
               height={186}
-              hideBalances={masked}
+              hideBalances={false}
+              formatValue={formatScaledUsd}
               lineColor={isUp ? colors.income : colors.expense}
-              referenceLine={entryReferenceLine}
+              referenceLine={masked ? null : entryReferenceLine}
               emptyLabel="No chart points available"
             />
           )}
@@ -429,7 +444,7 @@ export function CoinDetailSheet({
         </Card>
 
         {/* Manual Position Table */}
-        {!readOnly && positionStats && holding ? (
+        {positionStats && holding ? (
           <Card padding="none" style={styles.tableCard}>
             <View style={styles.tableHeader}>
               <Text style={[styles.sectionEyebrow, { color: colors.textTertiary }]}>
@@ -645,8 +660,8 @@ export function CoinDetailSheet({
                       {ord.orderType}
                     </Text>
                     <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary }]}>
-                      Target {formatUsdPrice(ord.priceUsd)} · {formatCryptoQuantity(ord.quantity)}{' '}
-                      {upperSymbol}
+                      Target {formatUsdPrice(ord.priceUsd)} ·{' '}
+                      {masked ? '••••' : `${formatCryptoQuantity(ord.quantity)} ${upperSymbol}`}
                     </Text>
                   </View>
                   <Text style={[TYPOGRAPHY.amountSm, TABULAR_NUMS, { color: colors.textPrimary }]}>
@@ -681,7 +696,7 @@ export function CoinDetailSheet({
                       >
                         {tr.side}{' '}
                       </Text>
-                      {formatCryptoQuantity(tr.quantity)} {upperSymbol}
+                      {masked ? '••••' : `${formatCryptoQuantity(tr.quantity)} ${upperSymbol}`}
                     </Text>
                     <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary }]}>
                       @ {formatUsdPrice(tr.priceUsd)} ·{' '}
@@ -693,7 +708,7 @@ export function CoinDetailSheet({
                       {masked ? '••••' : formatUsdPrice(tr.quoteUsd)}
                     </Text>
                     <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary, fontSize: 11 }]}>
-                      Fee {formatUsdPrice(tr.feeUsd)}
+                      Fee {masked ? '••••' : formatUsdPrice(tr.feeUsd)}
                     </Text>
                   </View>
                 </View>

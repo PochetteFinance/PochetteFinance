@@ -15,15 +15,18 @@ import Constants from 'expo-constants';
 import {
   AlertTriangle,
   ArrowLeft,
+  Bell,
   Check,
   ChevronRight,
-  Mic,
+  Download,
   EyeOff,
   FileText,
   HelpCircle,
   Monitor,
   Moon,
   RotateCcw,
+  Shield,
+  Sparkles,
   Sun,
   Trash2,
   UserX,
@@ -32,12 +35,13 @@ import { ACCENT_PRESETS, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { clearVoiceHistoryForWipe, useVoicePreferences } from '@/voice/preferences';
-import { changeInbox, useCaptureInbox } from '@/capture/inbox';
+import { changeInbox } from '@/capture/inbox';
 import { androidCapture, iosCapture } from '@/capture/native';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { AccentPreset, AppearanceMode } from '@/types/domain';
 import { BrandLogo } from '@/components/BrandLogo';
-import { AccentSwitch, AppDialog, Button, Card, HeroCard, getHeroCardPreset } from '@/components/ui';
+import { seedPhoneDemoData } from '@/components/landing/seedDemoApp';
+import { AccentSwitch, AppDialog, Button, HeroCard, getHeroCardPreset } from '@/components/ui';
 import { haptics } from '@/utils/haptics';
 
 const APPEARANCE_OPTIONS: { value: AppearanceMode; label: string; icon: typeof Sun }[] = [
@@ -57,10 +61,6 @@ export default function AppSettingsScreen() {
   const router = useRouter();
   const settings = useFinanceStore((s) => s.settings);
   const { scope: captureScope } = useVoicePreferences();
-  const captureCount = useCaptureInbox(state => {
-    const inbox = captureScope ? state[captureScope] : undefined;
-    return inbox?.enabled ? inbox.items.filter(item => item.status === 'pending').length : 0;
-  });
   const syncStatus = useFinanceStore((s) => s.syncStatus);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   const wipeAllData = useFinanceStore((s) => s.wipeAllData);
@@ -73,6 +73,27 @@ export default function AppSettingsScreen() {
   const [wipeConfirmInput, setWipeConfirmInput] = useState('');
   const [wiping, setWiping] = useState(false);
   const [dangerError, setDangerError] = useState<string | null>(null);
+  const [seedingDemo, setSeedingDemo] = useState(false);
+  const [demoNotice, setDemoNotice] = useState<string | null>(null);
+
+  const handleSeedDemoData = async () => {
+    if (seedingDemo) return;
+    setSeedingDemo(true);
+    setDemoNotice(null);
+    haptics.selection();
+    try {
+      const summary = await seedPhoneDemoData();
+      haptics.success();
+      setDemoNotice(
+        `Loaded ${summary.transactions} transactions, budgets, goals, bills & investments.`,
+      );
+    } catch (err) {
+      haptics.warning();
+      setDemoNotice(err instanceof Error ? err.message : 'Could not load demo data.');
+    } finally {
+      setSeedingDemo(false);
+    }
+  };
 
   const isSignedIn = Boolean(syncStatus.isConfigured && syncStatus.userEmail);
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
@@ -169,16 +190,6 @@ export default function AppSettingsScreen() {
         contentContainerStyle={[styles.content, desktopContentStyle]}
         showsVerticalScrollIndicator={false}
       >
-        <Card style={{ marginBottom: SPACING.lg }}>
-          <Pressable accessibilityRole="button" onPress={() => openScreen('/settings/membership')} style={styles.cardDesignRow}>
-            <BrandLogo size={32} />
-            <View style={styles.rowCopy}>
-              <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Membership</Text>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Free, Plus, and Pro</Text>
-            </View>
-            <ChevronRight size={18} color={colors.textTertiary} />
-          </Pressable>
-        </Card>
         {/* Appearance */}
         <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
           Appearance
@@ -282,9 +293,9 @@ export default function AppSettingsScreen() {
           </Pressable>
         </View>
 
-        {/* Privacy & Mode */}
+        {/* Preferences & Security */}
         <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
-          Preferences
+          Preferences & Security
         </Text>
         <View style={[styles.groupCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <View style={styles.row}>
@@ -308,6 +319,72 @@ export default function AppSettingsScreen() {
               accessibilityLabel="Hide Balances by Default"
             />
           </View>
+
+          <View style={[styles.rowDivider, { backgroundColor: colors.hairline }]} />
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              haptics.selection();
+              openScreen('/settings/notifications' as never);
+            }}
+            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
+          >
+            <View style={[styles.iconBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+              <Bell size={18} color={colors.textPrimary} strokeWidth={1.85} />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Notifications</Text>
+              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                Bill reminders and budget alerts
+              </Text>
+            </View>
+            <ChevronRight size={18} color={colors.textTertiary} />
+          </Pressable>
+
+          <View style={[styles.rowDivider, { backgroundColor: colors.hairline }]} />
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              haptics.selection();
+              openScreen('/settings/security' as never);
+            }}
+            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
+          >
+            <View style={[styles.iconBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+              <Shield size={18} color={colors.textPrimary} strokeWidth={1.85} />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Security</Text>
+              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                App lock PIN and Face ID / biometrics
+              </Text>
+            </View>
+            <ChevronRight size={18} color={colors.textTertiary} />
+          </Pressable>
+
+          <View style={[styles.rowDivider, { backgroundColor: colors.hairline }]} />
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              haptics.selection();
+              openScreen('/settings/backup' as never);
+            }}
+            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
+          >
+            <View style={[styles.iconBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+              <Download size={18} color={colors.textPrimary} strokeWidth={1.85} />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Backup & Export</Text>
+              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                Export CSV / JSON backups and restore data
+              </Text>
+            </View>
+            <ChevronRight size={18} color={colors.textTertiary} />
+          </Pressable>
         </View>
 
         {/* Legal & Support */}
@@ -380,46 +457,38 @@ export default function AppSettingsScreen() {
           </Pressable>
         </View>
 
-        <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
-          Assistant
-        </Text>
-        <View style={[styles.groupCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <Pressable accessibilityRole="button" onPress={() => openScreen('/settings/voice')}
-            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}>
-            <View style={[styles.iconBox, { backgroundColor: colors.accentSoft, borderColor: colors.border }]}>
-              <Mic size={18} color={colors.accent} strokeWidth={1.85} />
+        {__DEV__ ? (
+          <>
+            <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
+              Developer Tools
+            </Text>
+            <View style={[styles.groupCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={seedingDemo}
+                onPress={handleSeedDemoData}
+                style={({ pressed }) => [
+                  styles.row,
+                  pressed && { backgroundColor: colors.surfacePressed },
+                  seedingDemo && { opacity: 0.6 },
+                ]}
+              >
+                <View style={[styles.iconBox, { backgroundColor: colors.accentSoft, borderColor: 'transparent' }]}>
+                  <Sparkles size={18} color={colors.accent} strokeWidth={1.9} />
+                </View>
+                <View style={styles.rowCopy}>
+                  <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
+                    {seedingDemo ? 'Loading Demo Data…' : 'Load Demo Data'}
+                  </Text>
+                  <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                    {demoNotice ?? 'Fill accounts, 2 months of transactions, budgets, goals, bills & investments'}
+                  </Text>
+                </View>
+                <ChevronRight size={18} color={colors.textTertiary} />
+              </Pressable>
             </View>
-            <View style={styles.rowCopy}>
-              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Pochette Voice</Text>
-              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>Offline commands and speech settings</Text>
-            </View>
-            <ChevronRight size={18} color={colors.textTertiary} />
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => openScreen('/settings/assistant-integrations' as Href)}
-            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}>
-            <View style={[styles.iconBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
-              <Mic size={18} color={colors.textPrimary} strokeWidth={1.85} />
-            </View>
-            <View style={styles.rowCopy}>
-              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Assistant Integrations</Text>
-              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>Siri, Gemini, and shortcuts</Text>
-            </View>
-            <ChevronRight size={18} color={colors.textTertiary} />
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => openScreen('/settings/smart-capture' as Href)}
-            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}>
-            <View style={[styles.iconBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
-              <FileText size={18} color={colors.textPrimary} />
-            </View>
-            <View style={styles.rowCopy}>
-              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Smart Capture</Text>
-              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                {captureCount && !settings.hideBalances ? `${captureCount} to review` : 'Detect and review payments'}
-              </Text>
-            </View>
-            <ChevronRight size={18} color={colors.textTertiary} />
-          </Pressable>
-        </View>
+          </>
+        ) : null}
 
         {/* Danger Zone */}
         <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: dangerRed }]}>

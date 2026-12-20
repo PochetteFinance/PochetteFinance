@@ -6,6 +6,8 @@ import type {
   IncomeExpenseBarPoint,
   MerchantBreakdownItem,
   MonthlyComparisonPoint,
+  PeriodComparisonData,
+  PeriodComparisonPoint,
   PeriodSummary,
   TimeSeriesPoint,
   VehicleAnalyticsSummary,
@@ -1528,4 +1530,203 @@ export function computeYearlyMonthlyComparison(
   }
 
   return { year, months, hasAnyData };
+}
+
+/**
+ * Computes aligned cumulative series for the current period, the immediately
+ * previous period, and the same period one year earlier across Cash Flow,
+ * Expenses, and Income.
+ */
+export function computePeriodComparison(
+  transactions: readonly Transaction[],
+  baseCurrency: string,
+  range: DateRange,
+  now = new Date(),
+): PeriodComparisonData {
+  const curStart = new Date(range.startIso);
+  const curEnd = new Date(range.endIso);
+  const prevRange = getPreviousPeriodRange(range);
+  const prevStart = new Date(prevRange.startIso);
+  const prevEnd = new Date(prevRange.endIso);
+
+  const lyStart = new Date(
+    curStart.getFullYear() - 1,
+    curStart.getMonth(),
+    curStart.getDate(),
+    0,
+    0,
+    0,
+    0,
+  );
+  const lyEnd =
+    range.preset === 'month'
+      ? new Date(curStart.getFullYear() - 1, curStart.getMonth() + 1, 0, 23, 59, 59, 999)
+      : range.preset === 'year'
+        ? new Date(curStart.getFullYear() - 1, 11, 31, 23, 59, 59, 999)
+        : new Date(
+            curEnd.getFullYear() - 1,
+            curEnd.getMonth(),
+            curEnd.getDate(),
+            23,
+            59,
+            59,
+            999,
+          );
+
+  const isYearly = range.preset === 'year';
+  const bucketCount = isYearly
+    ? 12
+    : Math.max(1, Math.round((curEnd.getTime() - curStart.getTime()) / 86400000) + 1);
+
+  const curInc = new Array<number>(bucketCount).fill(0);
+  const curExp = new Array<number>(bucketCount).fill(0);
+  const prevInc = new Array<number>(bucketCount).fill(0);
+  const prevExp = new Array<number>(bucketCount).fill(0);
+  const lyInc = new Array<number>(bucketCount).fill(0);
+  const lyExp = new Array<number>(bucketCount).fill(0);
+
+  const curStartMs = curStart.getTime();
+  const curEndMs = curEnd.getTime();
+  const prevStartMs = prevStart.getTime();
+  const prevEndMs = prevEnd.getTime();
+  const lyStartMs = lyStart.getTime();
+  const lyEndMs = lyEnd.getTime();
+
+  const bucketIndexFor = (d: Date, periodStart: Date): number => {
+    if (isYearly) {
+      return Math.max(0, Math.min(11, d.getMonth()));
+    }
+    const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const baseStart = new Date(
+      periodStart.getFullYear(),
+      periodStart.getMonth(),
+      periodStart.getDate(),
+    ).getTime();
+    const diff = Math.round((dayStart - baseStart) / 86400000);
+    return Math.max(0, Math.min(bucketCount - 1, diff));
+  };
+
+  let hasAnyData = false;
+
+  for (const tx of transactions) {
+    if (!isReportableTransaction(tx)) continue;
+    if (tx.type !== 'income' && tx.type !== 'expense') continue;
+    const baseAmt = getTransactionBaseAmountMinor(tx, baseCurrency);
+    if (baseAmt === null || baseAmt === 0) continue;
+
+    const d = new Date(tx.occurredAt);
+    const ts = d.getTime();
+
+    if (ts >= curStartMs && ts <= curEndMs) {
+      const idx = bucketIndexFor(d, curStart);
+      if (tx.type === 'income') curInc[idx] += baseAmt;
+      else curExp[idx] += baseAmt;
+      hasAnyData = true;
+    } else if (ts >= prevStartMs && ts <= prevEndMs) {
+      const idx = bucketIndexFor(d, prevStart);
+      if (tx.type === 'income') prevInc[idx] += baseAmt;
+      else prevExp[idx] += baseAmt;
+      hasAnyData = true;
+    } else if (ts >= lyStartMs && ts <= lyEndMs) {
+      const idx = bucketIndexFor(d, lyStart);
+      if (tx.type === 'income') lyInc[idx] += baseAmt;
+      else lyExp[idx] += baseAmt;
+      hasAnyData = true;
+    }
+  }
+
+  const todayEndMs = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    23,
+    59,
+    59,
+    999,
+  ).getTime();
+
+  let currentCutoffIndex = bucketCount - 1;
+  if (todayEndMs < curStartMs) {
+    currentCutoffIndex = -1;
+  } else if (todayEndMs < curEndMs) {
+    currentCutoffIndex = bucketIndexFor(now, curStart);
+  }
+
+  const points: PeriodComparisonPoint[] = [];
+  let runCurInc = 0;
+  let runCurExp = 0;
+  let runPrevInc = 0;
+  let runPrevExp = 0;
+  let runLyInc = 0;
+  let runLyExp = 0;
+
+  for (let i = 0; i < bucketCount; i++) {
+    runCurInc += curInc[i];
+    runCurExp += curExp[i];
+    runPrevInc += prevInc[i];
+    runPrevExp += prevExp[i];
+    runLyInc += lyInc[i];
+    runLyExp += lyExp[i];
+
+    let label: string;
+    let fullLabel: string;
+    if (isYearly) {
+      label = MONTH_SHORT_LABELS[i];
+      fullLabel = `${MONTH_FULL_LABELS[i]} ${curStart.getFullYear()}`;
+    } else {
+      const dayDate = new Date(
+        curStart.getFullYear(),
+        curStart.getMonth(),
+        curStart.getDate() + i,
+      );
+      label = `${dayDate.getMonth() + 1}/${dayDate.getDate()}`;
+      fullLabel = formatShortDate(dayDate);
+    }
+
+    const inCurrentSpan = i <= currentCutoffIndex;
+    points.push({
+      index: i,
+      label,
+      fullLabel,
+      currentCashFlowMinor: inCurrentSpan ? runCurInc - runCurExp : null,
+      currentExpensesMinor: inCurrentSpan ? runCurExp : null,
+      currentIncomeMinor: inCurrentSpan ? runCurInc : null,
+      previousCashFlowMinor: runPrevInc - runPrevExp,
+      previousExpensesMinor: runPrevExp,
+      previousIncomeMinor: runPrevInc,
+      lastYearCashFlowMinor: runLyInc - runLyExp,
+      lastYearExpensesMinor: runLyExp,
+      lastYearIncomeMinor: runLyInc,
+    });
+  }
+
+  const isCurrentPeriod = todayEndMs >= curStartMs && todayEndMs <= curEndMs;
+  const periodBannerLabel = isCurrentPeriod
+    ? range.preset === 'month'
+      ? 'THIS MONTH'
+      : range.preset === 'week'
+        ? 'THIS WEEK'
+        : range.preset === 'quarter'
+          ? 'THIS QUARTER'
+          : range.preset === 'year'
+            ? 'THIS YEAR'
+            : range.label.toUpperCase()
+    : range.label.toUpperCase();
+
+  const lastYearLabel =
+    range.preset === 'month'
+      ? `${MONTH_SHORT_LABELS[lyStart.getMonth()]} ${lyStart.getFullYear()}`
+      : range.preset === 'year'
+        ? String(lyStart.getFullYear())
+        : `${formatShortDate(lyStart)} – ${formatShortDate(lyEnd)}`;
+
+  return {
+    periodBannerLabel,
+    currentLabel: range.label,
+    previousLabel: prevRange.label,
+    lastYearLabel,
+    points,
+    currentCutoffIndex,
+    hasAnyData,
+  };
 }

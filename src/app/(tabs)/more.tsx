@@ -11,20 +11,17 @@ import {
 import { Text } from '@/components/Typography';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  Bell,
-  BookOpen,
   Car,
   ChevronRight,
   Cloud,
   Coins,
   CreditCard,
-  Download,
   FileBarChart2,
   Mic,
   PieChart,
   Repeat,
+  ScanText,
   Settings,
-  Shield,
   Sparkles,
   Tags,
   Target,
@@ -36,6 +33,9 @@ import { useTheme, getElevation, SPACING, RADII, TYPOGRAPHY } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
 import { AnimatedPageTitle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { useMembershipStore } from '@/membership/access';
+import { useVoicePreferences } from '@/voice/preferences';
+import { useCaptureInbox } from '@/capture/inbox';
 import { haptics } from '@/utils/haptics';
 import { CloudPullToRefresh } from '@/components/ui';
 
@@ -43,6 +43,7 @@ interface HubRowItem {
   id: string;
   label: string;
   detail?: string;
+  detailAccent?: boolean;
   route: string;
   icon: LucideIcon;
 }
@@ -54,10 +55,21 @@ export default function MoreHubScreen() {
   const settings = useFinanceStore((s) => s.settings);
   const syncStatus = useFinanceStore((s) => s.syncStatus);
   const monthlyReports = useFinanceStore((s) => s.monthlyReports);
+  const membershipInfo = useMembershipStore((s) => s.info);
+  const { scope: captureScope } = useVoicePreferences();
+  const pendingCaptureCount = useCaptureInbox((state) => {
+    const inbox = captureScope ? state[captureScope] : undefined;
+    return inbox?.enabled ? inbox.items.filter((item) => item.status === 'pending').length : 0;
+  });
 
   const unseenReportCount = monthlyReports.filter((r) => !r.isSeen && !r.isEmpty).length;
+  const planLabel = membershipInfo?.entitlements.active.pro
+    ? 'Pro'
+    : membershipInfo?.entitlements.active.plus
+      ? 'Plus'
+      : 'Free';
 
-  const financeItems: HubRowItem[] = [
+  const moneyItems: HubRowItem[] = [
     { id: 'accounts', label: 'Accounts', route: '/accounts', icon: Wallet },
     { id: 'investments', label: 'Investments', route: '/investments/overview', icon: TrendingUp },
     { id: 'budgets', label: 'Budgets', route: '/budgets', icon: PieChart },
@@ -73,25 +85,38 @@ export default function MoreHubScreen() {
           : monthlyReports.length > 0
             ? `${monthlyReports.length}`
             : undefined,
+      detailAccent: unseenReportCount > 0,
       route: '/reports',
       icon: FileBarChart2,
     },
   ];
-  const preferences: HubRowItem[] = [
-    { id: 'settings', label: 'App settings', route: '/settings', icon: Settings },
-    { id: 'categories', label: 'Categories', route: '/settings/categories', icon: Tags },
-    { id: 'currencies', label: 'Currencies', detail: settings.baseCurrency, route: '/settings/currencies', icon: Coins },
-    { id: 'notifications', label: 'Notifications', route: '/settings/notifications', icon: Bell },
-    { id: 'security', label: 'Security', route: '/settings/security', icon: Shield },
-    { id: 'backup', label: 'Backup & export', route: '/settings/backup', icon: Download },
-  ];
-  const profile: HubRowItem[] = [
-    { id: 'membership', label: 'Membership', detail: 'Free, Plus, and Pro', route: '/settings/membership', icon: CreditCard },
-    { id: 'sync', label: syncStatus.userEmail || (syncStatus.isConfigured ? 'Sign in' : 'Cloud sync'),
-      detail: syncStatus.userEmail ? 'Account' : undefined, route: '/settings/sync', icon: Cloud },
-    { id: 'voice', label: 'Pochette Voice', detail: 'Settings & help', route: '/settings/voice', icon: Mic },
-    { id: 'voice-practice', label: 'Voice practice', route: '/settings/voice-practice', icon: BookOpen },
+
+  const smartTools: HubRowItem[] = [
     { id: 'assistant', label: 'Ask Pochette', route: '/assistant', icon: Sparkles },
+    {
+      id: 'smart-capture',
+      label: 'Smart Capture',
+      detail:
+        pendingCaptureCount > 0 && !settings.hideBalances
+          ? `${pendingCaptureCount} New`
+          : undefined,
+      detailAccent: pendingCaptureCount > 0 && !settings.hideBalances,
+      route: '/settings/smart-capture',
+      icon: ScanText,
+    },
+    { id: 'voice', label: 'Pochette Voice', route: '/settings/voice', icon: Mic },
+  ];
+
+  const settingsItems: HubRowItem[] = [
+    { id: 'categories', label: 'Categories', route: '/settings/categories', icon: Tags },
+    {
+      id: 'currencies',
+      label: 'Currencies',
+      detail: settings.baseCurrency,
+      route: '/settings/currencies',
+      icon: Coins,
+    },
+    { id: 'settings', label: 'App settings', route: '/settings', icon: Settings },
   ];
 
   const navigate = (route: string) => {
@@ -99,9 +124,96 @@ export default function MoreHubScreen() {
     openScreen(route as never);
   };
 
+  const renderAccountCard = () => (
+    <View
+      style={[
+        styles.accountCard,
+        getElevation(1, isDark),
+        {
+          backgroundColor: colors.surface,
+          borderColor: colors.border,
+        },
+      ]}
+    >
+      <Pressable
+        onPress={() => navigate('/settings/sync')}
+        accessibilityRole="button"
+        accessibilityLabel={
+          syncStatus.userEmail ? `Account ${syncStatus.userEmail}` : 'Sign in and Cloud Sync'
+        }
+        style={({ pressed }) => [
+          styles.accountRow,
+          { borderTopLeftRadius: RADII.lg, borderTopRightRadius: RADII.lg },
+          pressed && { backgroundColor: colors.surfacePressed },
+        ]}
+      >
+        <View style={[styles.accountIcon, { backgroundColor: colors.accentSoft }]}>
+          <Cloud size={20} color={colors.accent} strokeWidth={1.9} />
+        </View>
+        <View style={styles.accountCopy}>
+          <Text
+            style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, fontWeight: '600' }]}
+            numberOfLines={1}
+          >
+            {syncStatus.userEmail || (syncStatus.isConfigured ? 'Sign in & Cloud Sync' : 'Cloud sync')}
+          </Text>
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+            {syncStatus.userEmail ? 'Synced Pochette account' : 'Sync your wallets across devices'}
+          </Text>
+        </View>
+        <ChevronRight size={18} color={colors.textTertiary} strokeWidth={1.8} />
+      </Pressable>
+
+      <View style={[styles.divider, { backgroundColor: colors.hairline }]} />
+
+      <Pressable
+        onPress={() => navigate('/settings/membership')}
+        accessibilityRole="button"
+        accessibilityLabel={`Membership plan: ${planLabel}`}
+        style={({ pressed }) => [
+          styles.row,
+          { borderBottomLeftRadius: RADII.lg, borderBottomRightRadius: RADII.lg },
+          pressed && { backgroundColor: colors.surfacePressed },
+        ]}
+      >
+        <CreditCard size={21} color={colors.accent} strokeWidth={1.85} />
+        <Text
+          style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flex: 1 }]}
+          numberOfLines={1}
+        >
+          Membership
+        </Text>
+        <View
+          style={[
+            styles.planPill,
+            {
+              backgroundColor: planLabel === 'Free' ? colors.surfaceSubtle : colors.accentSoft,
+              borderColor: planLabel === 'Free' ? colors.border : colors.accent,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.planPillText,
+              { color: planLabel === 'Free' ? colors.textPrimary : colors.accent },
+            ]}
+          >
+            {planLabel}
+          </Text>
+        </View>
+        <ChevronRight size={18} color={colors.textTertiary} strokeWidth={1.8} />
+      </Pressable>
+    </View>
+  );
+
   const renderGroup = (title: string, items: HubRowItem[]) => (
     <View style={styles.section}>
-      <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, marginBottom: SPACING.xs, marginLeft: SPACING.xxs }]}>
+      <Text
+        style={[
+          TYPOGRAPHY.headline,
+          { color: colors.textPrimary, marginBottom: SPACING.xs, marginLeft: SPACING.xxs },
+        ]}
+      >
         {title}
       </Text>
       <View
@@ -131,10 +243,25 @@ export default function MoreHubScreen() {
                 ]}
               >
                 <IconComp size={21} color={colors.accent} strokeWidth={1.85} />
-                <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flex: 1 }]} numberOfLines={1}>
+                <Text
+                  style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flex: 1 }]}
+                  numberOfLines={1}
+                >
                   {item.label}
                 </Text>
-                {item.detail && <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>{item.detail}</Text>}
+                {item.detail ? (
+                  item.detailAccent ? (
+                    <View style={[styles.badgePill, { backgroundColor: colors.accentSoft }]}>
+                      <Text style={[styles.badgePillText, { color: colors.accent }]}>
+                        {item.detail}
+                      </Text>
+                    </View>
+                  ) : (
+                    <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>
+                      {item.detail}
+                    </Text>
+                  )
+                ) : null}
                 <ChevronRight size={18} color={colors.textTertiary} strokeWidth={1.8} />
               </Pressable>
               {!isLast && <View style={[styles.divider, { backgroundColor: colors.hairline }]} />}
@@ -147,51 +274,53 @@ export default function MoreHubScreen() {
 
   return (
     <NativeTabSwipeWrapper currentTab="more">
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      <CloudPullToRefresh>
-        {({ scrollProps }) => (
-          <ScrollView
-            contentContainerStyle={[
-              styles.scrollContent,
-              isDesktop && {
-                width: '100%',
-                maxWidth: pageMaxWidth,
-                alignSelf: 'center',
-                paddingHorizontal: SPACING.xl,
-                paddingTop: SPACING.lg,
-              },
-              { paddingBottom: isDesktop ? 56 : dockClearance(bottomInset) },
-            ]}
-            showsVerticalScrollIndicator={false}
-            {...scrollProps}
-          >
-        <View style={[styles.header, isDesktop && { paddingHorizontal: 0 }]}>
-          {isDesktop ? (
-            <AnimatedPageTitle>More</AnimatedPageTitle>
-          ) : (
-            <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>More</Text>
-          )}
-        </View>
+      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
+        <CloudPullToRefresh>
+          {({ scrollProps }) => (
+            <ScrollView
+              contentContainerStyle={[
+                styles.scrollContent,
+                isDesktop && {
+                  width: '100%',
+                  maxWidth: pageMaxWidth,
+                  alignSelf: 'center',
+                  paddingHorizontal: SPACING.xl,
+                  paddingTop: SPACING.lg,
+                },
+                { paddingBottom: isDesktop ? 56 : dockClearance(bottomInset) },
+              ]}
+              showsVerticalScrollIndicator={false}
+              {...scrollProps}
+            >
+              <View style={[styles.header, isDesktop && { paddingHorizontal: 0 }]}>
+                {isDesktop ? (
+                  <AnimatedPageTitle>More</AnimatedPageTitle>
+                ) : (
+                  <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>More</Text>
+                )}
+              </View>
 
-        {isDesktop ? (
-          <View style={styles.desktopGrid}>
-            <View style={styles.desktopCol}>{renderGroup('Money', financeItems)}</View>
-            <View style={styles.desktopCol}>
-              {renderGroup('Preferences', preferences)}
-              {renderGroup('Pochette', profile)}
-            </View>
-          </View>
-        ) : (
-          <>
-            {renderGroup('Pochette', profile)}
-            {renderGroup('Money', financeItems)}
-            {renderGroup('Preferences', preferences)}
-          </>
-        )}
-      </ScrollView>
-        )}
-      </CloudPullToRefresh>
-    </SafeAreaView>
+              {renderAccountCard()}
+
+              {isDesktop ? (
+                <View style={styles.desktopGrid}>
+                  <View style={styles.desktopCol}>{renderGroup('Money', moneyItems)}</View>
+                  <View style={styles.desktopCol}>
+                    {renderGroup('Smart Tools', smartTools)}
+                    {renderGroup('Settings', settingsItems)}
+                  </View>
+                </View>
+              ) : (
+                <>
+                  {renderGroup('Money', moneyItems)}
+                  {renderGroup('Smart Tools', smartTools)}
+                  {renderGroup('Settings', settingsItems)}
+                </>
+              )}
+            </ScrollView>
+          )}
+        </CloudPullToRefresh>
+      </SafeAreaView>
     </NativeTabSwipeWrapper>
   );
 }
@@ -205,8 +334,43 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.sm,
   },
   header: {
-    marginBottom: SPACING.lg,
+    marginBottom: SPACING.md,
     paddingHorizontal: SPACING.xxs,
+  },
+  accountCard: {
+    borderRadius: RADII.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginBottom: SPACING.lg,
+  },
+  accountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 13,
+    minHeight: 62,
+  },
+  accountIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: RADII.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  accountCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  planPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  planPillText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   section: {
     marginBottom: SPACING.lg,
@@ -222,6 +386,15 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     minHeight: 52,
     gap: SPACING.sm,
+  },
+  badgePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: RADII.pill,
+  },
+  badgePillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   divider: {
     height: StyleSheet.hairlineWidth,

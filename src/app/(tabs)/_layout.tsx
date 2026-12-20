@@ -1,5 +1,5 @@
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
@@ -98,7 +98,7 @@ const TAB_TRIGGERS = [
 ] satisfies Parameters<typeof useTabsWithTriggers>[0]['triggers'];
 const PAGE_SPRING = { damping: 25, stiffness: 245, mass: 0.85, overshootClamping: true };
 
-function IOSNativeTabBarOverlay({
+const IOSNativeTabBarOverlay = React.memo(function IOSNativeTabBarOverlay({
   activeTabName,
   tintColor,
 }: {
@@ -166,7 +166,7 @@ function IOSNativeTabBarOverlay({
       </NativeScreensTabs.Host>
     </View>
   );
-}
+});
 
 function navigateTab(href: (typeof TAB_TRIGGERS)[number]['href']) {
   // On web, replace top-level tab URLs in-place so browser swipe-back never
@@ -190,19 +190,7 @@ function SwipeableTabs() {
   const index = Math.max(0, TAB_ORDER.findIndex(name => name === activeRoute?.name));
   const { width: windowWidth } = useWindowDimensions();
   const [pageWidth, setPageWidth] = useState(windowWidth);
-  const [loaded, setLoaded] = useState(() => ({
-    index,
-    first: Math.max(0, index - 1),
-    last: Math.min(TAB_ORDER.length - 1, index + 1),
-  }));
-  // Mount neighbors before a gesture and keep any page we can travel across mounted.
-  if (loaded.index !== index) {
-    setLoaded({
-      index,
-      first: Math.max(0, Math.min(loaded.first, index - 1)),
-      last: Math.min(TAB_ORDER.length - 1, Math.max(loaded.last, index + 1)),
-    });
-  }
+  const [mountedPages, setMountedPages] = useState<number[]>(() => [index]);
   const [visitedWebTabs, setVisitedWebTabs] = useState<string[]>(() => [TAB_ORDER[index]]);
   const activeTabName = TAB_ORDER[index];
   if (isDesktop && !visitedWebTabs.includes(activeTabName)) {
@@ -235,6 +223,35 @@ function SwipeableTabs() {
     }
   }, [navigation, state.routes]);
 
+  useEffect(() => {
+    if (isDesktop || mountedPages.includes(index)) return;
+    // Defer mounting an unmounted target tab by one frame so the tab bar pill
+    // and pager spring start immediately without blocking the tap commit.
+    const frame = requestAnimationFrame(() => {
+      startTransition(() => {
+        setMountedPages((prev) => (prev.includes(index) ? prev : [...prev, index]));
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [index, isDesktop, mountedPages]);
+
+  useEffect(() => {
+    if (isDesktop || mountedPages.length >= TAB_ORDER.length) return;
+    // Warm-mount remaining tabs one at a time while idle so first-time tab taps
+    // never block the iOS Main Thread during the tab bar indicator animation.
+    const nextPage = TAB_ORDER
+      .map((name, page) => ({ name, page }))
+      .filter(({ name, page }) => !mountedPages.includes(page) && routes.some((r) => r.name === name))
+      .sort((a, b) => Math.abs(a.page - index) - Math.abs(b.page - index))[0]?.page;
+    if (nextPage === undefined) return;
+    const timer = setTimeout(() => {
+      startTransition(() => {
+        setMountedPages((prev) => (prev.includes(nextPage) ? prev : [...prev, nextPage]));
+      });
+    }, 380);
+    return () => clearTimeout(timer);
+  }, [index, isDesktop, mountedPages, routes]);
+
   useLayoutEffect(() => {
     activeIndex.set(index);
     reducedMotionSV.set(reducedMotion);
@@ -246,6 +263,19 @@ function SwipeableTabs() {
   useLayoutEffect(() => {
     pageWidthSV.set(pageWidth);
   }, [pageWidth, pageWidthSV]);
+
+  const ensureNeighborsMounted = useCallback((current: number) => {
+    const candidates = [current - 1, current + 1].filter(
+      (page) => page >= 0 && page < TAB_ORDER.length,
+    );
+    if (candidates.length === 0) return;
+    startTransition(() => {
+      setMountedPages((prev) => {
+        const missing = candidates.filter((page) => !prev.includes(page));
+        return missing.length > 0 ? [...prev, ...missing] : prev;
+      });
+    });
+  }, []);
 
   const commit = useCallback((next: number) => {
     if (Platform.OS === 'web' && isWebTabSwipeLocked()) return;
@@ -269,6 +299,7 @@ function SwipeableTabs() {
       dragStart.set(progress.value);
       dragActivationX.set(translationX);
       cancelAnimation(progress);
+      scheduleOnRN(ensureNeighborsMounted, activeIndex.value);
     })
     .onUpdate(({ translationX }) => {
       'worklet';
@@ -301,7 +332,7 @@ function SwipeableTabs() {
       if (!success && current !== INSIGHTS_INDEX) {
         progress.set(reducedMotionSV.value ? current : withSpring(current, PAGE_SPRING));
       }
-    }), [activeIndex, commit, destination, dragActivationX, dragStart, pageWidthSV, progress, reducedMotionSV, webSwipeLocked]);
+    }), [activeIndex, commit, destination, dragActivationX, dragStart, ensureNeighborsMounted, pageWidthSV, progress, reducedMotionSV, webSwipeLocked]);
 
   const trackStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: -pageWidthSV.value * progress.value }],
@@ -379,7 +410,7 @@ function SwipeableTabs() {
                   accessibilityElementsHidden={!focused}
                   importantForAccessibility={focused ? 'auto' : 'no-hide-descendants'}
                 >
-                  {route && page >= loaded.first && page <= loaded.last
+                  {route && mountedPages.includes(page)
                     ? descriptors[route.key]?.render()
                     : null}
                 </View>

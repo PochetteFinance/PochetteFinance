@@ -28,7 +28,7 @@ import {
 } from '@/utils/passwordValidation';
 
 interface WelcomeProps {
-  onSignedIn: (email: string) => void;
+  onSignedIn: (email: string) => void | Promise<void>;
   onBusyChange?: (busy: boolean) => void;
   userEmail?: string | null;
   initialMode?: 'signin' | 'signup';
@@ -154,6 +154,13 @@ export function Welcome({
   const [recovering, setRecovering] = useState(false);
   const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const confirmPasswordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   const enabled = isSupabaseConfigured() && !effectiveUserEmail;
   const creating = mode === 'signup';
 
@@ -237,6 +244,7 @@ export function Welcome({
     try {
       const result = await (creating ? signUpWithSupabase : signInWithSupabase)(email, password);
       if (!result.ok) {
+        if (!isMountedRef.current) return;
         if (result.needsEmailConfirmation) setConfirmationEmail(email.trim());
         if (creating && /already exists/i.test(result.error ?? '')) {
           setMode('signin');
@@ -246,6 +254,7 @@ export function Welcome({
         haptics.error();
         setNotice(result.error || 'Unable to sign in. Please try again.');
       } else if (result.needsEmailConfirmation) {
+        if (!isMountedRef.current) return;
         setConfirmationEmail(email.trim());
         setConfirm(true);
         setNotice('Open the confirmation email on this device to return to Pochette.');
@@ -255,11 +264,13 @@ export function Welcome({
         setAttemptedSubmit(false);
       } else {
         haptics.success();
-        onSignedIn(result.email ?? email.trim());
+        await onSignedIn(result.email ?? email.trim());
       }
     } finally {
-      setBusy(false);
-      onBusyChange?.(false);
+      if (isMountedRef.current) {
+        setBusy(false);
+        onBusyChange?.(false);
+      }
     }
   };
 

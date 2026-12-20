@@ -234,6 +234,7 @@ export function WatchlistTab({
             <Text style={[styles.tableHeaderText, { color: colors.textTertiary, minWidth: 74, textAlign: 'right' }]}>
               PRICE
             </Text>
+            <View style={{ width: 26 }} />
           </View>
           <Divider style={{ marginHorizontal: SPACING.md }} />
           {watchlist.map((coin, idx) => {
@@ -403,6 +404,7 @@ const styles = StyleSheet.create({
   },
   coinInfo: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   coinTitleRow: {

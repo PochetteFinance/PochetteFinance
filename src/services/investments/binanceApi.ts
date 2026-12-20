@@ -12,7 +12,7 @@ import type {
 import { getSupabaseEnvConfig, isSupabaseConfigured } from '@/services/sync/supabaseClient';
 import { type BinanceCredentials, maskApiKey } from './binanceCredentials';
 import { hmacSha256Hex } from './hmacSha256';
-import { fetchAllUsdPrices } from './marketApi';
+import { fetchAllUsdPrices, fetchCoinChart } from './marketApi';
 
 function isWebRuntime(): boolean {
   const isReactNative = typeof navigator !== 'undefined' && navigator.product === 'ReactNative';
@@ -375,6 +375,9 @@ async function syncBinanceDirectly(creds: BinanceCredentials): Promise<RawBinanc
   }
 
   // 4. Simple Earn (Flexible + Locked, optional — soft warning if unavailable)
+  const flexEarnAssets = new Set<string>();
+  let flexFailed = false;
+  let lockedFailed = false;
   try {
     const [flexRes, lockedRes] = await Promise.all([
       signedBinanceRequest<RawEarnFlexibleResponse>(
@@ -383,21 +386,32 @@ async function syncBinanceDirectly(creds: BinanceCredentials): Promise<RawBinanc
         '/sapi/v1/simple-earn/flexible/position',
         { size: 100 },
         timeOffsetMs,
-      ).catch(() => ({ rows: [] })),
+      ).catch(() => {
+        flexFailed = true;
+        return { rows: [] };
+      }),
       signedBinanceRequest<RawEarnLockedResponse>(
         creds,
         'GET',
         '/sapi/v1/simple-earn/locked/position',
         { size: 100 },
         timeOffsetMs,
-      ).catch(() => ({ rows: [] })),
+      ).catch(() => {
+        lockedFailed = true;
+        return { rows: [] };
+      }),
     ]);
+
+    if (flexFailed && lockedFailed) {
+      warnings.push('Simple Earn balances could not be read for this key.');
+    }
 
     const earnTotals = new Map<string, number>();
     for (const row of flexRes.rows ?? []) {
       const amt = Number(row.totalAmount) || 0;
       if (amt > 0) {
         const asset = row.asset.toUpperCase();
+        flexEarnAssets.add(asset);
         earnTotals.set(asset, (earnTotals.get(asset) ?? 0) + amt);
       }
     }
@@ -406,6 +420,21 @@ async function syncBinanceDirectly(creds: BinanceCredentials): Promise<RawBinanc
       if (amt > 0) {
         const asset = row.asset.toUpperCase();
         earnTotals.set(asset, (earnTotals.get(asset) ?? 0) + amt);
+      }
+    }
+    // Binance Spot mirrors Flexible Simple Earn balances as LD<ASSET> tokens.
+    // Remove those duplicate Spot placeholders when Simple Earn already reported the asset.
+    if (flexEarnAssets.size > 0) {
+      for (let i = holdings.length - 1; i >= 0; i--) {
+        const h = holdings[i];
+        if (
+          h.wallet === 'spot' &&
+          h.asset.startsWith('LD') &&
+          h.asset.length > 3 &&
+          flexEarnAssets.has(h.asset.slice(2))
+        ) {
+          holdings.splice(i, 1);
+        }
       }
     }
     for (const [asset, total] of earnTotals.entries()) {
@@ -687,11 +716,12 @@ export async function verifyAndSyncBinanceAccount(
     throw new Error('Please paste both your Binance API Key and Secret Key.');
   }
 
-  const [raw, priceMap] = await Promise.all([
+  const [raw, priceMap, btcHistory] = await Promise.all([
     isWebRuntime()
       ? syncBinanceViaWebProxy({ apiKey: cleanKey, apiSecret: cleanSecret })
       : syncBinanceDirectly({ apiKey: cleanKey, apiSecret: cleanSecret }),
     fetchAllUsdPrices(),
+    fetchCoinChart('BTC', '1M').catch(() => []),
   ]);
 
   let spotUsd = 0;
@@ -700,9 +730,10 @@ export async function verifyAndSyncBinanceAccount(
 
   const valuedHoldings: BinanceHolding[] = raw.holdings.map((h) => {
     const pricingSymbol = normalizeAssetForPricing(h.asset);
-    const priceUsd = priceMap.priceUsd.get(pricingSymbol) ?? priceMap.priceUsd.get(h.asset) ?? 0;
+    // Prefer exact symbol price (e.g. WBETHUSDT) before falling back to normalized symbol
+    const priceUsd = priceMap.priceUsd.get(h.asset) ?? priceMap.priceUsd.get(pricingSymbol) ?? 0;
     const change24hPct =
-      priceMap.change24hPct.get(pricingSymbol) ?? priceMap.change24hPct.get(h.asset) ?? null;
+      priceMap.change24hPct.get(h.asset) ?? priceMap.change24hPct.get(pricingSymbol) ?? null;
     const valueUsd = h.total * priceUsd;
     if (h.wallet === 'spot') spotUsd += valueUsd;
     else if (h.wallet === 'funding') fundingUsd += valueUsd;
@@ -726,11 +757,21 @@ export async function verifyAndSyncBinanceAccount(
   const btcPriceUsd = priceMap.priceUsd.get('BTC') ?? 0;
   const todayKey = toUtcDateKey(Date.now());
 
+  const btcCloseByDate = new Map<string, number>();
+  for (const pt of btcHistory) {
+    if (pt.timestamp > 0 && pt.priceUsd > 0) {
+      btcCloseByDate.set(toUtcDateKey(pt.timestamp), pt.priceUsd);
+    }
+  }
+
   const dailyHistory: BinanceDailyPoint[] = raw.dailyBtcHistory
-    .map((pt) => ({
-      dateKey: pt.dateKey,
-      totalUsd: btcPriceUsd > 0 ? pt.totalBtc * btcPriceUsd : 0,
-    }))
+    .map((pt) => {
+      const dayBtcPrice = btcCloseByDate.get(pt.dateKey) ?? btcPriceUsd;
+      return {
+        dateKey: pt.dateKey,
+        totalUsd: dayBtcPrice > 0 ? pt.totalBtc * dayBtcPrice : 0,
+      };
+    })
     .filter((pt) => Number.isFinite(pt.totalUsd));
 
   // Ensure today's live total is the final point so the trend line matches the header
@@ -753,7 +794,7 @@ export async function verifyAndSyncBinanceAccount(
   const trades: BinanceTradeFill[] = (raw.rawTrades ?? [])
     .map((t) => {
       const feePrice = priceFor(t.commissionAsset);
-      const feeUsd = t.commission * (feePrice > 0 ? feePrice : 1);
+      const feeUsd = feePrice > 0 ? t.commission * feePrice : 0;
       return {
         id: t.id,
         symbol: t.symbol,

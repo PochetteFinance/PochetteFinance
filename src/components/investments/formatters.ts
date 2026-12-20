@@ -86,3 +86,19 @@ export function formatRelativeSyncTime(iso: string | null | undefined): string {
   const days = Math.floor(hr / 24);
   return `${days}d ago`;
 }
+
+/**
+ * Parses numeric input supporting both thousands-separator commas ("64,000.50", "64,000")
+ * and European decimal commas ("0,5", "12,34").
+ */
+export function parseFlexibleDecimal(raw: string): number {
+  const cleaned = raw.replace(/\s+/g, '').trim();
+  if (!cleaned) return Number.NaN;
+  if (cleaned.includes('.') && cleaned.includes(',')) {
+    return Number(cleaned.replace(/,/g, ''));
+  }
+  if (/^-?\d{1,3}(,\d{3})+$/.test(cleaned)) {
+    return Number(cleaned.replace(/,/g, ''));
+  }
+  return Number(cleaned.replace(/,/g, '.'));
+}

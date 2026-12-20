@@ -190,7 +190,6 @@ export default function OnboardingScreen() {
   }
 
   const navigateHomeCleanly = (promptFirstExpense = false) => {
-    if (router.canDismiss()) router.dismissAll();
     router.replace((promptFirstExpense ? '/(tabs)?firstExpense=1' : '/(tabs)') as never);
   };
 
@@ -516,7 +515,6 @@ export default function OnboardingScreen() {
 
       haptics.success();
       if (reviewPlan) {
-        if (router.canDismiss()) router.dismissAll();
         router.replace({ pathname: '/settings/membership', params: { plan: reviewPlan, interval: membershipInterval } });
       } else {
         navigateHomeCleanly(true);

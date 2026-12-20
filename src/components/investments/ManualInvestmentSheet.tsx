@@ -27,7 +27,7 @@ import type {
 import { FEATURED_CURRENCIES } from '@/utils/currencies';
 import { haptics } from '@/utils/haptics';
 import { formatMoney, minorToMajorNumber, parseAmountToMinor } from '@/utils/money';
-import { formatCryptoQuantity, formatUsdPrice } from './formatters';
+import { formatCryptoQuantity, formatUsdPrice, parseFlexibleDecimal } from './formatters';
 
 const MODE_OPTIONS: readonly { value: ManualInvestmentMode; label: string }[] = [
   { value: 'crypto_holding', label: 'Crypto Holding' },
@@ -164,8 +164,8 @@ export function ManualInvestmentSheet({
 
   const cleanSymbol = symbol.trim().toUpperCase();
   const liveQuote = cleanSymbol ? quotes[cleanSymbol] : undefined;
-  const parsedQty = Number(quantityText.replace(/,/g, '.'));
-  const parsedPrice = Number(avgBuyText.replace(/,/g, '.'));
+  const parsedQty = parseFlexibleDecimal(quantityText);
+  const parsedPrice = parseFlexibleDecimal(avgBuyText);
   const liveEstimateUsd =
     mode === 'crypto_holding' && liveQuote && Number.isFinite(parsedQty) && parsedQty > 0
       ? parsedQty * liveQuote.priceUsd
@@ -198,13 +198,13 @@ export function ManualInvestmentSheet({
     setError(null);
 
     if (isBuyMore && buyMoreItem && onBuyMore) {
-      const qty = Number(quantityText.replace(/,/g, '.'));
+      const qty = parseFlexibleDecimal(quantityText);
       if (!Number.isFinite(qty) || qty <= 0) {
         setError('Enter a valid quantity to buy.');
         return;
       }
       const price = avgBuyText.trim()
-        ? Number(avgBuyText.replace(/,/g, '.'))
+        ? parseFlexibleDecimal(avgBuyText)
         : liveQuote?.priceUsd ?? 0;
       if (!Number.isFinite(price) || price <= 0) {
         setError('Enter a valid buy price in USD.');
@@ -233,12 +233,12 @@ export function ManualInvestmentSheet({
         setError('Enter a valid coin symbol (e.g. BTC, ETH, SOL).');
         return;
       }
-      const qty = Number(quantityText.replace(/,/g, '.'));
+      const qty = parseFlexibleDecimal(quantityText);
       if (!Number.isFinite(qty) || qty <= 0) {
         setError('Enter a valid coin quantity greater than 0.');
         return;
       }
-      const avgBuy = avgBuyText.trim() ? Number(avgBuyText.replace(/,/g, '.')) : null;
+      const avgBuy = avgBuyText.trim() ? parseFlexibleDecimal(avgBuyText) : null;
       if (avgBuy !== null && (!Number.isFinite(avgBuy) || avgBuy < 0)) {
         setError('Buy price must be a valid positive number.');
         return;

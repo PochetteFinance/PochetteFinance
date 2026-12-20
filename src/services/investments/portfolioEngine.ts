@@ -274,19 +274,34 @@ export function computePortfolioSummary(params: {
     }
   }
 
-  const allDateKeys = new Set<string>([
-    ...manualByDateUsd.keys(),
-    ...binanceByDateUsd.keys(),
-  ]);
+  const sortedDateKeys = Array.from(
+    new Set<string>([...manualByDateUsd.keys(), ...binanceByDateUsd.keys()]),
+  ).sort((a, b) => a.localeCompare(b));
 
   const byDateUsd = new Map<string, number>();
-  for (const dateKey of allDateKeys) {
-    const manualVal = manualByDateUsd.has(dateKey)
-      ? manualByDateUsd.get(dateKey)!
-      : investments.length > 0
-        ? manualUsdTotal
-        : 0;
-    const binanceVal = binance.connected ? (binanceByDateUsd.get(dateKey) ?? 0) : 0;
+  let lastKnownManualUsd: number | null = null;
+  let lastKnownBinanceUsd: number | null = null;
+  const hasManualHistory = manualByDateUsd.size > 0;
+  const hasBinanceHistory = binanceByDateUsd.size > 0;
+
+  for (const dateKey of sortedDateKeys) {
+    if (manualByDateUsd.has(dateKey)) {
+      lastKnownManualUsd = manualByDateUsd.get(dateKey)!;
+    }
+    if (binanceByDateUsd.has(dateKey)) {
+      lastKnownBinanceUsd = binanceByDateUsd.get(dateKey)!;
+    }
+
+    // Carry forward each source once it has appeared; never backfill today's
+    // manual balance onto earlier dates or drop Binance to 0 mid-series.
+    const manualVal =
+      lastKnownManualUsd !== null
+        ? lastKnownManualUsd
+        : !hasManualHistory && investments.length > 0
+          ? manualUsdTotal
+          : 0;
+    const binanceVal =
+      binance.connected && hasBinanceHistory ? (lastKnownBinanceUsd ?? 0) : 0;
     const sum = manualVal + binanceVal;
     if (sum > 0) {
       byDateUsd.set(dateKey, sum);
@@ -296,6 +311,8 @@ export function computePortfolioSummary(params: {
   const todayKey = new Date().toISOString().slice(0, 10);
   if (totalUsd > 0) {
     byDateUsd.set(todayKey, totalUsd);
+  } else if (byDateUsd.has(todayKey)) {
+    byDateUsd.delete(todayKey);
   }
 
   const trendPoints: TimeSeriesPoint[] = Array.from(byDateUsd.entries())

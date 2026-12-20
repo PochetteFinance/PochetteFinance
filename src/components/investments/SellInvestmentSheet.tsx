@@ -12,7 +12,7 @@ import type {
 } from '@/types/investments';
 import { haptics } from '@/utils/haptics';
 import { formatMoney, minorToMajorNumber, parseAmountToMinor } from '@/utils/money';
-import { formatCryptoQuantity, formatUsdPrice } from './formatters';
+import { formatCryptoQuantity, formatUsdPrice, parseFlexibleDecimal } from './formatters';
 
 const PERCENT_PRESETS = [25, 50, 100] as const;
 
@@ -72,8 +72,8 @@ export function SellInvestmentSheet({
   const preview = useMemo(() => {
     if (!item) return null;
     if (isCrypto) {
-      const qty = Number(qtyText.replace(/,/g, '.'));
-      const price = Number(sellPriceText.replace(/,/g, '.'));
+      const qty = parseFlexibleDecimal(qtyText);
+      const price = parseFlexibleDecimal(sellPriceText);
       if (!Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) return null;
       const proceedsUsd = qty * price;
       const realizedPnlUsd =
@@ -125,8 +125,8 @@ export function SellInvestmentSheet({
   const handleConfirm = async () => {
     setError(null);
     if (isCrypto) {
-      const qty = Number(qtyText.replace(/,/g, '.'));
-      const price = Number(sellPriceText.replace(/,/g, '.'));
+      const qty = parseFlexibleDecimal(qtyText);
+      const price = parseFlexibleDecimal(sellPriceText);
       if (!Number.isFinite(qty) || qty <= 0) {
         setError('Enter a valid quantity to sell.');
         return;
