@@ -26,7 +26,6 @@ import {
   Moon,
   RotateCcw,
   Shield,
-  Sparkles,
   Sun,
   Trash2,
   UserX,
@@ -40,7 +39,6 @@ import { androidCapture, iosCapture } from '@/capture/native';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { AccentPreset, AppearanceMode } from '@/types/domain';
 import { BrandLogo } from '@/components/BrandLogo';
-import { seedPhoneDemoData } from '@/components/landing/seedDemoApp';
 import { AccentSwitch, AppDialog, Button, HeroCard, getHeroCardPreset } from '@/components/ui';
 import { haptics } from '@/utils/haptics';
 
@@ -73,27 +71,6 @@ export default function AppSettingsScreen() {
   const [wipeConfirmInput, setWipeConfirmInput] = useState('');
   const [wiping, setWiping] = useState(false);
   const [dangerError, setDangerError] = useState<string | null>(null);
-  const [seedingDemo, setSeedingDemo] = useState(false);
-  const [demoNotice, setDemoNotice] = useState<string | null>(null);
-
-  const handleSeedDemoData = async () => {
-    if (seedingDemo) return;
-    setSeedingDemo(true);
-    setDemoNotice(null);
-    haptics.selection();
-    try {
-      const summary = await seedPhoneDemoData();
-      haptics.success();
-      setDemoNotice(
-        `Loaded ${summary.transactions} transactions, budgets, goals, bills & investments.`,
-      );
-    } catch (err) {
-      haptics.warning();
-      setDemoNotice(err instanceof Error ? err.message : 'Could not load demo data.');
-    } finally {
-      setSeedingDemo(false);
-    }
-  };
 
   const isSignedIn = Boolean(syncStatus.isConfigured && syncStatus.userEmail);
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
@@ -456,39 +433,6 @@ export default function AppSettingsScreen() {
             <ChevronRight size={18} color={colors.textTertiary} />
           </Pressable>
         </View>
-
-        {__DEV__ ? (
-          <>
-            <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
-              Developer Tools
-            </Text>
-            <View style={[styles.groupCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-              <Pressable
-                accessibilityRole="button"
-                disabled={seedingDemo}
-                onPress={handleSeedDemoData}
-                style={({ pressed }) => [
-                  styles.row,
-                  pressed && { backgroundColor: colors.surfacePressed },
-                  seedingDemo && { opacity: 0.6 },
-                ]}
-              >
-                <View style={[styles.iconBox, { backgroundColor: colors.accentSoft, borderColor: 'transparent' }]}>
-                  <Sparkles size={18} color={colors.accent} strokeWidth={1.9} />
-                </View>
-                <View style={styles.rowCopy}>
-                  <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
-                    {seedingDemo ? 'Loading Demo Data…' : 'Load Demo Data'}
-                  </Text>
-                  <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                    {demoNotice ?? 'Fill accounts, 2 months of transactions, budgets, goals, bills & investments'}
-                  </Text>
-                </View>
-                <ChevronRight size={18} color={colors.textTertiary} />
-              </Pressable>
-            </View>
-          </>
-        ) : null}
 
         {/* Danger Zone */}
         <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: dangerRed }]}>

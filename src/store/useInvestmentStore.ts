@@ -20,7 +20,6 @@ import {
 } from '@/services/investments/binanceCredentials';
 import { verifyAndSyncBinanceAccount } from '@/services/investments/binanceApi';
 import { getCoinDisplayName, getDefaultPairForSymbol } from '@/services/investments/cryptoCatalog';
-import { buildDemoInvestmentsData } from '@/services/investments/demoSeed';
 import { fetchCoinQuotes } from '@/services/investments/marketApi';
 import {
   computePortfolioSummary,
@@ -85,7 +84,6 @@ export interface InvestmentStoreState {
   getAccountInvestmentMode: (accountId: string) => InvestmentAccountMode | null;
   setPreferences: (patch: Partial<InvestmentPreferences>) => Promise<void>;
   syncInvestmentCards: () => Promise<void>;
-  loadDemoInvestments: () => Promise<{ manualAccountId: string; automatedAccountId: string }>;
 }
 
 let hydratePromise: Promise<void> | null = null;
@@ -828,79 +826,6 @@ export const useInvestmentStore = create<InvestmentStoreState>((set, get) => ({
     } catch {
       // Never block investment actions if finance store update fails
     }
-  },
-
-  loadDemoInvestments: async () => {
-    const demo = buildDemoInvestmentsData();
-    const finance = useFinanceStore.getState();
-    const baseCurrency = finance.settings.baseCurrency || 'USD';
-
-    // Persist demo items, snapshots, watchlist, quotes, and Binance snapshot
-    for (const item of demo.investments) {
-      await upsertManualInvestmentDb(item);
-    }
-    for (const snap of demo.snapshots) {
-      await upsertInvestmentSnapshotDb(snap);
-    }
-    await Promise.all([
-      saveWatchlistDb(demo.watchlist),
-      saveMarketQuotesDb(demo.quotes),
-      saveBinanceSnapshotDb(demo.binance),
-    ]);
-
-    // Ensure both Manual and Automated Investment cards exist in Accounts / Overview
-    const activeAccounts = finance.accounts.filter((a) => !a.deletedAt && !a.isArchived);
-    let manualAccountId = get().preferences.manualAccountId;
-    if (!manualAccountId || !activeAccounts.some((a) => a.id === manualAccountId)) {
-      const created = await finance.addAccount({
-        name: 'Manual Investments',
-        type: 'investment',
-        currencyCode: baseCurrency,
-        openingBalanceMinor: 0,
-        icon: 'trending-up',
-        cardStyle: 'amethyst:orbit',
-        includeInNetWorth: true,
-        notes: 'Demo manual investments portfolio',
-      });
-      manualAccountId = created.id;
-    }
-
-    let automatedAccountId = get().preferences.automatedAccountId;
-    if (!automatedAccountId || !activeAccounts.some((a) => a.id === automatedAccountId)) {
-      const created = await finance.addAccount({
-        name: 'Automated Investments',
-        type: 'investment',
-        currencyCode: baseCurrency,
-        openingBalanceMinor: 0,
-        icon: 'trending-up',
-        cardStyle: 'obsidian:circuit',
-        includeInNetWorth: true,
-        notes: 'Demo automated Binance portfolio',
-      });
-      automatedAccountId = created.id;
-    }
-
-    const nextPrefs: InvestmentPreferences = {
-      ...get().preferences,
-      manualAccountId,
-      automatedAccountId,
-    };
-    await saveInvestmentPreferencesDb(nextPrefs);
-
-    set({
-      investments: demo.investments,
-      snapshots: demo.snapshots,
-      watchlist: demo.watchlist,
-      quotes: demo.quotes,
-      binance: demo.binance,
-      preferences: nextPrefs,
-      isHydrated: true,
-      lastQuoteError: null,
-      lastBinanceError: null,
-    });
-
-    await get().syncInvestmentCards();
-    return { manualAccountId, automatedAccountId };
   },
 }));
 

@@ -94,7 +94,6 @@ export default function InvestmentsOverviewScreen() {
   const hydrate = useInvestmentStore((s) => s.hydrate);
   const refreshQuotes = useInvestmentStore((s) => s.refreshQuotes);
   const refreshBinance = useInvestmentStore((s) => s.refreshBinance);
-  const loadDemoInvestments = useInvestmentStore((s) => s.loadDemoInvestments);
   const addToWatchlist = useInvestmentStore((s) => s.addToWatchlist);
   const removeFromWatchlist = useInvestmentStore((s) => s.removeFromWatchlist);
 
@@ -125,18 +124,6 @@ export default function InvestmentsOverviewScreen() {
       void refreshQuotes();
     }
   }, [isHydrated, isOnline, refreshQuotes]);
-
-  // Upgrade an older demo snapshot in dev mode so extended analytics feeds are populated
-  useEffect(() => {
-    if (!__DEV__ || !isHydrated) return;
-    if (
-      binance.connected &&
-      binance.apiKeyMasked === 'DEMO…9K4Q' &&
-      (!binance.trades || binance.trades.length === 0)
-    ) {
-      void loadDemoInvestments();
-    }
-  }, [isHydrated, binance.connected, binance.apiKeyMasked, binance.trades, loadDemoInvestments]);
 
   const baseCurrency = settings.baseCurrency;
   const masked = settings.hideBalances;
@@ -949,24 +936,6 @@ export default function InvestmentsOverviewScreen() {
         hideBackOnDesktop
         right={
           <View style={styles.headerRight}>
-            {__DEV__ ? (
-              <Pressable
-                onPress={() => {
-                  haptics.selection();
-                  void loadDemoInvestments();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Load demo investment data"
-                style={[
-                  styles.headerTextBtn,
-                  { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
-                ]}
-              >
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
-                  Demo
-                </Text>
-              </Pressable>
-            ) : null}
             {!isDesktop ? (
               <Pressable
                 onPress={() => {
