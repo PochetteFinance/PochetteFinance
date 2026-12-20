@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState, Keyboard, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
 import { useGlobalSearchParams, useSegments, type Href } from 'expo-router';
 import { openScreen } from '@/utils/openScreen';
 import { X } from 'lucide-react-native';
@@ -101,11 +102,22 @@ function PendingCapturePrompt({ scope, authorized, pausedIds, pause }: {
 
   return (
     <Modal transparent visible statusBarTranslucent navigationBarTranslucent
-      animationType={reducedMotion ? 'none' : 'fade'} onRequestClose={openInbox}>
-      <SafeAreaView style={[styles.overlay, { backgroundColor: colors.scrim }]}>
-        <Pressable style={StyleSheet.absoluteFill} accessible={false} onPress={openInbox} />
-        <View accessibilityViewIsModal style={[styles.popup, getElevation(3, isDark),
-          { backgroundColor: colors.surface, borderColor: colors.border }]}>
+      animationType="none" onRequestClose={openInbox}>
+      <SafeAreaView style={styles.overlay}>
+        <Animated.View
+          entering={reducedMotion ? undefined : FadeIn.duration(180)}
+          exiting={reducedMotion ? undefined : FadeOut.duration(140)}
+          style={[styles.backdrop, { backgroundColor: colors.scrim }]}
+        >
+          <Pressable style={StyleSheet.absoluteFill} accessible={false} onPress={openInbox} />
+        </Animated.View>
+        <Animated.View
+          entering={reducedMotion ? undefined : ZoomIn.duration(200)}
+          exiting={reducedMotion ? undefined : FadeOut.duration(130)}
+          accessibilityViewIsModal
+          style={[styles.popup, getElevation(3, isDark),
+            { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
           <ScrollView bounces={false} style={styles.scroll} contentContainerStyle={styles.content}>
             <View style={styles.header}>
               <View style={[styles.mark, { backgroundColor: colors.surfaceSubtle }]} importantForAccessibility="no-hide-descendants">
@@ -147,7 +159,7 @@ function PendingCapturePrompt({ scope, authorized, pausedIds, pause }: {
               </View>
             </View>
           </ScrollView>
-        </View>
+        </Animated.View>
       </SafeAreaView>
     </Modal>
   );
@@ -155,6 +167,7 @@ function PendingCapturePrompt({ scope, authorized, pausedIds, pause }: {
 
 const styles = StyleSheet.create({
   overlay: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACING.xl },
+  backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   popup: { width: '100%', maxWidth: 384, maxHeight: '90%', borderRadius: RADII.xl, borderWidth: StyleSheet.hairlineWidth },
   scroll: { flexGrow: 0 },
   content: { padding: SPACING.lg, gap: SPACING.md },

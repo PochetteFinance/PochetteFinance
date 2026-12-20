@@ -1,7 +1,6 @@
 import { openScreen } from '@/utils/openScreen';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Modal,
   Pressable,
   StyleSheet,
   View,
@@ -26,6 +25,7 @@ import { canSyncMembership, useMembershipAccess } from '@/membership/access';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import {
   AccentSwitch,
+  AppDialog,
   Badge,
   Button,
   Card,
@@ -42,10 +42,9 @@ import { formatFullDate, formatTime } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 
 export default function CloudSyncSettingsScreen() {
-  const { colors, isDark } = useTheme();
-  const dangerRed = isDark ? '#FF453A' : '#DC2626';
-  const dangerSoft = isDark ? 'rgba(255, 69, 58, 0.16)' : 'rgba(220, 38, 38, 0.11)';
-  const dangerBtnBg = isDark ? '#E53935' : '#DC2626';
+  const { colors } = useTheme();
+  const dangerRed = colors.expense;
+  const dangerSoft = colors.expenseSoft;
   const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle(860);
   const router = useRouter();
@@ -396,87 +395,70 @@ export default function CloudSyncSettingsScreen() {
       </CloudPullToRefresh>
 
       {/* Delete Cloud Copy Only Modal */}
-      <Modal
+      <AppDialog
         visible={cloudWipeSheetOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
-          if (!cloudWipeBusy) setCloudWipeSheetOpen(false);
-        }}
-      >
-        <View style={[styles.modalScrim, { backgroundColor: colors.scrim }]}>
-          <View style={[styles.modalCard, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
-            <Text style={[TYPOGRAPHY.title2, { color: dangerRed }]}>Delete Cloud Copy?</Text>
-            <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, marginTop: SPACING.xs }]}>
-              This erases all synced data from your cloud account and turns off Automatic Sync. Your local accounts, transactions, and settings on this device will stay completely untouched.
-            </Text>
-            <View style={[styles.btnRow, { marginTop: SPACING.md }]}>
-              <Button
-                title="Cancel"
-                variant="secondary"
-                disabled={cloudWipeBusy}
-                onPress={() => setCloudWipeSheetOpen(false)}
-                style={styles.flexBtn}
-              />
-              <Pressable
-                accessibilityRole="button"
-                disabled={cloudWipeBusy}
-                onPress={() => void handleDeleteCloudCopyOnly()}
-                style={({ pressed }) => [
-                  styles.dangerConfirmBtn,
-                  { backgroundColor: dangerBtnBg, opacity: cloudWipeBusy || pressed ? 0.72 : 1 },
-                ]}
-              >
-                <Text style={[TYPOGRAPHY.callout, { color: '#FFFFFF', fontWeight: '600' }]}>
-                  {cloudWipeBusy ? 'Deleting...' : 'Delete Cloud Copy'}
-                </Text>
-              </Pressable>
-            </View>
+        onClose={() => setCloudWipeSheetOpen(false)}
+        dismissible={!cloudWipeBusy}
+        tone="danger"
+        icon={<CloudOff size={22} color={colors.expense} strokeWidth={2.1} />}
+        title="Delete Cloud Copy?"
+        message="This erases all synced data from your cloud account and turns off Automatic Sync. Your local accounts, transactions, and settings on this device will stay completely untouched."
+        footer={
+          <View style={styles.btnRow}>
+            <Button
+              title="Cancel"
+              variant="secondary"
+              size="md"
+              disabled={cloudWipeBusy}
+              onPress={() => setCloudWipeSheetOpen(false)}
+              style={styles.flexBtn}
+            />
+            <Button
+              title="Delete Cloud Copy"
+              variant="danger"
+              size="md"
+              loading={cloudWipeBusy}
+              onPress={() => void handleDeleteCloudCopyOnly()}
+              style={styles.flexBtn}
+            />
           </View>
-        </View>
-      </Modal>
+        }
+      />
 
       {/* Sign Out Options Modal */}
-      <Modal
+      <AppDialog
         visible={signOutSheetOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
-          if (!authBusy) setSignOutSheetOpen(false);
-        }}
-      >
-        <View style={[styles.modalScrim, { backgroundColor: colors.scrim }]}>
-          <View style={[styles.modalCard, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
-            <Text style={[TYPOGRAPHY.title2, { color: colors.textPrimary }]}>Sign Out</Text>
-            <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, marginTop: SPACING.xs }]}>
-              Clearing this device removes local data after sign-out while keeping your cloud data safe. Keeping an offline copy locks it to {userEmail} so another account cannot merge with it.
-            </Text>
-            <View style={styles.modalCol}>
-              <Button
-                title="Sign Out & Clear This Device"
-                variant="danger"
-                loading={authBusy}
-                onPress={() => void handleConfirmSignOut(false)}
-                fullWidth
-              />
-              <Button
-                title="Sign Out & Keep Offline Copy"
-                variant="secondary"
-                disabled={authBusy}
-                onPress={() => void handleConfirmSignOut(true)}
-                fullWidth
-              />
-              <Button
-                title="Cancel"
-                variant="ghost"
-                disabled={authBusy}
-                onPress={() => setSignOutSheetOpen(false)}
-                fullWidth
-              />
-            </View>
+        onClose={() => setSignOutSheetOpen(false)}
+        dismissible={!authBusy}
+        icon={<LogOut size={22} color={colors.accent} strokeWidth={2.1} />}
+        title="Sign Out"
+        message="Choose whether to clear local data or keep an offline copy on this device."
+        footer={
+          <View style={styles.modalCol}>
+            <Button
+              title="Sign Out & Clear This Device"
+              variant="danger"
+              loading={authBusy}
+              onPress={() => void handleConfirmSignOut(false)}
+              fullWidth
+            />
+            <Button
+              title="Sign Out & Keep Offline Copy"
+              variant="secondary"
+              disabled={authBusy}
+              onPress={() => void handleConfirmSignOut(true)}
+              fullWidth
+            />
+            <Button
+              title="Cancel"
+              variant="ghost"
+              disabled={authBusy}
+              onPress={() => setSignOutSheetOpen(false)}
+              fullWidth
+            />
           </View>
-        </View>
-      </Modal>
+        }
+      />
     </SafeAreaView>
   );
 }

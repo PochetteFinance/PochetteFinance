@@ -2,7 +2,6 @@ import { openScreen } from '@/utils/openScreen';
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useState } from 'react';
 import {
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -38,7 +37,7 @@ import { androidCapture, iosCapture } from '@/capture/native';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { AccentPreset, AppearanceMode } from '@/types/domain';
 import { BrandLogo } from '@/components/BrandLogo';
-import { AccentSwitch, Card, HeroCard, getHeroCardPreset } from '@/components/ui';
+import { AccentSwitch, AppDialog, Button, Card, HeroCard, getHeroCardPreset } from '@/components/ui';
 import { haptics } from '@/utils/haptics';
 
 const APPEARANCE_OPTIONS: { value: AppearanceMode; label: string; icon: typeof Sun }[] = [
@@ -51,9 +50,8 @@ const ACCENT_KEYS: AccentPreset[] = ['jade', 'slate', 'bronze', 'graphite'];
 
 export default function AppSettingsScreen() {
   const { colors, isDark } = useTheme();
-  const dangerRed = isDark ? '#FF453A' : '#DC2626';
-  const dangerSoft = isDark ? 'rgba(255, 69, 58, 0.16)' : 'rgba(220, 38, 38, 0.11)';
-  const dangerBtnBg = isDark ? '#E53935' : '#DC2626';
+  const dangerRed = colors.expense;
+  const dangerSoft = colors.expenseSoft;
   const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle(860);
   const router = useRouter();
@@ -501,125 +499,120 @@ export default function AppSettingsScreen() {
       </ScrollView>
 
       {/* Danger Action Double-Confirmation Modal */}
-      <Modal
+      <AppDialog
         visible={wipeStep > 0 && dangerAction != null}
-        transparent
-        animationType="fade"
-        onRequestClose={closeDangerFlow}
+        onClose={closeDangerFlow}
+        dismissible={!wiping}
+        tone="danger"
+        icon={
+          wipeStep === 1 ? (
+            <AlertTriangle size={22} color={colors.expense} strokeWidth={2.1} />
+          ) : (
+            <Trash2 size={22} color={colors.expense} strokeWidth={2.1} />
+          )
+        }
+        title={
+          wipeStep === 1
+            ? dangerAction === 'reset_cloud'
+              ? 'Reset All Cloud & Local Data?'
+              : dangerAction === 'delete_account'
+                ? 'Permanently Delete Account?'
+                : 'Clear Local Data?'
+            : 'Final Confirmation'
+        }
+        message={
+          wipeStep === 1
+            ? dangerAction === 'reset_cloud'
+              ? 'Every account, transaction, budget, savings goal, recurring rule, vehicle, and exchange rate will be permanently deleted from the cloud and automatically cleared on all your signed-in devices. Your login will stay active so you can start fresh from the beginning.'
+              : dangerAction === 'delete_account'
+                ? `Your Pochette account (${syncStatus.userEmail}) and all financial records stored in the cloud and on this device will be permanently deleted. This cannot be undone.`
+                : 'Every account, transaction, budget, savings goal, recurring rule, vehicle record, and exchange rate stored on this device will be permanently removed. This cannot be undone unless you have an exported backup.'
+            : dangerAction === 'reset_cloud'
+              ? 'Type RESET below to erase all cloud and local financial data across all devices and start fresh.'
+              : dangerAction === 'delete_account'
+                ? 'Type DELETE below to permanently delete your account and all cloud data.'
+                : 'Type DELETE below to clear all local financial data from this device.'
+        }
+        footer={
+          wipeStep === 1 ? (
+            <View style={styles.modalActions}>
+              <Button
+                title="Cancel"
+                variant="secondary"
+                size="md"
+                onPress={closeDangerFlow}
+                style={styles.modalBtn}
+              />
+              <Button
+                title="Continue"
+                variant="danger"
+                size="md"
+                onPress={() => {
+                  haptics.warning();
+                  setWipeStep(2);
+                }}
+                style={styles.modalBtn}
+              />
+            </View>
+          ) : (
+            <View style={styles.modalActions}>
+              <Button
+                title="Cancel"
+                variant="secondary"
+                size="md"
+                disabled={wiping}
+                onPress={closeDangerFlow}
+                style={styles.modalBtn}
+              />
+              <Button
+                title={
+                  dangerAction === 'reset_cloud'
+                    ? 'Reset Everything'
+                    : dangerAction === 'delete_account'
+                      ? 'Delete Account'
+                      : 'Clear Device'
+                }
+                variant="danger"
+                size="md"
+                loading={wiping}
+                disabled={wipeConfirmInput.trim().toUpperCase() !== confirmWord}
+                onPress={handleConfirmDangerAction}
+                style={styles.modalBtn}
+              />
+            </View>
+          )
+        }
       >
-        <View style={[styles.modalScrim, { backgroundColor: colors.scrim }]}>
-          <View style={[styles.modalCard, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
-            {wipeStep === 1 ? (
-              <>
-                <Text style={[TYPOGRAPHY.title2, { color: dangerRed }]}>
-                  {dangerAction === 'reset_cloud'
-                    ? 'Reset All Cloud & Local Data?'
-                    : dangerAction === 'delete_account'
-                      ? 'Permanently Delete Account?'
-                      : 'Clear Local Data?'}
+        {wipeStep === 2 ? (
+          <View style={{ gap: SPACING.xs }}>
+            <TextInput
+              value={wipeConfirmInput}
+              onChangeText={setWipeConfirmInput}
+              placeholder={`Type ${confirmWord}`}
+              placeholderTextColor={colors.textTertiary}
+              autoCapitalize="characters"
+              editable={!wiping}
+              style={[
+                styles.confirmInput,
+                {
+                  color: colors.textPrimary,
+                  backgroundColor: colors.surfaceSubtle,
+                  borderColor: colors.borderStrong,
+                  marginTop: 0,
+                },
+              ]}
+            />
+            {dangerError ? (
+              <View style={[styles.errorBox, { backgroundColor: dangerSoft }]}>
+                <AlertTriangle size={15} color={dangerRed} />
+                <Text style={[TYPOGRAPHY.caption, { color: dangerRed, flex: 1 }]}>
+                  {dangerError}
                 </Text>
-                <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, marginTop: SPACING.xs }]}>
-                  {dangerAction === 'reset_cloud'
-                    ? 'Every account, transaction, budget, savings goal, recurring rule, vehicle, and exchange rate will be permanently deleted from the cloud and automatically cleared on all your signed-in devices. Your login will stay active so you can start fresh from the beginning.'
-                    : dangerAction === 'delete_account'
-                      ? `Your Pochette account (${syncStatus.userEmail}) and all financial records stored in the cloud and on this device will be permanently deleted. This cannot be undone.`
-                      : 'Every account, transaction, budget, savings goal, recurring rule, vehicle record, and exchange rate stored on this device will be permanently removed. This cannot be undone unless you have an exported backup.'}
-                </Text>
-                <View style={styles.modalActions}>
-                  <Pressable
-                    onPress={closeDangerFlow}
-                    style={[styles.modalBtn, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border, borderWidth: 1 }]}
-                  >
-                    <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>Cancel</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => {
-                      haptics.warning();
-                      setWipeStep(2);
-                    }}
-                    style={[styles.modalBtn, { backgroundColor: dangerBtnBg }]}
-                  >
-                    <Text style={[TYPOGRAPHY.callout, { color: '#FFFFFF', fontWeight: '600' }]}>
-                      Continue
-                    </Text>
-                  </Pressable>
-                </View>
-              </>
-            ) : (
-              <>
-                <Text style={[TYPOGRAPHY.title2, { color: dangerRed }]}>
-                  Final Confirmation
-                </Text>
-                <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, marginTop: SPACING.xs }]}>
-                  {dangerAction === 'reset_cloud'
-                    ? 'Type RESET below to erase all cloud and local financial data across all devices and start fresh.'
-                    : dangerAction === 'delete_account'
-                      ? 'Type DELETE below to permanently delete your account and all cloud data.'
-                      : 'Type DELETE below to clear all local financial data from this device.'}
-                </Text>
-                <TextInput
-                  value={wipeConfirmInput}
-                  onChangeText={setWipeConfirmInput}
-                  placeholder={`Type ${confirmWord}`}
-                  placeholderTextColor={colors.textTertiary}
-                  autoCapitalize="characters"
-                  editable={!wiping}
-                  style={[
-                    styles.confirmInput,
-                    {
-                      color: colors.textPrimary,
-                      backgroundColor: colors.surfaceSubtle,
-                      borderColor: colors.borderStrong,
-                    },
-                  ]}
-                />
-                {dangerError ? (
-                  <View style={[styles.errorBox, { backgroundColor: dangerSoft }]}>
-                    <AlertTriangle size={15} color={dangerRed} />
-                    <Text style={[TYPOGRAPHY.caption, { color: dangerRed, flex: 1 }]}>
-                      {dangerError}
-                    </Text>
-                  </View>
-                ) : null}
-                <View style={styles.modalActions}>
-                  <Pressable
-                    onPress={closeDangerFlow}
-                    disabled={wiping}
-                    style={[styles.modalBtn, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border, borderWidth: 1 }]}
-                  >
-                    <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>Cancel</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={handleConfirmDangerAction}
-                    disabled={wiping || wipeConfirmInput.trim().toUpperCase() !== confirmWord}
-                    style={[
-                      styles.modalBtn,
-                      {
-                        backgroundColor: dangerBtnBg,
-                        opacity: wipeConfirmInput.trim().toUpperCase() === confirmWord ? 1 : 0.4,
-                      },
-                    ]}
-                  >
-                    <Text style={[TYPOGRAPHY.callout, { color: '#FFFFFF', fontWeight: '600' }]}>
-                      {wiping
-                        ? dangerAction === 'reset_cloud'
-                          ? 'Resetting...'
-                          : dangerAction === 'delete_account'
-                            ? 'Deleting...'
-                            : 'Clearing...'
-                        : dangerAction === 'reset_cloud'
-                          ? 'Reset Everything'
-                          : dangerAction === 'delete_account'
-                            ? 'Delete Account'
-                            : 'Clear Device'}
-                    </Text>
-                  </Pressable>
-                </View>
-              </>
-            )}
+              </View>
+            ) : null}
           </View>
-        </View>
-      </Modal>
+        ) : null}
+      </AppDialog>
     </SafeAreaView>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
 import { Camera, Images, X } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
@@ -73,15 +73,22 @@ export function ReceiptScanActions({ disabled, onScan }: { disabled: boolean; on
       <Modal
         visible={chooserVisible}
         transparent
-        animationType="fade"
+        animationType="none"
         statusBarTranslucent
         onRequestClose={cancelChooser}
         onDismiss={Platform.OS === 'ios' ? flushPendingSource : undefined}
       >
-        <View style={[styles.chooserRoot, { backgroundColor: colors.scrim }]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={cancelChooser} accessibilityRole="button" accessibilityLabel="Close receipt source chooser" />
+        <View style={styles.chooserRoot}>
           <Animated.View
-            entering={reducedMotion ? undefined : ZoomIn.duration(180)}
+            entering={reducedMotion ? undefined : FadeIn.duration(180)}
+            exiting={reducedMotion ? undefined : FadeOut.duration(140)}
+            style={[styles.chooserBackdrop, { backgroundColor: colors.scrim }]}
+          >
+            <Pressable style={StyleSheet.absoluteFill} onPress={cancelChooser} accessibilityRole="button" accessibilityLabel="Close receipt source chooser" />
+          </Animated.View>
+          <Animated.View
+            entering={reducedMotion ? undefined : ZoomIn.duration(200)}
+            exiting={reducedMotion ? undefined : FadeOut.duration(130)}
             style={[styles.chooserCard, getElevation(2, isDark), { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}
             accessibilityViewIsModal
           >
@@ -177,6 +184,7 @@ export function ReceiptProcessingOverlay() {
 const styles = StyleSheet.create({
   action: { width: 38, height: 38, borderRadius: 19, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   chooserRoot: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACING.lg },
+  chooserBackdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   chooserCard: { width: '100%', maxWidth: 268, borderWidth: StyleSheet.hairlineWidth, borderRadius: RADII.lg, padding: SPACING.md },
   chooserHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm, marginBottom: SPACING.sm + 4 },
   chooserTitle: { flex: 1, minWidth: 0, paddingLeft: 2 },

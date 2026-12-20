@@ -1354,7 +1354,7 @@ export function WalletCard({
               styles.creditFill,
               {
                 width: `${utilizationPct}%`,
-                backgroundColor: utilizationPct >= 80 ? '#F06464' : utilizationPct >= 50 ? '#E8AD38' : '#34C796',
+                backgroundColor: utilizationPct >= 80 ? colors.expense : utilizationPct >= 50 ? '#E8AD38' : '#34C796',
               },
             ]}
           />
