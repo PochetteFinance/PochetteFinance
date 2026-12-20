@@ -5,6 +5,8 @@ import java.util.Locale
 
 /** Recognize only the fields allowed through the native notification queue. */
 internal object CapturePaymentParser {
+  const val MAX_TEXT_LENGTH = 16_384
+
   data class Payment(val kind: String, val currency: String, val amount: String, val merchant: String?, val referenceKey: String? = null) {
     fun projection(): String {
       val cue = when (kind) {
@@ -53,7 +55,7 @@ internal object CapturePaymentParser {
   fun rejects(text: String) = blocked.containsMatchIn(normalize(text))
 
   fun detect(title: String, body: String): Payment? {
-    if (title.length + body.length > 3500 || rejects("$title $body")) return null
+    if (title.length + body.length > MAX_TEXT_LENGTH || rejects("$title $body")) return null
     val lines = normalize("$title\n$body").lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
     val amountFields = lines.mapNotNull(labeledAmount::matchEntire)
     if (amountFields.isNotEmpty() && (lines.any(receiptLine::containsMatchIn) || amountFields.any(::isPaid))) {

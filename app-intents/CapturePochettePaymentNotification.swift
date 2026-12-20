@@ -42,7 +42,8 @@ struct CapturePochettePaymentNotification: AppIntent {
       "origin": origin.rawValue, "title": notificationTitle, "subtitle": subtitle, "message": message,
       "sourceApp": sourceName, "amount": amount, "currency": currency, "merchant": merchant,
     ].compactMapValues { $0 }
-    if inputs.values.reduce(0, { $0 + $1.utf16.count }) > 3790 {
+    // Allow space for the trigger's source and Wallet metadata alongside the receipt.
+    if inputs.values.reduce(0, { $0 + $1.utf16.count }) > PochetteSiriInbox.maxReceiptTextLength + 256 {
       return .result(dialog: "The payment input is too long.")
     }
     let queue = PochetteCaptureQueue.shared

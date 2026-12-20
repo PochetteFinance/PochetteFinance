@@ -8,8 +8,8 @@ struct ImportPochetteReceipt: AppIntent {
   @Parameter(title: "Receipt text") var receipt: String
 
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    if receipt.isEmpty || receipt.utf16.count > 3500 {
-      return .result(dialog: "Provide a receipt under 3,500 characters.")
+    if receipt.isEmpty || receipt.utf16.count > PochetteSiriInbox.maxReceiptTextLength {
+      return .result(dialog: "Provide up to 16,384 characters of receipt text.")
     }
     PochetteSiriInbox.shared.enqueue("capture-receipt", inputs: ["receipt": receipt])
     return .result(dialog: "Open Pochette to review the receipt.")

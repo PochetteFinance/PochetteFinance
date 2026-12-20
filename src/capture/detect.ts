@@ -2,6 +2,9 @@ import { CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import { formatMoney, parseAmountToMinor } from '@/utils/money';
 import type { Account, Category, Transaction } from '@/types/domain';
 
+// Keep in sync with the native Smart Capture and Shortcuts input limits.
+export const MAX_CAPTURE_TEXT_LENGTH = 16_384;
+
 export type CaptureSource = 'paste' | 'shortcut' | 'notification' | 'shared' | 'ios-notification' | 'ios-message' | 'ios-email' | 'ios-apple-pay';
 export type Candidate = {
   amount: string;
@@ -92,7 +95,7 @@ function receiptFields(text: string) {
 // Use only a clean reference and merchant for deduplication. Callers hash this
 // transient value before storage. Never put the receipt or raw ID in a draft.
 export function paymentReferenceKey(raw: string): string | undefined {
-  if (raw.length > 3500 || excluded.test(raw.normalize('NFKC'))) return undefined;
+  if (raw.length > MAX_CAPTURE_TEXT_LENGTH || excluded.test(raw.normalize('NFKC'))) return undefined;
   const receipt = receiptFields(normalizePaymentText(raw));
   return receipt?.reference && receipt.merchant ? 'receipt-v1\n' + merchantKey(receipt.merchant) + '\n' + receipt.reference : undefined;
 }
@@ -128,7 +131,7 @@ export function detectPayment(raw: string, source: CaptureSource, receivedAt = D
 }
 
 export function detectPaymentDraft(raw: string, source: CaptureSource, receivedAt = Date.now()): CaptureDraft | null {
-  if (!raw.trim() || raw.length > 3500 || excluded.test(raw.normalize('NFKC'))) return null;
+  if (raw.length > MAX_CAPTURE_TEXT_LENGTH || !raw.trim() || excluded.test(raw.normalize('NFKC'))) return null;
   const body = normalizePaymentText(raw);
   const receipt = receiptFields(body);
   if (receipt === null) return null;
@@ -195,7 +198,7 @@ export function detectApplePayment(input: AppleCaptureInput, receivedAt: number)
   if (!source || !Number.isFinite(receivedAt) || receivedAt <= 0) return null;
   const lines = [...new Set([input.title, input.subtitle, input.message].map(line => line?.trim()).filter(Boolean))];
   const text = lines.join('\n');
-  if (text.length > 3500 || excluded.test(text.normalize('NFKC'))) return null;
+  if (text.length > MAX_CAPTURE_TEXT_LENGTH || excluded.test(text.normalize('NFKC'))) return null;
   const sourceApp = cleanLabel(input.sourceApp);
   if (source !== 'ios-apple-pay' || !input.amount?.trim() || !input.currency?.trim()) {
     if (!text) return null;

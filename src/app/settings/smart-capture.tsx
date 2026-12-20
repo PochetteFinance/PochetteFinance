@@ -9,7 +9,7 @@ import { useFinanceStore } from '@/store/useFinanceStore';
 import { SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useMembershipAccess } from '@/membership/access';
 import { useVoicePreferences } from '@/voice/preferences';
-import { candidateMatches, formatCaptureAmount, hasCaptureCurrency, possibleCrossSourceDuplicate, type CaptureSource } from '@/capture/detect';
+import { candidateMatches, formatCaptureAmount, hasCaptureCurrency, MAX_CAPTURE_TEXT_LENGTH, possibleCrossSourceDuplicate, type CaptureSource } from '@/capture/detect';
 import { importReceiptDraft } from '@/capture/importReceipt';
 import { canReceiveCapture, changeInbox, saveCandidate, setCaptureStatus, useCaptureInbox } from '@/capture/inbox';
 import { checkPendingCaptures } from '@/capture/CaptureDelivery';
@@ -44,6 +44,10 @@ export default function SmartCaptureScreen() {
     const payload = items.length === 1 && items[0].shareType === 'text' ? items[0].value : '';
     clearSharedPayloads();
     void (async () => {
+      if (payload.length > MAX_CAPTURE_TEXT_LENGTH) {
+        setMessage('This receipt is too long. Share only the part that shows the completed payment.');
+        return;
+      }
       const candidate = await importReceiptDraft(payload, 'shared');
       if (!authorized()) return;
       if (!inbox.enabled) setMessage('Enable Smart Capture, then share the receipt again.');
@@ -175,9 +179,13 @@ export default function SmartCaptureScreen() {
             {inbox?.enabled && manual && (
               <Card style={styles.card}>
                 <InputField label="Paste a payment receipt" placeholder="Paid USD 24.50 at the grocery store" multiline
-                  maxLength={3500} value={raw} onChangeText={setRaw} />
+                  maxLength={MAX_CAPTURE_TEXT_LENGTH + 1} value={raw} onChangeText={setRaw} />
                 <Button title="Detect payment" disabled={busy || !raw.trim()} onPress={() => void perform(async () => {
                   const receipt = raw;
+                  if (receipt.length > MAX_CAPTURE_TEXT_LENGTH) {
+                    setMessage('This receipt is too long. Keep only the part that shows the completed payment.');
+                    return;
+                  }
                   setRaw('');
                   const candidate = await importReceiptDraft(receipt, 'paste');
                   if (!authorized()) return;

@@ -4,6 +4,7 @@ import Foundation
 // Only the latest invocation is retained, in the app process and for two minutes.
 final class PochetteSiriInbox: @unchecked Sendable {
   static let shared = PochetteSiriInbox()
+  static let maxReceiptTextLength = 16_384
   static let changed = Notification.Name("PochetteSiriInboxChanged")
   private let lock = NSLock()
   private var pending: (token: String, timestamp: TimeInterval, action: String, inputs: [String: String])?
@@ -12,7 +13,7 @@ final class PochetteSiriInbox: @unchecked Sendable {
     lock.lock()
     pending = (UUID().uuidString, Date().timeIntervalSince1970, action,
       inputs.filter { key, value in
-        !value.isEmpty && value.utf16.count <= (action == "capture-receipt" && key == "receipt" ? 3500 : 120)
+        !value.isEmpty && value.utf16.count <= (action == "capture-receipt" && key == "receipt" ? Self.maxReceiptTextLength : 120)
       })
     lock.unlock()
     NotificationCenter.default.post(name: Self.changed, object: nil)

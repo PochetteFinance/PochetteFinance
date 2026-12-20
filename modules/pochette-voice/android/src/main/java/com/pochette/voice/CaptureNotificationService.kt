@@ -48,7 +48,7 @@ class CaptureNotificationService : NotificationListenerService() {
       .extractMessagingStyleFromNotification(event.notification)?.messages?.lastOrNull()
     val title = if (message == null) extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty() else ""
     val body = if (message != null) message.text?.toString().orEmpty()
-      else (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+      else (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.takeIf { it.isNotBlank() }
         ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
     val occurrence = event.notification.`when`.takeIf { event.postTime - it in 0..172_800_000L } ?: event.postTime
     CaptureNotifications.submit(applicationContext, owner, event.packageName, event.key, event.postTime, occurrence, title, body)
@@ -136,7 +136,7 @@ object CaptureNotifications {
   }
 
   fun submit(ctx: Context, owner: String, app: String, id: String, posted: Long, occurrence: Long, title: String, body: String) {
-    if (title.length + body.length !in 3..3500) return
+    if (title.length + body.length !in 3..CapturePaymentParser.MAX_TEXT_LENGTH) return
     worker.execute {
       runCatching {
         val payment = CapturePaymentParser.detect(title, body) ?: return@runCatching
