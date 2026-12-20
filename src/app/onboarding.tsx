@@ -201,19 +201,23 @@ export default function OnboardingScreen() {
     setSubmitting(true);
     let navigatingHome = false;
     try {
+      let cloudSyncedOk = false;
       if (canSyncMembership()) {
         await updateSettings({ cloudSyncEnabled: true });
         await triggerSync({ fullPull: true });
+        cloudSyncedOk = !useFinanceStore.getState().syncStatus.lastError;
       }
       const latest = useFinanceStore.getState();
+      // Only skip onboarding setup if cloud sync actually pulled existing ledger data
+      // for this account. Never skip based on leftover local/guest settings flags.
       const hasExistingCloudData =
-        latest.settings.hasCompletedOnboarding ||
-        latest.accounts.length > 0 ||
-        latest.transactions.length > 0 ||
-        latest.budgets.length > 0 ||
-        latest.savingsGoals.length > 0 ||
-        latest.vehicles.length > 0 ||
-        latest.recurringRules.length > 0;
+        cloudSyncedOk &&
+        (latest.accounts.length > 0 ||
+          latest.transactions.length > 0 ||
+          latest.budgets.length > 0 ||
+          latest.savingsGoals.length > 0 ||
+          latest.vehicles.length > 0 ||
+          latest.recurringRules.length > 0);
       if (hasExistingCloudData) {
         navigatingHome = true;
         await updateSettings({
@@ -222,7 +226,7 @@ export default function OnboardingScreen() {
           acceptedTermsAt: new Date().toISOString(),
         });
         haptics.success();
-        navigateHomeCleanly(false);
+        navigateHomeCleanly(latest.transactions.length === 0);
       } else {
         setStep(3);
       }

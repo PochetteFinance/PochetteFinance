@@ -192,8 +192,11 @@ export function Welcome({
           ? colors.accent
           : colors.income;
 
+  const didNotifySignedInRef = useRef(false);
+
   useEffect(() => {
-    if (effectiveUserEmail && confirm) {
+    if (effectiveUserEmail && confirm && !didNotifySignedInRef.current) {
+      didNotifySignedInRef.current = true;
       onSignedIn(effectiveUserEmail);
     }
   }, [effectiveUserEmail, confirm, onSignedIn]);

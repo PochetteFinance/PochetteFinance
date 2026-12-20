@@ -5,13 +5,14 @@ import { router } from 'expo-router';
 import { BrandLogo } from '@/components/BrandLogo';
 import { Text } from '@/components/Typography';
 import { Button, ScreenContainer } from '@/components/ui';
-import { completeSignupConfirmation } from '@/services/sync/supabaseClient';
+import { completeSignupConfirmation, getSupabaseUser } from '@/services/sync/supabaseClient';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 
 export default function ConfirmedEmailScreen() {
   const { colors } = useTheme();
   const onboarded = useFinanceStore(state => state.settings.hasCompletedOnboarding);
+  const syncOwnerId = useFinanceStore(state => state.settings.syncOwnerId);
   const nativeUrl = useLinkingURL();
   const [webUrl] = useState(() => Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.href : null);
   const url = webUrl ?? nativeUrl;
@@ -26,16 +27,21 @@ export default function ConfirmedEmailScreen() {
       }
     }
     let current = true;
-    void attempt.current?.result.then(confirmed => {
+    void attempt.current?.result.then(async confirmed => {
       if (!current) return;
       if (confirmed) {
+        const user = await getSupabaseUser().catch(() => null);
+        const alreadyOnboardedForThisAccount = Boolean(
+          onboarded && user?.id && syncOwnerId && syncOwnerId === user.id,
+        );
+        if (!current) return;
         if (router.canDismiss()) router.dismissAll();
-        router.replace((onboarded ? '/(tabs)' : '/onboarding') as never);
+        router.replace((alreadyOnboardedForThisAccount ? '/(tabs)' : '/onboarding') as never);
       }
       else setFailedUrl(url);
     });
     return () => { current = false; };
-  }, [onboarded, url, webUrl]);
+  }, [onboarded, syncOwnerId, url, webUrl]);
 
   const failed = failedUrl === url;
   return (
