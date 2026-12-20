@@ -269,7 +269,6 @@ export function BentoAccentHighlightTile({
           {title}
         </Text>
         <View style={[styles.accentBadge, { backgroundColor: softInkBg }]}>
-          <View style={[styles.accentBadgeDot, { backgroundColor: ink }]} />
           <Text style={[TYPOGRAPHY.caption, { color: ink, fontWeight: '700', fontSize: 11 }]}>
             {badgeLabel}
           </Text>
@@ -460,15 +459,9 @@ const styles = StyleSheet.create({
   accentBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: RADII.pill,
-  },
-  accentBadgeDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
   },
   accentBox: {
     borderRadius: RADII.md,

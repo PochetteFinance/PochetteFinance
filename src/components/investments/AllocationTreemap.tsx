@@ -260,15 +260,6 @@ export function AllocationTreemap({
                 {isLarge ? (
                   <>
                     <View style={styles.topLabelRow}>
-                      <View
-                        style={[
-                          styles.labelDot,
-                          {
-                            backgroundColor:
-                              ink === '#FFFFFF' ? 'rgba(255,255,255,0.88)' : 'rgba(11,13,16,0.78)',
-                          },
-                        ]}
-                      />
                       <Text
                         style={[styles.tileLabel, { color: ink }]}
                         numberOfLines={1}
@@ -528,12 +519,6 @@ const styles = StyleSheet.create({
   topLabelRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-  },
-  labelDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
   },
   tileLabel: {
     fontSize: 11.5,
