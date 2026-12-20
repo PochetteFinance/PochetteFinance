@@ -1,6 +1,6 @@
 import React from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
-import { Coffee, Fuel, Mic, Plus, ShoppingCart, Sparkles } from 'lucide-react-native';
+import { Coffee, Fuel, Mic, Plus, ShoppingCart, Zap } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import { BottomSheet, Button } from '@/components/ui';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
@@ -120,7 +120,7 @@ export function FirstExpensePrompt({
                 },
               ]}
             >
-              <Sparkles size={14} color={colors.textSecondary} strokeWidth={2} />
+              <Zap size={14} color={colors.textSecondary} strokeWidth={2} />
               <Text style={[TYPOGRAPHY.captionMedium, { color: colors.textSecondary }]}>
                 Smart Capture
               </Text>

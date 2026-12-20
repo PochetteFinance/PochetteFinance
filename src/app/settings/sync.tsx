@@ -13,8 +13,10 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  ChevronRight,
   Cloud,
   CloudOff,
+  Download,
   LogOut,
   RefreshCw,
   RotateCcw,
@@ -186,7 +188,7 @@ export default function CloudSyncSettingsScreen() {
               <View style={styles.copyCol}>
                 <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Saved on this device</Text>
                 <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                  Cloud sign-in isn’t set up in this build. You can still export a backup of your data.
+                  Cloud sign-in isn’t set up in this build. You can still export a backup anytime.
                 </Text>
               </View>
             </View>
@@ -200,36 +202,41 @@ export default function CloudSyncSettingsScreen() {
           </Card>
         ) : userEmail ? (
           <>
-            <Card style={styles.cardBody}>
-              <View style={styles.headerLine}>
-                <View style={[styles.iconBox, { backgroundColor: colors.accentSoft }]}>
-                  <Cloud size={20} color={colors.accent} strokeWidth={1.9} />
-                </View>
-                <View style={styles.copyCol}>
-                  <View style={styles.titleRow}>
-                    <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, flexShrink: 1 }]} numberOfLines={1}>
+            <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
+              Account & Sync
+            </Text>
+            <Card padding="none">
+              <View style={styles.cardSection}>
+                <View style={styles.accountRow}>
+                  <View style={[styles.iconBox, { backgroundColor: colors.accentSoft }]}>
+                    <Cloud size={20} color={colors.accent} strokeWidth={1.9} />
+                  </View>
+                  <View style={styles.copyCol}>
+                    <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]} numberOfLines={1}>
                       {userEmail}
                     </Text>
-                    <Badge
-                      label={syncStatus.isSyncing ? 'Syncing...' : 'Connected'}
-                      tone="accent"
-                    />
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      Pochette account
+                    </Text>
                   </View>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    Pochette account
-                  </Text>
+                  <Badge
+                    label={syncStatus.isSyncing ? 'Syncing…' : canSync ? 'Connected' : 'Paused'}
+                    tone={canSync ? 'accent' : 'neutral'}
+                  />
                 </View>
               </View>
 
-              <Divider />
+              <Divider inset={68} />
 
-              <View style={styles.switchRow}>
+              <View style={styles.listRow}>
                 <View style={styles.copyCol}>
                   <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
                     Automatic Sync
                   </Text>
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    {canSync ? 'Save on this device first and sync across devices when enabled.' : 'Cloud sync is included in Plus and Pro.'}
+                    {canSync
+                      ? 'Syncs changes across your devices'
+                      : 'Included with Plus and Pro'}
                   </Text>
                 </View>
                 <AccentSwitch
@@ -253,33 +260,44 @@ export default function CloudSyncSettingsScreen() {
                 />
               </View>
 
-              <View style={[styles.statsBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
-                <View style={styles.statRow}>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Pending changes</Text>
-                  <Text style={[TYPOGRAPHY.amountSm, { color: colors.textPrimary }]}>
-                    {syncStatus.pendingCount}
-                  </Text>
-                </View>
-                <Divider />
-                <View style={styles.statRow}>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Last Synced</Text>
-                  <Text style={[TYPOGRAPHY.amountSm, { color: colors.textPrimary }]}>
-                    {lastSyncedLabel
-                      ? `${formatFullDate(lastSyncedLabel)} · ${formatTime(lastSyncedLabel)}`
-                      : 'Never'}
-                  </Text>
-                </View>
+              <Divider inset={SPACING.md} />
+
+              <View style={styles.statRow}>
+                <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>Last synced</Text>
+                <Text style={[TYPOGRAPHY.callout, styles.tabular, { color: colors.textPrimary }]}>
+                  {lastSyncedLabel
+                    ? `${formatFullDate(lastSyncedLabel)} · ${formatTime(lastSyncedLabel)}`
+                    : 'Never'}
+                </Text>
+              </View>
+
+              <Divider inset={SPACING.md} />
+
+              <View style={styles.statRow}>
+                <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>Pending changes</Text>
+                <Text
+                  style={[
+                    TYPOGRAPHY.callout,
+                    styles.tabular,
+                    { color: syncStatus.pendingCount > 0 ? colors.warning : colors.textPrimary },
+                  ]}
+                >
+                  {syncStatus.pendingCount}
+                </Text>
               </View>
 
               {syncStatus.lastError ? (
-                <Text style={[TYPOGRAPHY.caption, { color: colors.expense }]}>
-                  Last sync error: {syncStatus.lastError}
-                </Text>
+                <View style={[styles.errorBanner, { backgroundColor: dangerSoft }]}>
+                  <AlertTriangle size={14} color={dangerRed} />
+                  <Text style={[TYPOGRAPHY.caption, { color: dangerRed, flex: 1 }]}>
+                    {syncStatus.lastError}
+                  </Text>
+                </View>
               ) : null}
 
-              <View style={styles.btnRow}>
+              <View style={styles.actionFooter}>
                 <Button
-                  title={canSync ? "Sync Now" : "View plans"}
+                  title={canSync ? 'Sync Now' : 'View plans'}
                   onPress={canSync ? handleSyncNow : () => router.navigate('/settings/membership')}
                   loading={syncStatus.isSyncing}
                   leftElement={<RefreshCw size={15} color={colors.onAccent} />}
@@ -300,53 +318,90 @@ export default function CloudSyncSettingsScreen() {
               </View>
             </Card>
 
-            <Card style={styles.cardBody}>
-              <View style={styles.headerLine}>
-                <View style={[styles.iconBox, { backgroundColor: dangerSoft }]}>
-                  <CloudOff size={19} color={dangerRed} strokeWidth={1.9} />
+            <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
+              Data
+            </Text>
+            <Card padding="none">
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  haptics.selection();
+                  openScreen('/settings/backup' as never);
+                }}
+                style={({ pressed }) => [
+                  styles.navRow,
+                  pressed && { backgroundColor: colors.surfacePressed },
+                ]}
+              >
+                <View style={[styles.rowIconBox, { backgroundColor: colors.surfaceSubtle }]}>
+                  <Download size={18} color={colors.textPrimary} strokeWidth={1.9} />
                 </View>
                 <View style={styles.copyCol}>
-                  <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                    Delete Cloud Copy Only
+                  <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
+                    Backup & export
                   </Text>
-                  <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                    Erase your synced data from the cloud and turn off Automatic Sync while keeping everything on this device.
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                    Save or restore a local copy
                   </Text>
                 </View>
-              </View>
-              <Button
-                title="Remove Cloud Data (Keep Local)"
-                variant="secondary"
+                <ChevronRight size={18} color={colors.textTertiary} />
+              </Pressable>
+
+              <Divider inset={64} />
+
+              <Pressable
+                accessibilityRole="button"
                 disabled={syncStatus.isSyncing || cloudWipeBusy}
-                loading={cloudWipeBusy}
                 onPress={() => {
                   haptics.warning();
                   setCloudWipeSheetOpen(true);
                 }}
-                fullWidth
-              />
-            </Card>
-
-            <Card style={styles.cardBody}>
-              <View style={styles.headerLine}>
-                <View style={[styles.iconBox, { backgroundColor: dangerSoft }]}>
-                  <RotateCcw size={19} color={dangerRed} strokeWidth={1.9} />
+                style={({ pressed }) => [
+                  styles.navRow,
+                  (syncStatus.isSyncing || cloudWipeBusy) && { opacity: 0.45 },
+                  pressed && { backgroundColor: colors.surfacePressed },
+                ]}
+              >
+                <View style={[styles.rowIconBox, { backgroundColor: dangerSoft }]}>
+                  <CloudOff size={18} color={dangerRed} strokeWidth={1.9} />
                 </View>
                 <View style={styles.copyCol}>
-                  <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                    Start Fresh or Delete Account
+                  <Text style={[TYPOGRAPHY.bodyMedium, { color: dangerRed }]}>
+                    Delete cloud copy
                   </Text>
-                  <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                    Reset all cloud and local data across every device, or permanently delete your account.
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                    Keep all data on this device
                   </Text>
                 </View>
-              </View>
-              <Button
-                title="Manage Data Reset & Account Deletion"
-                variant="secondary"
-                onPress={() => openScreen('/settings' as never)}
-                fullWidth
-              />
+                <ChevronRight size={18} color={colors.textTertiary} />
+              </Pressable>
+
+              <Divider inset={64} />
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  haptics.selection();
+                  openScreen('/settings' as never);
+                }}
+                style={({ pressed }) => [
+                  styles.navRow,
+                  pressed && { backgroundColor: colors.surfacePressed },
+                ]}
+              >
+                <View style={[styles.rowIconBox, { backgroundColor: dangerSoft }]}>
+                  <RotateCcw size={18} color={dangerRed} strokeWidth={1.9} />
+                </View>
+                <View style={styles.copyCol}>
+                  <Text style={[TYPOGRAPHY.bodyMedium, { color: dangerRed }]}>
+                    Reset or delete account
+                  </Text>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                    Manage in App Settings
+                  </Text>
+                </View>
+                <ChevronRight size={18} color={colors.textTertiary} />
+              </Pressable>
             </Card>
           </>
         ) : (
@@ -359,7 +414,7 @@ export default function CloudSyncSettingsScreen() {
                       Sync across devices after sign-in
                     </Text>
                     <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                      Turn off if you want to sign in without syncing your local data yet.
+                      Turn off if you want to sign in without syncing local data yet.
                     </Text>
                   </View>
                   <AccentSwitch
@@ -392,8 +447,8 @@ export default function CloudSyncSettingsScreen() {
           </>
         )}
 
-        <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-          Signing out clears this device by default so another account can never mix with your data. To start completely fresh across all devices, use Reset All Data in App Settings.
+        <Text style={[TYPOGRAPHY.caption, styles.footerNote, { color: colors.textTertiary }]}>
+          Data is always saved locally first so Pochette works offline.
         </Text>
           </KeyboardAwareScrollView>
         )}
@@ -480,53 +535,80 @@ const styles = StyleSheet.create({
   },
   backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   navSpacer: { width: 44 },
-  content: { padding: SPACING.md, paddingBottom: 56, gap: SPACING.md },
+  content: { padding: SPACING.md, paddingBottom: 56, gap: SPACING.sm },
+  sectionLabel: {
+    marginTop: SPACING.sm,
+    marginLeft: 4,
+    textTransform: 'uppercase',
+  },
   bannerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   cardBody: { gap: SPACING.md },
+  cardSection: { padding: SPACING.md },
   headerLine: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm },
+  accountRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   iconBox: {
     width: 40,
     height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowIconBox: {
+    width: 36,
+    height: 36,
     borderRadius: RADII.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  copyCol: { flex: 1, gap: 2 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  switchRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
-  statsBox: {
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    paddingHorizontal: SPACING.sm,
+  copyCol: { flex: 1, minWidth: 0, gap: 2 },
+  listRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm + 2,
   },
+  navRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm + 4,
+  },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   statRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 10,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 12,
+  },
+  tabular: { fontVariant: ['tabular-nums'] },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: SPACING.md,
+    marginBottom: SPACING.xs,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.xs,
+    borderRadius: RADII.sm,
+  },
+  actionFooter: {
+    flexDirection: 'row',
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.xs,
+    paddingBottom: SPACING.md,
   },
   btnRow: { flexDirection: 'row', gap: SPACING.xs },
   flexBtn: { flex: 1 },
-  dangerConfirmBtn: {
-    flex: 1,
-    minHeight: 46,
-    borderRadius: RADII.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-  },
-  modalScrim: {
-    flex: 1,
-    justifyContent: 'center',
-    padding: SPACING.lg,
-  },
-  modalCard: {
-    borderRadius: RADII.lg,
-    borderWidth: 1,
-    padding: SPACING.lg,
+  footerNote: {
+    textAlign: 'center',
+    marginTop: SPACING.xs,
+    paddingHorizontal: SPACING.sm,
   },
   modalCol: {
     gap: SPACING.xs,
-    marginTop: SPACING.lg,
   },
 });
