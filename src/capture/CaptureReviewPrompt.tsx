@@ -47,7 +47,10 @@ export function CaptureReviewPrompt() {
   if (!scope || !appActive || hidden || keyboard || !canShowHere || !authorized()) return null;
   return <PendingCapturePrompt key={scope} scope={scope} authorized={authorized}
     pausedIds={paused?.scope === scope && (!captureReview || paused.request === captureReview) ? paused.ids : emptyReceiptIds}
-    pause={(ids) => setPaused({ scope, request: captureReview, ids: new Set(ids) })} />;
+    pause={(ids) => setPaused(previous => ({
+      scope, request: captureReview,
+      ids: new Set([...(previous?.scope === scope && previous.request === captureReview ? previous.ids : []), ...ids]),
+    }))} />;
 }
 
 function PendingCapturePrompt({ scope, authorized, pausedIds, pause }: {
@@ -82,7 +85,7 @@ function PendingCapturePrompt({ scope, authorized, pausedIds, pause }: {
     if (!item || !mayReview()) return;
     // Mark prompted receipts as deferred so they stay in the Smart Capture inbox
     // without re-popping every time the app is reopened. Only brand-new captures auto-prompt.
-    pause(pending.map(entry => entry.id));
+    pause(next === 'inbox' ? pending.map(entry => entry.id) : [item.id]);
     if (next === 'review') {
       void setCaptureStatus(scope, item.id, 'deferred').catch(() => {});
       openScreen({ pathname: reviewPath, params: { capture: item.id } } as Href);

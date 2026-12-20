@@ -26,6 +26,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.security.KeyStore
+import java.text.Normalizer
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
 import javax.crypto.Cipher
@@ -143,23 +145,29 @@ object CaptureNotifications {
             .joinToString("") { "%02x".format(it) }
         }
         val amountKey = payment.currency + ":" + payment.amount.toBigDecimal().stripTrailingZeros()
-        enqueue(ctx, owner, app, id, posted, occurrence, payment.projection(), reference, amountKey)
+        enqueue(ctx, owner, app, id, posted, occurrence, payment, reference, amountKey)
       }
     }
   }
 
   @Synchronized private fun enqueue(ctx: Context, owner: String, app: String, id: String, posted: Long, occurrence: Long,
-    projection: String, reference: String?, amountKey: String) {
+    payment: CapturePaymentParser.Payment, reference: String?, amountKey: String) {
     if (approvedOwner(ctx, app) != owner) return
     val records = load(ctx)
     val delivery = fingerprint("$id:$occurrence")
     val referenceDedup = reference?.let { fingerprint(it + ":" + amountKey) }
+    val projection = payment.projection()
     val keyContent = fingerprint("$id:$projection")
     val paymentContent = fingerprint("$app:$projection")
+    val merchant = Normalizer.normalize(payment.merchant.orEmpty(), Normalizer.Form.NFKC)
+      .lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    val paymentKey = fingerprint("$app:${payment.kind}:${payment.amount.toBigDecimal().stripTrailingZeros()}:$merchant")
     if (records.any { it.optString("id") == delivery ||
       (referenceDedup != null && it.optString("receiptKey") == referenceDedup && kotlin.math.abs(posted - it.optLong("posted")) < 86_400_000L) ||
       (it.optString("keyContent") == keyContent && kotlin.math.abs(posted - it.optLong("posted")) < 86_400_000L) ||
-      (it.optString("paymentContent") == paymentContent && kotlin.math.abs(posted - it.optLong("posted")) < 600_000L)
+      (it.optString("paymentContent") == paymentContent && kotlin.math.abs(posted - it.optLong("posted")) < 600_000L) ||
+      (it.optString("paymentKey") == paymentKey && compatibleCurrency(payment.currency, it.optString("currency")) &&
+        kotlin.math.abs(posted - it.optLong("posted")) < 600_000L)
     }) return
     val pending = records.filterNot { it.optBoolean("seen") }
     if (pending.size >= 25) return
@@ -167,10 +175,16 @@ object CaptureNotifications {
       .put("app", app).put("payment", projection).put("posted", posted)
       .put("receiptKey", referenceDedup).put("referenceHash", reference)
       .put("keyContent", keyContent).put("paymentContent", paymentContent)
+      .put("paymentKey", paymentKey).put("currency", payment.currency)
     save(ctx, (listOf(record) + pending + records.filter { it.optBoolean("seen") }).take(60))
     changed()
     notify(ctx)
   }
+
+  private fun compatibleCurrency(first: String, second: String): Boolean =
+    first == second || (first == "$" && second in dollarCodes) || (second == "$" && first in dollarCodes)
+
+  private val dollarCodes = setOf("USD", "CAD", "AUD")
 
   private fun fingerprint(input: String): String = java.security.MessageDigest.getInstance("SHA-256")
     .digest(input.toByteArray()).let { Base64.encodeToString(it, Base64.NO_WRAP or Base64.URL_SAFE) }

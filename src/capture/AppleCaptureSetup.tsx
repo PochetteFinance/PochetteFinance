@@ -12,7 +12,7 @@ const supportsNotifications = Number.parseInt(String(Platform.Version), 10) >= 2
 const notificationSteps = [
   ['Choose the trigger', 'In Shortcuts, open Library → Automation and tap +. If the description screen opens, tap Editor. In the editor’s Automation actions, choose Notification under Apps. Tap App to pick your bank, payment app, or Wallet.'],
   ['Add the Pochette action', 'Add Capture payment notification. Leave Source set to Notification.'],
-  ['Connect the notification fields', 'Tap each field, choose Select Variable, then choose the Notification variable under the trigger. Tap the inserted variable and use its Get menu to pick the property shown below.'],
+  ['Pass the payment text', 'In Message or body, select the trigger’s Notification variable. Tap the variable and choose Body or Message in its Get menu. If the payment details are split across the title and body, connect the title too.'],
   ['Save and test', 'Leave the automation enabled. Turn off Show When Run if available and save. Try the next eligible payment while unlocked, then check Smart Capture or tap the review alert.'],
 ];
 
@@ -24,9 +24,9 @@ const olderSteps = [
 ];
 
 const mapping = [
+  ['Message or body', 'Body or Message'],
   ['Notification title', 'Title'],
   ['Notification subtitle', 'Subtitle'],
-  ['Message or body', 'Body or Message'],
   ['Source app or sender', 'App, if offered'],
 ];
 
@@ -34,12 +34,14 @@ export function AppleCaptureSetup({ scope, authorized }: { scope: string; author
   const { colors } = useTheme();
   const [enabled, setEnabled] = useState<boolean>();
   const [expanded, setExpanded] = useState(false);
+  const [step, setStep] = useState(0);
   const [legacy, setLegacy] = useState(!supportsNotifications);
   const [alerts, setAlerts] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const native = iosCapture;
   const mode = legacy ? olderSteps : notificationSteps;
+  const [stepTitle, stepDetail] = mode[step];
 
   useFocusEffect(useCallback(() => {
     if (!native) return;
@@ -71,11 +73,14 @@ export function AppleCaptureSetup({ scope, authorized }: { scope: string; author
       </Text>
       {native ? (
         <>
-          <Button title={enabled ? 'Turn off iPhone automations' : 'Enable iPhone automations'} disabled={busy || enabled === undefined}
-            variant={enabled ? 'secondary' : 'primary'} onPress={() => void perform(async () => {
-              await native.configure(scope, !enabled);
-              setEnabled(!enabled);
-              if (!enabled) setExpanded(true);
+          <Button title={enabled ? 'Open Shortcuts' : 'Set up in Shortcuts'} variant={enabled ? 'primary' : 'secondary'}
+            disabled={busy || enabled === undefined} onPress={() => void perform(async () => {
+              if (!enabled) {
+                await native.configure(scope, true);
+                setEnabled(true);
+              }
+              setExpanded(true);
+              await Linking.openURL('shortcuts://');
             })} />
           {enabled && alerts !== 'granted' && alerts !== 'unsupported' && (
             <Button title="Allow review alerts" variant="secondary" disabled={busy} onPress={() => void perform(async () => {
@@ -83,7 +88,12 @@ export function AppleCaptureSetup({ scope, authorized }: { scope: string; author
               else setAlerts((await requestNotificationPermission()).status);
             })} />
           )}
-          <Button title={expanded ? 'Hide setup guide' : 'Show setup guide'} variant="ghost" onPress={() => setExpanded(!expanded)} />
+          <Button title={expanded ? 'Hide tutorial' : 'View setup tutorial'} variant="ghost" onPress={() => setExpanded(!expanded)} />
+          {enabled && <Button title="Turn off iPhone automations" variant="ghost" disabled={busy}
+            onPress={() => void perform(async () => {
+              await native.configure(scope, false);
+              setEnabled(false);
+            })} />}
         </>
       ) : (
         <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
@@ -93,18 +103,15 @@ export function AppleCaptureSetup({ scope, authorized }: { scope: string; author
       {!!native && expanded && (
         <View style={styles.guide}>
           {supportsNotifications && <View style={styles.modes}>
-            <Button title="Notifications" size="sm" variant={legacy ? 'secondary' : 'primary'} onPress={() => setLegacy(false)} />
-            <Button title="Other triggers" size="sm" variant={legacy ? 'primary' : 'secondary'} onPress={() => setLegacy(true)} />
+            <Button title="Notifications" size="sm" variant={legacy ? 'secondary' : 'primary'} onPress={() => { setLegacy(false); setStep(0); }} />
+            <Button title="Other triggers" size="sm" variant={legacy ? 'primary' : 'secondary'} onPress={() => { setLegacy(true); setStep(0); }} />
           </View>}
-          {mode.map(([title, detail], index) => (
-            <View key={title} style={styles.step}>
-              <View style={[styles.number, { backgroundColor: colors.surfaceSubtle }]}>
-                <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{index + 1}</Text>
-              </View>
+            <View style={[styles.step, { backgroundColor: colors.surfaceSubtle }]}>
               <View style={styles.stepCopy}>
-                <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{title}</Text>
-                <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>{detail}</Text>
-                {!legacy && index === 2 && (
+                <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Step {step + 1} of {mode.length}</Text>
+                <Text accessibilityRole="header" style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>{stepTitle}</Text>
+                <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>{stepDetail}</Text>
+                {!legacy && step === 2 && (
                   <View style={[styles.mapping, { borderColor: colors.border }]}>
                     {mapping.map(([field, input]) => (
                       <View key={field} style={styles.field}>
@@ -114,15 +121,21 @@ export function AppleCaptureSetup({ scope, authorized }: { scope: string; author
                     ))}
                   </View>
                 )}
+                {step === mode.length - 1 && <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                  Try a payment alert that shows the amount and merchant. If the preview hides the payment details, share or paste the full receipt instead.
+                </Text>}
               </View>
             </View>
-          ))}
+          <View style={styles.modes}>
+            <Button title="Back" size="sm" variant="secondary" disabled={step === 0} onPress={() => setStep(step - 1)} />
+            <Button title={step + 1 === mode.length ? 'Done' : 'Next'} size="sm" onPress={() => {
+              if (step + 1 < mode.length) setStep(step + 1);
+              else { setExpanded(false); setStep(0); }
+            }} />
+          </View>
           <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
             Shortcuts controls whether each automation runs while the phone is locked. It may withhold hidden content. Unlock once after restarting before background capture can resume.
           </Text>
-          <Button title="Open Shortcuts" variant="secondary" disabled={busy} onPress={() => void perform(async () => {
-            await Linking.openURL('shortcuts://');
-          })} />
         </View>
       )}
       {!!error && <Text accessibilityRole="alert" style={{ color: colors.expense }}>{error}</Text>}
@@ -134,9 +147,8 @@ const styles = StyleSheet.create({
   section: { gap: SPACING.sm },
   modes: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.xs },
   guide: { gap: SPACING.md },
-  step: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm },
-  number: { width: 28, height: 28, borderRadius: RADII.xs, alignItems: 'center', justifyContent: 'center' },
-  stepCopy: { flex: 1, gap: SPACING.xxs },
+  step: { borderRadius: RADII.md, padding: SPACING.md },
+  stepCopy: { gap: SPACING.xs },
   mapping: { gap: SPACING.xs, marginTop: SPACING.xs, padding: SPACING.sm, borderWidth: StyleSheet.hairlineWidth, borderRadius: RADII.sm },
   field: { flexDirection: 'row', alignItems: 'baseline', gap: SPACING.xs },
   fieldName: { flex: 1 },

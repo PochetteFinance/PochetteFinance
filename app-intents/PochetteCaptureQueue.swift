@@ -16,6 +16,9 @@ final class PochetteCaptureQueue: @unchecked Sendable {
     let timestamp: TimeInterval
     let fingerprint: String
     let reference: String?
+    var paymentKey: String? = nil
+    var currency: String? = nil
+    var sourceKey: String? = nil
     var candidate: Data?
   }
 
@@ -147,14 +150,28 @@ final class PochetteCaptureQueue: @unchecked Sendable {
       let referenceKey = referenceHash.map {
         digest([$0, "\(candidate["amountMinor"] ?? candidate["amount"] ?? "")", "\(candidate["currency"] ?? "")", "\(candidate["direction"] ?? "")"])
       }
+      let currency = candidate["currency"] as? String
+      let merchant = (candidate["merchant"] as? String ?? "")
+        .precomposedStringWithCompatibilityMapping.lowercased()
+        .replacingOccurrences(of: #"[^\p{L}\p{N}]+"#, with: " ", options: .regularExpression)
+        .trimmingCharacters(in: .whitespaces)
+      let paymentKey = (candidate["amount"] as? String).flatMap { Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX")) }.map {
+        digest([NSDecimalNumber(decimal: $0).stringValue, merchant,
+          candidate["direction"] as? String ?? "", candidate["kind"] as? String ?? ""])
+      }
+      let sourceKey = (candidate["sourceApp"] as? String).map { digest([$0]) }
       if inbox.items.contains(where: { item in
         (item.fingerprint == fingerprint && instant - item.timestamp < 20) ||
-        (referenceKey != nil && referenceKey == item.reference && instant - item.timestamp < 24 * 60 * 60)
+        (referenceKey != nil && referenceKey == item.reference && instant - item.timestamp < 24 * 60 * 60) ||
+        (paymentKey != nil && paymentKey == item.paymentKey &&
+          Self.compatibleCurrency(currency, item.currency) &&
+          (sourceKey == nil || item.sourceKey == nil || sourceKey == item.sourceKey) &&
+          instant - item.timestamp < 10 * 60)
       }) { return .duplicate }
       guard inbox.items.filter({ $0.candidate != nil }).count < 24 else { return .full }
       let data = try JSONSerialization.data(withJSONObject: normalized)
       inbox.items.append(Record(id: UUID().uuidString, timestamp: instant, fingerprint: fingerprint,
-        reference: referenceKey, candidate: data))
+        reference: referenceKey, paymentKey: paymentKey, currency: currency, sourceKey: sourceKey, candidate: data))
       while inbox.items.count > 60 {
         guard let index = inbox.items.firstIndex(where: { $0.candidate == nil }) else { break }
         inbox.items.remove(at: index)
@@ -162,6 +179,12 @@ final class PochetteCaptureQueue: @unchecked Sendable {
       try write(inbox)
       return .queued
     }
+  }
+
+  private static func compatibleCurrency(_ lhs: String?, _ rhs: String?) -> Bool {
+    guard let lhs, let rhs else { return false }
+    let dollarCodes = ["USD", "CAD", "AUD"]
+    return lhs == rhs || (lhs == "$" && dollarCodes.contains(rhs)) || (rhs == "$" && dollarCodes.contains(lhs))
   }
 
   private func digest(_ fields: [String]) -> String {
