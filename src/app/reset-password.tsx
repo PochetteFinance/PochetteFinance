@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Keyboard, Platform, StyleSheet, View } from 'react-native';
 import { useLinkingURL } from 'expo-linking';
 import { router } from 'expo-router';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -43,6 +43,7 @@ export default function ResetPasswordScreen() {
       return;
     }
 
+    Keyboard.dismiss();
     setBusy(true);
     setError('');
     try {
@@ -81,9 +82,9 @@ export default function ResetPasswordScreen() {
         {status === 'ready' && (
           <>
             <InputField label="New password" accessibilityLabel="New password" value={password} onChangeText={setPassword}
-              editable={!busy} secureTextEntry autoComplete="new-password" placeholder="At least 6 characters" />
+              editable={!busy} secureTextEntry autoComplete="new-password" textContentType="newPassword" placeholder="At least 6 characters" />
             <InputField label="Confirm password" accessibilityLabel="Confirm password" value={confirmation} onChangeText={setConfirmation}
-              editable={!busy} secureTextEntry autoComplete="new-password" onSubmitEditing={submit} />
+              editable={!busy} secureTextEntry autoComplete="new-password" textContentType="newPassword" onSubmitEditing={submit} />
             {error ? <Text accessibilityLiveRegion="polite" style={{ color: colors.expense }}>{error}</Text> : null}
             <Button title="Update password" onPress={submit} loading={busy} fullWidth />
           </>

@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Keyboard, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { Text } from '@/components/Typography';
 import Animated, {
-  FadeInDown,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
@@ -161,7 +160,10 @@ export function Welcome({
       isMountedRef.current = false;
     };
   }, []);
-  const enabled = isSupabaseConfigured() && !effectiveUserEmail;
+  // Keep the form mounted while a submit is in flight so onAuthStateChange
+  // does not yank focused iOS password inputs out of the view hierarchy before
+  // Keyboard.dismiss() finishes tearing down UIKit's AutoFill responder.
+  const enabled = isSupabaseConfigured() && (!effectiveUserEmail || busy);
   const creating = mode === 'signup';
 
   const activeNotice = effectiveUserEmail ? '' : notice;
@@ -238,6 +240,7 @@ export function Welcome({
       return;
     }
 
+    Keyboard.dismiss();
     setNotice('');
     setBusy(true);
     onBusyChange?.(true);
@@ -263,6 +266,10 @@ export function Welcome({
         setConfirmPassword('');
         setAttemptedSubmit(false);
       } else {
+        Keyboard.dismiss();
+        if (Platform.OS === 'ios') {
+          await new Promise((resolve) => setTimeout(resolve, 60));
+        }
         haptics.success();
         await onSignedIn(result.email ?? email.trim());
       }
@@ -301,11 +308,13 @@ export function Welcome({
       setNotice('Enter the email address for your account.');
       return;
     }
+    Keyboard.dismiss();
     setNotice('');
     setBusy(true);
     onBusyChange?.(true);
     try {
       const result = await requestPasswordReset(email);
+      if (!isMountedRef.current) return;
       setConfirm(result.ok);
       setNotice(
         result.ok
@@ -313,12 +322,15 @@ export function Welcome({
           : result.error ?? 'Could not send the reset link. Try again.',
       );
     } finally {
-      setBusy(false);
-      onBusyChange?.(false);
+      if (isMountedRef.current) {
+        setBusy(false);
+        onBusyChange?.(false);
+      }
     }
   };
 
   const toggleRecovery = (value: boolean) => {
+    Keyboard.dismiss();
     setRecovering(value);
     setPassword('');
     setConfirmPassword('');
@@ -340,10 +352,7 @@ export function Welcome({
           />
         ))}
       </View>
-      <Animated.View
-        entering={reducedMotion ? undefined : FadeInDown.duration(380).delay(180)}
-        style={styles.form}
-      >
+      <View style={styles.form}>
         <Text style={[TYPOGRAPHY.pageTitle, styles.center, { color: colors.textPrimary }]}>
           {enabled
             ? recovering
@@ -375,6 +384,7 @@ export function Welcome({
                 value={mode}
                 onChange={(value) => {
                   if (!busy) {
+                    Keyboard.dismiss();
                     setMode(value);
                     setNotice('');
                     setPassword('');
@@ -397,6 +407,7 @@ export function Welcome({
               error={emailError}
               editable={!busy}
               autoComplete="email"
+              textContentType="emailAddress"
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
@@ -408,6 +419,7 @@ export function Welcome({
             {!recovering && (
               <View style={styles.passwordBlock}>
                 <InputField
+                  key={creating ? 'signup-password' : 'signin-password'}
                   ref={passwordRef}
                   label="Password"
                   placeholder={creating ? 'Create a strong password' : 'Password'}
@@ -420,6 +432,7 @@ export function Welcome({
                   }}
                   error={passwordError}
                   autoComplete={creating ? 'new-password' : 'current-password'}
+                  textContentType={creating ? 'newPassword' : 'password'}
                   returnKeyType={creating ? 'next' : 'go'}
                   submitBehavior={creating ? 'submit' : 'blurAndSubmit'}
                   onSubmitEditing={creating ? () => confirmPasswordRef.current?.focus() : submit}
@@ -519,6 +532,7 @@ export function Welcome({
                   }}
                   error={confirmMismatch ? 'Passwords do not match.' : null}
                   autoComplete="new-password"
+                  textContentType="newPassword"
                   onSubmitEditing={submit}
                   returnKeyType="go"
                 />
@@ -580,7 +594,7 @@ export function Welcome({
             )}
           </>
         )}
-      </Animated.View>
+      </View>
     </View>
   );
 }

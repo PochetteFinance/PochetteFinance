@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text } from '@/components/Typography';
@@ -190,12 +190,23 @@ export default function OnboardingScreen() {
   }
 
   const navigateHomeCleanly = (promptFirstExpense = false) => {
-    router.replace((promptFirstExpense ? '/(tabs)?firstExpense=1' : '/(tabs)') as never);
+    const target = (promptFirstExpense ? '/(tabs)?firstExpense=1' : '/(tabs)') as never;
+    if (Platform.OS === 'ios') {
+      requestAnimationFrame(() => {
+        router.replace(target);
+      });
+    } else {
+      router.replace(target);
+    }
   };
 
   const [restoringAccount, setRestoringAccount] = useState(false);
 
   const handleSignedInOnboarding = async () => {
+    Keyboard.dismiss();
+    if (Platform.OS === 'ios') {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
     setRestoringAccount(true);
     setSubmitting(true);
     let navigatingHome = false;
@@ -232,8 +243,8 @@ export default function OnboardingScreen() {
     } finally {
       if (!navigatingHome) {
         setRestoringAccount(false);
+        setSubmitting(false);
       }
-      setSubmitting(false);
     }
   };
 

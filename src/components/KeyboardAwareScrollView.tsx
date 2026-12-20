@@ -93,21 +93,37 @@ export function KeyboardAwareScrollView({
       if (Platform.OS === 'web' || !node || !frame) return;
       const scroller = scrollViewRef.current;
       const viewport = scroller?.getNativeScrollRef();
-      if (!scroller || !viewport || typeof node.measureInWindow !== 'function') return;
+      if (
+        !scroller ||
+        !viewport ||
+        typeof viewport.measureInWindow !== 'function' ||
+        typeof node.measureInWindow !== 'function'
+      ) {
+        return;
+      }
 
-      viewport.measureInWindow((_x, top, _width, height) => {
-        node.measureInWindow((_inputX, y, _inputWidth, inputHeight) => {
-          if (focusedNodeRef.current !== node || keyboardFrameRef.current !== frame || height <= 0 || inputHeight <= 0) return;
-          const bottom = padForKeyboard ? Math.min(top + height, frame.screenY) : top + height;
-          const clearance = Math.min(extraScrollHeight, Math.max(0, (bottom - top - inputHeight) / 2));
-          const delta = y < top + clearance
-            ? y - top - clearance
-            : Math.max(0, y + inputHeight - bottom + clearance);
-          if (Math.abs(delta) > 1) {
-            scroller.scrollTo({ y: Math.max(0, scrollOffsetYRef.current + delta), animated: true });
+      try {
+        viewport.measureInWindow((_x, top, _width, height) => {
+          if (focusedNodeRef.current !== node || typeof node.measureInWindow !== 'function') return;
+          try {
+            node.measureInWindow((_inputX, y, _inputWidth, inputHeight) => {
+              if (focusedNodeRef.current !== node || keyboardFrameRef.current !== frame || height <= 0 || inputHeight <= 0) return;
+              const bottom = padForKeyboard ? Math.min(top + height, frame.screenY) : top + height;
+              const clearance = Math.min(extraScrollHeight, Math.max(0, (bottom - top - inputHeight) / 2));
+              const delta = y < top + clearance
+                ? y - top - clearance
+                : Math.max(0, y + inputHeight - bottom + clearance);
+              if (Math.abs(delta) > 1) {
+                scroller.scrollTo({ y: Math.max(0, scrollOffsetYRef.current + delta), animated: true });
+              }
+            });
+          } catch {
+            // Ignore measurement failures if the input unmounted mid-transition.
           }
         });
-      });
+      } catch {
+        // Ignore measurement failures if the scroll view unmounted mid-transition.
+      }
     },
     [extraScrollHeight, padForKeyboard, scrollViewRef],
   );

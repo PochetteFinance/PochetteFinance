@@ -56,17 +56,27 @@ function getAuthStorageAdapter():
   if (isReactNativeRuntime() && typeof require === 'function') {
     try {
       const mod = require('@react-native-async-storage/async-storage') as {
-        default: {
-          getItem: (k: string) => Promise<string | null>;
-          setItem: (k: string, v: string) => Promise<void>;
-          removeItem: (k: string) => Promise<void>;
+        default?: {
+          getItem?: (k: string) => Promise<string | null>;
+          setItem?: (k: string, v: string) => Promise<void>;
+          removeItem?: (k: string) => Promise<void>;
         };
+        getItem?: (k: string) => Promise<string | null>;
+        setItem?: (k: string, v: string) => Promise<void>;
+        removeItem?: (k: string) => Promise<void>;
       };
-      const AsyncStorage = mod.default;
+      const AsyncStorage = mod?.default ?? mod;
+      if (
+        typeof AsyncStorage?.getItem !== 'function' ||
+        typeof AsyncStorage?.setItem !== 'function' ||
+        typeof AsyncStorage?.removeItem !== 'function'
+      ) {
+        return undefined;
+      }
       return {
-        getItem: (k: string) => AsyncStorage.getItem(k),
-        setItem: (k: string, v: string) => AsyncStorage.setItem(k, v),
-        removeItem: (k: string) => AsyncStorage.removeItem(k),
+        getItem: (k: string) => AsyncStorage.getItem!(k),
+        setItem: (k: string, v: string) => AsyncStorage.setItem!(k, v),
+        removeItem: (k: string) => AsyncStorage.removeItem!(k),
       };
     } catch {
       return undefined;

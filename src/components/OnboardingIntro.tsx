@@ -10,7 +10,6 @@ import {
 import Animated, {
   Easing,
   FadeIn,
-  LinearTransition,
   cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
@@ -1161,8 +1160,7 @@ export function OnboardingIntro({
       </View>
 
       {/* Bottom Action Dock */}
-      <Animated.View
-        layout={reducedMotion ? undefined : LinearTransition.duration(260).easing(LUXURY_EASE)}
+      <View
         style={[styles.dock, { borderTopColor: colors.hairline }]}
       >
         {!isLast ? (
@@ -1322,7 +1320,7 @@ export function OnboardingIntro({
             )}
           </Animated.View>
         )}
-      </Animated.View>
+      </View>
     </View>
   );
 }

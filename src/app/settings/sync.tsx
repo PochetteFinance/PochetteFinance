@@ -2,6 +2,7 @@ import { openScreen } from '@/utils/openScreen';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
+  Platform,
   Pressable,
   StyleSheet,
   View,
@@ -63,6 +64,7 @@ export default function CloudSyncSettingsScreen() {
 
   const userEmail = syncStatus.userEmail;
   const [authBusy, setAuthBusy] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   const [cloudWipeBusy, setCloudWipeBusy] = useState(false);
   const [cloudWipeSheetOpen, setCloudWipeSheetOpen] = useState(false);
   const [syncOnSignIn, setSyncOnSignIn] = useState(true);
@@ -155,7 +157,6 @@ export default function CloudSyncSettingsScreen() {
         {({ scrollProps }) => (
           <KeyboardAwareScrollView
             keyboardShouldPersistTaps="handled"
-            automaticallyAdjustKeyboardInsets
             contentContainerStyle={[styles.content, desktopContentStyle]}
             showsVerticalScrollIndicator={false}
             {...scrollProps}
@@ -200,7 +201,7 @@ export default function CloudSyncSettingsScreen() {
               fullWidth
             />
           </Card>
-        ) : userEmail ? (
+        ) : userEmail && !signingIn ? (
           <>
             <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
               Account & Sync
@@ -429,6 +430,7 @@ export default function CloudSyncSettingsScreen() {
               </Card>
             )}
             <Welcome
+              onBusyChange={setSigningIn}
               onSignedIn={async () => {
                 Keyboard.dismiss();
                 const shouldSync = syncOnSignIn && canSyncMembership();
@@ -437,6 +439,9 @@ export default function CloudSyncSettingsScreen() {
                   void triggerSync({ fullPull: true });
                 }
                 haptics.success();
+                if (Platform.OS === 'ios') {
+                  await new Promise((resolve) => setTimeout(resolve, 80));
+                }
                 if (router.canDismiss()) {
                   router.dismissTo('/(tabs)' as never);
                 } else {
