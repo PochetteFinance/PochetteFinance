@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { PochetteLockup, PochetteMark } from './PochetteAppComponents';
+import { contactHref, POCHETTE_EMAIL } from '../../../src/constants/contact';
 
 /* -------------------------------------------------------------------------- */
 /*  04 · LIVE PRODUCT SANDBOX (#experience)                                   */
@@ -1506,6 +1507,9 @@ export const FinaleAndFooter: React.FC<{
       <footer className="border-t border-[var(--border-hairline)] max-w-[920px] mx-auto px-6 sm:px-10 py-8 sm:py-6 flex flex-col sm:flex-row items-center justify-center sm:justify-between text-center sm:text-left gap-3.5 sm:gap-4 text-[11px] text-[var(--text-secondary)]">
         <PochetteLockup className="text-[15px] sm:text-[14px]" color="var(--text-primary)" />
         <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+          <a href={contactHref('support', 'Pochette support')} className="hover:text-[var(--text-primary)] transition-colors">Support</a>
+          <a href={contactHref('hello', 'Pochette general inquiry')} className="hover:text-[var(--text-primary)] transition-colors">Contact</a>
+          <a href={contactHref('security', 'Pochette security report')} className="hover:text-[var(--text-primary)] transition-colors">Report a security issue</a>
           <button
             type="button"
             onClick={() => onOpenLegal('privacy')}
@@ -1793,6 +1797,7 @@ export const LegalModal: React.FC<{
 
   if (!doc) return null;
   const content = LEGAL_COPY[doc];
+  const address = doc === 'privacy' ? 'privacy' : 'support';
 
   return (
     <dialog
@@ -1829,6 +1834,17 @@ export const LegalModal: React.FC<{
             </p>
           </div>
         ))}
+        <div>
+          <h3 className="text-[13px] font-medium text-[var(--text-primary)]">
+            {doc === 'privacy' ? 'Privacy and data requests' : 'Questions about these terms'}
+          </h3>
+          <p className="mt-1 text-[12.5px] text-[var(--text-secondary)] leading-relaxed">
+            {doc === 'privacy' && 'For privacy questions, data access, or account deletion, email '}
+            <a className="underline underline-offset-2" href={contactHref(address, doc === 'privacy' ? 'Pochette privacy and data request' : 'Pochette terms question')}>
+              {POCHETTE_EMAIL[address]}
+            </a>
+          </p>
+        </div>
       </div>
     </dialog>
   );

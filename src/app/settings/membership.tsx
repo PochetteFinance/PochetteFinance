@@ -8,7 +8,8 @@ import Animated, {
   withDelay,
   withTiming,
 } from 'react-native-reanimated';
-import { useLocalSearchParams } from 'expo-router';
+import { Link, useLocalSearchParams } from 'expo-router';
+import { contactHref, POCHETTE_EMAIL } from '@/constants/contact';
 import { Mail } from 'lucide-react-native';
 import { BillingPeriodPicker } from '@/membership/BillingPeriodPicker';
 import { MembershipPlanPicker, type MembershipPlan } from '@/membership/PlanCards';
@@ -201,18 +202,17 @@ export default function Membership() {
 
         <EntranceReveal delay={270} offsetY={12} duration={360} reducedMotion={reducedMotion}>
           <View style={styles.footerBlock}>
-            <Pressable
-              accessibilityRole="link"
-              accessibilityLabel="Email support at pochette.finance@gmail.com"
-              hitSlop={6}
-              onPress={() => void Linking.openURL('mailto:pochette.finance@gmail.com')}
-              style={({ pressed }) => [styles.supportRow, pressed && { opacity: 0.6 }]}
-            >
+            <View style={styles.supportRow}>
               <Mail size={13} color={colors.textTertiary} strokeWidth={2} />
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                Need help? <Text style={{ color: colors.textSecondary }}>pochette.finance@gmail.com</Text>
-              </Text>
-            </Pressable>
+              <Link
+                href={contactHref('support', 'Pochette membership support')}
+                accessibilityRole="link"
+                accessibilityLabel={`Email support at ${POCHETTE_EMAIL.support}`}
+                style={{ ...TYPOGRAPHY.caption, color: colors.textSecondary, textDecorationLine: 'underline' }}
+              >
+                Need help? {POCHETTE_EMAIL.support}
+              </Link>
+            </View>
 
             <View style={styles.footer}>
               {footerLinks.map((item, idx) => (

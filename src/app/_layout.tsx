@@ -9,6 +9,7 @@ import { AndroidStack } from '@/components/navigation/AndroidStack';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import * as Linking from 'expo-linking';
+import { contactHref, POCHETTE_EMAIL } from '@/constants/contact';
 import * as SplashScreen from 'expo-splash-screen';
 import { AppThemeProvider, useTheme } from '@/theme';
 import { WidgetSync } from '@/widgets/WidgetSync';
@@ -74,11 +75,11 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
         </Pressable>
         <Pressable
           accessibilityRole="link"
-          onPress={() => void Linking.openURL('mailto:pochette.finance@gmail.com')}
+          onPress={() => void Linking.openURL(contactHref('support', 'Pochette app error')).catch(() => {})}
           style={({ pressed }) => [styles.errorSupport, pressed && { opacity: 0.6 }]}
         >
           <RNText style={[styles.errorSupportText, { color: isDark ? '#71717A' : '#71717A' }]}>
-            Need help? pochette.finance@gmail.com
+            Need help? {POCHETTE_EMAIL.support}
           </RNText>
         </Pressable>
       </View>

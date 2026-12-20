@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/Typography';
+import { ContactLink } from '@/components/ContactLink';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, FileText } from 'lucide-react-native';
 import { LEGAL_EFFECTIVE_DATE, TERMS_SECTIONS } from '@/constants/legal';
@@ -66,6 +67,10 @@ export default function TermsOfServiceScreen() {
             </Text>
           </View>
         ))}
+        <View style={[styles.sectionCard, { backgroundColor: colors.surface, borderColor: colors.border, gap: SPACING.xs }]}>
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Questions about these terms</Text>
+          <ContactLink address="support" subject="Pochette terms question" />
+        </View>
       </ScrollView>
     </SafeAreaView>
   );

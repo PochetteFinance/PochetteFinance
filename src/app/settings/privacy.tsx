@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/Typography';
+import { ContactLink } from '@/components/ContactLink';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft, ShieldCheck } from 'lucide-react-native';
 import { LEGAL_EFFECTIVE_DATE, PRIVACY_SECTIONS } from '@/constants/legal';
@@ -59,6 +60,11 @@ export default function PrivacyPolicyScreen() {
             </Text>
           </View>
         ))}
+        <View style={[styles.sectionCard, { backgroundColor: colors.surface, borderColor: colors.border, gap: SPACING.xs }]}>
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Privacy and data requests</Text>
+          <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>Contact us about privacy, access to your data, or account deletion.</Text>
+          <ContactLink address="privacy" subject="Pochette privacy and data request" />
+        </View>
       </ScrollView>
     </SafeAreaView>
   );

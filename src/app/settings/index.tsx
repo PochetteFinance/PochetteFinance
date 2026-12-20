@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { Text, TextInput } from '@/components/Typography';
+import { ContactLink } from '@/components/ContactLink';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, type Href } from 'expo-router';
 import Constants from 'expo-constants';
@@ -425,9 +426,9 @@ export default function AppSettingsScreen() {
               <HelpCircle size={18} color={colors.textPrimary} strokeWidth={1.85} />
             </View>
             <View style={styles.rowCopy}>
-              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Help & Accounting Guide</Text>
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Help & About</Text>
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                Transfers, FX rates, budgets & build details
+                Support, feedback, accounting guide & build details
               </Text>
             </View>
             <ChevronRight size={18} color={colors.textTertiary} />
@@ -501,6 +502,9 @@ export default function AppSettingsScreen() {
 
         {/* App Version Footer */}
         <View style={styles.footer}>
+          {!isSignedIn && (
+            <ContactLink address="privacy" subject="Pochette account deletion request" label="Request account deletion" />
+          )}
           <BrandLogo size={28} />
           <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, marginTop: SPACING.xs }]}>
             Pochette Finance
@@ -596,6 +600,9 @@ export default function AppSettingsScreen() {
           )
         }
       >
+        {dangerAction === 'delete_account' && !wiping && (
+          <ContactLink address="privacy" subject="Pochette account deletion request" label="Get help with account deletion" />
+        )}
         {wipeStep === 2 ? (
           <View style={{ gap: SPACING.xs }}>
             <TextInput

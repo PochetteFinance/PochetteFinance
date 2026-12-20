@@ -1,6 +1,7 @@
 import React from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/Typography';
+import { ContactLink } from '@/components/ContactLink';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { ArrowLeft, BookOpen, Calculator, Car, Coins, Shield } from 'lucide-react-native';
@@ -93,9 +94,18 @@ export default function HelpScreen() {
           );
         })}
 
+        <View style={[styles.card, styles.contactCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Contact Pochette</Text>
+          <ContactLink address="support" subject="Pochette support" label="Email support" />
+          <ContactLink address="support" subject="Pochette app feedback" label="Send feedback" />
+          <ContactLink address="hello" subject="Pochette general inquiry" label="General inquiries and partnerships" />
+          <ContactLink address="privacy" subject="Pochette privacy inquiry" label="Privacy and data requests" />
+          <ContactLink address="security" subject="Pochette security report" label="Report a security issue" />
+        </View>
+
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary, marginBottom: SPACING.xs }]}>
-            Build & Diagnostics
+            About Pochette
           </Text>
           <View style={styles.metaRow}>
             <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>App Version</Text>
@@ -168,6 +178,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.xs,
   },
+  contactCard: { gap: SPACING.sm },
   metaRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
