@@ -34,6 +34,8 @@ export interface AccentSwitchProps {
   accessibilityHint?: string;
   /** Set false when wrapped inside a parent Pressable row that owns press & switch semantics. */
   interactive?: boolean;
+  /** Set false for gated/verified toggles so the thumb only moves after `value` updates. */
+  optimistic?: boolean;
 }
 
 export function AccentSwitch({
@@ -44,6 +46,7 @@ export function AccentSwitch({
   accessibilityLabel,
   accessibilityHint,
   interactive = true,
+  optimistic = true,
 }: AccentSwitchProps) {
   const { colors, reducedMotion } = useTheme();
   const dims = SIZES[size];
@@ -130,11 +133,14 @@ export function AccentSwitch({
       onPress={() => {
         if (disabled) return;
         const next = !value;
-        // Start the UI-thread glide immediately before async storage/sync work begins
-        if (reducedMotion) {
-          progress.set(next ? 1 : 0);
-        } else {
-          progress.set(withTiming(next ? 1 : 0, { duration: 220, easing: SWITCH_EASE }));
+        // Start the UI-thread glide immediately only for optimistic switches; gated
+        // toggles (e.g. App Lock / Biometrics) wait for the controlled `value` prop.
+        if (optimistic) {
+          if (reducedMotion) {
+            progress.set(next ? 1 : 0);
+          } else {
+            progress.set(withTiming(next ? 1 : 0, { duration: 220, easing: SWITCH_EASE }));
+          }
         }
         onValueChange?.(next);
       }}

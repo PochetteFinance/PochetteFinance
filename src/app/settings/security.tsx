@@ -276,6 +276,7 @@ export default function SecuritySettingsScreen() {
             <AccentSwitch
               value={settings.appLockEnabled}
               onValueChange={handleToggleAppLock}
+              optimistic={false}
               accessibilityLabel="Require Unlock"
             />
           </View>
@@ -310,6 +311,7 @@ export default function SecuritySettingsScreen() {
               value={settings.biometricsEnabled}
               onValueChange={handleToggleBiometrics}
               disabled={!bioCap.enrolled}
+              optimistic={false}
               accessibilityLabel={bioCap.label}
             />
           </View>

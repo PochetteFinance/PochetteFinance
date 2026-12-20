@@ -579,6 +579,32 @@ function isMissingSchemaError(error: { code?: string; message?: string } | null 
   return false;
 }
 
+const USER_DATA_TABLES = [
+  'accounts',
+  'transactions',
+  'budgets',
+  'savings_goals',
+  'vehicles',
+  'recurring_rules',
+] as const;
+
+async function hasRemoteUserLedgerData(
+  client: NonNullable<ReturnType<typeof getSupabaseClient>>,
+  userId: string,
+): Promise<boolean> {
+  for (const table of USER_DATA_TABLES) {
+    const { data, error } = await client
+      .from(table)
+      .select('id')
+      .eq('user_id', userId)
+      .order('id')
+      .range(0, 0);
+    if (error) throw new Error(table + ': ' + error.message);
+    if (data && data.length > 0) return true;
+  }
+  return false;
+}
+
 function hasAnyActiveUserLedgerData(snapshot: Partial<DatabaseSnapshot>): boolean {
   return (
     (snapshot.accounts ?? []).some((a) => a.deletedAt == null) ||
@@ -894,6 +920,9 @@ export async function runSyncCycle(params: {
 
   // 2. Seed pre-existing local rows ONLY on genuine first-time link to a cloud account
   //    (never on explicit fullPull for an already-linked device, and never after a remote reset).
+  //    If the user entered as a guest (created local data with no owner) and then signs in
+  //    to an existing cloud account that already has data, discard the guest ledger instead
+  //    of merging/uploading it into the real account.
   const isInitialLink = !params.ownerId && !effectiveLastSyncedAt && !remoteResetDetected;
   if (isInitialLink) {
     try {
@@ -901,8 +930,25 @@ export async function runSyncCycle(params: {
       await params.bindOwner?.(user.id);
       const localHasUserData = hasAnyActiveUserLedgerData(local);
       const cloudWasReset = Boolean(remoteState?.resetAt);
+      const cloudHasUserData = localHasUserData
+        ? await hasRemoteUserLedgerData(client, user.id)
+        : false;
 
-      if (!cloudWasReset || localHasUserData) {
+      if (localHasUserData && cloudHasUserData) {
+        remoteResetDetected = true;
+        effectiveFullPull = true;
+        await db.wipeAllData({
+          ...local.settings,
+          baseCurrency: remoteState?.baseCurrency ?? local.settings.baseCurrency,
+          cloudSyncEnabled: true,
+          syncOwnerId: user.id,
+          syncEpoch: remoteState?.ledgerEpoch ?? (params.syncEpoch || 1),
+          lastSyncedAt: null,
+          lastUsedAccountId: null,
+          recentCategoryIds: [],
+        });
+        outbox = [];
+      } else if (!cloudWasReset || localHasUserData) {
         const tables: Record<SyncEntityType, readonly { id: string }[]> = {
           accounts: local.accounts,
           categories: orderCategoriesParentFirst(local.categories),

@@ -162,6 +162,7 @@ function LeatherPochetteVisual({ isActive }: { isActive: boolean }) {
   const frontProgress = useSharedValue(reducedMotion ? 1 : 0);
   const cardsOpacity = useSharedValue(reducedMotion ? 1 : 0);
   const sheenX = useSharedValue(-280);
+  const hasEnteredRef = useRef(reducedMotion);
 
   // Fallback in case SvgImage.onLoad does not fire on a platform
   useEffect(() => {
@@ -172,6 +173,7 @@ function LeatherPochetteVisual({ isActive }: { isActive: boolean }) {
 
   useEffect(() => {
     if (reducedMotion) {
+      hasEnteredRef.current = true;
       sleeveOpacity.set(1);
       sleeveScale.set(1);
       backProgress.set(1);
@@ -181,12 +183,36 @@ function LeatherPochetteVisual({ isActive }: { isActive: boolean }) {
       return;
     }
     if (isActive) {
+      cancelAnimation(sheenX);
+
+      // Only play the full draw-out entrance once; subsequent visits just resume the sheen
+      if (hasEnteredRef.current) {
+        sleeveOpacity.set(1);
+        sleeveScale.set(1);
+        cardsOpacity.set(1);
+        frontProgress.set(1);
+        backProgress.set(1);
+        sheenX.set(
+          withDelay(
+            600,
+            withRepeat(
+              withSequence(
+                withTiming(300, { duration: 1350, easing: Easing.inOut(Easing.quad) }),
+                withDelay(3600, withTiming(-280, { duration: 0 })),
+              ),
+              -1,
+              false,
+            ),
+          ),
+        );
+        return;
+      }
+
       cancelAnimation(sleeveOpacity);
       cancelAnimation(sleeveScale);
       cancelAnimation(backProgress);
       cancelAnimation(frontProgress);
       cancelAnimation(cardsOpacity);
-      cancelAnimation(sheenX);
 
       // Beat 1: Solid leather pochette is immediately visible and settles smoothly
       sleeveOpacity.set(withTiming(1, { duration: 160, easing: Easing.out(Easing.quad) }));
@@ -201,6 +227,7 @@ function LeatherPochetteVisual({ isActive }: { isActive: boolean }) {
         return;
       }
 
+      hasEnteredRef.current = true;
       backProgress.set(0);
       frontProgress.set(0);
       cardsOpacity.set(0);
@@ -226,25 +253,11 @@ function LeatherPochetteVisual({ isActive }: { isActive: boolean }) {
         ),
       );
     } else {
-      cancelAnimation(sleeveOpacity);
-      cancelAnimation(sleeveScale);
-      cancelAnimation(backProgress);
-      cancelAnimation(frontProgress);
-      cancelAnimation(cardsOpacity);
+      // Stop the repeating sheen without snapping the outgoing slide to opacity 0
       cancelAnimation(sheenX);
-      sleeveOpacity.set(0);
-      sleeveScale.set(0.97);
-      backProgress.set(0);
-      frontProgress.set(0);
-      cardsOpacity.set(0);
       sheenX.set(-280);
     }
     return () => {
-      cancelAnimation(sleeveOpacity);
-      cancelAnimation(sleeveScale);
-      cancelAnimation(backProgress);
-      cancelAnimation(frontProgress);
-      cancelAnimation(cardsOpacity);
       cancelAnimation(sheenX);
     };
   }, [isActive, leatherReady, reducedMotion, sleeveOpacity, sleeveScale, backProgress, frontProgress, cardsOpacity, sheenX]);
@@ -453,9 +466,11 @@ function VoiceShowcaseVisual({ isActive }: { isActive: boolean }) {
   const transcriptOp = useSharedValue(reducedMotion ? 1 : 0);
   const rowY = useSharedValue(reducedMotion ? 0 : 14);
   const rowOp = useSharedValue(reducedMotion ? 1 : 0);
+  const hasEnteredRef = useRef(reducedMotion);
 
   useEffect(() => {
     if (reducedMotion) {
+      hasEnteredRef.current = true;
       orbScale.set(1);
       transcriptY.set(0);
       transcriptOp.set(1);
@@ -464,19 +479,22 @@ function VoiceShowcaseVisual({ isActive }: { isActive: boolean }) {
       return;
     }
     if (isActive) {
-      transcriptY.set(12);
-      transcriptOp.set(0);
-      rowY.set(14);
-      rowOp.set(0);
+      if (!hasEnteredRef.current) {
+        hasEnteredRef.current = true;
+        transcriptY.set(12);
+        transcriptOp.set(0);
+        rowY.set(14);
+        rowOp.set(0);
 
-      transcriptY.set(
-        withDelay(80, withTiming(0, { duration: 340, easing: Easing.out(Easing.cubic) })),
-      );
-      transcriptOp.set(withDelay(80, withTiming(1, { duration: 280 })));
-      rowY.set(
-        withDelay(200, withTiming(0, { duration: 360, easing: Easing.out(Easing.cubic) })),
-      );
-      rowOp.set(withDelay(200, withTiming(1, { duration: 300 })));
+        transcriptY.set(
+          withDelay(80, withTiming(0, { duration: 340, easing: Easing.out(Easing.cubic) })),
+        );
+        transcriptOp.set(withDelay(80, withTiming(1, { duration: 280 })));
+        rowY.set(
+          withDelay(200, withTiming(0, { duration: 360, easing: Easing.out(Easing.cubic) })),
+        );
+        rowOp.set(withDelay(200, withTiming(1, { duration: 300 })));
+      }
       orbScale.set(
         withRepeat(
           withSequence(
@@ -488,12 +506,9 @@ function VoiceShowcaseVisual({ isActive }: { isActive: boolean }) {
         ),
       );
     } else {
+      // Only pause the idle orb pulse so the outgoing slide stays visible during scrolling
       cancelAnimation(orbScale);
       orbScale.set(1);
-      transcriptY.set(12);
-      transcriptOp.set(0);
-      rowY.set(14);
-      rowOp.set(0);
     }
     return () => cancelAnimation(orbScale);
   }, [isActive, orbScale, reducedMotion, rowOp, rowY, transcriptOp, transcriptY]);
@@ -607,9 +622,11 @@ function SmartCaptureVisual({ isActive }: { isActive: boolean }) {
   const cardY = useSharedValue(reducedMotion ? 0 : 12);
   const cardOp = useSharedValue(reducedMotion ? 1 : 0);
   const btnPulse = useSharedValue(1);
+  const hasEnteredRef = useRef(reducedMotion);
 
   useEffect(() => {
     if (reducedMotion) {
+      hasEnteredRef.current = true;
       bannerY.set(0);
       bannerOp.set(1);
       cardScale.set(1);
@@ -618,7 +635,8 @@ function SmartCaptureVisual({ isActive }: { isActive: boolean }) {
       btnPulse.set(1);
       return;
     }
-    if (isActive) {
+    if (isActive && !hasEnteredRef.current) {
+      hasEnteredRef.current = true;
       bannerY.set(-16);
       bannerOp.set(0);
       cardScale.set(0.95);
@@ -638,14 +656,9 @@ function SmartCaptureVisual({ isActive }: { isActive: boolean }) {
       );
       cardOp.set(withDelay(170, withTiming(1, { duration: 300 })));
       btnPulse.set(1);
-    } else {
+    } else if (!isActive) {
       cancelAnimation(btnPulse);
       btnPulse.set(1);
-      bannerY.set(-16);
-      bannerOp.set(0);
-      cardScale.set(0.95);
-      cardY.set(12);
-      cardOp.set(0);
     }
     return () => cancelAnimation(btnPulse);
   }, [bannerOp, bannerY, btnPulse, cardOp, cardScale, cardY, isActive, reducedMotion]);
@@ -766,13 +779,16 @@ function AnimatedBreakdownBar({
   const { colors, reducedMotion } = useTheme();
   const [trackWidth, setTrackWidth] = useState(0);
   const progress = useSharedValue(reducedMotion ? ratio : 0);
+  const hasEnteredRef = useRef(reducedMotion);
 
   useEffect(() => {
     if (reducedMotion) {
+      hasEnteredRef.current = true;
       progress.set(ratio);
       return;
     }
-    if (isActive && trackWidth > 0) {
+    if (isActive && trackWidth > 0 && !hasEnteredRef.current) {
+      hasEnteredRef.current = true;
       cancelAnimation(progress);
       progress.set(0);
       progress.set(
@@ -781,11 +797,7 @@ function AnimatedBreakdownBar({
           withTiming(ratio, { duration: 640, easing: Easing.out(Easing.cubic) }),
         ),
       );
-    } else if (!isActive) {
-      cancelAnimation(progress);
-      progress.set(0);
     }
-    return () => cancelAnimation(progress);
   }, [delayMs, isActive, progress, ratio, reducedMotion, trackWidth]);
 
   const fillStyle = useAnimatedStyle(() => ({
@@ -811,16 +823,19 @@ function AiShowcaseVisual({ isActive }: { isActive: boolean }) {
   const promptOp = useSharedValue(reducedMotion ? 1 : 0);
   const replyY = useSharedValue(reducedMotion ? 0 : 14);
   const replyOp = useSharedValue(reducedMotion ? 1 : 0);
+  const hasEnteredRef = useRef(reducedMotion);
 
   useEffect(() => {
     if (reducedMotion) {
+      hasEnteredRef.current = true;
       promptY.set(0);
       promptOp.set(1);
       replyY.set(0);
       replyOp.set(1);
       return;
     }
-    if (isActive) {
+    if (isActive && !hasEnteredRef.current) {
+      hasEnteredRef.current = true;
       promptY.set(12);
       promptOp.set(0);
       replyY.set(14);
@@ -834,11 +849,6 @@ function AiShowcaseVisual({ isActive }: { isActive: boolean }) {
         withDelay(170, withTiming(0, { duration: 380, easing: Easing.out(Easing.cubic) })),
       );
       replyOp.set(withDelay(170, withTiming(1, { duration: 280 })));
-    } else {
-      promptY.set(12);
-      promptOp.set(0);
-      replyY.set(14);
-      replyOp.set(0);
     }
   }, [isActive, promptOp, promptY, reducedMotion, replyOp, replyY]);
 
