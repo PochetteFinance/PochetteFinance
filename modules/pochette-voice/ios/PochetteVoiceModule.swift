@@ -90,6 +90,8 @@ private final class VoiceOutput: NSObject, AVSpeechSynthesizerDelegate {
 
 public final class PochetteVoiceModule: Module {
   private let output = VoiceOutput()
+  private let kitten = PochetteKittenEngine()
+
   public func definition() -> ModuleDefinition {
     Name("PochetteVoice")
 
@@ -104,24 +106,46 @@ public final class PochetteVoiceModule: Module {
     }
 
     AsyncFunction("voices") { () -> [[String: String]] in
-      installedVoices().map { ["id": $0.identifier, "name": "\($0.name) · \($0.language)"] }
+      var list = installedVoices().map { ["id": $0.identifier, "name": "\($0.name) · \($0.language)"] }
+      if PochetteKittenEngine.isAvailable {
+        list.insert(["id": pochetteKittenVoiceId, "name": pochetteKittenVoiceName], at: 0)
+      }
+      return list
     }
 
     AsyncFunction("speak") { (text: String, id: String?, speed: Double, promise: Promise) in
-      let voice = installedVoices().first { id == nil || $0.identifier == id }
-      DispatchQueue.main.async { [output = self.output] in
-        output.speak(text: text, voice: voice, speed: Float(speed), promise: promise)
+      let useKitten = (id == nil || id == pochetteKittenVoiceId) && PochetteKittenEngine.isAvailable
+      let fallbackVoice = installedVoices().first { id == nil || id == pochetteKittenVoiceId || $0.identifier == id }
+      DispatchQueue.main.async { [output = self.output, kitten = self.kitten] in
+        if useKitten {
+          output.stop()
+          kitten.speak(text: text, speed: Float(speed), promise: promise) {
+            output.speak(text: text, voice: fallbackVoice, speed: Float(speed), promise: promise)
+          }
+        } else {
+          kitten.stop()
+          output.speak(text: text, voice: fallbackVoice, speed: Float(speed), promise: promise)
+        }
       }
     }
 
     AsyncFunction("stop") {
-      DispatchQueue.main.async { [output = self.output] in output.stop() }
+      DispatchQueue.main.async { [output = self.output, kitten = self.kitten] in
+        kitten.stop()
+        output.stop()
+      }
     }
     OnAppEntersBackground {
-      DispatchQueue.main.async { [output = self.output] in output.stop() }
+      DispatchQueue.main.async { [output = self.output, kitten = self.kitten] in
+        kitten.stop()
+        output.stop()
+      }
     }
     OnDestroy {
-      DispatchQueue.main.async { [output = self.output] in output.stop() }
+      DispatchQueue.main.async { [output = self.output, kitten = self.kitten] in
+        kitten.stop()
+        output.stop()
+      }
     }
   }
 }

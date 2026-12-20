@@ -540,40 +540,63 @@ const Header: React.FC<HeaderProps> = ({
       <div className="fixed top-0 inset-x-0 z-40 pointer-events-none flex justify-center">
         <header
           className={cn(
-            'p1-header pointer-events-auto relative w-full h-[52px] flex items-center justify-between overflow-hidden',
-            isGlassPill ? 'p1-header--glass px-5' : 'px-5',
+            'p1-header pointer-events-auto relative w-full h-[52px] px-5 flex items-center justify-between',
+            isGlassPill && 'p1-header--glass',
           )}
           style={{
             maxWidth: isGlassPill ? `${pillMaxWidth}px` : `${viewport.w}px`,
             borderRadius: isGlassPill ? `${pillRadius}px` : '0px',
             transform: isGlassPill ? 'translate3d(0, 12px, 0)' : 'translate3d(0, 0, 0)',
-            borderBottom: isGlassPill ? '1px solid transparent' : '1px solid var(--border-hairline)',
-            transition: `max-width 1050ms ${smoothEase}, height 1050ms ${smoothEase}, border-radius 1050ms ${smoothEase}, transform 1050ms ${smoothEase}, padding 1050ms ${smoothEase}`,
+            willChange: 'transform, max-width',
+            contain: 'layout style',
+            transition: `max-width 1050ms ${smoothEase}, border-radius 1050ms ${smoothEase}, transform 1050ms ${smoothEase}`,
           }}
         >
-          {/* GPU-composited frosted glass backdrop (fades opacity instead of animating backdrop-filter) */}
+          {/* Full-width top-of-page hairline divider (fades via GPU opacity instead of border transition) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-px"
+            style={{
+              backgroundColor: 'var(--border-hairline)',
+              opacity: isGlassPill ? 0 : 1,
+              transition: `opacity 600ms ${smoothEase}`,
+            }}
+          />
+
+          {/* GPU-composited frosted glass backdrop (pure opacity fade; no animated blur/shadow) */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 rounded-[inherit]"
             style={{
               opacity: isScrolled ? 1 : 0,
+              transform: 'translateZ(0)',
+              willChange: 'opacity',
               backgroundColor:
                 pageTheme === 'dark'
                   ? 'rgba(14, 15, 18, 0.78)'
                   : 'rgba(255, 255, 255, 0.82)',
-              backdropFilter: 'blur(20px) saturate(180%)',
-              WebkitBackdropFilter: 'blur(20px) saturate(180%)',
-              border: isGlassPill
-                ? pageTheme === 'dark'
+              backdropFilter: 'blur(14px) saturate(165%)',
+              WebkitBackdropFilter: 'blur(14px) saturate(165%)',
+              transition: `opacity 820ms ${smoothEase}`,
+            }}
+          />
+
+          {/* Static pill border & shadow faded purely by opacity (avoids per-frame box-shadow repaint) */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-[inherit]"
+            style={{
+              opacity: isGlassPill ? 1 : 0,
+              willChange: 'opacity',
+              border:
+                pageTheme === 'dark'
                   ? '1px solid rgba(255, 255, 255, 0.16)'
-                  : '1px solid rgba(15, 23, 42, 0.10)'
-                : '1px solid transparent',
-              boxShadow: isGlassPill
-                ? pageTheme === 'dark'
+                  : '1px solid rgba(15, 23, 42, 0.10)',
+              boxShadow:
+                pageTheme === 'dark'
                   ? 'inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 16px 36px -12px rgba(0, 0, 0, 0.55)'
-                  : 'inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 14px 32px -12px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05)'
-                : 'none',
-              transition: `opacity 820ms ${smoothEase}, box-shadow 860ms ${smoothEase}, border-color 780ms ease`,
+                  : 'inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 14px 32px -12px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05)',
+              transition: `opacity 860ms ${smoothEase}`,
             }}
           />
 
@@ -583,6 +606,7 @@ const Header: React.FC<HeaderProps> = ({
             className="pointer-events-none absolute inset-0 rounded-[inherit]"
             style={{
               opacity: isGlassPill ? 1 : 0,
+              willChange: 'opacity',
               background:
                 pageTheme === 'dark'
                   ? 'linear-gradient(180deg, rgba(255,255,255,0.14) 0%, rgba(255,255,255,0.02) 40%, transparent 100%)'

@@ -258,6 +258,7 @@ let speaking = false;
 let preferredVoiceId: string | null | undefined;
 
 const PREFERRED_FEMALE_PATTERNS = [
+  /pochette-kitten-expr-voice-4-f/i,
   /Google UK English Female/i,
   /Google US English/i,
   /en[-_]gb[-_]x[-_](gba|gbc|rjs)/i,

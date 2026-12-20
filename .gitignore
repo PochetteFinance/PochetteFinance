@@ -47,3 +47,4 @@ yarn-error.*
 .vercel
 /modules/*/android/build/
 /modules/*/android/.gradle/
+/modules/*/ios/.vendor/
