@@ -58,38 +58,96 @@ public final class PochetteReceiptModule: Module {
   private let worker = DispatchQueue(label: "com.pochette.receipt", qos: .userInitiated)
   private var scannerDelegate: DocumentScannerDelegate?
 
+  private func activePresenter() -> UIViewController? {
+    let keyWindowRoot = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .first { $0.activationState == .foregroundActive }?
+      .windows
+      .first { $0.isKeyWindow }?
+      .rootViewController
+
+    guard var current = keyWindowRoot ?? self.appContext?.utilities?.currentViewController() else {
+      return nil
+    }
+
+    while let presented = current.presentedViewController, !presented.isBeingDismissed {
+      current = presented
+    }
+    while current.isBeingDismissed, let parent = current.presentingViewController {
+      current = parent
+    }
+    guard current.presentedViewController == nil,
+          current.viewIfLoaded?.window != nil,
+          !current.isBeingDismissed,
+          !current.isBeingPresented else {
+      return nil
+    }
+    return current
+  }
+
+  private func presentScanner(attempt: Int, promise: Promise) {
+    guard VNDocumentCameraViewController.isSupported else {
+      promise.reject("RECEIPT_SCANNER", "The document scanner is not supported on this device.")
+      return
+    }
+    guard self.scannerDelegate == nil else {
+      promise.resolve(["canceled": true])
+      return
+    }
+    guard let presenter = self.activePresenter() else {
+      if attempt < 4 {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+          guard let self = self else {
+            promise.reject("RECEIPT_SCANNER", "Receipt scanner module was released.")
+            return
+          }
+          self.presentScanner(attempt: attempt + 1, promise: promise)
+        }
+        return
+      }
+      promise.reject("RECEIPT_SCANNER", "No active screen is available for scanning.")
+      return
+    }
+
+    let scanner = VNDocumentCameraViewController()
+    scanner.modalPresentationStyle = .fullScreen
+    let delegate = DocumentScannerDelegate { [weak self] result, error in
+      DispatchQueue.main.async {
+        self?.scannerDelegate = nil
+        if let error = error {
+          promise.reject("RECEIPT_SCANNER", error.localizedDescription)
+        } else if let result = result {
+          promise.resolve(result)
+        } else {
+          promise.resolve(["canceled": true])
+        }
+      }
+    }
+    self.scannerDelegate = delegate
+    scanner.delegate = delegate
+    presenter.present(scanner, animated: true)
+
+    // UIKit silently drops present() if the presenter became invalid mid-transition.
+    // Release the delegate and reject so JS can fall back to the standard camera picker.
+    DispatchQueue.main.async { [weak self, weak scanner] in
+      guard let self = self, self.scannerDelegate === delegate else { return }
+      if scanner?.presentingViewController == nil {
+        self.scannerDelegate = nil
+        promise.reject("RECEIPT_SCANNER", "Could not present the document scanner.")
+      }
+    }
+  }
+
   public func definition() -> ModuleDefinition {
     Name("PochetteReceipt")
 
     AsyncFunction("scanDocument") { (promise: Promise) in
-      DispatchQueue.main.async {
-        guard VNDocumentCameraViewController.isSupported else {
-          promise.reject("RECEIPT_SCANNER", "The document scanner is not supported on this device.")
+      DispatchQueue.main.async { [weak self] in
+        guard let self = self else {
+          promise.reject("RECEIPT_SCANNER", "Receipt scanner module was released.")
           return
         }
-        guard self.scannerDelegate == nil else {
-          promise.resolve(["canceled": true])
-          return
-        }
-        guard let presenter = self.appContext?.utilities?.currentViewController() else {
-          promise.reject("RECEIPT_SCANNER", "No active screen is available for scanning.")
-          return
-        }
-
-        let scanner = VNDocumentCameraViewController()
-        let delegate = DocumentScannerDelegate { [weak self] result, error in
-          self?.scannerDelegate = nil
-          if let error = error {
-            promise.reject("RECEIPT_SCANNER", error.localizedDescription)
-          } else if let result = result {
-            promise.resolve(result)
-          } else {
-            promise.resolve(["canceled": true])
-          }
-        }
-        self.scannerDelegate = delegate
-        scanner.delegate = delegate
-        presenter.present(scanner, animated: true)
+        self.presentScanner(attempt: 0, promise: promise)
       }
     }
 

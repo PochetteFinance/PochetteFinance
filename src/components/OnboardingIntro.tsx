@@ -970,14 +970,35 @@ export function OnboardingIntro({
 }: OnboardingIntroProps) {
   const { colors, reducedMotion } = useTheme();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const targetSlideRef = useRef<number | null>(null);
+  const targetResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [slideWidth, setSlideWidth] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const [termsError, setTermsError] = useState(false);
 
   const isLast = activeIndex === SLIDES.length - 1;
 
+  const clearTargetSlide = () => {
+    targetSlideRef.current = null;
+    if (targetResetTimerRef.current) {
+      clearTimeout(targetResetTimerRef.current);
+      targetResetTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => clearTargetSlide, []);
+
   const goToSlide = (nextIndex: number) => {
     const clamped = Math.max(0, Math.min(SLIDES.length - 1, nextIndex));
+    clearTargetSlide();
+    if (clamped !== activeIndex && slideWidth > 0) {
+      targetSlideRef.current = clamped;
+      // Fallback in case onMomentumScrollEnd does not fire for a programmatic scroll
+      targetResetTimerRef.current = setTimeout(() => {
+        targetSlideRef.current = null;
+        targetResetTimerRef.current = null;
+      }, 650);
+    }
     setActiveIndex(clamped);
     if (slideWidth > 0) {
       scrollRef.current?.scrollTo({ x: clamped * slideWidth, animated: true });
@@ -998,10 +1019,22 @@ export function OnboardingIntro({
 
   const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (slideWidth <= 0) return;
+    // Ignore intermediate iOS onScroll frames emitted during programmatic scrollTo animations
+    if (targetSlideRef.current !== null) return;
     const idx = Math.round(e.nativeEvent.contentOffset.x / slideWidth);
     if (idx !== activeIndex && idx >= 0 && idx < SLIDES.length) {
       haptics.selection();
       setActiveIndex(idx);
+    }
+  };
+
+  const handleMomentumScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (slideWidth <= 0) return;
+    clearTargetSlide();
+    const idx = Math.round(e.nativeEvent.contentOffset.x / slideWidth);
+    const clamped = Math.max(0, Math.min(SLIDES.length - 1, idx));
+    if (clamped !== activeIndex) {
+      setActiveIndex(clamped);
     }
   };
 
@@ -1048,8 +1081,9 @@ export function OnboardingIntro({
             horizontal
             pagingEnabled
             showsHorizontalScrollIndicator={false}
+            onScrollBeginDrag={clearTargetSlide}
             onScroll={handleScroll}
-            onMomentumScrollEnd={handleScroll}
+            onMomentumScrollEnd={handleMomentumScrollEnd}
             scrollEventThrottle={16}
           >
             {SLIDES.map((slide, idx) => {
@@ -1153,20 +1187,20 @@ export function OnboardingIntro({
             entering={reducedMotion ? undefined : FadeIn.duration(220)}
             style={styles.finalDockStack}
           >
-            {/* Compact Terms & Conditions + Privacy Policy Agreement Row */}
-            <View style={styles.termsInlineRow}>
-              <Pressable
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: termsAccepted }}
-                accessibilityLabel="Agree to Terms and Conditions and Privacy Policy"
-                onPress={() => {
-                  haptics.selection();
-                  setTermsError(false);
-                  onToggleTerms(!termsAccepted);
-                }}
-                hitSlop={8}
-                style={styles.termsCheckHit}
-              >
+            {/* Terms & Conditions + Privacy Policy Agreement Row */}
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: termsAccepted }}
+              accessibilityLabel="Agree to Terms and Conditions and Privacy Policy"
+              onPress={() => {
+                haptics.selection();
+                setTermsError(false);
+                onToggleTerms(!termsAccepted);
+              }}
+              hitSlop={6}
+              style={styles.termsInlineRow}
+            >
+              <View style={styles.termsCheckHit}>
                 <View
                   style={[
                     styles.termsCheckBox,
@@ -1180,12 +1214,12 @@ export function OnboardingIntro({
                     },
                   ]}
                 >
-                  {termsAccepted ? <Check size={12} color={colors.onAccent} strokeWidth={2.8} /> : null}
+                  {termsAccepted ? <Check size={15} color={colors.onAccent} strokeWidth={3} /> : null}
                 </View>
-              </Pressable>
+              </View>
 
               <View style={styles.termsCopy}>
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 17 }]}>
+                <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary, lineHeight: 20 }]}>
                   I agree to the{' '}
                   <Text
                     accessibilityRole="link"
@@ -1194,8 +1228,13 @@ export function OnboardingIntro({
                       onOpenLegal('terms');
                     }}
                     style={[
-                      TYPOGRAPHY.caption,
-                      { color: colors.accent, fontWeight: '600', textDecorationLine: 'underline' },
+                      TYPOGRAPHY.callout,
+                      {
+                        color: colors.accent,
+                        fontWeight: '600',
+                        lineHeight: 20,
+                        textDecorationLine: 'underline',
+                      },
                     ]}
                   >
                     Terms & Conditions
@@ -1208,8 +1247,13 @@ export function OnboardingIntro({
                       onOpenLegal('privacy');
                     }}
                     style={[
-                      TYPOGRAPHY.caption,
-                      { color: colors.accent, fontWeight: '600', textDecorationLine: 'underline' },
+                      TYPOGRAPHY.callout,
+                      {
+                        color: colors.accent,
+                        fontWeight: '600',
+                        lineHeight: 20,
+                        textDecorationLine: 'underline',
+                      },
                     ]}
                   >
                     Privacy Policy
@@ -1219,13 +1263,13 @@ export function OnboardingIntro({
                 {termsError && !termsAccepted ? (
                   <Text
                     accessibilityLiveRegion="polite"
-                    style={[TYPOGRAPHY.caption, { color: colors.expense, marginTop: 2, fontSize: 11 }]}
+                    style={[TYPOGRAPHY.caption, { color: colors.expense, marginTop: 3 }]}
                   >
                     Please accept to continue.
                   </Text>
                 ) : null}
               </View>
-            </View>
+            </Pressable>
 
             {showAccountActions ? (
               <>
@@ -1638,21 +1682,21 @@ const styles = StyleSheet.create({
   termsInlineRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 10,
     paddingHorizontal: 2,
-    paddingBottom: 2,
+    paddingVertical: 6,
   },
   termsCheckHit: {
-    width: 28,
-    height: 28,
+    width: 32,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
   },
   termsCheckBox: {
-    width: 19,
-    height: 19,
-    borderRadius: 6,
-    borderWidth: 1.8,
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },

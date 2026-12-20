@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, ZoomIn } from 'react-native-reanimated';
 import { Camera, Images, X } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
@@ -11,22 +11,49 @@ export function ReceiptScanActions({ disabled, onScan }: { disabled: boolean; on
   const { colors, isDark, reducedMotion } = useTheme();
   const [chooserVisible, setChooserVisible] = useState(false);
   const open = useRef(false);
+  const pendingSource = useRef<ReceiptSource | null>(null);
   const launchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const flushPendingSource = () => {
+    if (launchTimer.current) {
+      clearTimeout(launchTimer.current);
+      launchTimer.current = null;
+    }
+    const source = pendingSource.current;
+    pendingSource.current = null;
+    if (source) onScan(source);
+  };
+
   useEffect(() => () => {
-    if (launchTimer.current) clearTimeout(launchTimer.current);
+    pendingSource.current = null;
+    if (launchTimer.current) {
+      clearTimeout(launchTimer.current);
+      launchTimer.current = null;
+    }
   }, []);
 
   const closeChooser = () => {
     open.current = false;
     setChooserVisible(false);
   };
+  const cancelChooser = () => {
+    pendingSource.current = null;
+    if (launchTimer.current) {
+      clearTimeout(launchTimer.current);
+      launchTimer.current = null;
+    }
+    closeChooser();
+  };
   const choose = (source: ReceiptSource) => {
     if (!open.current) return;
     haptics.selection();
+    pendingSource.current = source;
     closeChooser();
-    // Let the native modal finish dismissing before presenting the camera or picker.
-    launchTimer.current = setTimeout(() => onScan(source), 180);
+    // On iOS, Modal's onDismiss fires once UIKit finishes tearing down the modal
+    // controller. Presenting VisionKit/ImagePicker earlier silently fails and freezes.
+    if (Platform.OS !== 'ios') {
+      launchTimer.current = setTimeout(flushPendingSource, 180);
+    }
   };
   const showSource = () => {
     if (disabled || open.current) return;
@@ -43,9 +70,16 @@ export function ReceiptScanActions({ disabled, onScan }: { disabled: boolean; on
         <Camera size={18} strokeWidth={2} color={colors.textPrimary} />
       </Pressable>
 
-      <Modal visible={chooserVisible} transparent animationType="fade" statusBarTranslucent onRequestClose={closeChooser}>
+      <Modal
+        visible={chooserVisible}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={cancelChooser}
+        onDismiss={Platform.OS === 'ios' ? flushPendingSource : undefined}
+      >
         <View style={[styles.chooserRoot, { backgroundColor: colors.scrim }]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={closeChooser} accessibilityRole="button" accessibilityLabel="Close receipt source chooser" />
+          <Pressable style={StyleSheet.absoluteFill} onPress={cancelChooser} accessibilityRole="button" accessibilityLabel="Close receipt source chooser" />
           <Animated.View
             entering={reducedMotion ? undefined : ZoomIn.duration(180)}
             style={[styles.chooserCard, getElevation(2, isDark), { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}
@@ -53,7 +87,7 @@ export function ReceiptScanActions({ disabled, onScan }: { disabled: boolean; on
           >
             <View style={styles.chooserHeader}>
               <Text style={[TYPOGRAPHY.headline, styles.chooserTitle, { color: colors.textPrimary }]} accessibilityRole="header">Scan receipt</Text>
-              <Pressable onPress={closeChooser} accessibilityRole="button" accessibilityLabel="Close"
+              <Pressable onPress={cancelChooser} accessibilityRole="button" accessibilityLabel="Close"
                 hitSlop={10} style={({ pressed }) => [
                   styles.chooserClose,
                   { backgroundColor: pressed ? colors.surfacePressed : isDark ? colors.surfaceElevated : '#F4F4F5' },
