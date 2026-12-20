@@ -23,6 +23,8 @@ The build uses `/app/` for landing page buttons and the embedded demo. Remove an
 
 The landing, files under `/app/assets/` and `/app/_expo/`, and the app entry at `/app/` are static. The Pages Function serves the Expo HTML shell for nested app routes. Its calls count against the Cloudflare Workers Free request allowance for Pages Functions. Use the Git integration or Wrangler to include the Function when deploying.
 
+Pages omits `node_modules` directories during upload. The Cloudflare export puts Expo's dependency fonts and images under `/app/assets/dependencies/`. The build checks that every referenced Expo font exists and has a binary font header. Older bundles can still request the previous asset URLs through a Pages rewrite. Missing assets return HTTP 404.
+
 ## Supabase dashboard
 
 In **Authentication → URL Configuration**:

@@ -4,7 +4,7 @@ export function onRequest({ request, env, next }) {
 
   // File requests should retain Pages' normal asset handling.
   const file = url.pathname.split('/').at(-1);
-  if (file && /\.[a-z0-9]+$/i.test(file) && !request.headers.get('accept')?.includes('text/html')) return next();
+  if (file && /\.[a-z0-9]+$/i.test(file)) return next();
 
   // Serving the app shell internally keeps route parameters and auth
   // query strings/fragments in the browser's original URL.

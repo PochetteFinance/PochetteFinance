@@ -69,6 +69,7 @@ run(`npx --no-install expo export --platform web --output-dir ${path.relative(ro
     ...process.env,
     EXPO_WEB_BASE_URL: '/app',
     EXPO_NO_TELEMETRY: '1',
+    POCHETTE_CLOUDFLARE_ASSETS: cloudflare ? '1' : '0',
   },
 });
 
@@ -85,17 +86,38 @@ if (!appIndexHtml.includes('/app/_expo/')) {
 }
 
 if (cloudflare) {
-  for (const name of ['_routes.json', '_headers']) {
+  for (const name of ['_routes.json', '_headers', '_redirects', '404.html']) {
     fs.copyFileSync(path.join(rootDir, 'cloudflare', name), path.join(outDir, name), fs.constants.COPYFILE_EXCL);
   }
   const files = fs.readdirSync(outDir, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile());
   if (files.length > 20_000) throw new Error('Cloudflare Pages Free supports up to 20,000 files.');
+  const fontUrls = new Set();
   for (const file of files) {
     const fullPath = path.join(file.parentPath, file.name);
+    const relativePath = path.relative(outDir, fullPath);
+    if (relativePath.split(path.sep).includes('node_modules')) {
+      throw new Error(`Cloudflare Pages would omit the exported asset: ${relativePath}`);
+    }
     if (fs.statSync(fullPath).size > 25 * 1024 ** 2) {
-      throw new Error(`Exceeds Cloudflare Pages' 25 MiB asset limit: ${path.relative(outDir, fullPath)}`);
+      throw new Error(`Exceeds Cloudflare Pages' 25 MiB asset limit: ${relativePath}`);
+    }
+    if (fullPath.startsWith(path.join(appOutDir, '_expo') + path.sep) && file.name.endsWith('.js')) {
+      const bundle = fs.readFileSync(fullPath, 'utf8');
+      if (bundle.includes('/app/assets/node_modules/')) {
+        throw new Error(`Expo bundle references an asset path omitted by Cloudflare: ${relativePath}`);
+      }
+      for (const match of bundle.matchAll(/["'](\/app\/assets\/[^"'\s]+\.(?:ttf|otf|woff2?))["']/g)) fontUrls.add(match[1]);
     }
   }
+  if (!fontUrls.size) throw new Error('No bundled Expo font URLs were found.');
+  const fontHeaders = new Set(['00010000', '4f54544f', '74746366', '74727565', '774f4646', '774f4632']);
+  for (const url of fontUrls) {
+    const file = path.join(outDir, decodeURIComponent(url.slice(1)));
+    if (!fs.existsSync(file) || !fontHeaders.has(fs.readFileSync(file).subarray(0, 4).toString('hex'))) {
+      throw new Error(`Missing or invalid exported font: ${url}`);
+    }
+  }
+  console.log(`Verified ${fontUrls.size} Expo font files in the Pages output.`);
 }
 
 console.log('\nUnified web build complete:');

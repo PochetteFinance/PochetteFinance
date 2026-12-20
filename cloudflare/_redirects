@@ -1,0 +1,2 @@
+# Keep fonts and icons working for clients that still have the previous Expo bundle.
+/app/assets/node_modules/* /app/assets/dependencies/:splat 200
