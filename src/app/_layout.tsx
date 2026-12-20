@@ -91,13 +91,15 @@ function RootNavigator() {
   const { colors, isDark, reducedMotion } = useTheme();
   const isHydrated = useFinanceStore((s) => s.isHydrated);
   const hasCompletedOnboarding = useFinanceStore((s) => s.settings.hasCompletedOnboarding);
-  const segments = useSegments();
+  const segments: readonly string[] = useSegments();
   const firstSegment = segments[0];
   useEffect(() => {
     void clearInterruptedReceiptScan();
   }, []);
   const inOnboarding = firstSegment === 'onboarding';
   const inAuthFlow = firstSegment === 'reset-password' || firstSegment === 'auth';
+  const webLegalPage = Platform.OS === 'web' && firstSegment === 'settings' &&
+    (segments[1] === 'privacy' || segments[1] === 'terms');
   const isWebDemoIframe =
     INITIAL_WEB_DEMO_IFRAME ||
     (Platform.OS === 'web' &&
@@ -140,13 +142,13 @@ function RootNavigator() {
   }, [isWebDemoIframe]);
 
   useEffect(() => {
-    if (isHydrated && (inAuthFlow || (hasCompletedOnboarding ? !inOnboarding : inOnboarding))) {
+    if (isHydrated && (inAuthFlow || webLegalPage || (hasCompletedOnboarding ? !inOnboarding : inOnboarding))) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [hasCompletedOnboarding, inOnboarding, inAuthFlow, isHydrated]);
+  }, [hasCompletedOnboarding, inOnboarding, inAuthFlow, isHydrated, webLegalPage]);
 
   const mustRedirectToOnboarding =
-    isHydrated && !inAuthFlow && !isWebDemoIframe && !hasCompletedOnboarding && !inOnboarding;
+    isHydrated && !inAuthFlow && !webLegalPage && !isWebDemoIframe && !hasCompletedOnboarding && !inOnboarding;
 
   useEffect(() => {
     if (!mustRedirectToOnboarding) return;

@@ -28,7 +28,7 @@ type PhoneTheme = 'dark' | 'light';
 type PhoneAccentId = 'jade' | 'slate' | 'bronze' | 'graphite';
 
 const APP_DEMO_BASE_URL = (
-  import.meta.env.VITE_APP_WEB_URL || '/app'
+  import.meta.env.VITE_APP_WEB_URL || '/app/'
 ).replace(/\/+$/, '');
 
 const ACCENT_OPTIONS: readonly {

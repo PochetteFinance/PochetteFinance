@@ -64,6 +64,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "build:web": "node scripts/build-web.mjs",
+    "build:cloudflare": "node scripts/build-web.mjs --cloudflare",
     "test": "jest",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src"

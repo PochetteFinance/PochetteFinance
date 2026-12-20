@@ -1123,7 +1123,7 @@ export const PochetteLanding: React.FC<PochetteLandingProps> = ({ className }) =
     }
   };
 
-  const APP_WEB_URL = import.meta.env.VITE_APP_WEB_URL || '/app';
+  const APP_WEB_URL = import.meta.env.VITE_APP_WEB_URL || '/app/';
 
   const handleOpenApp = () => {
     window.location.assign(APP_WEB_URL);

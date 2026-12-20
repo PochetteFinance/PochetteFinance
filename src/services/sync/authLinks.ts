@@ -11,7 +11,7 @@ export function isSignupConfirmationUrl(url: string): boolean {
       const normalizedExpPath = parsed.pathname.replace(/^\/--(?=\/)/, '');
       return normalizedExpPath === '/' + SIGNUP_CONFIRMATION_PATH;
     }
-    const normalizedPath = parsed.pathname.replace(/^\/app(?=\/)/, '');
+    const normalizedPath = parsed.pathname.replace(/^\/app(?=\/)/, '').replace(/\/$/, '');
     return ['https:', 'http:'].includes(parsed.protocol) && normalizedPath === '/' + SIGNUP_CONFIRMATION_PATH;
   } catch {
     return false;

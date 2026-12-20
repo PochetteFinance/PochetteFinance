@@ -8,7 +8,8 @@ const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 const landingDir = path.join(rootDir, 'landing-page');
 const landingDistDir = path.join(landingDir, 'dist');
-const outDir = path.join(rootDir, 'dist');
+const cloudflare = process.argv.includes('--cloudflare');
+const outDir = path.join(rootDir, cloudflare ? 'dist-cloudflare' : 'dist');
 const appOutDir = path.join(outDir, 'app');
 
 function run(command, options = {}) {
@@ -20,16 +21,39 @@ function run(command, options = {}) {
   });
 }
 
-// 1. Clean unified output directory
+if (cloudflare) {
+  const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim();
+  const supabaseKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  if (process.env.CF_PAGES === '1' && (!supabaseUrl || !supabaseKey)) {
+    throw new Error('Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in the Pages build environment.');
+  }
+  if (supabaseKey && !supabaseKey.startsWith('sb_publishable_')) {
+    let role;
+    try {
+      role = JSON.parse(Buffer.from(supabaseKey.split('.')[1], 'base64url').toString('utf8')).role;
+    } catch {
+      // Reject unknown key formats as well as backend keys.
+    }
+    if (role !== 'anon') throw new Error('The web build requires a Supabase publishable or legacy anon key.');
+  }
+  // Install from both lockfiles on the build host, including its optional
+  // native bindings (Tailwind, Lightning CSS, esbuild, and Metro dependencies).
+  run('npm ci --include=dev --include=optional');
+  run('npm --prefix landing-page ci --include=dev --include=optional');
+}
+
+// Clean only the selected deployment output.
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
 // 2. Ensure landing-page dependencies are installed and build the landing page (root `/`)
 const landingNodeModules = path.join(landingDir, 'node_modules');
-if (!fs.existsSync(landingNodeModules) || process.env.CI === 'true' || process.env.RENDER === 'true') {
+if (!cloudflare && (!fs.existsSync(landingNodeModules) || process.env.CI === 'true' || process.env.RENDER === 'true')) {
   run('npm --prefix landing-page install');
 }
-run('npm --prefix landing-page run build');
+run('npm --prefix landing-page run build', cloudflare ? {
+  env: { ...process.env, VITE_APP_WEB_URL: '/app/' },
+} : {});
 
 if (!fs.existsSync(path.join(landingDistDir, 'index.html'))) {
   throw new Error('Landing page build did not produce landing-page/dist/index.html');
@@ -37,9 +61,10 @@ if (!fs.existsSync(path.join(landingDistDir, 'index.html'))) {
 
 // 3. Copy landing page build into dist/ (served at `/`)
 fs.cpSync(landingDistDir, outDir, { recursive: true, force: true });
+if (fs.existsSync(appOutDir)) throw new Error('The landing build uses the reserved /app path.');
 
 // 4. Export the Expo web app with baseUrl=/app into dist/app (served at `/app`)
-run('npx expo export --platform web --output-dir dist/app', {
+run(`npx --no-install expo export --platform web --output-dir ${path.relative(rootDir, appOutDir).split(path.sep).join('/')}`, {
   env: {
     ...process.env,
     EXPO_WEB_BASE_URL: '/app',
@@ -59,6 +84,20 @@ if (!appIndexHtml.includes('/app/_expo/')) {
   );
 }
 
+if (cloudflare) {
+  for (const name of ['_routes.json', '_headers']) {
+    fs.copyFileSync(path.join(rootDir, 'cloudflare', name), path.join(outDir, name), fs.constants.COPYFILE_EXCL);
+  }
+  const files = fs.readdirSync(outDir, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile());
+  if (files.length > 20_000) throw new Error('Cloudflare Pages Free supports up to 20,000 files.');
+  for (const file of files) {
+    const fullPath = path.join(file.parentPath, file.name);
+    if (fs.statSync(fullPath).size > 25 * 1024 ** 2) {
+      throw new Error(`Exceeds Cloudflare Pages' 25 MiB asset limit: ${path.relative(outDir, fullPath)}`);
+    }
+  }
+}
+
 console.log('\nUnified web build complete:');
-console.log('  /     -> dist/index.html (Pochette landing page)');
-console.log('  /app  -> dist/app/index.html (Pochette web app)');
+console.log(`  /      -> ${path.basename(outDir)}/index.html`);
+console.log(`  /app/  -> ${path.basename(outDir)}/app/index.html`);

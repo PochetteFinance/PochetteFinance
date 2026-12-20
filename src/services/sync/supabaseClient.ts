@@ -174,22 +174,24 @@ async function isExpoGoRuntime(): Promise<boolean> {
   }
 }
 
-async function signupConfirmationRedirect() {
-  const { Platform } = await import('react-native');
-  if (Platform.OS !== 'web') {
-    if (await isExpoGoRuntime()) {
-      const { createURL } = await import('expo-linking');
-      return createURL('/' + SIGNUP_CONFIRMATION_PATH);
-    }
-    return NATIVE_SIGNUP_CONFIRMATION_URL;
-  }
+async function webAuthRedirect(path: string): Promise<string> {
   if (typeof window !== 'undefined' && window.location?.origin) {
     const baseUrl = (process.env.EXPO_BASE_URL || '').replace(/\/+$/, '');
     const prefix = baseUrl || (window.location.pathname === '/app' || window.location.pathname.startsWith('/app/') ? '/app' : '');
-    return `${window.location.origin}${prefix}/${SIGNUP_CONFIRMATION_PATH}`;
+    return `${window.location.origin}${prefix}/${path}`;
   }
   const { createURL } = await import('expo-linking');
-  return createURL('/' + SIGNUP_CONFIRMATION_PATH);
+  return createURL('/' + path);
+}
+
+async function signupConfirmationRedirect() {
+  const { Platform } = await import('react-native');
+  if (Platform.OS === 'web') return webAuthRedirect(SIGNUP_CONFIRMATION_PATH);
+  if (await isExpoGoRuntime()) {
+    const { createURL } = await import('expo-linking');
+    return createURL('/' + SIGNUP_CONFIRMATION_PATH);
+  }
+  return NATIVE_SIGNUP_CONFIRMATION_URL;
 }
 
 export async function signUpWithSupabase(
@@ -281,7 +283,7 @@ function authLinkParams(url: string): URLSearchParams {
 export function isPasswordRecoveryUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    return parsed.pathname.replace(/^\/(?:app\/|--\/)?/, '') === PASSWORD_RESET_PATH
+    return parsed.pathname.replace(/^\/(?:app\/|--\/)?/, '').replace(/\/$/, '') === PASSWORD_RESET_PATH
       || (parsed.protocol === 'pochette:' && parsed.hostname === PASSWORD_RESET_PATH)
       || authLinkParams(url).get('type') === 'recovery';
   } catch {
@@ -294,9 +296,10 @@ export async function requestPasswordReset(email: string): Promise<SupabaseAuthR
   if (!client) return { ok: false, error: 'Password recovery is unavailable on this build.' };
 
   try {
-    const redirectTo = (await isExpoGoRuntime())
-      ? (await import('expo-linking')).createURL('/' + PASSWORD_RESET_PATH)
-      : `pochette://${PASSWORD_RESET_PATH}`;
+    const { Platform } = await import('react-native');
+    const redirectTo = Platform.OS === 'web' ? await webAuthRedirect(PASSWORD_RESET_PATH)
+      : (await isExpoGoRuntime()) ? (await import('expo-linking')).createURL('/' + PASSWORD_RESET_PATH)
+        : `pochette://${PASSWORD_RESET_PATH}`;
     const { error } = await client.auth.resetPasswordForEmail(email.trim(), { redirectTo });
     return error ? { ok: false, error: error.message } : { ok: true };
   } catch {
