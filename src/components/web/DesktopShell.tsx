@@ -20,6 +20,7 @@ import {
   EyeOff,
   FileBarChart2,
   Home,
+  LifeBuoy,
   Moon,
   PieChart,
   Plus,
@@ -251,6 +252,13 @@ function DesktopShellLayout({ children }: { children: React.ReactNode }) {
       href: '/settings/security',
       icon: Shield,
       match: (p) => p === '/settings/security',
+    },
+    {
+      id: 'support',
+      label: 'Support',
+      href: '/settings/support',
+      icon: LifeBuoy,
+      match: (p) => p === '/settings/support',
     },
   ];
 

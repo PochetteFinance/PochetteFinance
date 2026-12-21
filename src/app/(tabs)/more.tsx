@@ -17,6 +17,7 @@ import {
   Coins,
   CreditCard,
   FileBarChart2,
+  LifeBuoy,
   Mic,
   PieChart,
   Repeat,
@@ -117,6 +118,7 @@ export default function MoreHubScreen() {
       icon: Coins,
     },
     { id: 'settings', label: 'App settings', route: '/settings', icon: Settings },
+    { id: 'support', label: 'Support', route: '/settings/support', icon: LifeBuoy },
   ];
 
   const navigate = (route: string) => {

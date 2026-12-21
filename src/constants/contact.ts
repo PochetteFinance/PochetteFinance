@@ -8,6 +8,14 @@ export const POCHETTE_EMAIL = {
 
 export type ContactAddress = Exclude<keyof typeof POCHETTE_EMAIL, 'noreply'>;
 
-export function contactHref(address: ContactAddress, subject: string): `mailto:${string}` {
-  return `mailto:${POCHETTE_EMAIL[address]}?subject=${encodeURIComponent(subject)}`;
+export function contactHref(
+  address: ContactAddress,
+  subject: string,
+  body?: string,
+): `mailto:${string}` {
+  const params = [`subject=${encodeURIComponent(subject)}`];
+  if (body) {
+    params.push(`body=${encodeURIComponent(body)}`);
+  }
+  return `mailto:${POCHETTE_EMAIL[address]}?${params.join('&')}`;
 }
