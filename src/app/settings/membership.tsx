@@ -14,6 +14,7 @@ import { CheckCircle2, ChevronRight, Columns2, Gift, Mail, Sparkles, Tag } from 
 import { contactHref, POCHETTE_EMAIL } from '@/constants/contact';
 import { BillingPeriodPicker, type PickerTerm } from '@/membership/BillingPeriodPicker';
 import { PlanCompareCard } from '@/membership/PlanCompare';
+import { DevPlanPreviewBar } from '@/membership/DevPlanPreviewBar';
 import {
   MembershipPlanPicker,
   type MembershipPlan,
@@ -743,6 +744,8 @@ export default function Membership() {
             )}
           </View>
         </EntranceReveal>
+
+        {__DEV__ ? <DevPlanPreviewBar /> : null}
 
         <EntranceReveal delay={240} offsetY={12} duration={340} reducedMotion={reducedMotion}>
           <View style={styles.footerBlock}>

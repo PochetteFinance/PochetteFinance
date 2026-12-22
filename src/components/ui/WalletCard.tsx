@@ -1470,11 +1470,12 @@ export function WalletCard({
           {
             borderRadius: cardRadius,
             backgroundColor: surface3D.chassisBg,
+            borderWidth: isDark ? 1 : 0,
             borderTopColor: surface3D.outerBorderTop,
             borderLeftColor: surface3D.outerBorderSide,
             borderRightColor: surface3D.outerBorderSide,
             borderBottomColor: surface3D.outerBorderBottom,
-            paddingBottom: compact ? 2 : 3,
+            paddingBottom: 0,
           },
         ]}
       >
@@ -1482,7 +1483,7 @@ export function WalletCard({
           style={[
             styles.cardFrame,
             {
-              borderRadius: cardRadius - 1,
+              borderRadius: isDark ? cardRadius - 1 : cardRadius,
               backgroundColor: surface3D.chassisBg,
             },
           ]}
@@ -1541,7 +1542,7 @@ export function WalletCard({
               StyleSheet.absoluteFill,
               styles.innerBevel,
               {
-                borderRadius: cardRadius - 1,
+                borderRadius: isDark ? cardRadius - 1 : cardRadius,
                 borderTopColor: surface3D.bevelTop,
                 borderLeftColor: surface3D.bevelSide,
                 borderRightColor: surface3D.bevelSide,
@@ -1595,7 +1596,7 @@ const styles = StyleSheet.create({
   shadowChassis: {
     borderRadius: RADII.lg,
     borderWidth: 1,
-    paddingBottom: 3,
+    paddingBottom: 0,
   },
   cardFrame: {
     aspectRatio: WALLET_CARD_ASPECT_RATIO,

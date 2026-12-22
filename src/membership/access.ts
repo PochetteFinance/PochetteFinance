@@ -16,6 +16,10 @@ import {
   type LocalizedStoreOffer,
   type VerifiedEntitlementRecord,
 } from './billingAdapter';
+import {
+  applyDevPlanPreview,
+  useDevPlanPreviewStore,
+} from './devPlanPreviewStore';
 
 export type Offer = SubscriptionPrice & { pkg: PurchasesPackage; trial: boolean };
 
@@ -311,7 +315,10 @@ export function getActiveTemporaryGrant(
 }
 
 export function getEffectivePlanTier(nowMs = Date.now()): PlanTier {
-  return resolveEffectivePlanTier(useMembershipStore.getState(), nowMs);
+  return resolveEffectivePlanTier(
+    applyDevPlanPreview(useMembershipStore.getState()),
+    nowMs,
+  );
 }
 
 export function hasFeatureAccess(feature: PlanFeatureKey, nowMs = Date.now()): boolean {
@@ -387,7 +394,9 @@ export function canUseLiveInvestmentSyncMembership(): boolean {
 }
 
 export function useEntitlements() {
-  const state = useMembershipStore();
+  const rawState = useMembershipStore();
+  const devPreviewMode = useDevPlanPreviewStore((s) => s.mode);
+  const state = applyDevPlanPreview(rawState, devPreviewMode);
   const tier = resolveEffectivePlanTier(state);
   const hasPro = tier === 'pro';
   const hasPlus = tier === 'plus' || tier === 'pro';
