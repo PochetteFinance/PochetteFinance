@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   View,
@@ -12,7 +11,6 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File as ExpoFile } from 'expo-file-system';
 import {
   AlertTriangle,
-  ArrowLeft,
   CheckCircle2,
   Download,
   FileSpreadsheet,
@@ -20,7 +18,6 @@ import {
   Upload,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
-import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { useEntitlements } from '@/membership/access';
@@ -59,7 +56,6 @@ async function readPickedAssetText(asset: DocumentPicker.DocumentPickerAsset): P
 
 export default function BackupSettingsScreen() {
   const { colors } = useTheme();
-  const { isDesktop } = useResponsive();
   const { canUseReportsAndExport } = useEntitlements();
   const desktopContentStyle = useDesktopContentStyle(860);
   const transactions = useFinanceStore((s) => s.transactions);
@@ -245,17 +241,7 @@ export default function BackupSettingsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      {isDesktop ? (
-        <ResponsiveHeader title="Backup & Export" hideBackOnDesktop maxWidth={860} />
-      ) : (
-        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-          <Pressable onPress={() => safeGoBack('/settings')} accessibilityRole="button" style={styles.backBtn}>
-            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-          </Pressable>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Backup & Export</Text>
-          <View style={styles.navSpacer} />
-        </View>
-      )}
+      <ResponsiveHeader title="Backup & Export" backFallback="/settings" hideBackOnDesktop maxWidth={860} />
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}

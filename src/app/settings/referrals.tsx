@@ -12,7 +12,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
 import {
   AlertCircle,
-  ArrowLeft,
   Check,
   ChevronDown,
   ChevronUp,
@@ -26,7 +25,7 @@ import { Text, TextInput } from '@/components/Typography';
 import { Button, Divider, HeroCard } from '@/components/ui';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
-import { safeGoBack, useResponsive } from '@/hooks/useResponsive';
+import { useResponsive } from '@/hooks/useResponsive';
 import {
   REFERRAL_PAID_REWARD_ANNUAL_CAP,
   REFERRAL_SETUP_REWARD_DAYS,
@@ -222,13 +221,13 @@ export default function ReferralsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      {isDesktop ? (
-        <ResponsiveHeader
-          title="Invite Friends"
-          backFallback="/(tabs)/more"
-          maxWidth={640}
-          right={
-            userEmail ? (
+      <ResponsiveHeader
+        title="Invite Friends"
+        backFallback="/(tabs)/more"
+        maxWidth={640}
+        right={
+          userEmail ? (
+            isDesktop ? (
               <Button
                 title="Refresh"
                 variant="secondary"
@@ -237,35 +236,20 @@ export default function ReferralsScreen() {
                 leftElement={<RefreshCw size={14} color={colors.textPrimary} />}
                 onPress={() => void loadSummary(true)}
               />
-            ) : undefined
-          }
-        />
-      ) : (
-        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-          <Pressable
-            onPress={() => safeGoBack('/(tabs)/more')}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            style={styles.backBtn}
-          >
-            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-          </Pressable>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Invite Friends</Text>
-          {userEmail ? (
-            <Pressable
-              onPress={() => void loadSummary(true)}
-              disabled={refreshing}
-              accessibilityRole="button"
-              accessibilityLabel="Refresh"
-              style={styles.backBtn}
-            >
-              <RefreshCw size={18} color={colors.textPrimary} strokeWidth={1.9} />
-            </Pressable>
-          ) : (
-            <View style={styles.navSpacer} />
-          )}
-        </View>
-      )}
+            ) : (
+              <Pressable
+                onPress={() => void loadSummary(true)}
+                disabled={refreshing}
+                accessibilityRole="button"
+                accessibilityLabel="Refresh"
+                style={styles.backBtn}
+              >
+                <RefreshCw size={18} color={colors.textPrimary} strokeWidth={1.9} />
+              </Pressable>
+            )
+          ) : undefined
+        }
+      />
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}

@@ -392,12 +392,15 @@ function getTransactionAmountInBudgetCurrency(
     return Math.round(tx.amountMinor);
   }
   const baseAmt = getTransactionBaseAmountMinor(tx, baseCurrency);
-  if (baseAmt === null) return null;
-  if (baseCurrency.toUpperCase() === bCur) {
-    return baseAmt;
+  if (baseAmt !== null) {
+    if (baseCurrency.toUpperCase() === bCur) {
+      return baseAmt;
+    }
+    const rate = resolveExchangeRate(baseCurrency, bCur, exchangeRates);
+    return convertMinorAmount(baseAmt, baseCurrency, bCur, rate?.rate);
   }
-  const rate = resolveExchangeRate(baseCurrency, bCur, exchangeRates);
-  return convertMinorAmount(baseAmt, baseCurrency, bCur, rate?.rate);
+  const directRate = resolveExchangeRate(tx.currencyCode, bCur, exchangeRates);
+  return convertMinorAmount(Math.round(tx.amountMinor), tx.currencyCode, bCur, directRate?.rate);
 }
 
 export function computeBudgetStatuses(params: ComputeBudgetStatusesParams): BudgetStatus[] {
@@ -497,6 +500,36 @@ export function computeBudgetStatuses(params: ComputeBudgetStatusesParams): Budg
 
   statuses.sort((a, b) => b.utilizationPct - a.utilizationPct);
   return statuses;
+}
+
+/**
+ * Returns the exact expense transactions that counted toward a budget in its active window,
+ * sorted newest-first. Uses the exact same window & filtering rules as `computeBudgetStatuses`.
+ */
+export function getBudgetTransactions(params: {
+  budget: Budget;
+  transactions: readonly Transaction[];
+  range: DateRange;
+  now?: Date;
+}): Transaction[] {
+  const { budget, transactions, range, now = new Date() } = params;
+  const { start, end } = getBudgetWindow(budget, range, now);
+  const startMs = start.getTime();
+  const endMs = end.getTime();
+
+  const matched: Transaction[] = [];
+  for (const tx of transactions) {
+    if (!isReportableTransaction(tx)) continue;
+    if (tx.type !== 'expense') continue;
+    if (budget.categoryId !== null && tx.categoryId !== budget.categoryId) continue;
+    const ts = new Date(tx.occurredAt).getTime();
+    if (ts >= startMs && ts <= endMs) {
+      matched.push(tx);
+    }
+  }
+
+  matched.sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime());
+  return matched;
 }
 
 interface TimeBucket {

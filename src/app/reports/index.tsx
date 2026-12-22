@@ -4,7 +4,6 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
-  ArrowLeft,
   ArrowLeftRight,
   Calendar,
   ChevronRight,
@@ -16,7 +15,6 @@ import { Text } from '@/components/Typography';
 import { Button, CloudPullToRefresh } from '@/components/ui';
 import { useEntitlements } from '@/membership/access';
 import { getElevation, RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
-import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { formatMonthYearLabel } from '@/services/reports/monthlyReportEngine';
@@ -25,7 +23,6 @@ import { haptics } from '@/utils/haptics';
 
 export default function MonthlyReportsArchiveScreen() {
   const { colors, isDark } = useTheme();
-  const { isDesktop } = useResponsive();
   const { canUseReportsAndExport } = useEntitlements();
   const desktopContentStyle = useDesktopContentStyle();
   const router = useRouter();
@@ -60,64 +57,29 @@ export default function MonthlyReportsArchiveScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      {isDesktop ? (
-        <ResponsiveHeader
-          title="Monthly Reports"
-          hideBackOnDesktop
-          right={latestNonEmpty ? (
-            <Pressable
-              onPress={handlePreviewPopup}
-              accessibilityRole="button"
-              accessibilityLabel="Preview end-of-month pop-up"
-              style={({ pressed }) => [
-                styles.previewBtn,
-                {
-                  backgroundColor: pressed ? colors.surfacePressed : colors.accentSoft,
-                },
-              ]}
-            >
-              <Sparkles size={14} color={colors.accent} strokeWidth={2} />
-              <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
-                Preview
-              </Text>
-            </Pressable>
-          ) : undefined}
-        />
-      ) : (
-        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
+      <ResponsiveHeader
+        title="Monthly Reports"
+        backFallback="/(tabs)"
+        hideBackOnDesktop
+        right={latestNonEmpty ? (
           <Pressable
-            onPress={() => safeGoBack('/(tabs)')}
+            onPress={handlePreviewPopup}
             accessibilityRole="button"
-            accessibilityLabel="Go back"
-            style={styles.backBtn}
+            accessibilityLabel="Preview end-of-month pop-up"
+            style={({ pressed }) => [
+              styles.previewBtn,
+              {
+                backgroundColor: pressed ? colors.surfacePressed : colors.accentSoft,
+              },
+            ]}
           >
-            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
+            <Sparkles size={14} color={colors.accent} strokeWidth={2} />
+            <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
+              Preview
+            </Text>
           </Pressable>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Monthly Reports</Text>
-          <View style={styles.navRight}>
-            {latestNonEmpty ? (
-              <Pressable
-                onPress={handlePreviewPopup}
-                accessibilityRole="button"
-                accessibilityLabel="Preview end-of-month pop-up"
-                style={({ pressed }) => [
-                  styles.previewBtn,
-                  {
-                    backgroundColor: pressed ? colors.surfacePressed : colors.accentSoft,
-                  },
-                ]}
-              >
-                <Sparkles size={14} color={colors.accent} strokeWidth={2} />
-                <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
-                  Preview
-                </Text>
-              </Pressable>
-            ) : (
-              <View style={styles.navSpacer} />
-            )}
-          </View>
-        </View>
-      )}
+        ) : undefined}
+      />
 
       <CloudPullToRefresh>
         {({ scrollProps }) => (

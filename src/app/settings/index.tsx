@@ -15,7 +15,6 @@ import { useRouter, type Href } from 'expo-router';
 import Constants from 'expo-constants';
 import {
   AlertTriangle,
-  ArrowLeft,
   Bell,
   Check,
   ChevronRight,
@@ -32,7 +31,6 @@ import {
   UserX,
 } from 'lucide-react-native';
 import { ACCENT_PRESETS, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
-import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { clearVoiceHistoryForWipe, useVoicePreferences } from '@/voice/preferences';
 import { changeInbox } from '@/capture/inbox';
@@ -55,7 +53,6 @@ export default function AppSettingsScreen() {
   const { colors, isDark } = useTheme();
   const dangerRed = colors.expense;
   const dangerSoft = colors.expenseSoft;
-  const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle(860);
   const router = useRouter();
   const settings = useFinanceStore((s) => s.settings);
@@ -147,22 +144,7 @@ export default function AppSettingsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      {isDesktop ? (
-        <ResponsiveHeader title="App Settings" hideBackOnDesktop maxWidth={860} />
-      ) : (
-        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-          <Pressable
-            onPress={() => safeGoBack('/(tabs)')}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            style={styles.backBtn}
-          >
-            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-          </Pressable>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>App Settings</Text>
-          <View style={styles.navSpacer} />
-        </View>
-      )}
+      <ResponsiveHeader title="App Settings" backFallback="/(tabs)" hideBackOnDesktop maxWidth={860} />
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}

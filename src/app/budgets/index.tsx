@@ -16,14 +16,13 @@ import { Text } from '@/components/Typography';
 import { CategorySelectField } from '@/components/CategoryPicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  ArrowLeft,
   ChevronRight,
-  Plus,
+  Pencil,
   Trash2,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
-import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
-import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
+import { useResponsive } from '@/hooks/useResponsive';
+import { HeaderAddButton, ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { Budget, BudgetPeriod } from '@/types/domain';
 import {
@@ -36,12 +35,14 @@ import {
   EmptyState,
   InputField,
   SegmentedControl,
+  TransactionRow,
 } from '@/components/ui';
-import { computeBudgetStatuses } from '@/services/analytics/engine';
+import { computeBudgetStatuses, getBudgetTransactions } from '@/services/analytics/engine';
 import { formatMoney, minorToMajorNumber, parseAmountToMinor } from '@/utils/money';
 import { formatShortDate, getPeriodRange } from '@/utils/date';
 import { FEATURED_CURRENCIES } from '@/utils/currencies';
 import { haptics } from '@/utils/haptics';
+import { openScreen } from '@/utils/openScreen';
 
 const PERIOD_OPTIONS: readonly { value: BudgetPeriod; label: string }[] = [
   { value: 'weekly', label: 'Weekly' },
@@ -146,6 +147,7 @@ export default function BudgetsScreen() {
   const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle();
   const budgets = useFinanceStore((s) => s.budgets);
+  const accounts = useFinanceStore((s) => s.accounts);
   const categories = useFinanceStore((s) => s.categories);
   const transactions = useFinanceStore((s) => s.transactions);
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
@@ -154,6 +156,7 @@ export default function BudgetsScreen() {
   const updateBudget = useFinanceStore((s) => s.updateBudget);
   const deleteBudget = useFinanceStore((s) => s.deleteBudget);
 
+  const [detailBudgetId, setDetailBudgetId] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [editing, setEditing] = useState<Budget | null>(null);
@@ -171,6 +174,11 @@ export default function BudgetsScreen() {
   const [thresholdInput, setThresholdInput] = useState('80');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const accountMap = useMemo(
+    () => new Map(accounts.map((a) => [a.id, a])),
+    [accounts],
+  );
 
   const categoryMap = useMemo(
     () => new Map(categories.map((c) => [c.id, c])),
@@ -195,6 +203,19 @@ export default function BudgetsScreen() {
       }),
     [budgets, currentRange, exchangeRates, settings.baseCurrency, transactions],
   );
+
+  const detailBudget = detailBudgetId ? (budgetMap.get(detailBudgetId) ?? null) : null;
+  const detailStatus = detailBudgetId
+    ? (statuses.find((s) => s.budgetId === detailBudgetId) ?? null)
+    : null;
+  const detailTransactions = useMemo(() => {
+    if (!detailBudget) return [];
+    return getBudgetTransactions({
+      budget: detailBudget,
+      transactions,
+      range: currentRange,
+    });
+  }, [currentRange, detailBudget, transactions]);
 
   const budgetHealth = [
     { label: 'On track', count: statuses.filter((status) => status.health === 'healthy').length, color: colors.accent },
@@ -295,50 +316,12 @@ export default function BudgetsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      {isDesktop ? (
-        <ResponsiveHeader
-          title="Budgets"
-          hideBackOnDesktop
-          right={(
-            <Pressable
-              onPress={openCreate}
-              accessibilityRole="button"
-              accessibilityLabel="New budget"
-              style={({ pressed }) => [
-                styles.createButton,
-                { backgroundColor: colors.accent, opacity: pressed ? 0.78 : 1 },
-              ]}
-            >
-              <Plus size={17} color={colors.onAccent} strokeWidth={2.2} />
-              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.onAccent }]}>New budget</Text>
-            </Pressable>
-          )}
-        />
-      ) : (
-        <View style={styles.navBar}>
-          <Pressable
-            onPress={() => safeGoBack('/(tabs)')}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            style={styles.headerBtn}
-          >
-            <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
-          </Pressable>
-          <Pressable
-            onPress={openCreate}
-            accessibilityRole="button"
-            accessibilityLabel="New budget"
-            style={({ pressed }) => [
-              styles.createButton,
-              { backgroundColor: colors.accent, opacity: pressed ? 0.78 : 1 },
-            ]}
-          >
-            <Plus size={17} color={colors.onAccent} strokeWidth={2.2} />
-            <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.onAccent }]}>New budget</Text>
-          </Pressable>
-        </View>
-      )}
+      <ResponsiveHeader
+        title="Budgets"
+        backFallback="/(tabs)"
+        hideBackOnDesktop
+        right={<HeaderAddButton label="New Budget" onPress={openCreate} />}
+      />
 
       <CloudPullToRefresh>
         {({ scrollProps }) => (
@@ -347,12 +330,6 @@ export default function BudgetsScreen() {
             showsVerticalScrollIndicator={false}
             {...scrollProps}
           >
-        {!isDesktop ? (
-          <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]} accessibilityRole="header">
-            Budgets
-          </Text>
-        ) : null}
-
         {statuses.length > 0 && (
           <View style={[styles.summary, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
             {budgetHealth.map(({ label, count, color }, index) => (
@@ -412,10 +389,13 @@ export default function BudgetsScreen() {
                   return (
                     <Pressable
                       key={status.budgetId}
-                      onPress={() => openEdit(budget)}
+                      onPress={() => {
+                        haptics.selection();
+                        setDetailBudgetId(budget.id);
+                      }}
                       accessibilityRole="button"
                       accessibilityLabel={`${status.name}, ${details}, ${remaining} ${balanceLabel}, ${spending}${footnote ? `, ${footnote}` : ''}`}
-                      accessibilityHint="Edit budget"
+                      accessibilityHint="View budget spending breakdown"
                       style={({ pressed }) => [
                         styles.budgetRow,
                         group.overall && styles.overallRow,
@@ -471,6 +451,103 @@ export default function BudgetsScreen() {
           </ScrollView>
         )}
       </CloudPullToRefresh>
+
+      <BottomSheet
+        visible={Boolean(detailBudget && detailStatus)}
+        onClose={() => setDetailBudgetId(null)}
+        title={detailStatus?.name ?? 'Budget'}
+        footer={
+          detailBudget ? (
+            <Button
+              title="Edit budget"
+              variant="secondary"
+              leftElement={<Pencil size={15} color={colors.textPrimary} strokeWidth={2} />}
+              onPress={() => {
+                const target = detailBudget;
+                setDetailBudgetId(null);
+                openEdit(target);
+              }}
+              fullWidth
+            />
+          ) : undefined
+        }
+      >
+        {detailBudget && detailStatus ? (() => {
+          const fmt = (amount: number) =>
+            formatMoney(amount, detailStatus.currencyCode, { masked: settings.hideBalances });
+          const progressColor = detailStatus.remainingMinor < 0 ? colors.expense
+            : detailStatus.health !== 'healthy' ? colors.warning : colors.accent;
+          const balanceLabel = detailStatus.remainingMinor < 0 ? 'over limit'
+            : detailStatus.remainingMinor === 0 ? 'limit reached' : 'left';
+          const periodLabel = detailBudget.period === 'custom' && detailBudget.startDate && detailBudget.endDate
+            ? `${formatShortDate(detailBudget.startDate + 'T00:00:00')} – ${formatShortDate(detailBudget.endDate + 'T00:00:00')}`
+            : PERIOD_OPTIONS.find((o) => o.value === detailBudget.period)?.label ?? 'Monthly';
+
+          return (
+            <View style={styles.detailSheetBody}>
+              <View style={[styles.detailSummaryCard, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+                <View style={styles.balanceRow}>
+                  <Text style={[TYPOGRAPHY.title2, { color: detailStatus.remainingMinor > 0 ? colors.textPrimary : progressColor }]}>
+                    {fmt(Math.abs(detailStatus.remainingMinor))}
+                  </Text>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                    {balanceLabel}
+                  </Text>
+                </View>
+                <View style={[styles.track, { backgroundColor: detailStatus.health === 'healthy' ? colors.accentSoft : colors.border }]}>
+                  <View
+                    style={[
+                      styles.fill,
+                      {
+                        backgroundColor: progressColor,
+                        width: `${Math.min(100, Math.max(0, detailStatus.utilizationPct))}%`,
+                      },
+                    ]}
+                  />
+                </View>
+                <View style={styles.spendingRow}>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                    {fmt(detailStatus.spentMinor)} of {fmt(detailStatus.effectiveLimitMinor)} spent
+                  </Text>
+                  <Text style={[TYPOGRAPHY.caption, { color: progressColor }]}>
+                    {Math.round(detailStatus.utilizationPct)}% · {periodLabel}
+                  </Text>
+                </View>
+              </View>
+
+              <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary, marginTop: 4 }]}>
+                Transactions ({detailTransactions.length})
+              </Text>
+
+              {detailTransactions.length === 0 ? (
+                <View style={[styles.detailEmpty, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+                  <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, textAlign: 'center' }]}>
+                    No expenses recorded for this budget period yet.
+                  </Text>
+                </View>
+              ) : (
+                <View style={[styles.detailTxCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                  {detailTransactions.map((tx, idx) => (
+                    <TransactionRow
+                      key={tx.id}
+                      transaction={tx}
+                      category={tx.categoryId ? (categoryMap.get(tx.categoryId) ?? null) : null}
+                      account={accountMap.get(tx.accountId) ?? null}
+                      baseCurrency={settings.baseCurrency}
+                      masked={settings.hideBalances}
+                      showDivider={idx < detailTransactions.length - 1}
+                      onPress={() => {
+                        setDetailBudgetId(null);
+                        openScreen(`/transaction/${tx.id}`);
+                      }}
+                    />
+                  ))}
+                </View>
+              )}
+            </View>
+          );
+        })() : null}
+      </BottomSheet>
 
       <BottomSheet
         visible={sheetOpen}
@@ -710,4 +787,22 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   toggleCopy: { flex: 1, gap: 2 },
+  detailSheetBody: { gap: SPACING.sm, paddingBottom: SPACING.sm },
+  detailSummaryCard: {
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: SPACING.md,
+    gap: 6,
+  },
+  detailEmpty: {
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: SPACING.lg,
+    paddingHorizontal: SPACING.md,
+  },
+  detailTxCard: {
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
 });

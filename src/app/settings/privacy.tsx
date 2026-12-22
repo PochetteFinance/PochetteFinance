@@ -1,37 +1,20 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/Typography';
 import { ContactLink } from '@/components/ContactLink';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, ShieldCheck } from 'lucide-react-native';
+import { ShieldCheck } from 'lucide-react-native';
 import { LEGAL_EFFECTIVE_DATE, PRIVACY_SECTIONS } from '@/constants/legal';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
-import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 
 export default function PrivacyPolicyScreen() {
   const { colors } = useTheme();
-  const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle(860);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      {isDesktop ? (
-        <ResponsiveHeader title="Privacy Policy" backFallback="/settings" maxWidth={860} />
-      ) : (
-        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-          <Pressable
-            onPress={() => safeGoBack('/settings')}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            style={styles.backBtn}
-          >
-            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-          </Pressable>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Privacy Policy</Text>
-          <View style={styles.navSpacer} />
-        </View>
-      )}
+      <ResponsiveHeader title="Privacy Policy" backFallback="/settings" maxWidth={860} />
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}

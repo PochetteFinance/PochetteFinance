@@ -67,59 +67,55 @@ import { haptics } from '@/utils/haptics';
 const PRO_GATE_HIGHLIGHTS = [
   {
     icon: Compass,
-    title: 'Cashflow & Purchase Forecasts',
+    title: 'Cashflow & purchase forecasts',
     detail: 'Model trips, big purchases, and monthly runway against your real balances.',
   },
   {
     icon: FileSearch,
-    title: 'Instant Answers From Your Data',
+    title: 'Answers from your real ledger',
     detail: 'Ask about spending trends, subscriptions, budgets, or vehicle costs in plain language.',
   },
   {
     icon: ShieldCheck,
-    title: 'Private by Design',
-    detail: `Up to ${AI_DAILY_LIMIT} Cloud AI requests/day plus unlimited offline answers — strictly read-only.`,
+    title: 'Private & strictly read-only',
+    detail: `Up to ${AI_DAILY_LIMIT} Cloud AI requests/day plus unlimited offline answers.`,
   },
 ] as const;
 
 export default function AssistantScreen() {
   const { canUsePro } = useMembershipAccess();
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   if (canUsePro) return <AssistantChat />;
-
-  const goldTint = isDark ? '#F0D095' : '#9A6B1E';
-  const goldBg = isDark ? 'rgba(240, 208, 149, 0.12)' : 'rgba(154, 107, 30, 0.10)';
-  const goldBorder = isDark ? 'rgba(240, 208, 149, 0.28)' : 'rgba(154, 107, 30, 0.24)';
 
   return (
     <ScreenContainer scroll cloudRefresh={false} maxWidth={560}>
       <ResponsiveHeader title="Ask Pochette" backFallback="/(tabs)" />
       <View style={styles.proGateWrap}>
         <View style={styles.proGateHero}>
-          <View style={[styles.proGateMarkRing, { backgroundColor: goldBg, borderColor: goldBorder }]}>
-            <AssistantMark size={48} />
+          <View style={[styles.proGateMarkBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <AssistantMark color={colors.textPrimary} size={28} />
           </View>
-          <View style={[styles.proGateBadge, { backgroundColor: goldBg, borderColor: goldBorder }]}>
-            <Text style={[TYPOGRAPHY.caption, { color: goldTint, fontWeight: '700', letterSpacing: 0.8 }]}>
+          <View style={[styles.proGatePill, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600', letterSpacing: 0.5 }]}>
               POCHETTE PRO
             </Text>
           </View>
           <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary, textAlign: 'center' }]}>
-            Your private AI financial advisor
+            Your private AI advisor
           </Text>
-          <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary, textAlign: 'center', lineHeight: 22 }]}>
+          <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, textAlign: 'center', lineHeight: 20 }]}>
             Ask anything about your spending, test what-if plans, and get clear answers backed by your real transactions.
           </Text>
         </View>
 
-        <Card padding="md" style={styles.proGateCard}>
+        <Card padding="none" style={styles.proGateCard}>
           {PRO_GATE_HIGHLIGHTS.map((item, idx) => {
             const Icon = item.icon;
             return (
               <React.Fragment key={item.title}>
                 <View style={styles.proGateRow}>
-                  <View style={[styles.proGateIconWrap, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
-                    <Icon size={17} color={goldTint} strokeWidth={2} />
+                  <View style={[styles.proGateIconWrap, { backgroundColor: colors.surfaceSubtle }]}>
+                    <Icon size={17} color={colors.textPrimary} strokeWidth={1.9} />
                   </View>
                   <View style={styles.proGateRowCopy}>
                     <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}>
@@ -130,7 +126,7 @@ export default function AssistantScreen() {
                     </Text>
                   </View>
                 </View>
-                {idx < PRO_GATE_HIGHLIGHTS.length - 1 ? <Divider inset={48} /> : null}
+                {idx < PRO_GATE_HIGHLIGHTS.length - 1 ? <Divider inset={62} /> : null}
               </React.Fragment>
             );
           })}
@@ -143,7 +139,7 @@ export default function AssistantScreen() {
             fullWidth
           />
           <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, textAlign: 'center' }]}>
-            Included in Pochette Pro · Manage or cancel anytime once store billing is active
+            Included in Pochette Pro. Manage or cancel anytime once billing is live.
           </Text>
         </View>
       </View>
@@ -1027,35 +1023,35 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
     paddingHorizontal: SPACING.sm,
   },
-  proGateMarkRing: {
-    width: 82,
-    height: 82,
-    borderRadius: 41,
+  proGateMarkBox: {
+    width: 56,
+    height: 56,
+    borderRadius: 16,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
   },
-  proGateBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+  proGatePill: {
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 999,
-    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
   },
   proGateCard: {
-    gap: SPACING.sm,
+    overflow: 'hidden',
   },
   proGateRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: 12,
-    paddingVertical: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
   },
   proGateIconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: RADII.md,
-    borderWidth: StyleSheet.hairlineWidth,
+    width: 34,
+    height: 34,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 1,
@@ -1066,5 +1062,6 @@ const styles = StyleSheet.create({
   },
   proGateActions: {
     gap: 8,
+    marginTop: 2,
   },
 });

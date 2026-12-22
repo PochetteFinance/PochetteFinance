@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, Check } from 'lucide-react-native';
+import { Check } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import { ScrubLineChart } from '@/components/charts';
 import {
@@ -14,7 +14,7 @@ import {
   type HeroCardPreset,
 } from '@/components/ui';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
-import { safeGoBack, useResponsive } from '@/hooks/useResponsive';
+import { useResponsive } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import type { HeroCardStyle } from '@/types/domain';
@@ -81,22 +81,7 @@ export default function CardDesignScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      {isDesktop ? (
-        <ResponsiveHeader title="Overview Card" backFallback="/settings" maxWidth={860} />
-      ) : (
-        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-          <Pressable
-            onPress={() => safeGoBack('/settings')}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            style={styles.backBtn}
-          >
-            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-          </Pressable>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Overview Card</Text>
-          <View style={styles.navSpacer} />
-        </View>
-      )}
+      <ResponsiveHeader title="Overview Card" backFallback="/settings" maxWidth={860} />
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}

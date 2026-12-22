@@ -976,63 +976,38 @@ export function PeriodComparisonChart({
         ))}
       </View>
 
-      {/* Refined Legend with Live Values */}
-      <View style={styles.legendWrap}>
-        <View style={styles.legendRow}>
-          <View
-            style={[
-              styles.legendChip,
-              {
-                backgroundColor: colors.surfaceSubtle,
-                borderColor: colors.hairline,
-              },
-            ]}
-          >
-            <View style={[styles.legendSquare, { backgroundColor: currentColor }]} />
-            <Text style={[styles.legendLabel, { color: colors.textSecondary }]}>
-              Current period
-            </Text>
-            <Text style={[styles.legendVal, { color: colors.textPrimary }]}>
-              {formatAmount(legendCurrentVal, true)}
-            </Text>
-          </View>
-
-          <View
-            style={[
-              styles.legendChip,
-              {
-                backgroundColor: colors.surfaceSubtle,
-                borderColor: colors.hairline,
-              },
-            ]}
-          >
-            <View style={[styles.legendSquare, { backgroundColor: previousColor }]} />
-            <Text style={[styles.legendLabel, { color: colors.textSecondary }]}>
-              Previous period
-            </Text>
-            <Text style={[styles.legendVal, { color: colors.textPrimary }]}>
-              {formatAmount(legendPreviousVal, true)}
-            </Text>
-          </View>
-
-          <View
-            style={[
-              styles.legendChip,
-              {
-                backgroundColor: colors.surfaceSubtle,
-                borderColor: colors.hairline,
-              },
-            ]}
-          >
-            <View style={[styles.legendSquare, { backgroundColor: lastYearColor }]} />
-            <Text style={[styles.legendLabel, { color: colors.textSecondary }]}>
-              Same period last year
-            </Text>
-            <Text style={[styles.legendVal, { color: colors.textPrimary }]}>
-              {formatAmount(legendLastYearVal, true)}
-            </Text>
-          </View>
-        </View>
+      {/* Organized 3-Column Legend Strip with Live Values */}
+      <View
+        style={[
+          styles.legendCard,
+          {
+            backgroundColor: colors.surfaceSubtle,
+            borderColor: colors.hairline,
+          },
+        ]}
+      >
+        {[
+          { key: 'current', label: 'Current', color: currentColor, value: legendCurrentVal },
+          { key: 'previous', label: 'Previous', color: previousColor, value: legendPreviousVal },
+          { key: 'lastYear', label: 'Last year', color: lastYearColor, value: legendLastYearVal },
+        ].map((item, idx) => (
+          <React.Fragment key={item.key}>
+            {idx > 0 ? (
+              <View style={[styles.legendDivider, { backgroundColor: colors.hairline }]} />
+            ) : null}
+            <View style={styles.legendCol}>
+              <View style={styles.legendHead}>
+                <View style={[styles.legendDot, { backgroundColor: item.color }]} />
+                <Text style={[styles.legendLabel, { color: colors.textSecondary }]} numberOfLines={1}>
+                  {item.label}
+                </Text>
+              </View>
+              <Text style={[styles.legendVal, { color: colors.textPrimary }]} numberOfLines={1}>
+                {formatAmount(item.value, true)}
+              </Text>
+            </View>
+          </React.Fragment>
+        ))}
       </View>
     </View>
   );
@@ -1208,34 +1183,40 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     ...TABULAR_NUMS,
   },
-  legendWrap: {
-    marginTop: SPACING.sm + 2,
-  },
-  legendRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  legendChip: {
+  legendCard: {
+    marginTop: SPACING.sm + 4,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: RADII.sm,
+    borderRadius: RADII.md,
     borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 10,
   },
-  legendSquare: {
-    width: 9,
-    height: 9,
+  legendCol: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+  },
+  legendHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  legendDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 28,
+  },
+  legendDot: {
+    width: 8,
+    height: 8,
     borderRadius: 2.5,
   },
   legendLabel: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '500',
   },
   legendVal: {
-    fontSize: 11.5,
+    fontSize: 13,
     fontWeight: '700',
     ...TABULAR_NUMS,
   },

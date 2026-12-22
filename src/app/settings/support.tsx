@@ -13,7 +13,6 @@ import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
 import {
   AlertCircle,
-  ArrowLeft,
   BookOpen,
   Bug,
   CheckCircle2,
@@ -32,7 +31,6 @@ import { Text, TextInput } from '@/components/Typography';
 import { AccentSwitch, Button } from '@/components/ui';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { contactHref, POCHETTE_EMAIL, type ContactAddress } from '@/constants/contact';
-import { safeGoBack, useResponsive } from '@/hooks/useResponsive';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { openScreen } from '@/utils/openScreen';
@@ -140,7 +138,6 @@ const CONTACT_DIRECTORY: ContactDirectoryItem[] = [
 
 export default function SupportScreen() {
   const { colors } = useTheme();
-  const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle(860);
 
   const [selectedTopicId, setSelectedTopicId] = useState<SupportTopicId>('bug');
@@ -255,22 +252,7 @@ export default function SupportScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      {isDesktop ? (
-        <ResponsiveHeader title="Support" backFallback="/(tabs)/more" maxWidth={860} />
-      ) : (
-        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-          <Pressable
-            onPress={() => safeGoBack('/(tabs)/more')}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            style={styles.backBtn}
-          >
-            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-          </Pressable>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Support</Text>
-          <View style={styles.navSpacer} />
-        </View>
-      )}
+      <ResponsiveHeader title="Support" backFallback="/(tabs)/more" maxWidth={860} />
 
       <KeyboardAvoidingView
         style={styles.flex}

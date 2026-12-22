@@ -13,15 +13,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Archive,
   ArchiveRestore,
-  ArrowLeft,
   Check,
   Pencil,
-  Plus,
   Trash2,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
-import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
-import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
+import { HeaderAddButton, ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { Category, CategoryKind } from '@/types/domain';
 import {
@@ -57,7 +54,6 @@ const CATEGORY_COLORS = [
 export default function CategoriesSettingsScreen() {
   const { create } = useLocalSearchParams<{ create?: CategoryKind }>();
   const { colors } = useTheme();
-  const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle(860);
   const categories = useFinanceStore((s) => s.categories);
   const transactions = useFinanceStore((s) => s.transactions);
@@ -295,31 +291,13 @@ export default function CategoriesSettingsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      {isDesktop ? (
-        <ResponsiveHeader
-          title="Categories"
-          hideBackOnDesktop
-          maxWidth={860}
-          right={(
-            <Button
-              title="Add Category"
-              size="sm"
-              onPress={openCreate}
-              leftElement={<Plus size={16} color={colors.onAccent} strokeWidth={2.4} />}
-            />
-          )}
-        />
-      ) : (
-        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-          <Pressable onPress={() => safeGoBack('/settings')} accessibilityRole="button" style={styles.backBtn}>
-            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-          </Pressable>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Categories</Text>
-          <Pressable onPress={openCreate} accessibilityRole="button" accessibilityLabel="Add category" style={styles.backBtn}>
-            <Plus size={22} color={colors.accent} strokeWidth={2.2} />
-          </Pressable>
-        </View>
-      )}
+      <ResponsiveHeader
+        title="Categories"
+        backFallback="/settings"
+        hideBackOnDesktop
+        maxWidth={860}
+        right={<HeaderAddButton label="Add Category" onPress={openCreate} />}
+      />
 
       <ScrollView
         contentContainerStyle={[styles.content, desktopContentStyle]}

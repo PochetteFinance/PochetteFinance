@@ -18,18 +18,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Archive,
   ArrowDownLeft,
-  ArrowLeft,
   ArrowUpRight,
   Calendar,
   Landmark,
   Pencil,
-  Plus,
   Target,
   Trash2,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
-import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
-import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
+import { HeaderAddButton, ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { SavingsGoal } from '@/types/domain';
 import {
@@ -54,7 +51,6 @@ const GOAL_ICONS = ['target', 'piggy-bank', 'plane', 'car', 'home', 'graduation-
 
 export default function SavingsGoalsScreen() {
   const { colors, reducedMotion } = useTheme();
-  const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle();
   const savingsGoals = useFinanceStore((s) => s.savingsGoals);
   const goalContributions = useFinanceStore((s) => s.goalContributions);
@@ -286,42 +282,12 @@ export default function SavingsGoalsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      {isDesktop ? (
-        <ResponsiveHeader
-          title="Savings Goals"
-          hideBackOnDesktop
-          right={(
-            <Button
-              title="New Goal"
-              size="sm"
-              onPress={openCreateGoal}
-              leftElement={<Plus size={16} color={colors.onAccent} strokeWidth={2.4} />}
-            />
-          )}
-        />
-      ) : (
-        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-          <Pressable
-            onPress={() => safeGoBack('/(tabs)')}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            style={[styles.headerBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-          >
-            <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
-          </Pressable>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Savings Goals</Text>
-          <Pressable
-            onPress={openCreateGoal}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Add goal"
-            style={[styles.headerActionBtn, { backgroundColor: colors.accent }]}
-          >
-            <Plus size={19} color={colors.onAccent} strokeWidth={2.4} />
-          </Pressable>
-        </View>
-      )}
+      <ResponsiveHeader
+        title="Savings Goals"
+        backFallback="/(tabs)"
+        hideBackOnDesktop
+        right={<HeaderAddButton label="New Goal" onPress={openCreateGoal} />}
+      />
 
       <CloudPullToRefresh>
         {({ scrollProps }) => (

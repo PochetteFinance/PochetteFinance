@@ -20,11 +20,9 @@ import { useFocusEffect } from 'expo-router';
 import {
   Archive,
   ArrowDownUp,
-  ArrowLeft,
   Eye,
   EyeOff,
   Lock,
-  Plus,
 } from 'lucide-react-native';
 import {
   isLiabilityAccount,
@@ -34,8 +32,8 @@ import { FREE_MAX_ACTIVE_WALLETS } from '@/membership/catalog';
 import { PlanLimitError, useEntitlements } from '@/membership/access';
 import { openScreen } from '@/utils/openScreen';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
-import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
-import { ResponsiveHeader } from '@/components/web/DesktopPage';
+import { useResponsive } from '@/hooks/useResponsive';
+import { HeaderAddButton, ResponsiveHeader } from '@/components/web/DesktopPage';
 import { AccountOrderSheet } from '@/components/ui/AccountOrderSheet';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { useInvestmentStore } from '@/store/useInvestmentStore';
@@ -345,70 +343,27 @@ export default function AccountsIndexScreen() {
     <ScreenContainer
       scroll
       contentContainerStyle={styles.scrollContent}
-      header={isDesktop ? (
+      header={(
         <ResponsiveHeader
           title="Accounts"
+          subtitle={
+            !isDesktop && activeAccounts.length > 0
+              ? maxActiveWallets !== null
+                ? `${activeAccounts.length}/${maxActiveWallets} Free`
+                : `${activeAccounts.length} active`
+              : undefined
+          }
+          backFallback="/(tabs)"
           hideBackOnDesktop
           right={(
             <View style={styles.headerActions}>
               {reorderButton}
-              <Button
-                title="Add Account"
-                size="sm"
-                onPress={openAddModal}
-                leftElement={<Plus size={16} color={colors.onAccent} strokeWidth={2.4} />}
-              />
+              <HeaderAddButton label="Add Account" onPress={openAddModal} />
             </View>
           )}
         />
-      ) : (
-        <View style={styles.topBar}>
-          <Pressable
-            onPress={() => safeGoBack('/(tabs)')}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-            style={[styles.iconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
-          >
-            <ArrowLeft size={18} color={colors.textPrimary} />
-          </Pressable>
-
-          <View style={styles.headerActions}>
-            {reorderButton}
-            <Pressable
-              onPress={openAddModal}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Add account"
-              style={[styles.iconBtn, { backgroundColor: colors.accent, borderWidth: 0 }]}
-            >
-              <Plus size={19} color={colors.onAccent} strokeWidth={2.4} />
-            </Pressable>
-          </View>
-        </View>
       )}
     >
-      {!isDesktop ? (
-        <View style={styles.mobileTitleRow}>
-          <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
-            Accounts
-          </Text>
-          {activeAccounts.length > 0 ? (
-            <Badge
-              label={
-                maxActiveWallets !== null
-                  ? `${activeAccounts.length}/${maxActiveWallets} Free`
-                  : `${activeAccounts.length} active`
-              }
-              tone={
-                maxActiveWallets !== null && activeAccounts.length >= maxActiveWallets
-                  ? 'warning'
-                  : 'neutral'
-              }
-            />
-          ) : null}
-        </View>
-      ) : null}
 
       {/* Net Worth Hero Summary */}
       <Card elevated padding="lg" style={styles.heroCard}>

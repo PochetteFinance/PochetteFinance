@@ -20,19 +20,16 @@ import { Text } from '@/components/Typography';
 import { CategorySelectField } from '@/components/CategoryPicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  ArrowLeft,
   CalendarClock,
   Check,
   Pause,
   Pencil,
   Play,
-  Plus,
   SkipForward,
   Trash2,
 } from 'lucide-react-native';
 import { MOTION, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
-import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
-import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
+import { HeaderAddButton, ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { RecurrenceFrequency, RecurringRule } from '@/types/domain';
 import {
@@ -271,7 +268,6 @@ function ConfirmRuleButton({
 export default function RecurringScreen() {
   const { widgetAction } = useLocalSearchParams<{ widgetAction?: string }>();
   const { colors, reducedMotion } = useTheme();
-  const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle();
   const recurringRules = useFinanceStore((s) => s.recurringRules);
   const recurringOccurrences = useFinanceStore((s) => s.recurringOccurrences);
@@ -605,30 +601,12 @@ export default function RecurringScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
-      {isDesktop ? (
-        <ResponsiveHeader
-          title="Recurring & Subscriptions"
-          hideBackOnDesktop
-          right={(
-            <Button
-              title="Add Rule"
-              size="sm"
-              onPress={openCreate}
-              leftElement={<Plus size={16} color={colors.onAccent} strokeWidth={2.4} />}
-            />
-          )}
-        />
-      ) : (
-        <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
-          <Pressable onPress={() => safeGoBack('/(tabs)')} accessibilityRole="button" style={styles.backBtn}>
-            <ArrowLeft size={22} color={colors.textPrimary} strokeWidth={1.9} />
-          </Pressable>
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Recurring & Subscriptions</Text>
-          <Pressable onPress={openCreate} accessibilityRole="button" accessibilityLabel="Add recurring rule" style={styles.backBtn}>
-            <Plus size={22} color={colors.accent} strokeWidth={2.2} />
-          </Pressable>
-        </View>
-      )}
+      <ResponsiveHeader
+        title="Recurring & Subscriptions"
+        backFallback="/(tabs)"
+        hideBackOnDesktop
+        right={<HeaderAddButton label="Add Rule" onPress={openCreate} />}
+      />
 
       <CloudPullToRefresh>
         {({ scrollProps }) => (

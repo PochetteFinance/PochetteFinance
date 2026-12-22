@@ -453,7 +453,7 @@ export default function Membership() {
 
   return (
     <ScreenContainer scroll cloudRefresh={false} maxWidth={540}>
-      <ResponsiveHeader title="Membership" backFallback="/settings" maxWidth={540} bordered={false} />
+      <ResponsiveHeader title="Membership" backFallback="/settings" maxWidth={540} />
       <View style={styles.content}>
         {temporaryGrant ? (
           <Card padding="sm" style={styles.grantBanner}>
@@ -488,16 +488,6 @@ export default function Membership() {
 
         <EntranceReveal delay={160} reducedMotion={reducedMotion}>
           <View style={styles.actionsGroup}>
-            {plan === 'free' && !hasActivePaidNonLifetime && !hasPlusLifetime && (
-              <Button
-                title={showCompare ? 'Hide side-by-side comparison' : 'Compare Plus & Pro'}
-                variant="secondary"
-                leftElement={<Columns2 size={15} color={colors.textPrimary} strokeWidth={2} />}
-                onPress={() => setShowCompare((v) => !v)}
-                fullWidth
-              />
-            )}
-
             {plan === 'plus' && hasPlusLifetime && (
               <Card padding="md" style={styles.ownedCard}>
                 <View style={styles.grantHeader}>
@@ -616,13 +606,14 @@ export default function Membership() {
                     fullWidth
                   />
 
-                  <Animated.Text
+                  <Animated.View
                     key={`${plan}-${activeTerm}-${compactTerms}`}
                     entering={reducedMotion ? undefined : FadeIn.duration(180).easing(EASE_OUT_CUBIC)}
-                    style={[TYPOGRAPHY.caption, styles.termsLine, secondary]}
                   >
-                    {compactTerms}
-                  </Animated.Text>
+                    <Text style={[TYPOGRAPHY.caption, styles.termsLine, secondary]}>
+                      {compactTerms}
+                    </Text>
+                  </Animated.View>
 
                   {promoCodesConfigured && billingConfigured && (
                     <View style={styles.promoRow}>
@@ -706,37 +697,35 @@ export default function Membership() {
             </Pressable>
 
             {/* Side-by-Side Plan Comparison Toggle & Smooth Collapsible Table */}
-            {plan !== 'free' && (
-              <Pressable
-                onPress={() => setShowCompare((v) => !v)}
-                accessibilityRole="button"
-                accessibilityState={{ expanded: showCompare }}
-                style={({ pressed }) => [
-                  styles.compareToggle,
+            <Pressable
+              onPress={() => setShowCompare((v) => !v)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showCompare }}
+              style={({ pressed }) => [
+                styles.compareToggle,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Columns2
+                size={15}
+                color={colors.textSecondary}
+                strokeWidth={2}
+              />
+              <Text
+                style={[
+                  TYPOGRAPHY.callout,
                   {
-                    backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
-                    borderColor: colors.border,
+                    color: colors.textPrimary,
+                    fontWeight: '600',
                   },
                 ]}
               >
-                <Columns2
-                  size={15}
-                  color={colors.textSecondary}
-                  strokeWidth={2}
-                />
-                <Text
-                  style={[
-                    TYPOGRAPHY.callout,
-                    {
-                      color: colors.textPrimary,
-                      fontWeight: '600',
-                    },
-                  ]}
-                >
-                  {showCompare ? 'Hide comparison' : 'Compare plans side by side'}
-                </Text>
-              </Pressable>
-            )}
+                {showCompare ? 'Hide comparison' : 'Compare plans side by side'}
+              </Text>
+            </Pressable>
 
             <CollapsiblePanel open={showCompare} reducedMotion={reducedMotion}>
               <PlanCompareCard

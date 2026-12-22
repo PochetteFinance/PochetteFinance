@@ -7,8 +7,9 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { usePathname } from 'expo-router';
-import { ArrowLeft } from 'lucide-react-native';
+import { ArrowLeft, Plus } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
+import { Button } from '@/components/ui';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 
@@ -173,6 +174,50 @@ export function ResponsiveHeader({
 }
 
 /**
+ * Unified primary "+" action for ResponsiveHeader's `right` slot.
+ * Renders a compact accent icon button on mobile and a labeled small Button on desktop.
+ */
+export function HeaderAddButton({
+  label,
+  onPress,
+}: {
+  label: string;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  const { isDesktop } = useResponsive();
+
+  if (isDesktop) {
+    return (
+      <Button
+        title={label}
+        size="sm"
+        onPress={onPress}
+        leftElement={<Plus size={16} color={colors.onAccent} strokeWidth={2.4} />}
+      />
+    );
+  }
+
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={10}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [
+        styles.headerAddBtn,
+        {
+          backgroundColor: colors.accent,
+          opacity: pressed ? 0.8 : 1,
+        },
+      ]}
+    >
+      <Plus size={19} color={colors.onAccent} strokeWidth={2.4} />
+    </Pressable>
+  );
+}
+
+/**
  * Returns standard desktop scroll content container style aligned with ResponsiveHeader.
  */
 export function useDesktopContentStyle(maxWidth?: number): StyleProp<ViewStyle> {
@@ -230,6 +275,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.xs,
     flexShrink: 0,
+  },
+  headerAddBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: RADII.md,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   spacer: {
     width: 36,

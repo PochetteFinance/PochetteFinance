@@ -12,7 +12,7 @@
       "destination": "/app/index.html"
     },
     {
-      "source": "/((?!robots\\.txt$|sitemap\\.xml$).*)",
+      "source": "/((?!robots\\.txt$|sitemap\\.xml$|site\\.webmanifest$|favicon\\.ico$).*)",
       "destination": "/index.html"
     }
   ],

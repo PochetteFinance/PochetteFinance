@@ -18,11 +18,11 @@ import {
   Repeat,
   Tag,
   Trash2,
-  X,
 } from 'lucide-react-native';
 import type { TransactionType } from '@/types/domain';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
+import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import {
   formatMoney,
@@ -254,53 +254,17 @@ export default function TransactionDetailScreen() {
       maxWidth={960}
       edges={['top', 'left', 'right', 'bottom']}
       header={(
-        <View
-          style={[
-            styles.topBar,
-            isWideLayout && {
-              width: '100%',
-              maxWidth: 960,
-              alignSelf: 'center',
-              paddingHorizontal: SPACING.xl,
-              paddingTop: SPACING.lg,
-            },
-          ]}
-        >
-          <Pressable
-            onPress={() => {
-              if (isEditing) {
-                handleCancelEdit();
-              } else {
-                safeGoBack('/(tabs)/activity');
-              }
-            }}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel={isEditing ? 'Cancel edit' : 'Back'}
-            style={({ pressed, hovered }) => [
-              styles.iconBtn,
-              {
-                backgroundColor: pressed
-                  ? colors.surfacePressed
-                  : hovered
-                    ? colors.surfaceElevated
-                    : colors.surface,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            {isEditing ? (
-              <X size={18} color={colors.textPrimary} />
-            ) : (
-              <ArrowLeft size={18} color={colors.textPrimary} />
-            )}
-          </Pressable>
-
-          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-            {isEditing ? 'Edit Transaction' : 'Details'}
-          </Text>
-
-          {!isEditing ? (
+        <ResponsiveHeader
+          title={isEditing ? 'Edit Transaction' : 'Details'}
+          maxWidth={960}
+          onBack={() => {
+            if (isEditing) {
+              handleCancelEdit();
+            } else {
+              safeGoBack('/(tabs)/activity');
+            }
+          }}
+          right={!isEditing ? (
             <Pressable
               onPress={startEdit}
               hitSlop={10}
@@ -320,10 +284,8 @@ export default function TransactionDetailScreen() {
             >
               <Pencil size={17} color={colors.textPrimary} />
             </Pressable>
-          ) : (
-            <View style={{ width: 40 }} />
-          )}
-        </View>
+          ) : undefined}
+        />
       )}
       footer={isEditing ? (
         <View

@@ -732,9 +732,6 @@ export default function ActivityScreen() {
                         },
                       ]}
                     >
-                      {active ? (
-                        <View style={[styles.quickPillDot, { backgroundColor: activeColor }]} />
-                      ) : null}
                       <SelectionLabel
                         selected={active}
                         style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '500' }]}
