@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
-import { Camera, Images, X } from 'lucide-react-native';
+import { Camera, Images, ScanLine, X } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
@@ -93,49 +93,86 @@ export function ReceiptScanActions({ disabled, onScan }: { disabled: boolean; on
           <Animated.View
             entering={reducedMotion ? undefined : ZoomIn.duration(200)}
             exiting={reducedMotion ? undefined : FadeOut.duration(130)}
-            style={[styles.chooserCard, getElevation(2, isDark), { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}
+            style={[
+              styles.chooserCard,
+              !canScanReceipts && styles.upgradeCard,
+              getElevation(2, isDark),
+              { backgroundColor: colors.surface, borderColor: colors.borderStrong },
+            ]}
             accessibilityViewIsModal
           >
-            <View style={styles.chooserHeader}>
-              <Text style={[TYPOGRAPHY.headline, styles.chooserTitle, { color: colors.textPrimary }]} accessibilityRole="header">
-                {canScanReceipts ? 'Scan receipt' : 'Receipt scanning'}
-              </Text>
-              <Pressable onPress={cancelChooser} accessibilityRole="button" accessibilityLabel="Close"
-                hitSlop={10} style={({ pressed }) => [
-                  styles.chooserClose,
-                  { backgroundColor: pressed ? colors.surfacePressed : isDark ? colors.surfaceElevated : '#F4F4F5' },
-                ]}>
-                <X size={14} strokeWidth={2.2} color={colors.textSecondary} />
-              </Pressable>
-            </View>
-
             {canScanReceipts ? (
-              <View style={styles.chooserGrid}>
-                <SourceTile
-                  icon={<Camera size={24} strokeWidth={1.65} color={colors.textPrimary} />}
-                  title="Camera"
-                  accessibilityLabel="Take a photo with camera"
-                  isDark={isDark}
-                  colors={colors}
-                  onPress={() => choose('camera')}
-                />
-                <SourceTile
-                  icon={<Images size={24} strokeWidth={1.65} color={colors.textPrimary} />}
-                  title="Library"
-                  accessibilityLabel="Choose a photo from library"
-                  isDark={isDark}
-                  colors={colors}
-                  onPress={() => choose('library')}
-                />
-              </View>
+              <>
+                <View style={styles.chooserHeader}>
+                  <Text style={[TYPOGRAPHY.headline, styles.chooserTitle, { color: colors.textPrimary }]} accessibilityRole="header">
+                    Scan receipt
+                  </Text>
+                  <Pressable onPress={cancelChooser} accessibilityRole="button" accessibilityLabel="Close"
+                    hitSlop={10} style={({ pressed }) => [
+                      styles.chooserClose,
+                      { backgroundColor: pressed ? colors.surfacePressed : isDark ? colors.surfaceElevated : '#F4F4F5' },
+                    ]}>
+                    <X size={14} strokeWidth={2.2} color={colors.textSecondary} />
+                  </Pressable>
+                </View>
+
+                <View style={styles.chooserGrid}>
+                  <SourceTile
+                    icon={<Camera size={24} strokeWidth={1.65} color={colors.textPrimary} />}
+                    title="Camera"
+                    accessibilityLabel="Take a photo with camera"
+                    isDark={isDark}
+                    colors={colors}
+                    onPress={() => choose('camera')}
+                  />
+                  <SourceTile
+                    icon={<Images size={24} strokeWidth={1.65} color={colors.textPrimary} />}
+                    title="Library"
+                    accessibilityLabel="Choose a photo from library"
+                    isDark={isDark}
+                    colors={colors}
+                    onPress={() => choose('library')}
+                  />
+                </View>
+              </>
             ) : (
-              <View style={{ gap: SPACING.sm }}>
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 18 }]}>
-                  Receipt scanning is included in Pochette Plus. Upgrade to scan paper or photo receipts directly into transactions.
-                </Text>
+              <View style={styles.upgradeWrap}>
+                <Pressable
+                  onPress={cancelChooser}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close"
+                  hitSlop={10}
+                  style={({ pressed }) => [
+                    styles.chooserClose,
+                    styles.upgradeClose,
+                    { backgroundColor: pressed ? colors.surfacePressed : isDark ? colors.surfaceElevated : '#F4F4F5' },
+                  ]}
+                >
+                  <X size={14} strokeWidth={2.2} color={colors.textSecondary} />
+                </Pressable>
+
+                <View style={styles.upgradeHero}>
+                  <View style={[styles.upgradeIconBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+                    <ScanLine size={20} strokeWidth={1.9} color={colors.textPrimary} />
+                  </View>
+                  <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary, letterSpacing: 0.7 }]}>
+                    POCHETTE PLUS
+                  </Text>
+                  <Text
+                    accessibilityRole="header"
+                    style={[TYPOGRAPHY.headline, { color: colors.textPrimary, textAlign: 'center' }]}
+                  >
+                    Scan receipts
+                  </Text>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, textAlign: 'center', lineHeight: 17 }]}>
+                    Auto-fill amount, merchant, and date from any receipt photo.
+                  </Text>
+                </View>
+
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => {
+                    haptics.selection();
                     cancelChooser();
                     openScreen('/settings/membership?plan=plus');
                   }}
@@ -145,7 +182,7 @@ export function ReceiptScanActions({ disabled, onScan }: { disabled: boolean; on
                   ]}
                 >
                   <Text style={[TYPOGRAPHY.callout, { color: colors.onAccent, fontWeight: '600' }]}>
-                    View Plus
+                    View Pochette Plus
                   </Text>
                 </Pressable>
               </View>
@@ -215,9 +252,22 @@ const styles = StyleSheet.create({
   chooserRoot: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACING.lg },
   chooserBackdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   chooserCard: { width: '100%', maxWidth: 268, borderWidth: StyleSheet.hairlineWidth, borderRadius: RADII.lg, padding: SPACING.md },
+  upgradeCard: { maxWidth: 280, padding: SPACING.md },
   chooserHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm, marginBottom: SPACING.sm + 4 },
   chooserTitle: { flex: 1, minWidth: 0, paddingLeft: 2 },
   chooserClose: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  upgradeClose: { position: 'absolute', top: 0, right: 0, zIndex: 2 },
+  upgradeWrap: { gap: SPACING.md },
+  upgradeHero: { alignItems: 'center', gap: 5, paddingTop: 6, paddingHorizontal: 4 },
+  upgradeIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 13,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
   chooserGrid: { flexDirection: 'row', gap: SPACING.sm },
   sourceTile: {
     flex: 1,
