@@ -1,5 +1,6 @@
 /// <reference types="jest" />
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { useMembershipStore } from '@/membership/access';
 import { createInMemoryRepository, resetDatabaseForTests } from '@/db/database';
 import { restoreBackup, serializeBackup } from '@/db/backup';
 import { createOutboxItem, resetCloudLedger, runSyncCycle } from '@/services/sync/syncEngine';
@@ -77,6 +78,17 @@ test('automatic uploads follow a local commit and stop when paused', async () =>
   const db = resetDatabaseForTests();
   const { query } = mockCloud();
   const state = useFinanceStore.getState;
+  const prevEntitlements = useMembershipStore.getState().verifiedEntitlements;
+  useMembershipStore.setState({
+    verifiedEntitlements: [
+      {
+        tier: 'plus',
+        source: 'billing_provider',
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        willRenew: true,
+      },
+    ],
+  });
   try {
     await state().hydrate();
     await state().updateSettings({ syncOwnerId: 'owner', lastSyncedAt: '2025-01-01T00:00:00.000Z' });
@@ -102,6 +114,7 @@ test('automatic uploads follow a local commit and stop when paused', async () =>
     expect(query.upsert).toHaveBeenCalledTimes(3);
     expect(state().syncStatus.pendingCount).toBe(0);
   } finally {
+    useMembershipStore.setState({ verifiedEntitlements: prevEntitlements });
     jest.useRealTimers();
   }
 });

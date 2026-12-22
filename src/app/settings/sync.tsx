@@ -18,6 +18,7 @@ import {
   Cloud,
   CloudOff,
   Download,
+  Gift,
   LogOut,
   RefreshCw,
   RotateCcw,
@@ -323,6 +324,33 @@ export default function CloudSyncSettingsScreen() {
               Data
             </Text>
             <Card padding="none">
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  haptics.selection();
+                  openScreen('/settings/referrals' as never);
+                }}
+                style={({ pressed }) => [
+                  styles.navRow,
+                  pressed && { backgroundColor: colors.surfacePressed },
+                ]}
+              >
+                <View style={[styles.rowIconBox, { backgroundColor: colors.accentSoft }]}>
+                  <Gift size={18} color={colors.accent} strokeWidth={1.9} />
+                </View>
+                <View style={styles.copyCol}>
+                  <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
+                    Invite friends
+                  </Text>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                    Give 14 days of Plus, get 14 days when they set up a wallet
+                  </Text>
+                </View>
+                <ChevronRight size={18} color={colors.textTertiary} />
+              </Pressable>
+
+              <Divider inset={64} />
+
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {

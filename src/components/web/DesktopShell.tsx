@@ -19,6 +19,7 @@ import {
   Eye,
   EyeOff,
   FileBarChart2,
+  Gift,
   Home,
   LifeBuoy,
   Moon,
@@ -252,6 +253,13 @@ function DesktopShellLayout({ children }: { children: React.ReactNode }) {
       href: '/settings/security',
       icon: Shield,
       match: (p) => p === '/settings/security',
+    },
+    {
+      id: 'referrals',
+      label: 'Invite Friends',
+      href: '/settings/referrals',
+      icon: Gift,
+      match: (p) => p === '/settings/referrals',
     },
     {
       id: 'support',

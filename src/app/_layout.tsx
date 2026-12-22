@@ -18,6 +18,12 @@ import { useFinanceStore } from '@/store/useFinanceStore';
 import { useInvestmentStore } from '@/store/useInvestmentStore';
 import { WEB_STORAGE_KEY } from '@/db/database';
 import { getSupabaseClient, handleSupabaseAuthUrl } from '@/services/sync/supabaseClient';
+import {
+  claimReferralCodeOnServer,
+  extractReferralCodeFromUrl,
+  getPendingReferralCode,
+  savePendingReferralCode,
+} from '@/membership/referrals';
 import { subscribeToRealtimeSync } from '@/services/sync/syncEngine';
 import { AppLoadingScreen } from '@/components/AppLoadingScreen';
 import { AppLockGate } from '@/components/AppLockGate';
@@ -440,6 +446,14 @@ function RootLayout() {
       useFinanceStore.setState((state) => ({
         syncStatus: { ...state.syncStatus, userEmail: session?.user.email ?? null },
       }));
+      if (session?.user.id && !session.user.is_anonymous) {
+        void getPendingReferralCode()
+          .then((pendingCode) => {
+            if (pendingCode) return claimReferralCodeOnServer(pendingCode);
+            return null;
+          })
+          .catch(() => {});
+      }
     }).data.subscription;
     const onUrl = (url: string) => {
       if (__DEV__ && url.startsWith('pochette://dev-onboarding')) {
@@ -450,6 +464,10 @@ function RootLayout() {
           router.replace('/onboarding?preview=1' as never);
         }, 60);
         return;
+      }
+      const refCode = extractReferralCodeFromUrl(url);
+      if (refCode) {
+        void savePendingReferralCode(refCode);
       }
       if (client) void handleSupabaseAuthUrl(url);
     };

@@ -29,6 +29,7 @@ import {
   usdToBaseMinor,
 } from '@/services/investments/portfolioEngine';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { canUseLiveInvestmentSyncMembership, PlanLimitError } from '@/membership/access';
 import type {
   BinanceSyncSnapshot,
   BuyMoreCryptoInput,
@@ -682,6 +683,15 @@ export const useInvestmentStore = create<InvestmentStoreState>((set, get) => ({
   },
 
   connectBinance: async (creds) => {
+    if (!canUseLiveInvestmentSyncMembership()) {
+      const err = new PlanLimitError(
+        'Live investment sync is included in Pochette Pro.',
+        'live_investment_sync',
+        'pro',
+      );
+      set({ lastBinanceError: err.message });
+      throw err;
+    }
     set({ isSyncingBinance: true, lastBinanceError: null });
     try {
       const snapshot = await verifyAndSyncBinanceAccount(creds);
@@ -707,6 +717,10 @@ export const useInvestmentStore = create<InvestmentStoreState>((set, get) => ({
 
   refreshBinance: async () => {
     if (get().isSyncingBinance) return null;
+    if (!canUseLiveInvestmentSyncMembership()) {
+      set({ lastBinanceError: 'Live investment sync is included in Pochette Pro.' });
+      return null;
+    }
     const creds = await loadBinanceCredentials();
     if (!creds) {
       set({

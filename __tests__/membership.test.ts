@@ -28,14 +28,14 @@ test('Play displays the actual recurring price after a free offer', () => {
 });
 
 test('annual monthly equivalents use the annual total and format the store currency', () => {
-  expect(monthlyEquivalent(previewPrices.plus.year, 'en-US')).toBe('$2.50');
-  expect(monthlyEquivalent(previewPrices.pro.year, 'en-US')).toBe('$4.17');
+  expect(monthlyEquivalent(previewPrices.plus.year, 'en-US')).toBe('$1.67');
+  expect(monthlyEquivalent(previewPrices.pro.year, 'en-US')).toBe('$3.33');
   expect(monthlyEquivalent({ ...previewPrices.pro.year, currency: 'JPY', amountMicros: 12_000_000_000 }, 'en-US')).toBe('¥1,000');
 });
 
 test('annual savings compare twelve monthly payments against the yearly price in the same currency', () => {
-  expect(yearlySavings(previewPrices.plus.month, previewPrices.plus.year, 'en-US')).toBe('$5.89');
-  expect(yearlySavings(previewPrices.pro.month, previewPrices.pro.year, 'en-US')).toBe('$9.89');
+  expect(yearlySavings(previewPrices.plus.month, previewPrices.plus.year, 'en-US')).toBe('$15.89');
+  expect(yearlySavings(previewPrices.pro.month, previewPrices.pro.year, 'en-US')).toBe('$19.89');
   expect(yearlySavings(previewPrices.plus.month, { ...previewPrices.plus.year, currency: 'EUR' })).toBeUndefined();
   expect(yearlySavings(previewPrices.plus.month, { ...previewPrices.plus.year, amountMicros: 50_000_000 })).toBeUndefined();
 });

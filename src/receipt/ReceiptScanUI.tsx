@@ -7,8 +7,12 @@ import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import type { ReceiptSource } from './native';
 
+import { useEntitlements } from '@/membership/access';
+import { openScreen } from '@/utils/openScreen';
+
 export function ReceiptScanActions({ disabled, onScan }: { disabled: boolean; onScan: (source: ReceiptSource) => void }) {
   const { colors, isDark, reducedMotion } = useTheme();
+  const { canScanReceipts } = useEntitlements();
   const [chooserVisible, setChooserVisible] = useState(false);
   const open = useRef(false);
   const pendingSource = useRef<ReceiptSource | null>(null);
@@ -93,7 +97,9 @@ export function ReceiptScanActions({ disabled, onScan }: { disabled: boolean; on
             accessibilityViewIsModal
           >
             <View style={styles.chooserHeader}>
-              <Text style={[TYPOGRAPHY.headline, styles.chooserTitle, { color: colors.textPrimary }]} accessibilityRole="header">Scan receipt</Text>
+              <Text style={[TYPOGRAPHY.headline, styles.chooserTitle, { color: colors.textPrimary }]} accessibilityRole="header">
+                {canScanReceipts ? 'Scan receipt' : 'Receipt scanning'}
+              </Text>
               <Pressable onPress={cancelChooser} accessibilityRole="button" accessibilityLabel="Close"
                 hitSlop={10} style={({ pressed }) => [
                   styles.chooserClose,
@@ -103,24 +109,47 @@ export function ReceiptScanActions({ disabled, onScan }: { disabled: boolean; on
               </Pressable>
             </View>
 
-            <View style={styles.chooserGrid}>
-              <SourceTile
-                icon={<Camera size={24} strokeWidth={1.65} color={colors.textPrimary} />}
-                title="Camera"
-                accessibilityLabel="Take a photo with camera"
-                isDark={isDark}
-                colors={colors}
-                onPress={() => choose('camera')}
-              />
-              <SourceTile
-                icon={<Images size={24} strokeWidth={1.65} color={colors.textPrimary} />}
-                title="Library"
-                accessibilityLabel="Choose a photo from library"
-                isDark={isDark}
-                colors={colors}
-                onPress={() => choose('library')}
-              />
-            </View>
+            {canScanReceipts ? (
+              <View style={styles.chooserGrid}>
+                <SourceTile
+                  icon={<Camera size={24} strokeWidth={1.65} color={colors.textPrimary} />}
+                  title="Camera"
+                  accessibilityLabel="Take a photo with camera"
+                  isDark={isDark}
+                  colors={colors}
+                  onPress={() => choose('camera')}
+                />
+                <SourceTile
+                  icon={<Images size={24} strokeWidth={1.65} color={colors.textPrimary} />}
+                  title="Library"
+                  accessibilityLabel="Choose a photo from library"
+                  isDark={isDark}
+                  colors={colors}
+                  onPress={() => choose('library')}
+                />
+              </View>
+            ) : (
+              <View style={{ gap: SPACING.sm }}>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 18 }]}>
+                  Receipt scanning is included in Pochette Plus. Upgrade to scan paper or photo receipts directly into transactions.
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    cancelChooser();
+                    openScreen('/settings/membership?plan=plus');
+                  }}
+                  style={({ pressed }) => [
+                    styles.upgradeBtn,
+                    { backgroundColor: colors.accent, opacity: pressed ? 0.85 : 1 },
+                  ]}
+                >
+                  <Text style={[TYPOGRAPHY.callout, { color: colors.onAccent, fontWeight: '600' }]}>
+                    View Plus
+                  </Text>
+                </Pressable>
+              </View>
+            )}
           </Animated.View>
         </View>
       </Modal>
@@ -200,5 +229,12 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   tileTitle: { textAlign: 'center' },
+  upgradeBtn: {
+    minHeight: 42,
+    borderRadius: RADII.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: SPACING.md,
+  },
   overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 100, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACING.xl, gap: SPACING.sm },
 });

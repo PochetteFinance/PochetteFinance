@@ -1,4 +1,5 @@
-import { canSyncMembership } from '@/membership/access';
+import { assertCanCreateWallet, canSyncMembership } from '@/membership/access';
+import { notifyFirstWalletSetupForReferral } from '@/membership/referrals';
 import { create } from 'zustand';
 import type {
   Account,
@@ -533,9 +534,12 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     const state = get();
     const currencyCode = input.currencyCode.toUpperCase();
 
+    const activeAccounts = state.accounts.filter((a) => !a.deletedAt && !a.isArchived);
+    assertCanCreateWallet(activeAccounts.length);
+
     if (input.type === 'investment') {
-      const activeInvestmentCount = state.accounts.filter(
-        (a) => !a.deletedAt && !a.isArchived && a.type === 'investment',
+      const activeInvestmentCount = activeAccounts.filter(
+        (a) => a.type === 'investment',
       ).length;
       if (activeInvestmentCount >= 2) {
         throw new LedgerValidationError(
@@ -577,6 +581,17 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         pendingCount: s.syncStatus.pendingCount + outbox.length,
       },
     }));
+
+    // Best-effort server check for referral first-wallet setup reward (idempotent server-side).
+    if (activeAccounts.length === 0 && get().syncStatus.userEmail) {
+      void notifyFirstWalletSetupForReferral(account.id)
+        .then((res) => {
+          if (res.ok && res.data.rewardGranted) {
+            void import('@/membership/store').then((mod) => mod.billing('refresh')).catch(() => {});
+          }
+        })
+        .catch(() => {});
+    }
 
     return account;
   },
@@ -662,6 +677,14 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
   },
 
   archiveAccount: async (id, archived) => {
+    if (!archived) {
+      const state = get();
+      const existing = state.accounts.find((a) => a.id === id && !a.deletedAt);
+      if (existing?.isArchived) {
+        const activeCount = state.accounts.filter((a) => !a.deletedAt && !a.isArchived).length;
+        assertCanCreateWallet(activeCount);
+      }
+    }
     await get().updateAccount(id, { isArchived: archived });
   },
 

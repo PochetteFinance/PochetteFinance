@@ -38,6 +38,7 @@ import {
 } from '@/components/investments/formatters';
 import { EMPTY_BINANCE_SNAPSHOT } from '@/db/investmentsDb';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { useEntitlements } from '@/membership/access';
 import { useResponsive } from '@/hooks/useResponsive';
 import {
   ASSET_CLASS_META,
@@ -72,6 +73,7 @@ export default function InvestmentsOverviewScreen() {
   const { isDesktop, isTablet, pageMaxWidth } = useResponsive();
   const isWideGrid = isDesktop;
   const isOnline = useOnlineStatus();
+  const { canUseLiveInvestmentSync } = useEntitlements();
 
   const settings = useFinanceStore((s) => s.settings);
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
@@ -418,10 +420,10 @@ export default function InvestmentsOverviewScreen() {
   const handleRefreshAll = useCallback(async () => {
     if (!isOnline) return;
     await refreshQuotes();
-    if (binance.connected && hasLocalBinanceCreds) {
+    if (canUseLiveInvestmentSync && binance.connected && hasLocalBinanceCreds) {
       await refreshBinance();
     }
-  }, [isOnline, refreshQuotes, binance.connected, hasLocalBinanceCreds, refreshBinance]);
+  }, [isOnline, refreshQuotes, canUseLiveInvestmentSync, binance.connected, hasLocalBinanceCreds, refreshBinance]);
 
   const handleSelectSymbol = useCallback((symbol: string) => {
     setSelectedCoinSymbol(symbol);

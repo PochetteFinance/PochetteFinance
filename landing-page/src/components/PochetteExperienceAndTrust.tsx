@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   Cloud,
+  Columns2,
   Download,
   Eye,
   EyeOff,
@@ -12,6 +13,7 @@ import {
   Lock,
   MessageCircle,
   Mic,
+  Minus,
   Moon,
   Play,
   Sun,
@@ -477,9 +479,9 @@ const MEMBERSHIP_PLANS: readonly {
     yearPrice: '$0',
     yearMonthly: '$0',
     benefits: [
-      { title: 'Expense tracking and wallets', Icon: Wallet },
+      { title: 'Up to 3 active accounts & wallets', Icon: Wallet },
       { title: 'Budgets, goals, and recurring payments', Icon: Target },
-      { title: 'Monthly reports and local backups', Icon: FileBarChart2 },
+      { title: 'Multi-currency and local JSON backups', Icon: FileBarChart2 },
     ],
   },
   {
@@ -494,13 +496,14 @@ const MEMBERSHIP_PLANS: readonly {
     accentInk: '#B9C1CE',
     badgeBg: 'rgba(213, 223, 237, 0.15)',
     monthPrice: '$2.99',
-    yearPrice: '$29.99',
-    yearMonthly: '$2.50',
-    savePct: 16,
-    saveAmount: '$5.89',
+    yearPrice: '$19.99',
+    yearMonthly: '$1.67',
+    savePct: 44,
+    saveAmount: '$15.89',
     benefits: [
-      { title: 'Everything in Free', Icon: Wallet },
+      { title: 'Unlimited accounts & wallets', Icon: Wallet },
       { title: 'Cloud sync across devices', Icon: Cloud },
+      { title: 'Receipt scanning, reports & CSV export', Icon: FileBarChart2 },
     ],
   },
   {
@@ -514,14 +517,14 @@ const MEMBERSHIP_PLANS: readonly {
     accentInk: '#D4A84E',
     badgeBg: 'rgba(212, 168, 78, 0.16)',
     monthPrice: '$4.99',
-    yearPrice: '$49.99',
-    yearMonthly: '$4.17',
-    savePct: 17,
-    saveAmount: '$9.89',
+    yearPrice: '$39.99',
+    yearMonthly: '$3.33',
+    savePct: 33,
+    saveAmount: '$19.89',
     benefits: [
       { title: 'Everything in Plus', Icon: Cloud },
-      { title: 'Pochette Voice and Smart Capture', Icon: Mic },
-      { title: 'Cloud AI and AI Advisor (15/day)', Icon: MessageCircle },
+      { title: 'Online AI chat & Advisor (15/day)', Icon: MessageCircle },
+      { title: 'Smart Capture, Voice & live investment sync', Icon: Mic },
     ],
   },
 ];
@@ -563,7 +566,11 @@ export const MembershipPrivacyFaqSection: React.FC<{
   onGetApp: () => void;
 }> = ({ onOpenLegal, onGetApp }) => {
   const [selectedPlanId, setSelectedPlanId] = useState<MembershipPlanId>('pro');
-  const [billing, setBilling] = useState<'month' | 'year'>('month');
+  const [billing, setBilling] = useState<'month' | 'year'>('year');
+  const [plusLifetime, setPlusLifetime] = useState(false);
+  const [viewMode, setViewMode] = useState<'cards' | 'compare'>('cards');
+  const [comparePair, setComparePair] = useState<'plus_pro' | 'free_plus'>('plus_pro');
+  const [compareFocus, setCompareFocus] = useState<0 | 1>(1);
   const [balancesHidden, setBalancesHidden] = useState(false);
   const [appLocked, setAppLocked] = useState(false);
   const [cloudSyncPreview, setCloudSyncPreview] = useState(false);
@@ -722,38 +729,98 @@ export const MembershipPrivacyFaqSection: React.FC<{
               </h2>
             </div>
 
-            {/* Free / Plus / Pro Segmented Control (matching PlanCards.tsx) */}
-            <div
-              role="group"
-              aria-label="Select membership plan"
-              className="inline-flex self-start md:self-auto border border-[var(--border-strong)] rounded-[2px] bg-[var(--surface-control)]"
-            >
-              {MEMBERSHIP_PLANS.map((p) => {
-                const active = p.id === selectedPlanId;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => handleSelectPlan(p.id)}
-                    className={`px-4 py-1.5 text-[11px] font-medium cursor-pointer transition-colors ${
-                      active
-                        ? 'bg-[var(--accent)] text-[var(--on-accent)]'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {p.shortLabel}
-                  </button>
-                );
-              })}
+            {/* Clean Editorial Billing Switcher (Monthly / Yearly) + Compare Toggle */}
+            <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
+              <div
+                role="radiogroup"
+                aria-label="Billing period"
+                className="inline-flex border border-[var(--border-strong)] rounded-[2px] bg-[var(--surface-control)]"
+              >
+                {(
+                  [
+                    { id: 'month', label: 'Monthly' },
+                    { id: 'year', label: 'Yearly', badge: 'Save up to 44%' },
+                  ] as const
+                ).map((opt) => {
+                  const active = billing === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => {
+                        setBilling(opt.id);
+                        setPlusLifetime(false);
+                      }}
+                      className="relative px-4 py-1.5 text-[11.5px] font-medium cursor-pointer transition-colors flex items-center gap-1.5"
+                      style={{
+                        color: active ? 'var(--on-accent)' : 'var(--text-secondary)',
+                      }}
+                    >
+                      {active ? (
+                        <motion.span
+                          layoutId="landing-billing-pill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                          className="absolute inset-0 bg-[var(--accent)]"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                      <span className="relative z-10">{opt.label}</span>
+                      {'badge' in opt && opt.badge ? (
+                        <span
+                          className="relative z-10 hidden sm:inline px-1.5 py-0.5 text-[9.5px] font-semibold tabular-nums leading-none rounded-[2px]"
+                          style={{
+                            backgroundColor: active
+                              ? 'rgba(0,0,0,0.22)'
+                              : 'color-mix(in srgb, var(--accent) 12%, transparent)',
+                            color: active ? 'var(--on-accent)' : 'var(--accent)',
+                          }}
+                        >
+                          {opt.badge}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                aria-pressed={viewMode === 'compare'}
+                onClick={() =>
+                  setViewMode((prev) => (prev === 'compare' ? 'cards' : 'compare'))
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[11.5px] font-medium rounded-[2px] border cursor-pointer transition-colors"
+                style={{
+                  borderColor: viewMode === 'compare' ? 'var(--accent)' : 'var(--border-strong)',
+                  backgroundColor:
+                    viewMode === 'compare'
+                      ? 'color-mix(in srgb, var(--accent) 12%, transparent)'
+                      : 'var(--surface-control)',
+                  color: viewMode === 'compare' ? 'var(--accent)' : 'var(--text-primary)',
+                }}
+              >
+                <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{viewMode === 'compare' ? 'View plans' : 'Compare'}</span>
+              </button>
             </div>
           </motion.div>
 
+          <AnimatePresence mode="wait">
+          {viewMode === 'cards' ? (
+          <motion.div
+            key="cards-view"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          >
           {/* 3 Authentic Leather Plan Cards — Horizontal Snap Carousel on Mobile, 3-Col Grid on Desktop */}
           <div
             ref={carouselRef}
             onScroll={handleCarouselScroll}
-            className="mt-10 flex md:grid md:grid-cols-3 gap-3 md:gap-5 overflow-x-auto md:overflow-visible snap-x snap-mandatory overscroll-x-contain -mx-6 px-[8vw] py-3 md:mx-0 md:px-0 md:py-0"
+            className="mt-10 flex md:grid md:grid-cols-3 md:items-stretch gap-3 md:gap-5 overflow-x-auto md:overflow-visible snap-x snap-mandatory overscroll-x-contain -mx-6 px-[8vw] py-3 md:mx-0 md:px-0 md:py-0"
             style={{
               WebkitOverflowScrolling: 'touch',
               scrollSnapType: 'x mandatory',
@@ -762,12 +829,62 @@ export const MembershipPrivacyFaqSection: React.FC<{
             {MEMBERSHIP_PLANS.map((plan, idx) => {
               const isSelected = plan.id === selectedPlanId;
               const isFree = plan.id === 'free';
+              const isPlusLifetime = plan.id === 'plus' && plusLifetime;
+              const isPlusMonthlyIntro = plan.id === 'plus' && !plusLifetime && billing === 'month';
+              const isProAnnualLaunch = plan.id === 'pro' && billing === 'year';
+              const isPlusAnnual = plan.id === 'plus' && !plusLifetime && billing === 'year';
+
               const priceDisplay = isFree
                 ? '$0'
-                : billing === 'year'
-                  ? plan.yearPrice
-                  : plan.monthPrice;
-              const periodDisplay = isFree ? 'forever' : billing === 'year' ? '/yr' : '/mo';
+                : isPlusLifetime
+                  ? '$29.99'
+                  : isPlusMonthlyIntro
+                    ? '$2.49'
+                    : isProAnnualLaunch
+                      ? '$29.99'
+                      : billing === 'year'
+                        ? plan.yearPrice
+                        : plan.monthPrice;
+              const compareAtDisplay = isPlusLifetime
+                ? '$39.99'
+                : isPlusMonthlyIntro
+                  ? '$2.99'
+                  : isProAnnualLaunch
+                    ? '$39.99'
+                    : isPlusAnnual
+                      ? '$35.88'
+                      : null;
+              const discountPill = isPlusLifetime
+                ? '-25%'
+                : isPlusMonthlyIntro
+                  ? '-17%'
+                  : isProAnnualLaunch
+                    ? '-25%'
+                    : isPlusAnnual
+                      ? `-${plan.savePct}%`
+                      : null;
+              const periodDisplay = isFree
+                ? 'forever'
+                : isPlusLifetime
+                  ? 'once'
+                  : isPlusMonthlyIntro
+                    ? '/1st mo'
+                    : isProAnnualLaunch
+                      ? '/1st yr'
+                      : billing === 'year'
+                        ? '/yr'
+                        : '/mo';
+              const subline = isFree
+                ? 'No subscription fee'
+                : isPlusLifetime
+                  ? 'Permanent Plus access (first 1,000)'
+                  : isPlusMonthlyIntro
+                    ? '$2.49 for the first month, then $2.99/month'
+                    : isProAnnualLaunch
+                      ? 'Then $39.99/yr (first 1,000 subscribers)'
+                      : billing === 'year'
+                        ? `Just ${plan.yearMonthly}/mo — save ${plan.saveAmount}/yr`
+                        : 'Flexible monthly billing';
 
               return (
                 <motion.button
@@ -782,7 +899,7 @@ export const MembershipPrivacyFaqSection: React.FC<{
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true, amount: 0.2 }}
                   transition={{ duration: 0.4, delay: idx * 0.06 }}
-                  className={`membership-plan-card group relative w-[84vw] max-w-[324px] shrink-0 snap-center snap-always md:w-full md:max-w-none text-left rounded-[16px] overflow-hidden cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--text-primary)] ${
+                  className={`membership-plan-card group relative flex flex-col w-[84vw] max-w-[324px] shrink-0 snap-center snap-always md:w-full md:max-w-none md:h-full text-left rounded-[16px] overflow-hidden cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--text-primary)] ${
                     isSelected
                       ? 'scale-100 md:scale-[1.01] opacity-100 shadow-2xl'
                       : 'scale-[0.94] md:scale-100 opacity-55 md:opacity-85 hover:opacity-100'
@@ -850,9 +967,9 @@ export const MembershipPrivacyFaqSection: React.FC<{
                   />
 
                   {/* Card Content */}
-                  <div className="relative z-10 p-6 min-h-[290px] flex flex-col justify-between gap-6 text-white">
-                    <div>
-                      <div className="flex items-start justify-between gap-3">
+                  <div className="relative z-10 px-5 py-6 min-h-[296px] flex-1 h-full flex flex-col text-white">
+                    <div className="flex flex-col">
+                      <div className="flex items-center justify-between gap-3 h-8">
                         <div className="membership-plan-mark">
                           <EmbossedLeatherMark
                             planId={plan.id}
@@ -875,30 +992,58 @@ export const MembershipPrivacyFaqSection: React.FC<{
                       </div>
 
                       <div
-                        className="mt-4 text-[13px] font-semibold tracking-[0.01em]"
+                        className="mt-3.5 text-[13px] font-semibold tracking-[0.01em]"
                         style={{ color: plan.edge }}
                       >
-                        {plan.title}
+                        {isPlusLifetime ? 'Pochette Plus Lifetime' : plan.title}
                       </div>
 
-                      <div className="mt-1.5 flex items-baseline gap-1">
-                        <span className="text-[32px] font-bold tracking-[-0.03em] tabular-nums leading-none text-white">
-                          {priceDisplay}
-                        </span>
-                        <span className="text-[12px] text-white/75">{periodDisplay}</span>
-                      </div>
+                      <div className="mt-1.5 h-[78px] flex flex-col justify-start">
+                        <AnimatePresence mode="wait" initial={false}>
+                          <motion.div
+                            key={`${priceDisplay}-${periodDisplay}-${subline}`}
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -6 }}
+                            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                            className="flex flex-col justify-start"
+                          >
+                            <div className="flex items-center flex-nowrap gap-1 min-h-[36px] min-w-0">
+                              {compareAtDisplay ? (
+                                <span className="text-[13.5px] font-medium line-through text-white/55 tabular-nums leading-none whitespace-nowrap">
+                                  {compareAtDisplay}
+                                </span>
+                              ) : null}
+                              <div className="flex items-baseline gap-0.5 whitespace-nowrap">
+                                <span className="text-[29px] font-bold tracking-[-0.03em] tabular-nums leading-none text-white">
+                                  {priceDisplay}
+                                </span>
+                                <span className="text-[11px] text-white/75">{periodDisplay}</span>
+                              </div>
+                              {discountPill ? (
+                                <span
+                                  className="ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums whitespace-nowrap shrink-0"
+                                  style={{
+                                    backgroundColor: 'rgba(0, 0, 0, 0.34)',
+                                    color: plan.edge,
+                                    border: '1px solid rgba(255, 255, 255, 0.28)',
+                                  }}
+                                >
+                                  {discountPill}
+                                </span>
+                              ) : null}
+                            </div>
 
-                      <div className="mt-1 text-[11px] text-white/75 tabular-nums">
-                        {isFree
-                          ? 'No subscription fee'
-                          : billing === 'year'
-                            ? `Just ${plan.yearMonthly}/mo · Save ${plan.savePct}%`
-                            : 'Flexible monthly billing'}
+                            <div className="mt-1.5 text-[11px] leading-[1.4] text-white/75 tabular-nums">
+                              {subline}
+                            </div>
+                          </motion.div>
+                        </AnimatePresence>
                       </div>
                     </div>
 
                     {/* Real App Benefits with Icons */}
-                    <ul className="space-y-2.5 border-t border-white/15 pt-4 text-[12px] text-white/90">
+                    <ul className="mt-3 flex-1 space-y-2 border-t border-white/15 pt-3.5 text-[12px] text-white/90">
                       {plan.benefits.map(({ title, Icon }) => (
                         <li key={title} className="flex items-start gap-2.5">
                           <Icon
@@ -941,111 +1086,565 @@ export const MembershipPrivacyFaqSection: React.FC<{
             </span>
           </div>
 
-          {/* BillingPeriodPicker & CTA (matching BillingPeriodPicker.tsx & membership.tsx) */}
-          <div className="mt-8 max-w-[540px] mx-auto">
-            {selectedPlan.id !== 'free' ? (
-              <div className="space-y-4">
-                <div className="text-[13px] font-semibold text-[var(--text-primary)]">
-                  Billing period · {selectedPlan.title}
-                </div>
+          {/* Clean Editorial Billing Strip & CTA below the 3 Leather Cards */}
+          <div className="mt-9 max-w-[560px] mx-auto space-y-4">
+            {selectedPlan.id === 'plus' ? (
+              <div
+                role="radiogroup"
+                aria-label="Plus billing options"
+                className="grid grid-cols-3 gap-2.5"
+              >
+                {(
+                  [
+                    {
+                      id: 'month',
+                      label: 'Monthly',
+                      old: '$2.99',
+                      price: '$2.49',
+                      suffix: '/1st mo',
+                      badge: '-17%',
+                      sub: 'Then $2.99/mo',
+                    },
+                    {
+                      id: 'year',
+                      label: 'Yearly',
+                      old: '$35.88',
+                      price: '$19.99',
+                      suffix: '/yr',
+                      badge: '-44%',
+                      sub: 'Just $1.67/mo',
+                    },
+                    {
+                      id: 'lifetime',
+                      label: 'Lifetime',
+                      old: '$39.99',
+                      price: '$29.99',
+                      suffix: '',
+                      badge: '-25%',
+                      sub: 'First 1,000',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const active =
+                    opt.id === 'lifetime'
+                      ? plusLifetime
+                      : !plusLifetime && billing === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => {
+                        if (opt.id === 'lifetime') {
+                          setPlusLifetime(true);
+                        } else {
+                          setPlusLifetime(false);
+                          setBilling(opt.id);
+                        }
+                      }}
+                      className={`p-3 rounded-[4px] border text-left cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[var(--surface-control)] border-[var(--accent)]'
+                          : 'bg-[var(--surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                          {opt.label}
+                        </span>
+                        <span
+                          className="px-1.5 py-0.5 text-[9.5px] font-bold tabular-nums rounded-[2px]"
+                          style={{
+                            backgroundColor: 'color-mix(in srgb, var(--accent) 14%, transparent)',
+                            color: 'var(--accent)',
+                          }}
+                        >
+                          {opt.badge}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 flex items-baseline gap-1 flex-wrap tabular-nums">
+                        <span className="text-[10.5px] line-through text-[var(--text-muted-one)]">
+                          {opt.old}
+                        </span>
+                        <span className="text-[14px] font-bold text-[var(--text-primary)]">
+                          {opt.price}
+                          <span className="text-[10px] font-normal text-[var(--text-secondary)]">
+                            {opt.suffix}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[10.5px] text-[var(--text-secondary)] truncate">
+                        {opt.sub}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : selectedPlan.id === 'pro' ? (
+              <div
+                role="radiogroup"
+                aria-label="Pro billing options"
+                className="grid grid-cols-2 gap-2.5"
+              >
+                {(
+                  [
+                    {
+                      id: 'month',
+                      label: 'Monthly',
+                      old: null,
+                      price: '$4.99',
+                      suffix: '/mo',
+                      badge: null,
+                      sub: 'Flexible monthly',
+                    },
+                    {
+                      id: 'year',
+                      label: 'Yearly',
+                      old: '$39.99',
+                      price: '$29.99',
+                      suffix: '/1st yr',
+                      badge: '-25%',
+                      sub: 'Then $39.99/yr (first 1,000)',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const active = billing === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setBilling(opt.id)}
+                      className={`p-3 rounded-[4px] border text-left cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[var(--surface-control)] border-[var(--accent)]'
+                          : 'bg-[var(--surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                          {opt.label}
+                        </span>
+                        {opt.badge ? (
+                          <span
+                            className="px-1.5 py-0.5 text-[9.5px] font-bold tabular-nums rounded-[2px]"
+                            style={{
+                              backgroundColor: 'color-mix(in srgb, var(--accent) 14%, transparent)',
+                              color: 'var(--accent)',
+                            }}
+                          >
+                            {opt.badge}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="mt-1.5 flex items-baseline gap-1.5 tabular-nums">
+                        {opt.old ? (
+                          <span className="text-[11px] line-through text-[var(--text-muted-one)]">
+                            {opt.old}
+                          </span>
+                        ) : null}
+                        <span className="text-[15px] font-bold text-[var(--text-primary)]">
+                          {opt.price}
+                          <span className="text-[10.5px] font-normal text-[var(--text-secondary)]">
+                            {opt.suffix}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[10.5px] text-[var(--text-secondary)]">
+                        {opt.sub}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
 
-                <div
-                  role="radiogroup"
-                  aria-label="Billing period"
-                  className="grid grid-cols-2 gap-3"
-                >
-                  {(['month', 'year'] as const).map((term) => {
-                    const isYearly = term === 'year';
-                    const active = billing === term;
-                    const price = isYearly ? selectedPlan.yearPrice : selectedPlan.monthPrice;
-                    return (
-                      <button
-                        key={term}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => setBilling(term)}
-                        className={`p-3.5 rounded-[12px] border text-left cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-[var(--surface-control)]'
-                            : 'bg-[var(--surface-subtle)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
-                        }`}
-                        style={active ? { borderColor: selectedPlan.accentInk } : undefined}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-[13px] font-semibold text-[var(--text-primary)]">
-                              {isYearly ? 'Yearly' : 'Monthly'}
-                            </span>
-                            {isYearly && selectedPlan.savePct ? (
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="button"
+                onClick={onGetApp}
+                className="flex-1 h-11 bg-[var(--cta-bg)] text-[var(--cta-text)] text-[12.5px] font-medium rounded-[2px] border border-[var(--cta-bg)] cursor-pointer hover:opacity-90 transition-opacity"
+              >
+                {selectedPlan.id === 'free'
+                  ? 'Start with Pochette Free'
+                  : selectedPlan.id === 'plus' && plusLifetime
+                    ? 'Plus Lifetime — Coming soon'
+                    : `Get ${selectedPlan.title}`}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setComparePair(selectedPlan.id === 'free' ? 'free_plus' : 'plus_pro');
+                  setCompareFocus(selectedPlan.id === 'plus' ? 0 : 1);
+                  setViewMode('compare');
+                }}
+                className="sm:w-auto px-5 h-11 bg-[var(--surface-control)] text-[var(--text-primary)] text-[12.5px] font-medium rounded-[2px] border border-[var(--border-strong)] cursor-pointer hover:border-[var(--accent)] transition-colors inline-flex items-center justify-center gap-2"
+              >
+                <Columns2 className="w-4 h-4" aria-hidden="true" />
+                <span>Compare plans</span>
+              </button>
+            </div>
+
+            <p className="text-center text-[11px] text-[var(--text-muted-one)] leading-relaxed">
+              {selectedPlan.id === 'free'
+                ? 'Pochette Free is $0 forever with up to 3 active wallets, budgets, savings goals, multi-currency, and local encrypted backups.'
+                : selectedPlan.id === 'plus' && plusLifetime
+                  ? 'One-time permanent Plus access (Pro features billed separately). USD reference pricing; purchases coming soon.'
+                  : selectedPlan.id === 'plus' && billing === 'month'
+                    ? '$2.49 for the first month, then $2.99/month for eligible new monthly subscribers (USD reference). Auto-renews; purchases coming soon.'
+                    : selectedPlan.id === 'pro'
+                      ? 'Pro includes 15 Cloud AI requests/day (USD reference). Localized store checkout opens when billing launches.'
+                      : '$19.99/year (USD reference). Cancel anytime once App Store or Google Play billing launches.'}
+            </p>
+          </div>
+
+          {/* Editorial Referral Band */}
+          <div className="mt-12 pt-9 border-t border-[var(--border-hairline)] flex flex-col md:flex-row md:items-end justify-between gap-6">
+            <div className="max-w-[460px] space-y-2">
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--accent)]">
+                Referrals
+              </span>
+              <h3 className="text-[20px] sm:text-[22px] font-normal tracking-[-0.025em] leading-[1.2] text-[var(--text-primary)]">
+                You both unlock <span className="text-[var(--accent)]">14 days of Plus</span> free.
+              </h3>
+              <p className="text-[12.5px] text-[var(--text-secondary)] leading-relaxed">
+                Share your personal link. When a friend sets up their first wallet, you both unlock 14 days of Plus with no card required — plus 1 free month when they upgrade.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-6 sm:gap-8">
+              <div className="flex items-center gap-6 tabular-nums">
+                <div>
+                  <div className="text-[18px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] leading-none">
+                    14 days
+                  </div>
+                  <div className="mt-1 text-[11px] text-[var(--text-muted-one)]">
+                    Plus for both
+                  </div>
+                </div>
+                <div className="h-7 w-px bg-[var(--border-hairline)]" aria-hidden="true" />
+                <div>
+                  <div className="text-[18px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] leading-none">
+                    Up to 6 mo
+                  </div>
+                  <div className="mt-1 text-[11px] text-[var(--text-muted-one)]">
+                    Yearly upgrade bonus
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onGetApp}
+                className="inline-flex items-center justify-center gap-1.5 px-4 h-9 rounded-[2px] bg-[var(--cta-bg)] text-[var(--cta-text)] border border-[var(--cta-bg)] text-[12px] font-medium hover:opacity-90 cursor-pointer transition-opacity whitespace-nowrap"
+              >
+                <span>Invite now</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+          </motion.div>
+          ) : (
+          /* Animated Side-by-Side Plan Comparison View */
+          <motion.div
+            key="compare-view"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+            className="mt-10 max-w-[760px] mx-auto"
+          >
+            <div className="flex items-center justify-between flex-wrap gap-3 mb-5">
+              <div
+                role="tablist"
+                aria-label="Compare plan pair"
+                className="inline-flex border border-[var(--border-strong)] rounded-[2px] bg-[var(--surface-control)]"
+              >
+                {(
+                  [
+                    { id: 'plus_pro', label: 'Plus vs Pro' },
+                    { id: 'free_plus', label: 'Free vs Plus' },
+                  ] as const
+                ).map((tab) => {
+                  const active = comparePair === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        setComparePair(tab.id);
+                        setCompareFocus(1);
+                      }}
+                      className="relative px-4 py-1.5 text-[11.5px] font-medium cursor-pointer transition-colors"
+                      style={{ color: active ? 'var(--on-accent)' : 'var(--text-secondary)' }}
+                    >
+                      {active ? (
+                        <motion.span
+                          layoutId="compare-pair-pill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                          className="absolute inset-0 bg-[var(--accent)]"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                      <span className="relative z-10">{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <span className="text-[11px] text-[var(--text-muted-one)]">
+                Select a column to highlight features
+              </span>
+            </div>
+
+            {(() => {
+              const leftId: MembershipPlanId = comparePair === 'free_plus' ? 'free' : 'plus';
+              const rightId: MembershipPlanId = comparePair === 'free_plus' ? 'plus' : 'pro';
+              const focusedPlanId = compareFocus === 0 ? leftId : rightId;
+              const compareMeta = (id: MembershipPlanId) => {
+                if (id === 'free') {
+                  return { title: 'Free', cta: 'Start with Free', price: '$0', suffix: 'forever', old: null, badge: null };
+                }
+                if (id === 'plus') {
+                  if (plusLifetime) {
+                    return { title: 'Plus Lifetime', cta: 'Plus Lifetime — Coming soon', price: '$29.99', suffix: 'one-time', old: '$39.99', badge: '-25%' };
+                  }
+                  if (billing === 'month') {
+                    return { title: 'Plus', cta: 'Get Pochette Plus', price: '$2.49', suffix: '/1st mo', old: '$2.99', badge: '-17%' };
+                  }
+                  return { title: 'Plus', cta: 'Get Pochette Plus', price: '$19.99', suffix: '/yr', old: '$35.88', badge: '-44%' };
+                }
+                if (billing === 'month') {
+                  return { title: 'Pro', cta: 'Get Pochette Pro', price: '$4.99', suffix: '/mo', old: null, badge: null };
+                }
+                return { title: 'Pro', cta: 'Get Pochette Pro', price: '$29.99', suffix: '/1st yr', old: '$39.99', badge: '-25%' };
+              };
+              const left = compareMeta(leftId);
+              const right = compareMeta(rightId);
+              const focusedMeta = compareFocus === 0 ? left : right;
+              const groups: {
+                group: string;
+                rows: { label: string; values: Record<MembershipPlanId, string | boolean> }[];
+              }[] = [
+                {
+                  group: 'Core',
+                  rows: [
+                    { label: 'Active wallets', values: { free: 'Up to 3', plus: 'Unlimited', pro: 'Unlimited' } },
+                    { label: 'Manual tracking, budgets & goals', values: { free: true, plus: true, pro: true } },
+                    { label: 'Multi-currency & local backups', values: { free: true, plus: true, pro: true } },
+                  ],
+                },
+                {
+                  group: 'Sync & Export',
+                  rows: [
+                    { label: 'Cloud sync across devices', values: { free: false, plus: true, pro: true } },
+                    { label: 'Receipt scanning', values: { free: false, plus: true, pro: true } },
+                    { label: 'Monthly reports & CSV export', values: { free: false, plus: true, pro: true } },
+                  ],
+                },
+                {
+                  group: 'AI & Automation',
+                  rows: [
+                    { label: 'Online AI chat & Advisor (15/day)', values: { free: false, plus: false, pro: true } },
+                    { label: 'Smart Capture & Pochette Voice', values: { free: false, plus: false, pro: true } },
+                    { label: 'Live investment sync', values: { free: false, plus: false, pro: true } },
+                  ],
+                },
+              ];
+
+              return (
+                <div className="rounded-[4px] border border-[var(--border-hairline)] bg-[var(--surface-control)] overflow-hidden">
+                  {/* Header Grid with Animated Sliding Spotlight — Static Title, Animated Column Headers */}
+                  <div className="grid grid-cols-[1.35fr_1fr_1fr] gap-2 sm:gap-4 items-stretch p-4 sm:p-5 pb-3 border-b border-[var(--border-hairline)]">
+                    <div className="flex items-end pb-1">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[var(--text-muted-one)]">
+                        Included
+                      </span>
+                    </div>
+
+                    {[
+                      { meta: left, idx: 0 as const, id: leftId },
+                      { meta: right, idx: 1 as const, id: rightId },
+                    ].map(({ meta, idx, id }) => {
+                      const focused = compareFocus === idx;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            setCompareFocus(idx);
+                            setSelectedPlanId(id);
+                          }}
+                          className="relative rounded-[4px] px-2 py-2.5 text-center cursor-pointer transition-colors"
+                        >
+                          {focused ? (
+                            <motion.span
+                              layoutId="compare-spotlight"
+                              transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                              className="absolute inset-0 rounded-[4px] border"
+                              style={{
+                                borderColor: 'var(--accent)',
+                                backgroundColor: 'color-mix(in srgb, var(--accent) 10%, transparent)',
+                              }}
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                          <AnimatePresence mode="wait" initial={false}>
+                            <motion.div
+                              key={`${id}-${billing}-${id === 'plus' ? plusLifetime : false}`}
+                              initial={{ opacity: 0, y: 5 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -5 }}
+                              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                              className="relative z-10 flex flex-col items-center gap-0.5"
+                            >
                               <span
-                                className="px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums"
+                                className="text-[13px] font-semibold"
                                 style={{
-                                  backgroundColor: selectedPlan.badgeBg,
-                                  color: selectedPlan.id === 'pro' ? '#9A6F1F' : 'var(--text-primary)',
+                                  color: focused ? 'var(--accent)' : 'var(--text-primary)',
                                 }}
                               >
-                                -{selectedPlan.savePct}%
+                                {meta.title}
                               </span>
-                            ) : null}
-                          </div>
-                          {active && (
-                            <Check
-                              className="w-4 h-4 shrink-0"
-                              style={{ color: selectedPlan.accentInk }}
-                              strokeWidth={2.4}
-                            />
-                          )}
-                        </div>
-                        <div className="mt-1.5 text-[15px] font-semibold text-[var(--text-primary)] tabular-nums">
-                          {price}
-                          <span className="text-[11px] font-normal text-[var(--text-secondary)]">
-                            {isYearly ? '/yr' : '/mo'}
+                              <div className="flex items-baseline justify-center gap-1 tabular-nums whitespace-nowrap">
+                                <span className="text-[19px] font-bold text-[var(--text-primary)] leading-tight">
+                                  {meta.price}
+                                </span>
+                                <span className="text-[10.5px] text-[var(--text-secondary)]">
+                                  {meta.suffix}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-center gap-1.5 min-h-[16px]">
+                                {meta.old ? (
+                                  <span className="text-[10.5px] line-through text-[var(--text-muted-one)] tabular-nums">
+                                    {meta.old}
+                                  </span>
+                                ) : null}
+                                {meta.badge ? (
+                                  <span
+                                    className="px-1.5 py-0.5 rounded-[2px] text-[9.5px] font-bold tabular-nums leading-none"
+                                    style={{
+                                      backgroundColor: 'color-mix(in srgb, var(--accent) 14%, transparent)',
+                                      color: 'var(--accent)',
+                                    }}
+                                  >
+                                    {meta.badge}
+                                  </span>
+                                ) : null}
+                              </div>
+                            </motion.div>
+                          </AnimatePresence>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Grouped Feature Rows — Titles stay static; only changing values animate */}
+                  <div className="px-4 sm:px-5 pb-2">
+                    {groups.map((section, gIdx) => (
+                      <div key={section.group} className={gIdx > 0 ? 'pt-3' : 'pt-2'}>
+                        <div className="grid grid-cols-[1.35fr_1fr_1fr] gap-2 sm:gap-4 pb-1">
+                          <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted-one)]">
+                            {section.group}
                           </span>
+                          <span />
+                          <span />
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[var(--text-secondary)] tabular-nums">
-                          {isYearly ? `Just ${selectedPlan.yearMonthly}/mo` : 'Flexible monthly'}
+                        <div className="divide-y divide-[var(--border-hairline)]">
+                          {section.rows.map((row) => (
+                            <div
+                              key={row.label}
+                              className="grid grid-cols-[1.35fr_1fr_1fr] gap-2 sm:gap-4 items-center py-2.5"
+                            >
+                              <span className="text-[12.5px] text-[var(--text-secondary)]">
+                                {row.label}
+                              </span>
+                              {[leftId, rightId].map((colId, idx) => {
+                                const val = row.values[colId];
+                                const focused = compareFocus === idx;
+                                return (
+                                  <div
+                                    key={idx}
+                                    onClick={() => {
+                                      setCompareFocus(idx as 0 | 1);
+                                      setSelectedPlanId(colId);
+                                    }}
+                                    className="flex items-center justify-center py-1 min-h-[28px] rounded-[3px] cursor-pointer transition-colors"
+                                    style={{
+                                      backgroundColor: focused
+                                        ? 'color-mix(in srgb, var(--accent) 7%, transparent)'
+                                        : 'transparent',
+                                    }}
+                                  >
+                                    <AnimatePresence mode="wait" initial={false}>
+                                      <motion.div
+                                        key={String(val)}
+                                        initial={{ opacity: 0, scale: 0.84, y: 3 }}
+                                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                                        exit={{ opacity: 0, scale: 0.84, y: -3 }}
+                                        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                                        className="flex items-center justify-center"
+                                      >
+                                        {typeof val === 'string' ? (
+                                          <span
+                                            className="text-[12px] font-semibold tabular-nums"
+                                            style={{
+                                              color: focused ? 'var(--accent)' : 'var(--text-primary)',
+                                            }}
+                                          >
+                                            {val}
+                                          </span>
+                                        ) : val ? (
+                                          <span
+                                            className="inline-flex items-center justify-center w-5 h-5 rounded-full"
+                                            style={{
+                                              backgroundColor: focused
+                                                ? 'color-mix(in srgb, var(--accent) 16%, transparent)'
+                                                : 'var(--surface-subtle)',
+                                              color: focused ? 'var(--accent)' : 'var(--text-primary)',
+                                            }}
+                                          >
+                                            <Check className="w-3 h-3" strokeWidth={2.6} />
+                                          </span>
+                                        ) : (
+                                          <Minus className="w-3.5 h-3.5 text-[var(--text-muted-one)]" />
+                                        )}
+                                      </motion.div>
+                                    </AnimatePresence>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ))}
                         </div>
-                      </button>
-                    );
-                  })}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="px-4 sm:px-5 py-4 border-t border-[var(--border-hairline)] bg-[var(--surface-subtle)] flex flex-col sm:flex-row items-center justify-between gap-3">
+                    <span className="text-[11px] text-[var(--text-muted-one)]">
+                      {focusedPlanId === 'free'
+                        ? 'No credit card required. Upgrade anytime.'
+                        : 'USD reference pricing. Store checkout opens once billing launches.'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={onGetApp}
+                      className="w-full sm:w-auto px-5 h-10 bg-[var(--cta-bg)] text-[var(--cta-text)] text-[12px] font-medium rounded-[2px] cursor-pointer hover:opacity-90 transition-opacity whitespace-nowrap"
+                    >
+                      {focusedMeta.cta}
+                    </button>
+                  </div>
                 </div>
-
-                {selectedPlan.saveAmount ? (
-                  <p className="text-center text-[11.5px] text-[var(--text-secondary)] tabular-nums">
-                    Save <strong className="text-[var(--text-primary)]">{selectedPlan.saveAmount}/year</strong> ({selectedPlan.savePct}% less) with annual billing
-                  </p>
-                ) : null}
-
-                <button
-                  type="button"
-                  onClick={onGetApp}
-                  className="w-full h-11 bg-[var(--cta-bg)] text-[var(--cta-text)] text-[12.5px] font-medium rounded-[2px] border border-[var(--cta-bg)] cursor-pointer hover:opacity-90 transition-opacity"
-                >
-                  {selectedPlan.id === 'pro' ? 'Start 7-day free trial in app' : 'Get Pochette Plus'}
-                </button>
-
-                <p className="text-center text-[11px] text-[var(--text-muted-one)] leading-relaxed">
-                  {selectedPlan.id === 'pro'
-                    ? `7 days free, then ${billing === 'year' ? selectedPlan.yearPrice : selectedPlan.monthPrice} per ${billing}. Pro includes up to 15 Cloud AI requests per day.`
-                    : `${billing === 'year' ? selectedPlan.yearPrice : selectedPlan.monthPrice} per ${billing}. Billed through App Store or Google Play — cancel anytime.`}
-                </p>
-              </div>
-            ) : (
-              <div className="text-center space-y-3">
-                <button
-                  type="button"
-                  onClick={() => handleSelectPlan('pro')}
-                  className="w-full h-11 bg-[var(--surface-control)] text-[var(--text-primary)] text-[12.5px] font-medium rounded-[2px] border border-[var(--border-strong)] cursor-pointer hover:bg-[var(--surface-subtle)] transition-colors"
-                >
-                  Try Pro — 7 days free
-                </button>
-                <p className="text-[11px] text-[var(--text-muted-one)]">
-                  Pochette Free is $0 forever with unlimited local accounts, budgets, goals, and encrypted backups.
-                </p>
-              </div>
-            )}
-          </div>
+              );
+            })()}
+          </motion.div>
+          )}
+          </AnimatePresence>
         </div>
       </section>
 

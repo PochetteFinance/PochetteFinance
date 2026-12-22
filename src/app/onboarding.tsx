@@ -47,8 +47,8 @@ import { OnboardingIntro } from '@/components/OnboardingIntro';
 import { BillingPeriodPicker } from '@/membership/BillingPeriodPicker';
 import { MembershipPlanPicker, type MembershipPlan } from '@/membership/PlanCards';
 import { previewPrices, type BillingInterval, type PaidPlan } from '@/membership/offer';
-import { billingEnabled } from '@/membership/store';
-import { canSyncMembership, useMembershipAccess, useMembershipStore } from '@/membership/access';
+import { canSyncMembership, useEntitlements, useMembershipAccess, useMembershipStore } from '@/membership/access';
+import { FREE_MAX_ACTIVE_WALLETS, resolvePlusMonthlyOffer } from '@/membership/catalog';
 import { Welcome } from '@/components/Welcome';
 import {
   CURRENT_TERMS_VERSION,
@@ -168,10 +168,37 @@ export default function OnboardingScreen() {
   const [membershipPlan, setMembershipPlan] = useState<MembershipPlan>('free');
   const [membershipInterval, setMembershipInterval] = useState<BillingInterval>('month');
   const offers = useMembershipStore(state => state.offers);
-  const membershipInfo = useMembershipStore(state => state.info);
-  const hasPaidMembership = !!(membershipInfo?.entitlements.active.plus || membershipInfo?.entitlements.active.pro);
+  const {
+    tier: currentPlanTier,
+    billingConfigured,
+    eligibleForPlusMonthlyIntro,
+    storeOffers,
+  } = useEntitlements();
+  const hasPaidMembership = currentPlanTier !== 'free';
   const paidPlan = membershipPlan === 'free' ? undefined : membershipPlan;
-  const membershipPrices = billingEnabled ? offers : previewPrices;
+  const plusMonthlyIntro = resolvePlusMonthlyOffer({
+    isEligibleNewSubscriber: eligibleForPlusMonthlyIntro,
+    billingConfigured,
+    storeOffer: storeOffers.pochette_plus_monthly,
+  });
+  const membershipPrices = billingConfigured ? offers : previewPrices;
+  const onboardingCardPrices = {
+    ...membershipPrices,
+    plus: {
+      ...(membershipPrices.plus ?? previewPrices.plus),
+      month: plusMonthlyIntro.introApplied
+        ? {
+            price: plusMonthlyIntro.displayPrice,
+            amountMicros: plusMonthlyIntro.displayAmountMicros,
+            currency: plusMonthlyIntro.currencyCode,
+            compareAtPrice: plusMonthlyIntro.compareAtPrice,
+            discountBadge: plusMonthlyIntro.discountBadge,
+            periodLabel: '/first month',
+            subline: plusMonthlyIntro.summaryCopy,
+          }
+        : (membershipPrices.plus?.month ?? previewPrices.plus.month),
+    },
+  };
   const selectedOffer = paidPlan ? offers[paidPlan]?.[membershipInterval] : undefined;
   const [step, setStep] = useState<OnboardingStep>(() => (Boolean(email) && !isPreview ? 3 : 1));
   const [termsAccepted, setTermsAccepted] = useState<boolean>(
@@ -1163,10 +1190,10 @@ export default function OnboardingScreen() {
                   <MembershipPlanPicker
                     plan={membershipPlan}
                     onChange={setMembershipPlan}
-                    status={paidPlan && !billingEnabled ? 'USD preview' : undefined}
-                    prices={hasPaidMembership ? undefined : membershipPrices}
+                    status={paidPlan && !billingConfigured ? 'USD reference' : undefined}
+                    prices={hasPaidMembership ? undefined : onboardingCardPrices}
                     interval={membershipInterval}
-                    preview={!billingEnabled}
+                    preview={!billingConfigured}
                   />
                   {!paidPlan && !hasPaidMembership && (
                     <Card padding="md" style={{ gap: 6 }}>
@@ -1174,7 +1201,7 @@ export default function OnboardingScreen() {
                         Free forever on your device
                       </Text>
                       <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 18 }]}>
-                        Track unlimited wallets, budgets, goals, and monthly reports locally with no credit card required. You can upgrade to Plus or Pro anytime in Settings.
+                        Track up to {FREE_MAX_ACTIVE_WALLETS} active wallets, budgets, savings goals, recurring bills, and multi-currency locally with no credit card required. You can upgrade to Plus or Pro anytime in Settings.
                       </Text>
                     </Card>
                   )}
@@ -1183,15 +1210,36 @@ export default function OnboardingScreen() {
                       <BillingPeriodPicker
                         interval={membershipInterval}
                         plan={paidPlan}
-                        onChange={setMembershipInterval}
+                        onChange={(next) => setMembershipInterval(next === 'lifetime' ? 'year' : next)}
                         prices={membershipPrices[paidPlan]}
-                        preview={!billingEnabled}
+                        preview={!billingConfigured}
+                        monthlyDisplayPrice={
+                          paidPlan === 'plus' && plusMonthlyIntro.introApplied
+                            ? plusMonthlyIntro.displayPrice
+                            : undefined
+                        }
+                        monthlyCompareAtPrice={
+                          paidPlan === 'plus' && plusMonthlyIntro.introApplied
+                            ? plusMonthlyIntro.compareAtPrice
+                            : undefined
+                        }
+                        monthlyDiscountBadge={
+                          paidPlan === 'plus' && plusMonthlyIntro.introApplied
+                            ? plusMonthlyIntro.discountBadge
+                            : undefined
+                        }
+                        monthlySubtitle={
+                          paidPlan === 'plus' && plusMonthlyIntro.introApplied
+                            ? `Then ${plusMonthlyIntro.standardPrice}/mo`
+                            : undefined
+                        }
                       />
                       <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                        {paidPlan === 'pro' && selectedOffer?.trial
-                          ? '7 days free for eligible subscribers. Review the terms before starting your trial.'
-                          : billingEnabled ? 'Store pricing and trial eligibility appear when available.'
-                            : 'Prices are shown in USD for preview.'}
+                        {paidPlan === 'plus' && membershipInterval === 'month' && plusMonthlyIntro.introApplied
+                          ? `${plusMonthlyIntro.summaryCopy} (eligible new subscribers). ${billingConfigured ? 'Localized store pricing applies at checkout.' : 'Purchases coming soon — USD reference.'}`
+                          : billingConfigured
+                            ? 'Localized store pricing and renewal terms appear before you confirm checkout.'
+                            : 'Prices are shown in USD as reference prices. Purchases coming soon.'}
                       </Text>
                     </>
                   )}

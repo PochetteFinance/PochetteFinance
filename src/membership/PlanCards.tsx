@@ -25,6 +25,7 @@ import { Text } from '@/components/Typography';
 import { HeroCard, SegmentedControl } from '@/components/ui';
 import { TYPOGRAPHY, useTheme } from '@/theme';
 import type { HeroCardStyle } from '@/types/domain';
+import { PLAN_CATALOG } from './catalog';
 import { monthlyEquivalent, type BillingInterval, type PaidPlan, type SubscriptionPrice } from './offer';
 
 const planOptions = [
@@ -34,7 +35,14 @@ const planOptions = [
 ] as const;
 
 export type MembershipPlan = (typeof planOptions)[number]['value'];
-export type PlanPrices = Partial<Record<PaidPlan, Partial<Record<BillingInterval, SubscriptionPrice>>>>;
+export type PlanTerm = BillingInterval | 'lifetime';
+export type PlanCardPriceDisplay = SubscriptionPrice & {
+  compareAtPrice?: string;
+  discountBadge?: string;
+  periodLabel?: string;
+  subline?: string;
+};
+export type PlanPrices = Partial<Record<PaidPlan, Partial<Record<PlanTerm, PlanCardPriceDisplay>>>>;
 
 const plans: Record<MembershipPlan, {
   title: string;
@@ -50,7 +58,7 @@ const plans: Record<MembershipPlan, {
   benefits: readonly { title: string; Icon: typeof Wallet }[];
 }> = {
   free: {
-    title: 'Pochette Free',
+    title: PLAN_CATALOG.free.name,
     leather: 'leather_espresso',
     face: '#E6D8C8',
     edge: '#FFF6EC',
@@ -60,13 +68,13 @@ const plans: Record<MembershipPlan, {
     mutedInk: 'rgba(255, 255, 255, 0.84)',
     iconInk: '#F2E3D2',
     benefits: [
-      { title: 'Expense tracking and wallets', Icon: Wallet },
-      { title: 'Budgets, goals, and recurring payments', Icon: Target },
-      { title: 'Monthly reports and local backups', Icon: FileBarChart2 },
+      { title: PLAN_CATALOG.free.highlights[0], Icon: Wallet },
+      { title: PLAN_CATALOG.free.highlights[1], Icon: Target },
+      { title: PLAN_CATALOG.free.highlights[2], Icon: FileBarChart2 },
     ],
   },
   plus: {
-    title: 'Pochette Plus',
+    title: PLAN_CATALOG.plus.name,
     leather: 'leather_black',
     tint: 'rgba(20, 42, 78, 0.44)',
     face: '#B9C1CE',
@@ -77,12 +85,13 @@ const plans: Record<MembershipPlan, {
     mutedInk: 'rgba(255, 255, 255, 0.84)',
     iconInk: '#DCE4EF',
     benefits: [
-      { title: 'Everything in Free', Icon: Wallet },
-      { title: 'Cloud sync across devices', Icon: Cloud },
+      { title: PLAN_CATALOG.plus.highlights[0], Icon: Wallet },
+      { title: PLAN_CATALOG.plus.highlights[1], Icon: Cloud },
+      { title: PLAN_CATALOG.plus.highlights[2], Icon: FileBarChart2 },
     ],
   },
   pro: {
-    title: 'Pochette Pro',
+    title: PLAN_CATALOG.pro.name,
     leather: 'leather_black',
     face: '#D4A84E',
     edge: '#F8E3AA',
@@ -92,9 +101,9 @@ const plans: Record<MembershipPlan, {
     mutedInk: 'rgba(255, 255, 255, 0.86)',
     iconInk: '#F0D095',
     benefits: [
-      { title: 'Everything in Plus', Icon: Cloud },
-      { title: 'Pochette Voice and Smart Capture', Icon: Mic },
-      { title: 'Cloud AI and AI Advisor (15/day)', Icon: MessageCircle },
+      { title: PLAN_CATALOG.pro.highlights[0], Icon: Cloud },
+      { title: PLAN_CATALOG.pro.highlights[1], Icon: MessageCircle },
+      { title: PLAN_CATALOG.pro.highlights[2], Icon: Mic },
     ],
   },
 };
@@ -302,22 +311,32 @@ function LeatherPlanCard({
   active,
   initialActive,
   cardWidth,
+  faceMinHeight,
+  onMeasureFace,
 }: {
   plan: MembershipPlan;
   status?: string;
-  price?: SubscriptionPrice;
-  interval: BillingInterval;
+  price?: PlanCardPriceDisplay;
+  interval: PlanTerm;
   preview: boolean;
   active: boolean;
   initialActive: boolean;
   cardWidth: number;
+  faceMinHeight: number;
+  onMeasureFace: (height: number) => void;
 }) {
   const selected = plans[plan];
   const { reducedMotion } = useTheme();
   const detailInk = { color: selected.detailInk };
   const mutedInk = { color: selected.mutedInk };
   const priceInk = { color: selected.ink };
-  const equivalent = price && interval === 'year' ? monthlyEquivalent(price, preview ? 'en-US' : undefined) : undefined;
+  const equivalent =
+    price && interval === 'year' && !price.subline
+      ? monthlyEquivalent(price, preview ? 'en-US' : undefined)
+      : undefined;
+  const periodText =
+    price?.periodLabel ??
+    (interval === 'lifetime' ? 'once' : interval === 'year' ? '/yr' : '/mo');
   const shouldAnimateStamp = initialActive && !reducedMotion;
   const stampProgress = useSharedValue(shouldAnimateStamp ? 0 : 1);
 
@@ -351,7 +370,10 @@ function LeatherPlanCard({
         initialActive={initialActive}
         reducedMotion={reducedMotion}
       />
-      <View style={styles.face}>
+      <View
+        style={[styles.face, { minHeight: faceMinHeight }]}
+        onLayout={(e) => onMeasureFace(Math.ceil(e.nativeEvent.layout.height))}
+      >
         <View style={styles.heading}>
           <Animated.View style={stampAnimStyle}>
             <LeatherMark plan={plan} />
@@ -362,22 +384,48 @@ function LeatherPlanCard({
           <View style={styles.identity}>
             <Text accessibilityRole="header" style={[TYPOGRAPHY.pageTitle, styles.engraving, { color: '#FFFFFF' }]}>{selected.title}</Text>
             {price && (
-              <Animated.View key={interval + price.price} entering={reducedMotion ? undefined : FadeIn.duration(180)} accessibilityLiveRegion="polite">
+              <Animated.View key={interval + price.price + (price.compareAtPrice ?? '')} entering={reducedMotion ? undefined : FadeIn.duration(180)} accessibilityLiveRegion="polite">
                 <View style={styles.priceLine}>
-                  <Text style={[TYPOGRAPHY.title1, styles.engraving, priceInk]}>{price.price}</Text>
-                  <Text style={[TYPOGRAPHY.caption, styles.engraving, mutedInk]}>
-                    {interval === 'year' ? 'billed yearly' : 'billed monthly'}
+                  {price.compareAtPrice ? (
+                    <Text style={[TYPOGRAPHY.subheadline, styles.engraving, styles.strikePrice, mutedInk]} numberOfLines={1}>
+                      {price.compareAtPrice}
+                    </Text>
+                  ) : null}
+                  <Text
+                    style={[
+                      TYPOGRAPHY.title1,
+                      styles.engraving,
+                      priceInk,
+                      price.compareAtPrice ? { fontSize: 25, lineHeight: 30 } : undefined,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {price.price}
                   </Text>
+                  <Text style={[TYPOGRAPHY.caption, styles.engraving, mutedInk]} numberOfLines={1}>
+                    {periodText}
+                  </Text>
+                  {price.discountBadge ? (
+                    <View style={styles.discountPill}>
+                      <Text style={[TYPOGRAPHY.caption, styles.discountPillText, { color: selected.edge }]} numberOfLines={1}>
+                        {price.discountBadge}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
-                {equivalent && (
-                  <Text style={[TYPOGRAPHY.caption, styles.engraving, mutedInk]}>
-                    About <Text style={priceInk}>{equivalent}</Text> per month
+                {price.subline ? (
+                  <Text style={[TYPOGRAPHY.caption, styles.engraving, mutedInk]} numberOfLines={1}>
+                    {price.subline}
                   </Text>
-                )}
+                ) : equivalent ? (
+                  <Text style={[TYPOGRAPHY.caption, styles.engraving, mutedInk]} numberOfLines={1}>
+                    About <Text style={priceInk}>{equivalent}</Text>/mo
+                  </Text>
+                ) : null}
               </Animated.View>
             )}
             {plan === 'free' && (
-              <Text style={[TYPOGRAPHY.caption, styles.engraving, mutedInk]}>No subscription fee · Free forever</Text>
+              <Text style={[TYPOGRAPHY.caption, styles.engraving, mutedInk]} numberOfLines={1}>No subscription fee</Text>
             )}
           </View>
           <View style={styles.benefits}>
@@ -388,9 +436,9 @@ function LeatherPlanCard({
                 animateOnMount={initialActive}
                 reducedMotion={reducedMotion}
               >
-                <Icon size={17} color={selected.iconInk} strokeWidth={1.8} />
+                <Icon size={16} color={selected.iconInk} strokeWidth={1.8} />
                 <View style={styles.benefitText}>
-                  <Text style={[TYPOGRAPHY.body, styles.engraving, detailInk]}>{title}</Text>
+                  <Text style={[TYPOGRAPHY.subheadline, styles.engraving, detailInk]}>{title}</Text>
                 </View>
               </AnimatedBenefitRow>
             ))}
@@ -409,10 +457,14 @@ export function MembershipPlanPicker({
   status?: string;
   prices?: PlanPrices;
   preview?: boolean;
-  interval: BillingInterval;
+  interval: PlanTerm;
 }) {
   const { reducedMotion } = useTheme();
   const [width, setWidth] = useState(0);
+  const [maxFaceHeight, setMaxFaceHeight] = useState(288);
+  const handleMeasureFace = useCallback((h: number) => {
+    setMaxFaceHeight((prev) => (h > prev ? h : prev));
+  }, []);
   const index = planOptions.findIndex(option => option.value === plan);
   const [initialIndex] = useState(() => index);
   const hasEnteredRef = useRef(false);
@@ -529,6 +581,7 @@ export function MembershipPlanPicker({
               {planOptions.map(({ value }, slideIndex) => (
                 <View
                   key={value}
+                  style={styles.slideOuter}
                   accessibilityElementsHidden={value !== plan}
                   importantForAccessibility={value === plan ? 'auto' : 'no-hide-descendants'}
                 >
@@ -544,12 +597,18 @@ export function MembershipPlanPicker({
                     <LeatherPlanCard
                       plan={value}
                       status={value === plan ? status : undefined}
-                      interval={interval}
+                      interval={value === 'plus' ? interval : interval === 'lifetime' ? 'year' : interval}
                       preview={preview}
-                      price={value === 'free' ? undefined : prices?.[value]?.[interval]}
+                      price={
+                        value === 'free'
+                          ? undefined
+                          : prices?.[value]?.[value === 'plus' ? interval : interval === 'lifetime' ? 'year' : interval]
+                      }
                       active={value === plan}
                       initialActive={slideIndex === initialIndex}
                       cardWidth={cardWidth}
+                      faceMinHeight={maxFaceHeight}
+                      onMeasureFace={handleMeasureFace}
                     />
                   </AnimatedPlanSlide>
                 </View>
@@ -566,21 +625,35 @@ const styles = StyleSheet.create({
   picker: { gap: 10 },
   viewport: { overflow: 'hidden', paddingVertical: 6, minHeight: 288 },
   carousel: { flexDirection: 'row', gap },
-  card: { elevation: 4, shadowRadius: 12, shadowOffset: { width: 0, height: 7 } },
+  slideOuter: { flexShrink: 0 },
+  card: { paddingBottom: 0, elevation: 4, shadowRadius: 12, shadowOffset: { width: 0, height: 7 } },
   sheenBand: { position: 'absolute', top: -70, bottom: -70, left: 0, width: 110, zIndex: 2 },
-  face: { padding: 22, minHeight: 276, justifyContent: 'space-between', gap: 13 },
-  heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  face: { paddingHorizontal: 20, paddingTop: 20, paddingBottom: 18, gap: 14 },
+  heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 38 },
   stamp: { width: 49, height: 39 },
   stampShadow: { position: 'absolute', left: 0, top: 0 },
   stampEdge: { position: 'absolute', left: 0.5, top: 2, opacity: 0.7 },
   stampFace: { position: 'absolute', left: 0.5, top: 1, opacity: 0.82 },
   plusStamp: { position: 'absolute', left: 34, top: -3, opacity: 0.8, fontSize: 17, fontWeight: '700' },
   status: { flexShrink: 1, textAlign: 'right', backgroundColor: 'rgba(0, 0, 0, 0.24)', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 },
-  identity: { gap: 4 },
-  priceLine: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 6 },
+  identity: { gap: 4, minHeight: 92 },
+  priceLine: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'nowrap', gap: 6 },
+  strikePrice: { textDecorationLine: 'line-through', opacity: 0.72 },
+  discountPill: {
+    backgroundColor: 'rgba(0, 0, 0, 0.34)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    alignSelf: 'center',
+    marginLeft: 2,
+    marginTop: 3,
+  },
+  discountPillText: { fontSize: 10.5, lineHeight: 13, fontWeight: '700' },
   engraving: { textShadowColor: 'rgba(0, 0, 0, 0.55)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 2 },
-  details: { gap: 13 },
-  benefits: { gap: 7 },
+  details: { gap: 14 },
+  benefits: { gap: 8 },
   benefit: { flexDirection: 'row', gap: 9, alignItems: 'center' },
   benefitText: { flex: 1 },
 });

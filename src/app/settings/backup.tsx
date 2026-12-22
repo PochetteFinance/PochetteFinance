@@ -23,6 +23,8 @@ import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { useEntitlements } from '@/membership/access';
+import { openScreen } from '@/utils/openScreen';
 import {
   Badge,
   BottomSheet,
@@ -58,6 +60,7 @@ async function readPickedAssetText(asset: DocumentPicker.DocumentPickerAsset): P
 export default function BackupSettingsScreen() {
   const { colors } = useTheme();
   const { isDesktop } = useResponsive();
+  const { canUseReportsAndExport } = useEntitlements();
   const desktopContentStyle = useDesktopContentStyle(860);
   const transactions = useFinanceStore((s) => s.transactions);
   const accounts = useFinanceStore((s) => s.accounts);
@@ -82,6 +85,14 @@ export default function BackupSettingsScreen() {
   const activeTxCount = transactions.filter((t) => !t.deletedAt).length;
 
   const handleExportCsv = async () => {
+    if (!canUseReportsAndExport) {
+      haptics.warning();
+      setStatusBanner({
+        ok: false,
+        text: 'CSV export is included in Pochette Plus. Local JSON backups remain available on Free.',
+      });
+      return;
+    }
     setExportingCsv(true);
     setStatusBanner(null);
     try {
@@ -347,19 +358,31 @@ export default function BackupSettingsScreen() {
               <FileSpreadsheet size={19} color={colors.textPrimary} strokeWidth={1.9} />
             </View>
             <View style={styles.copyCol}>
-              <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Export Transactions CSV</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Export Transactions CSV</Text>
+                {!canUseReportsAndExport ? <Badge label="Plus" tone="accent" /> : null}
+              </View>
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
                 RFC-4180 spreadsheet with {activeTxCount} transactions, currencies, historical FX rates, categories, and tags.
               </Text>
             </View>
           </View>
-          <Button
-            title="Export CSV File"
-            variant="secondary"
-            onPress={handleExportCsv}
-            loading={exportingCsv}
-            fullWidth
-          />
+          {canUseReportsAndExport ? (
+            <Button
+              title="Export CSV File"
+              variant="secondary"
+              onPress={handleExportCsv}
+              loading={exportingCsv}
+              fullWidth
+            />
+          ) : (
+            <Button
+              title="View Plus to unlock CSV export"
+              variant="secondary"
+              onPress={() => openScreen('/settings/membership?plan=plus')}
+              fullWidth
+            />
+          )}
         </Card>
       </ScrollView>
 

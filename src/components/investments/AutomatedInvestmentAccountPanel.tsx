@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { WifiOff } from 'lucide-react-native';
+import { Lock, WifiOff } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
+import { Button, Card } from '@/components/ui';
+import { useEntitlements } from '@/membership/access';
+import { openScreen } from '@/utils/openScreen';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { useInvestmentStore } from '@/store/useInvestmentStore';
@@ -24,6 +27,7 @@ export function AutomatedInvestmentAccountPanel({
 }: AutomatedInvestmentAccountPanelProps) {
   const { colors } = useTheme();
   const isOnline = useOnlineStatus();
+  const { canUseLiveInvestmentSync } = useEntitlements();
 
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
 
@@ -72,12 +76,31 @@ export function AutomatedInvestmentAccountPanel({
         </View>
       ) : null}
 
+      {!canUseLiveInvestmentSync ? (
+        <Card padding="md" style={{ gap: SPACING.sm }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.xs }}>
+            <Lock size={16} color={colors.accent} strokeWidth={2} />
+            <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, flex: 1 }]}>
+              Live investment sync is included in Pro
+            </Text>
+          </View>
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 18 }]}>
+            Upgrade to Pochette Pro to connect or refresh live exchange balances. Any previously synced holdings remain viewable read-only.
+          </Text>
+          <Button
+            title="View Pro"
+            size="sm"
+            onPress={() => openScreen('/settings/membership?plan=pro')}
+          />
+        </Card>
+      ) : null}
+
       <BinanceTab
         binance={binance}
         hasLocalCreds={hasLocalBinanceCreds}
         hideDust={preferences.hideDust}
         masked={masked}
-        isOnline={isOnline}
+        isOnline={isOnline && canUseLiveInvestmentSync}
         isSyncing={isSyncingBinance}
         lastError={lastBinanceError}
         baseCurrency={account.currencyCode}

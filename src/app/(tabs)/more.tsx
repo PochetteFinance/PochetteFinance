@@ -17,6 +17,7 @@ import {
   Coins,
   CreditCard,
   FileBarChart2,
+  Gift,
   LifeBuoy,
   Mic,
   PieChart,
@@ -34,7 +35,7 @@ import { useTheme, getElevation, SPACING, RADII, TYPOGRAPHY } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
 import { AnimatedPageTitle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import { useMembershipStore } from '@/membership/access';
+import { useEntitlements } from '@/membership/access';
 import { useVoicePreferences } from '@/voice/preferences';
 import { useCaptureInbox } from '@/capture/inbox';
 import { haptics } from '@/utils/haptics';
@@ -56,7 +57,7 @@ export default function MoreHubScreen() {
   const settings = useFinanceStore((s) => s.settings);
   const syncStatus = useFinanceStore((s) => s.syncStatus);
   const monthlyReports = useFinanceStore((s) => s.monthlyReports);
-  const membershipInfo = useMembershipStore((s) => s.info);
+  const { tier: planTier, hasPlusLifetime, temporaryGrant } = useEntitlements();
   const { scope: captureScope } = useVoicePreferences();
   const pendingCaptureCount = useCaptureInbox((state) => {
     const inbox = captureScope ? state[captureScope] : undefined;
@@ -64,11 +65,16 @@ export default function MoreHubScreen() {
   });
 
   const unseenReportCount = monthlyReports.filter((r) => !r.isSeen && !r.isEmpty).length;
-  const planLabel = membershipInfo?.entitlements.active.pro
-    ? 'Pro'
-    : membershipInfo?.entitlements.active.plus
-      ? 'Plus'
-      : 'Free';
+  const planLabel =
+    planTier === 'pro'
+      ? 'Pro'
+      : planTier === 'plus'
+        ? hasPlusLifetime
+          ? 'Plus Lifetime'
+          : temporaryGrant
+            ? `Plus · ${temporaryGrant.remainingDays}d`
+            : 'Plus'
+        : 'Free';
 
   const moneyItems: HubRowItem[] = [
     { id: 'accounts', label: 'Accounts', route: '/accounts', icon: Wallet },
@@ -118,6 +124,7 @@ export default function MoreHubScreen() {
       icon: Coins,
     },
     { id: 'settings', label: 'App settings', route: '/settings', icon: Settings },
+    { id: 'referrals', label: 'Invite friends', route: '/settings/referrals', icon: Gift },
     { id: 'support', label: 'Support', route: '/settings/support', icon: LifeBuoy },
   ];
 

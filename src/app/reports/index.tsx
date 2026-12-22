@@ -9,10 +9,12 @@ import {
   Calendar,
   ChevronRight,
   FileBarChart2,
+  Lock,
   Sparkles,
 } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
-import { CloudPullToRefresh } from '@/components/ui';
+import { Button, CloudPullToRefresh } from '@/components/ui';
+import { useEntitlements } from '@/membership/access';
 import { getElevation, RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
@@ -24,6 +26,7 @@ import { haptics } from '@/utils/haptics';
 export default function MonthlyReportsArchiveScreen() {
   const { colors, isDark } = useTheme();
   const { isDesktop } = useResponsive();
+  const { canUseReportsAndExport } = useEntitlements();
   const desktopContentStyle = useDesktopContentStyle();
   const router = useRouter();
   const monthlyReports = useFinanceStore((s) => s.monthlyReports);
@@ -127,7 +130,35 @@ export default function MonthlyReportsArchiveScreen() {
           Archived month-end summaries are automatically generated and stay updated if you edit or backdate any transaction.
         </Text>
 
-        {monthlyReports.length === 0 ? (
+        {!canUseReportsAndExport ? (
+          <View
+            style={[
+              styles.emptyCard,
+              { backgroundColor: colors.surface, borderColor: colors.border, gap: SPACING.sm },
+            ]}
+          >
+            <View style={[styles.emptyIcon, { backgroundColor: colors.accentSoft }]}>
+              <Lock size={22} color={colors.accent} strokeWidth={1.9} />
+            </View>
+            <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, textAlign: 'center' }]}>
+              Monthly Reports are included in Plus
+            </Text>
+            <Text
+              style={[
+                TYPOGRAPHY.subheadline,
+                { color: colors.textSecondary, textAlign: 'center', maxWidth: 340 },
+              ]}
+            >
+              Unlock monthly financial reports, CSV spreadsheet exports, receipt scanning, cloud sync, and unlimited wallets with Pochette Plus.
+            </Text>
+            <Button
+              title="View Plus"
+              size="md"
+              onPress={() => openScreen('/settings/membership?plan=plus')}
+              style={{ marginTop: SPACING.xs }}
+            />
+          </View>
+        ) : monthlyReports.length === 0 ? (
           <View
             style={[
               styles.emptyCard,

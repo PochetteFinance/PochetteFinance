@@ -8,8 +8,8 @@ export interface LegalSection {
 
 export const TERMS_SECTIONS: readonly LegalSection[] = [
   {
-    title: 'Optional paid memberships',
-    body: 'Plus and Pro renew monthly or yearly based on the billing period and price shown by your store. Eligible trials convert to paid subscriptions unless canceled before renewal. Manage or cancel in your store account. Deleting Pochette or your account does not cancel a subscription. Pochette Free has no subscription fee.',
+    title: 'Optional paid memberships & referral rewards',
+    body: 'Pochette Free has no subscription fee and includes up to 3 active wallets, manual tracking, budgets, goals, recurring payments, multi-currency, and local JSON backups. Plus and Pro subscriptions renew monthly or yearly based on the localized price and billing period shown by your store before checkout. Introductory offers (such as $2.49 for the first month of Plus Monthly, then $2.99/month, or the Pro annual launch offer) apply only to eligible new subscribers for the initial period shown before renewing at the standard rate. Plus Lifetime is a one-time purchase granting permanent Plus features only (never Pro or ongoing AI services). Verified Plus Lifetime owners may optionally subscribe to the Pro add-on, which adds Pro features while active and returns to permanent Plus Lifetime if canceled or expired. Temporary 14-day referral Plus rewards require no payment method and return your account to Free upon expiry unless you hold an active paid plan (your wallets and data are never deleted). Manage or cancel subscriptions in your App Store or Google Play account; deleting Pochette or your account does not cancel an active store subscription.',
   },
   {
     title: '1. Acceptance of Terms',

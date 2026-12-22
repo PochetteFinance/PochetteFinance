@@ -23,12 +23,16 @@ import {
   ArrowLeft,
   Eye,
   EyeOff,
+  Lock,
   Plus,
 } from 'lucide-react-native';
 import {
   isLiabilityAccount,
   type Account,
 } from '@/types/domain';
+import { FREE_MAX_ACTIVE_WALLETS } from '@/membership/catalog';
+import { PlanLimitError, useEntitlements } from '@/membership/access';
+import { openScreen } from '@/utils/openScreen';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
@@ -44,6 +48,7 @@ import { haptics } from '@/utils/haptics';
 import {
   AccountFormSheet,
   AnimatedBalance,
+  AppDialog,
   Badge,
   Button,
   Card,
@@ -154,7 +159,9 @@ export default function AccountsIndexScreen() {
   const hydrateInvestments = useInvestmentStore((s) => s.hydrate);
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [walletLimitDialogOpen, setWalletLimitDialogOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
+  const { canCreateWallet, maxActiveWallets } = useEntitlements();
   const [showArchived, setShowArchived] = useState(false);
   const [orderOpen, setOrderOpen] = useState(false);
   const [filter, setFilter] = useState<AccountFilter>('all');
@@ -270,6 +277,11 @@ export default function AccountsIndexScreen() {
 
   const openAddModal = () => {
     haptics.selection();
+    if (!canCreateWallet(activeAccounts.length)) {
+      haptics.warning();
+      setWalletLimitDialogOpen(true);
+      return;
+    }
     setEditingAccount(null);
     setSheetOpen(true);
   };
@@ -382,7 +394,18 @@ export default function AccountsIndexScreen() {
             Accounts
           </Text>
           {activeAccounts.length > 0 ? (
-            <Badge label={`${activeAccounts.length} active`} tone="neutral" />
+            <Badge
+              label={
+                maxActiveWallets !== null
+                  ? `${activeAccounts.length}/${maxActiveWallets} Free`
+                  : `${activeAccounts.length} active`
+              }
+              tone={
+                maxActiveWallets !== null && activeAccounts.length >= maxActiveWallets
+                  ? 'warning'
+                  : 'neutral'
+              }
+            />
           ) : null}
         </View>
       ) : null}
@@ -593,7 +616,13 @@ export default function AccountsIndexScreen() {
                     title="Restore"
                     variant="secondary"
                     size="sm"
-                    onPress={() => archiveAccount(acc.id, false).catch(() => {})}
+                    onPress={() => {
+                      archiveAccount(acc.id, false).catch((err) => {
+                        if (err instanceof PlanLimitError) {
+                          setWalletLimitDialogOpen(true);
+                        }
+                      });
+                    }}
                   />
                 </View>
               ))}
@@ -642,9 +671,18 @@ export default function AccountsIndexScreen() {
               notes: payload.notes,
             });
           } else {
-            const created = await addAccount(payload);
-            if (payload.type === 'investment' && payload.investmentMode) {
-              await linkInvestmentAccount(payload.investmentMode, created.id);
+            try {
+              const created = await addAccount(payload);
+              if (payload.type === 'investment' && payload.investmentMode) {
+                await linkInvestmentAccount(payload.investmentMode, created.id);
+              }
+            } catch (err) {
+              if (err instanceof PlanLimitError) {
+                setSheetOpen(false);
+                setWalletLimitDialogOpen(true);
+                return;
+              }
+              throw err;
             }
           }
         }}
@@ -654,6 +692,33 @@ export default function AccountsIndexScreen() {
         visible={orderOpen}
         onClose={() => setOrderOpen(false)}
         onSave={reorderAccounts}
+      />
+      <AppDialog
+        visible={walletLimitDialogOpen}
+        onClose={() => setWalletLimitDialogOpen(false)}
+        icon={<Lock size={22} color={colors.accent} strokeWidth={2} />}
+        title={`Free plan limit (${FREE_MAX_ACTIVE_WALLETS} wallets)`}
+        message={`Pochette Free includes up to ${FREE_MAX_ACTIVE_WALLETS} active accounts or wallets. Upgrade to Plus for unlimited wallets, or archive an existing wallet to add a new one. Your existing wallets and transactions remain safe.`}
+        footer={(
+          <View style={{ flexDirection: 'row', gap: SPACING.sm, marginTop: SPACING.md }}>
+            <Button
+              title="Not now"
+              variant="secondary"
+              size="md"
+              onPress={() => setWalletLimitDialogOpen(false)}
+              style={{ flex: 1 }}
+            />
+            <Button
+              title="View Plus"
+              size="md"
+              onPress={() => {
+                setWalletLimitDialogOpen(false);
+                openScreen('/settings/membership?plan=plus');
+              }}
+              style={{ flex: 1 }}
+            />
+          </View>
+        )}
       />
     </ScreenContainer>
   );

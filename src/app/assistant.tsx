@@ -138,12 +138,12 @@ export default function AssistantScreen() {
 
         <View style={styles.proGateActions}>
           <Button
-            title="Start 7-day free trial"
+            title="View Pochette Pro"
             onPress={() => openScreen('/settings/membership?plan=pro')}
             fullWidth
           />
           <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, textAlign: 'center' }]}>
-            7 days free on Pro · Cancel anytime
+            Included in Pochette Pro · Manage or cancel anytime once store billing is active
           </Text>
         </View>
       </View>

@@ -18,6 +18,12 @@ import {
   requestPasswordReset,
   resendSignupConfirmation,
 } from '@/services/sync/supabaseClient';
+import {
+  claimReferralCodeOnServer,
+  getPendingReferralCode,
+  normalizeReferralCode,
+  savePendingReferralCode,
+} from '@/membership/referrals';
 import { RADII, SPACING, TYPOGRAPHY, useTheme, getElevation } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import {
@@ -151,11 +157,19 @@ export function Welcome({
   const [confirm, setConfirm] = useState(false);
   const [confirmationEmail, setConfirmationEmail] = useState<string | null>(null);
   const [recovering, setRecovering] = useState(false);
+  const [referralCode, setReferralCode] = useState('');
+  const [showReferralField, setShowReferralField] = useState(false);
   const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const confirmPasswordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const isMountedRef = useRef(true);
   useEffect(() => {
     isMountedRef.current = true;
+    void getPendingReferralCode().then((pending) => {
+      if (isMountedRef.current && pending) {
+        setReferralCode(pending);
+        setShowReferralField(true);
+      }
+    });
     return () => {
       isMountedRef.current = false;
     };
@@ -245,6 +259,10 @@ export function Welcome({
     setBusy(true);
     onBusyChange?.(true);
     try {
+      const normalizedRef = creating ? normalizeReferralCode(referralCode) : '';
+      if (normalizedRef) {
+        await savePendingReferralCode(normalizedRef);
+      }
       const result = await (creating ? signUpWithSupabase : signInWithSupabase)(email, password);
       if (!result.ok) {
         if (!isMountedRef.current) return;
@@ -266,6 +284,9 @@ export function Welcome({
         setConfirmPassword('');
         setAttemptedSubmit(false);
       } else {
+        if (normalizedRef) {
+          await claimReferralCodeOnServer(normalizedRef).catch(() => {});
+        }
         Keyboard.dismiss();
         if (Platform.OS === 'ios') {
           await new Promise((resolve) => setTimeout(resolve, 60));
@@ -544,6 +565,32 @@ export function Welcome({
                     </Text>
                   </View>
                 ) : null}
+
+                {showReferralField ? (
+                  <View style={{ marginTop: 6 }}>
+                    <InputField
+                      label="Referral code (optional)"
+                      placeholder="e.g. POCH-A1B2C3"
+                      editable={!busy}
+                      autoCapitalize="characters"
+                      autoCorrect={false}
+                      value={referralCode}
+                      onChangeText={(text) => setReferralCode(normalizeReferralCode(text))}
+                      returnKeyType="done"
+                    />
+                  </View>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => setShowReferralField(true)}
+                    style={{ paddingVertical: 4, alignSelf: 'flex-start' }}
+                  >
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
+                      Have a friend’s referral code?
+                    </Text>
+                  </Pressable>
+                )}
               </View>
             )}
 

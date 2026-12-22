@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { canScanReceiptsMembership } from '@/membership/access';
 import type { CategoryKind } from '@/types/domain';
 import { VoiceAccess } from '@/voice/access';
 import { getActiveVoiceScope } from '@/voice/preferences';
@@ -70,6 +71,10 @@ export function useReceiptScan(
 
   const run = useCallback(async (source: ReceiptSource) => {
     if (!kind || finishSession.current) return;
+    if (!canScanReceiptsMembership()) {
+      setError('Receipt scanning is included in Pochette Plus. Upgrade in Membership to scan receipts.');
+      return;
+    }
     const release = beginReceiptSession();
     if (!release) return;
     const scope = getActiveVoiceScope();
