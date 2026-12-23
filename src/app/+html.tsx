@@ -12,7 +12,7 @@ export default function RootHtml({ children }: { children: React.ReactNode }) {
           content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover"
         />
         <meta name="theme-color" content="#000000" />
-        <title>Pochette — Precision Personal Finance</title>
+        <title>Pochette: Personal Finance &amp; Expense Tracker</title>
         <ScrollViewStyleReset />
         <style
           dangerouslySetInnerHTML={{

@@ -1,7 +1,7 @@
 {
   "name": "Pochette",
   "short_name": "Pochette",
-  "description": "All your wallets in one Pochette. Offline-first personal finance and expense tracker.",
+  "description": "All your wallets in one Pochette. Personal finance and expense tracker.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0A0A0A",
