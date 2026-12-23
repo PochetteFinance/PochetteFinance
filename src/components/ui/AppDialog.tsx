@@ -9,7 +9,7 @@ import { registerEscapeHandler } from '@/utils/escapeStack';
 export interface AppDialogProps {
   visible: boolean;
   onClose: () => void;
-  title: string;
+  title?: string;
   message?: string;
   icon?: React.ReactNode;
   tone?: 'default' | 'danger' | 'warning';
@@ -47,6 +47,8 @@ export function AppDialog({
       : tone === 'warning'
         ? colors.warningSoft
         : colors.accentSoft;
+
+  const hasHeader = Boolean(icon || title || message);
 
   return (
     <Modal
@@ -93,16 +95,18 @@ export function AppDialog({
             <View style={[styles.iconBadge, { backgroundColor: iconBg }]}>{icon}</View>
           ) : null}
 
-          <Text
-            style={[
-              TYPOGRAPHY.title2,
-              styles.title,
-              { color: tone === 'danger' ? colors.expense : colors.textPrimary },
-            ]}
-            accessibilityRole="header"
-          >
-            {title}
-          </Text>
+          {title ? (
+            <Text
+              style={[
+                TYPOGRAPHY.title2,
+                styles.title,
+                { color: tone === 'danger' ? colors.expense : colors.textPrimary },
+              ]}
+              accessibilityRole="header"
+            >
+              {title}
+            </Text>
+          ) : null}
 
           {message ? (
             <Text style={[TYPOGRAPHY.subheadline, styles.message, { color: colors.textSecondary }]}>
@@ -110,7 +114,7 @@ export function AppDialog({
             </Text>
           ) : null}
 
-          {children ? <View style={styles.body}>{children}</View> : null}
+          {children ? <View style={[styles.body, !hasHeader && styles.bodyNoHeader]}>{children}</View> : null}
 
           {footer ? <View style={styles.footer}>{footer}</View> : null}
         </Animated.View>
@@ -161,6 +165,9 @@ const styles = StyleSheet.create({
   body: {
     width: '100%',
     marginTop: SPACING.md,
+  },
+  bodyNoHeader: {
+    marginTop: 0,
   },
   footer: {
     width: '100%',

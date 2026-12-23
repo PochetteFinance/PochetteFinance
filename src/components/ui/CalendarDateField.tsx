@@ -63,6 +63,8 @@ export interface CalendarDateFieldProps {
   clearable?: boolean;
   /** Start with the calendar expanded */
   defaultOpen?: boolean;
+  /** Render only the calendar grid without the collapsible trigger row (e.g. inside a dialog) */
+  embedded?: boolean;
   showShortcuts?: boolean;
 }
 
@@ -78,6 +80,7 @@ export function CalendarDateField({
   placeholder = 'Select date',
   clearable = false,
   defaultOpen = false,
+  embedded = false,
   showShortcuts = true,
 }: CalendarDateFieldProps) {
   const { colors, reducedMotion } = useTheme();
@@ -210,6 +213,134 @@ export function CalendarDateField({
     handleSelectDay(key);
   };
 
+  const calendarCard = (
+    <View
+      onLayout={
+        embedded
+          ? undefined
+          : (e) => {
+              const h = Math.ceil(e.nativeEvent.layout.height);
+              if (h > 0 && Math.abs(h - measuredHeight) > 2) {
+                setMeasuredHeight(h);
+              }
+            }
+      }
+      style={[
+        styles.calendarCard,
+        embedded
+          ? styles.calendarEmbedded
+          : [
+              styles.calendarMeasureBox,
+              { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong },
+            ],
+      ]}
+    >
+      {/* Quick Shortcuts + Month Switcher */}
+      <View style={styles.calHeader}>
+        <Pressable
+          onPress={() => shiftMonth(-1)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Previous month"
+          style={[styles.calNavBtn, { backgroundColor: colors.surface }]}
+        >
+          <ChevronLeft size={16} color={colors.textPrimary} strokeWidth={2} />
+        </Pressable>
+
+        <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '700' }]}>
+          {MONTHS[viewMonth]} {viewYear}
+        </Text>
+
+        <Pressable
+          onPress={() => shiftMonth(1)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Next month"
+          style={[styles.calNavBtn, { backgroundColor: colors.surface }]}
+        >
+          <ChevronRight size={16} color={colors.textPrimary} strokeWidth={2} />
+        </Pressable>
+      </View>
+
+      {/* Weekday Headers */}
+      <View style={styles.weekRow}>
+        {WEEKDAYS.map((wd) => (
+          <View key={wd} style={styles.dayCell}>
+            <Text style={[styles.weekdayText, { color: colors.textTertiary }]}>{wd}</Text>
+          </View>
+        ))}
+      </View>
+
+      {/* Day Grid */}
+      <View style={styles.daysGrid}>
+        {daysGrid.map((cellKey, idx) => {
+          if (!cellKey) {
+            return <View key={`empty-${idx}`} style={styles.dayCell} />;
+          }
+          const dayNum = Number(cellKey.slice(8, 10));
+          const isSelected = hasValue && cellKey === value;
+          const isToday = cellKey === todayKey;
+          const isDisabled = !isAllowed(cellKey);
+
+          return (
+            <View key={cellKey} style={styles.dayCell}>
+              <Pressable
+                disabled={isDisabled}
+                onPress={() => handleSelectDay(cellKey)}
+                accessibilityRole="button"
+                accessibilityLabel={cellKey}
+                accessibilityState={{ selected: isSelected, disabled: isDisabled }}
+                style={[
+                  styles.dayBtn,
+                  isSelected && { backgroundColor: colors.accent },
+                  !isSelected && isToday && { borderWidth: 1, borderColor: colors.accent },
+                ]}
+              >
+                <SelectionLabel
+                  selected={isSelected || isToday}
+                  style={[styles.dayText, TABULAR_NUMS, { color: isSelected
+                        ? colors.onAccent
+                        : isDisabled
+                          ? colors.textTertiary
+                          : colors.textPrimary, opacity: isDisabled ? 0.35 : 1, fontWeight: '500' }]}
+                  selectedStyle={{ fontWeight: '700' }}
+                >
+                  {dayNum}
+                </SelectionLabel>
+              </Pressable>
+            </View>
+          );
+        })}
+      </View>
+
+      {/* Quick Footer Shortcuts */}
+      {showShortcuts && (isAllowed(yesterdayKey) || isAllowed(todayKey)) ? <View style={[styles.calFooter, { borderTopColor: colors.hairline }]}>
+        {isAllowed(yesterdayKey) && <Pressable
+          onPress={() => jumpQuick(1)}
+          accessibilityRole="button"
+          style={[styles.quickShortcut, { backgroundColor: colors.surface, borderColor: colors.border }]}
+        >
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+            Yesterday
+          </Text>
+        </Pressable>}
+        {isAllowed(todayKey) && <Pressable
+          onPress={() => jumpQuick(0)}
+          accessibilityRole="button"
+          style={[styles.quickShortcut, { backgroundColor: colors.accentSoft, borderColor: colors.accent }]}
+        >
+          <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
+            Today
+          </Text>
+        </Pressable>}
+      </View> : null}
+    </View>
+  );
+
+  if (embedded) {
+    return calendarCard;
+  }
+
   return (
     <View style={styles.root}>
       {label ? (
@@ -267,119 +398,7 @@ export function CalendarDateField({
 
       {rendered ? (
         <Animated.View style={[styles.accordionClip, accordionStyle]}>
-          <View
-            onLayout={(e) => {
-              const h = Math.ceil(e.nativeEvent.layout.height);
-              if (h > 0 && Math.abs(h - measuredHeight) > 2) {
-                setMeasuredHeight(h);
-              }
-            }}
-            style={[
-              styles.calendarCard,
-              styles.calendarMeasureBox,
-              { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong },
-            ]}
-          >
-          {/* Quick Shortcuts + Month Switcher */}
-          <View style={styles.calHeader}>
-            <Pressable
-              onPress={() => shiftMonth(-1)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Previous month"
-              style={[styles.calNavBtn, { backgroundColor: colors.surface }]}
-            >
-              <ChevronLeft size={16} color={colors.textPrimary} strokeWidth={2} />
-            </Pressable>
-
-            <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '700' }]}>
-              {MONTHS[viewMonth]} {viewYear}
-            </Text>
-
-            <Pressable
-              onPress={() => shiftMonth(1)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Next month"
-              style={[styles.calNavBtn, { backgroundColor: colors.surface }]}
-            >
-              <ChevronRight size={16} color={colors.textPrimary} strokeWidth={2} />
-            </Pressable>
-          </View>
-
-          {/* Weekday Headers */}
-          <View style={styles.weekRow}>
-            {WEEKDAYS.map((wd) => (
-              <View key={wd} style={styles.dayCell}>
-                <Text style={[styles.weekdayText, { color: colors.textTertiary }]}>{wd}</Text>
-              </View>
-            ))}
-          </View>
-
-          {/* Day Grid */}
-          <View style={styles.daysGrid}>
-            {daysGrid.map((cellKey, idx) => {
-              if (!cellKey) {
-                return <View key={`empty-${idx}`} style={styles.dayCell} />;
-              }
-              const dayNum = Number(cellKey.slice(8, 10));
-              const isSelected = hasValue && cellKey === value;
-              const isToday = cellKey === todayKey;
-              const isDisabled = !isAllowed(cellKey);
-
-              return (
-                <View key={cellKey} style={styles.dayCell}>
-                  <Pressable
-                    disabled={isDisabled}
-                    onPress={() => handleSelectDay(cellKey)}
-                    accessibilityRole="button"
-                    accessibilityLabel={cellKey}
-                    accessibilityState={{ selected: isSelected, disabled: isDisabled }}
-                    style={[
-                      styles.dayBtn,
-                      isSelected && { backgroundColor: colors.accent },
-                      !isSelected && isToday && { borderWidth: 1, borderColor: colors.accent },
-                    ]}
-                  >
-                    <SelectionLabel
-                      selected={isSelected || isToday}
-                      style={[styles.dayText, TABULAR_NUMS, { color: isSelected
-                            ? colors.onAccent
-                            : isDisabled
-                              ? colors.textTertiary
-                              : colors.textPrimary, opacity: isDisabled ? 0.35 : 1, fontWeight: '500' }]}
-                      selectedStyle={{ fontWeight: '700' }}
-                    >
-                      {dayNum}
-                    </SelectionLabel>
-                  </Pressable>
-                </View>
-              );
-            })}
-          </View>
-
-          {/* Quick Footer Shortcuts */}
-          {showShortcuts && (isAllowed(yesterdayKey) || isAllowed(todayKey)) ? <View style={[styles.calFooter, { borderTopColor: colors.hairline }]}>
-            {isAllowed(yesterdayKey) && <Pressable
-              onPress={() => jumpQuick(1)}
-              accessibilityRole="button"
-              style={[styles.quickShortcut, { backgroundColor: colors.surface, borderColor: colors.border }]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
-                Yesterday
-              </Text>
-            </Pressable>}
-            {isAllowed(todayKey) && <Pressable
-              onPress={() => jumpQuick(0)}
-              accessibilityRole="button"
-              style={[styles.quickShortcut, { backgroundColor: colors.accentSoft, borderColor: colors.accent }]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
-                Today
-              </Text>
-            </Pressable>}
-          </View> : null}
-          </View>
+          {calendarCard}
         </Animated.View>
       ) : null}
     </View>
@@ -416,6 +435,13 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     padding: SPACING.sm,
     gap: 8,
+  },
+  calendarEmbedded: {
+    borderRadius: 0,
+    borderWidth: 0,
+    padding: 0,
+    backgroundColor: 'transparent',
+    gap: 10,
   },
   calHeader: {
     flexDirection: 'row',

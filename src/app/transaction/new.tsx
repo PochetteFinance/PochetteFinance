@@ -31,6 +31,7 @@ import { useLocalSearchParams } from 'expo-router';
 import {
   AlertTriangle,
   ArrowRight,
+  Calendar,
   Car,
   Check,
   ChevronDown,
@@ -74,6 +75,7 @@ import { registerEscapeHandler } from '@/utils/escapeStack';
 import { AppIcon } from '@/utils/icons';
 import {
   AccentSwitch,
+  AppDialog,
   Badge,
   BottomSheet,
   Button,
@@ -315,6 +317,20 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   const todayKey = toDateKey(today);
   const yesterdayKey = toDateKey(yesterday);
   const dateShortcut = dateKey === todayKey ? 'today' : dateKey === yesterdayKey ? 'yesterday' : null;
+  const isCustomDate = dateKey !== todayKey;
+  const currentYear = today.getFullYear();
+  const quickDateLabel = useMemo(() => {
+    if (dateKey === todayKey) return 'Today';
+    if (dateKey === yesterdayKey) return 'Yesterday';
+    const [y, m, d] = dateKey.split('-').map(Number);
+    if (!y || !m || !d) return 'Today';
+    const dt = new Date(y, m - 1, d);
+    return dt.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      ...(y !== currentYear ? { year: 'numeric' } : {}),
+    });
+  }, [currentYear, dateKey, todayKey, yesterdayKey]);
   const [timeStr, setTimeStr] = useState(() => {
     const now = capture?.source === 'notification' ? new Date(capture.receivedAt) : new Date();
     return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -345,6 +361,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
 
   // Picker modals
   const [currencyPickerOpen, setCurrencyPickerOpen] = useState(false);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [categoryPickerOpen, setCategoryPickerOpen] = useState(false);
   const [accountPickerTarget, setAccountPickerTarget] = useState<'from' | 'to' | null>(
     capture && !defaultAccountId && activeAccounts.length ? 'from' : null,
@@ -1237,28 +1254,63 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                   <Text style={[TYPOGRAPHY.eyebrow, styles.wideFieldEyebrow, { color: colors.textTertiary }]}>
                     AMOUNT
                   </Text>
-                  <Pressable
-                    onPress={() => {
-                      haptics.selection();
-                      setCurrencyPickerOpen(true);
-                    }}
-                    style={({ pressed, hovered }) => [
-                      styles.wideCurrencyBtn,
-                      {
-                        backgroundColor: pressed
-                          ? colors.surfacePressed
-                          : hovered
-                            ? colors.surfaceElevated
-                            : colors.surface,
-                        borderColor: colors.borderStrong,
-                      },
-                    ]}
-                  >
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700' }]}>
-                      {currencyCode.toUpperCase()}
-                    </Text>
-                    <ChevronDown size={13} color={colors.textTertiary} strokeWidth={2} />
-                  </Pressable>
+                  <View style={styles.wideAmountPills}>
+                    {txType === 'transfer' ? (
+                      <Pressable
+                        onPress={() => {
+                          haptics.selection();
+                          setDatePickerOpen(true);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Date, ${quickDateLabel}`}
+                        style={({ pressed, hovered }) => [
+                          styles.wideCurrencyBtn,
+                          {
+                            backgroundColor: pressed
+                              ? colors.surfacePressed
+                              : hovered
+                                ? colors.surfaceElevated
+                                : isCustomDate
+                                  ? colors.accentSoft
+                                  : colors.surface,
+                            borderColor: isCustomDate ? colors.accent : colors.borderStrong,
+                          },
+                        ]}
+                      >
+                        <Calendar
+                          size={12}
+                          color={isCustomDate ? colors.accent : colors.textSecondary}
+                          strokeWidth={2}
+                        />
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+                          {quickDateLabel}
+                        </Text>
+                        <ChevronDown size={13} color={colors.textTertiary} strokeWidth={2} />
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        setCurrencyPickerOpen(true);
+                      }}
+                      style={({ pressed, hovered }) => [
+                        styles.wideCurrencyBtn,
+                        {
+                          backgroundColor: pressed
+                            ? colors.surfacePressed
+                            : hovered
+                              ? colors.surfaceElevated
+                              : colors.surface,
+                          borderColor: colors.borderStrong,
+                        },
+                      ]}
+                    >
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700' }]}>
+                        {currencyCode.toUpperCase()}
+                      </Text>
+                      <ChevronDown size={13} color={colors.textTertiary} strokeWidth={2} />
+                    </Pressable>
+                  </View>
                 </View>
 
                 <Text
@@ -1325,102 +1377,180 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 </Text>
               ) : null}
 
-              {/* Account Selector */}
-              <View style={styles.wideFieldGroup}>
-                <Text style={[TYPOGRAPHY.eyebrow, styles.wideFieldEyebrow, { color: colors.textTertiary }]}>
-                  {txType === 'transfer' ? 'TRANSFER ACCOUNTS' : txType === 'income' ? 'DEPOSIT TO' : 'PAY FROM'}
-                </Text>
-                <View style={styles.wideAccountRow}>
-                  <Pressable
-                    onPress={() => {
-                      haptics.selection();
-                      setAccountPickerTarget('from');
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      txType === 'income'
-                        ? 'Select deposit account'
-                        : txType === 'transfer'
-                          ? 'Select source account'
+              {/* Account Selector (+ Date side-by-side for expense/income) */}
+              {txType !== 'transfer' ? (
+                <View style={styles.wideAccountDateRow}>
+                  <View style={[styles.wideFieldGroup, styles.wideAccountCol]}>
+                    <Text style={[TYPOGRAPHY.eyebrow, styles.wideFieldEyebrow, { color: colors.textTertiary }]}>
+                      {txType === 'income' ? 'DEPOSIT TO' : 'PAY FROM'}
+                    </Text>
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        setAccountPickerTarget('from');
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        txType === 'income'
+                          ? 'Select deposit account'
                           : 'Select payment account'
-                    }
-                    style={({ pressed, hovered }) => [
-                      styles.wideAccountField,
-                      {
-                        backgroundColor: pressed
-                          ? colors.surfacePressed
-                          : hovered
-                            ? colors.surfaceElevated
-                            : colors.surface,
-                        borderColor: colors.borderStrong,
-                      },
-                    ]}
-                  >
-                    <AppIcon
-                      name={selectedAccount?.icon ?? 'wallet'}
-                      size={16}
-                      color={colors.accent}
-                    />
-                    <View style={styles.wideAccountCopy}>
-                      {txType === 'transfer' ? (
+                      }
+                      style={({ pressed, hovered }) => [
+                        styles.wideAccountField,
+                        {
+                          backgroundColor: pressed
+                            ? colors.surfacePressed
+                            : hovered
+                              ? colors.surfaceElevated
+                              : colors.surface,
+                          borderColor: colors.borderStrong,
+                        },
+                      ]}
+                    >
+                      <AppIcon
+                        name={selectedAccount?.icon ?? 'wallet'}
+                        size={16}
+                        color={colors.accent}
+                      />
+                      <View style={styles.wideAccountCopy}>
+                        <Text
+                          style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}
+                          numberOfLines={1}
+                        >
+                          {selectedAccount?.name ?? 'Select Account'}
+                        </Text>
+                      </View>
+                      <ChevronDown size={15} color={colors.textTertiary} strokeWidth={2} />
+                    </Pressable>
+                  </View>
+
+                  <View style={[styles.wideFieldGroup, styles.wideQuickDateCol]}>
+                    <Text style={[TYPOGRAPHY.eyebrow, styles.wideFieldEyebrow, { color: colors.textTertiary }]}>
+                      DATE
+                    </Text>
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        setDatePickerOpen(true);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Date, ${quickDateLabel}`}
+                      style={({ pressed, hovered }) => [
+                        styles.wideAccountField,
+                        {
+                          backgroundColor: pressed
+                            ? colors.surfacePressed
+                            : hovered
+                              ? colors.surfaceElevated
+                              : isCustomDate
+                                ? colors.accentSoft
+                                : colors.surface,
+                          borderColor: isCustomDate ? colors.accent : colors.borderStrong,
+                        },
+                      ]}
+                    >
+                      <Calendar
+                        size={16}
+                        color={isCustomDate ? colors.accent : colors.textSecondary}
+                        strokeWidth={1.9}
+                      />
+                      <View style={styles.wideAccountCopy}>
+                        <Text
+                          style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}
+                          numberOfLines={1}
+                        >
+                          {quickDateLabel}
+                        </Text>
+                      </View>
+                      <ChevronDown size={15} color={colors.textTertiary} strokeWidth={2} />
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.wideFieldGroup}>
+                  <Text style={[TYPOGRAPHY.eyebrow, styles.wideFieldEyebrow, { color: colors.textTertiary }]}>
+                    TRANSFER ACCOUNTS
+                  </Text>
+                  <View style={styles.wideAccountRow}>
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        setAccountPickerTarget('from');
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Select source account"
+                      style={({ pressed, hovered }) => [
+                        styles.wideAccountField,
+                        {
+                          backgroundColor: pressed
+                            ? colors.surfacePressed
+                            : hovered
+                              ? colors.surfaceElevated
+                              : colors.surface,
+                          borderColor: colors.borderStrong,
+                        },
+                      ]}
+                    >
+                      <AppIcon
+                        name={selectedAccount?.icon ?? 'wallet'}
+                        size={16}
+                        color={colors.accent}
+                      />
+                      <View style={styles.wideAccountCopy}>
                         <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
                           From
                         </Text>
-                      ) : null}
-                      <Text
-                        style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}
-                        numberOfLines={1}
-                      >
-                        {selectedAccount?.name ?? 'Select Account'}
-                      </Text>
-                    </View>
-                    <ChevronDown size={15} color={colors.textTertiary} strokeWidth={2} />
-                  </Pressable>
+                        <Text
+                          style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}
+                          numberOfLines={1}
+                        >
+                          {selectedAccount?.name ?? 'Select Account'}
+                        </Text>
+                      </View>
+                      <ChevronDown size={15} color={colors.textTertiary} strokeWidth={2} />
+                    </Pressable>
 
-                  {txType === 'transfer' ? (
-                    <>
-                      <ArrowRight size={15} color={colors.textTertiary} />
-                      <Pressable
-                        onPress={() => {
-                          haptics.selection();
-                          setAccountPickerTarget('to');
-                        }}
-                        accessibilityRole="button"
-                        accessibilityLabel="Select destination account"
-                        style={({ pressed, hovered }) => [
-                          styles.wideAccountField,
-                          {
-                            backgroundColor: pressed
-                              ? colors.surfacePressed
-                              : hovered
-                                ? colors.surfaceElevated
-                                : colors.surface,
-                            borderColor: colors.borderStrong,
-                          },
-                        ]}
-                      >
-                        <AppIcon
-                          name={selectedToAccount?.icon ?? 'landmark'}
-                          size={16}
-                          color={colors.transfer}
-                        />
-                        <View style={styles.wideAccountCopy}>
-                          <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
-                            To
-                          </Text>
-                          <Text
-                            style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}
-                            numberOfLines={1}
-                          >
-                            {selectedToAccount?.name ?? 'Select'}
-                          </Text>
-                        </View>
-                        <ChevronDown size={15} color={colors.textTertiary} strokeWidth={2} />
-                      </Pressable>
-                    </>
-                  ) : null}
+                    <ArrowRight size={15} color={colors.textTertiary} />
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        setAccountPickerTarget('to');
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Select destination account"
+                      style={({ pressed, hovered }) => [
+                        styles.wideAccountField,
+                        {
+                          backgroundColor: pressed
+                            ? colors.surfacePressed
+                            : hovered
+                              ? colors.surfaceElevated
+                              : colors.surface,
+                          borderColor: colors.borderStrong,
+                        },
+                      ]}
+                    >
+                      <AppIcon
+                        name={selectedToAccount?.icon ?? 'landmark'}
+                        size={16}
+                        color={colors.transfer}
+                      />
+                      <View style={styles.wideAccountCopy}>
+                        <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
+                          To
+                        </Text>
+                        <Text
+                          style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}
+                          numberOfLines={1}
+                        >
+                          {selectedToAccount?.name ?? 'Select'}
+                        </Text>
+                      </View>
+                      <ChevronDown size={15} color={colors.textTertiary} strokeWidth={2} />
+                    </Pressable>
+                  </View>
                 </View>
-              </View>
+              )}
 
               {/* Category Dock */}
               {txType !== 'transfer' && visibleCategories.length > 0 ? (
@@ -1567,23 +1697,51 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
             keyboardShouldPersistTaps="handled"
             padForKeyboard={false}
           >
-            {/* Hero Amount + Currency Pill */}
+            {/* Hero Amount + Currency & Date Pills */}
             <GestureDetector gesture={heroDismissGesture}>
               <View style={styles.heroAmountWrap}>
-              <Pressable
-                onPress={() => {
-                  haptics.selection();
-                  setCurrencyPickerOpen(true);
-                }}
-                style={[
-                  styles.currencyPill,
-                  { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
-                ]}
-              >
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700' }]}>
-                  {currencyCode.toUpperCase()}
-                </Text>
-              </Pressable>
+              <View style={styles.quickHeroPills}>
+                <Pressable
+                  onPress={() => {
+                    haptics.selection();
+                    setCurrencyPickerOpen(true);
+                  }}
+                  style={[
+                    styles.currencyPill,
+                    { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                  ]}
+                >
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700' }]}>
+                    {currencyCode.toUpperCase()}
+                  </Text>
+                </Pressable>
+                {txType === 'transfer' ? (
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      setDatePickerOpen(true);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Date, ${quickDateLabel}`}
+                    style={[
+                      styles.datePill,
+                      {
+                        backgroundColor: isCustomDate ? colors.accentSoft : colors.surfaceSubtle,
+                        borderColor: isCustomDate ? colors.accent : colors.border,
+                      },
+                    ]}
+                  >
+                    <Calendar
+                      size={12}
+                      color={isCustomDate ? colors.accent : colors.textSecondary}
+                      strokeWidth={2}
+                    />
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+                      {quickDateLabel}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
 
               <Text
                 style={[
@@ -1733,7 +1891,41 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                     <ChevronDown size={14} color={colors.textTertiary} strokeWidth={2} />
                   </Pressable>
                 </>
-              ) : null}
+              ) : (
+                <Pressable
+                  onPress={() => {
+                    haptics.selection();
+                    setDatePickerOpen(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Date, ${quickDateLabel}`}
+                  style={[
+                    styles.accountChip,
+                    {
+                      backgroundColor: isCustomDate ? colors.accentSoft : colors.surface,
+                      borderColor: isCustomDate ? colors.accent : colors.borderStrong,
+                    },
+                  ]}
+                >
+                  <Calendar
+                    size={15}
+                    color={isCustomDate ? colors.accent : colors.textSecondary}
+                    strokeWidth={1.9}
+                  />
+                  <View style={styles.accountChipCopy}>
+                    <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
+                      Date
+                    </Text>
+                    <Text
+                      style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
+                      numberOfLines={1}
+                    >
+                      {quickDateLabel}
+                    </Text>
+                  </View>
+                  <ChevronDown size={14} color={colors.textTertiary} strokeWidth={2} />
+                </Pressable>
+              )}
             </View>
 
             {/* Compact preview pill when a merchant or note is attached */}
@@ -3415,6 +3607,23 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         </View>
       </BottomSheet>
 
+      {/* Date Picker Dialog (Quick Mode) */}
+      <AppDialog
+        visible={datePickerOpen}
+        onClose={() => setDatePickerOpen(false)}
+      >
+        <CalendarDateField
+          value={dateKey}
+          onChange={(next) => {
+            setDateKey(next);
+            setDatePickerOpen(false);
+          }}
+          embedded
+          maxToday
+          showShortcuts
+        />
+      </AppDialog>
+
       {/* Account Picker Sheet (Quick Mode) */}
       <BottomSheet
         visible={accountPickerTarget !== null}
@@ -3550,12 +3759,27 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.md,
     paddingHorizontal: SPACING.md,
   },
+  quickHeroPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
   currencyPill: {
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: RADII.pill,
     borderWidth: StyleSheet.hairlineWidth,
-    marginBottom: 6,
+  },
+  datePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   heroInputDisplay: {
     fontSize: 44,
@@ -3883,6 +4107,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+  },
+  wideAmountPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   wideCurrencyBtn: {
     flexDirection: 'row',
@@ -3920,6 +4150,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  wideAccountDateRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.sm,
+  },
+  wideAccountCol: {
+    flex: 1.3,
+    minWidth: 0,
+  },
+  wideQuickDateCol: {
+    flex: 0.9,
+    minWidth: 0,
   },
   wideAccountField: {
     flex: 1,
