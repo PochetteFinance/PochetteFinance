@@ -1,17 +1,20 @@
-import React, { useEffect } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { BlurView } from 'expo-blur';
 import { Text } from '@/components/Typography';
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { RotateCcw, X } from 'lucide-react-native';
-import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY, getElevation } from '@/theme';
+import { Archive, Trash2, X } from 'lucide-react-native';
+import { useTheme, RADII, SPACING, TYPOGRAPHY, getElevation } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import type { UndoToastState } from '@/types/store';
 import { haptics } from '@/utils/haptics';
 
 export interface UndoBannerProps {
@@ -25,92 +28,156 @@ export function UndoBanner({ aboveDock = true }: UndoBannerProps) {
   const insets = useSafeAreaInsets();
   const undoToast = useFinanceStore((s) => s.undoToast);
   const restoreTransaction = useFinanceStore((s) => s.restoreTransaction);
+  const restoreAccount = useFinanceStore((s) => s.restoreAccount);
+  const archiveAccount = useFinanceStore((s) => s.archiveAccount);
   const dismissUndoToast = useFinanceStore((s) => s.dismissUndoToast);
 
-  const translateY = useSharedValue(24);
+  const [renderedToast, setRenderedToast] = useState<UndoToastState | null>(undoToast);
+
+  if (undoToast && undoToast !== renderedToast) {
+    setRenderedToast(undoToast);
+  } else if (!undoToast && renderedToast && reducedMotion) {
+    setRenderedToast(null);
+  }
+
+  const translateY = useSharedValue(16);
   const opacity = useSharedValue(0);
 
+  const clearRendered = useCallback(() => {
+    setRenderedToast(null);
+  }, []);
+
   useEffect(() => {
-    if (!undoToast) {
-      translateY.value = 24;
-      opacity.value = 0;
-      return;
+    if (undoToast) {
+      if (reducedMotion) {
+        translateY.value = 0;
+        opacity.value = 1;
+      } else {
+        translateY.value = 16;
+        opacity.value = 0;
+        translateY.value = withTiming(0, { duration: 200, easing: Easing.out(Easing.cubic) });
+        opacity.value = withTiming(1, { duration: 180, easing: Easing.out(Easing.cubic) });
+      }
+
+      const remainingMs = Math.max(500, undoToast.expiresAt - Date.now());
+      const timer = setTimeout(() => {
+        dismissUndoToast();
+      }, remainingMs);
+
+      return () => clearTimeout(timer);
     }
 
-    if (reducedMotion) {
-      translateY.value = 0;
-      opacity.value = 1;
-    } else {
-      translateY.value = withSpring(0, MOTION.springSnappy);
-      opacity.value = withTiming(1, { duration: 180 });
+    if (renderedToast && !reducedMotion) {
+      translateY.value = withTiming(12, { duration: 150, easing: Easing.in(Easing.cubic) });
+      opacity.value = withTiming(0, { duration: 150, easing: Easing.in(Easing.cubic) }, (finished) => {
+        if (finished) scheduleOnRN(clearRendered);
+      });
     }
-
-    const remainingMs = Math.max(500, undoToast.expiresAt - Date.now());
-    const timer = setTimeout(() => {
-      dismissUndoToast();
-    }, remainingMs);
-
-    return () => clearTimeout(timer);
-  }, [undoToast, reducedMotion, translateY, opacity, dismissUndoToast]);
+    return undefined;
+  }, [undoToast, renderedToast, reducedMotion, translateY, opacity, dismissUndoToast, clearRendered]);
 
   const animStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
     transform: [{ translateY: translateY.value }],
   }));
 
-  if (!undoToast) return null;
+  if (!renderedToast) return null;
 
+  const isArchive = renderedToast.kind === 'account-archive';
   const bottomOffset = isDesktop
     ? 24
     : Math.max(insets.bottom, 12) + (aboveDock ? 84 : 16);
 
+  const handleUndo = () => {
+    haptics.success();
+    if (renderedToast.kind === 'account-delete' && renderedToast.accountId) {
+      restoreAccount(renderedToast.accountId).catch(() => {});
+    } else if (renderedToast.kind === 'account-archive' && renderedToast.accountId) {
+      archiveAccount(renderedToast.accountId, renderedToast.previousArchived ?? false)
+        .then(() => dismissUndoToast())
+        .catch(() => {});
+    } else if (renderedToast.transactionId) {
+      restoreTransaction(renderedToast.transactionId).catch(() => {});
+    }
+  };
+
   return (
     <Animated.View
-      pointerEvents="box-none"
+      pointerEvents={undoToast ? 'box-none' : 'none'}
       style={[styles.wrapper, { bottom: bottomOffset }, animStyle]}
     >
       <View
         style={[
-          styles.banner,
+          styles.bannerOuter,
           {
-            backgroundColor: isDark ? '#1E1E24' : '#18181B',
-            borderColor: 'rgba(255,255,255,0.12)',
+            borderColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.08)',
           },
           getElevation(3, isDark),
         ]}
       >
-        <Text style={[TYPOGRAPHY.callout, { color: '#FAFAFA', flex: 1 }]} numberOfLines={1}>
-          {undoToast.message}
-        </Text>
+        <View style={styles.bannerClip}>
+          {Platform.OS !== 'android' ? (
+            <BlurView
+              intensity={60}
+              tint={isDark ? 'dark' : 'light'}
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
+          <View
+            style={[
+              styles.bannerInner,
+              {
+                backgroundColor: isDark
+                  ? Platform.OS === 'android'
+                    ? 'rgba(28,28,34,0.92)'
+                    : 'rgba(28,28,34,0.68)'
+                  : Platform.OS === 'android'
+                    ? 'rgba(255,255,255,0.94)'
+                    : 'rgba(255,255,255,0.72)',
+              },
+            ]}
+          >
+            {isArchive ? (
+              <Archive size={16} color={colors.textSecondary} strokeWidth={2} />
+            ) : (
+              <Trash2 size={16} color={colors.expense} strokeWidth={2} />
+            )}
 
-        <Pressable
-          onPress={() => {
-            haptics.success();
-            restoreTransaction(undoToast.transactionId).catch(() => {});
-          }}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Undo delete"
-          style={[styles.undoBtn, { backgroundColor: colors.accentSoft }]}
-        >
-          <RotateCcw size={14} color={colors.accent} strokeWidth={2.2} />
-          <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '700' }]}>
-            Undo
-          </Text>
-        </Pressable>
+            <Text
+              style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '500', flex: 1 }]}
+              numberOfLines={1}
+            >
+              {renderedToast.message}
+            </Text>
 
-        <Pressable
-          onPress={() => {
-            haptics.selection();
-            dismissUndoToast();
-          }}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss"
-          style={styles.dismissBtn}
-        >
-          <X size={16} color="rgba(250,250,250,0.65)" strokeWidth={2} />
-        </Pressable>
+            <View style={[styles.divider, { backgroundColor: colors.borderStrong }]} />
+
+            <Pressable
+              onPress={handleUndo}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={isArchive ? 'Undo archive' : 'Undo delete'}
+              style={({ pressed }) => [styles.undoBtn, pressed && { opacity: 0.6 }]}
+            >
+              <Text style={[TYPOGRAPHY.callout, { color: colors.accent, fontWeight: '600' }]}>
+                Undo
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                dismissUndoToast();
+              }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss"
+              style={({ pressed }) => [styles.dismissBtn, pressed && { opacity: 0.5 }]}
+            >
+              <X size={15} color={colors.textTertiary} strokeWidth={1.9} />
+            </Pressable>
+          </View>
+        </View>
       </View>
     </Animated.View>
   );
@@ -122,32 +189,38 @@ const styles = StyleSheet.create({
     left: SPACING.md,
     right: SPACING.md,
     alignItems: 'center',
-    zIndex: 50,
+    zIndex: 60,
   },
-  banner: {
+  bannerOuter: {
     width: '100%',
-    maxWidth: 460,
-    minHeight: 50,
-    borderRadius: RADII.md,
-    borderWidth: 1,
+    maxWidth: 380,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  bannerClip: {
+    borderRadius: RADII.pill,
+    overflow: 'hidden',
+  },
+  bannerInner: {
+    minHeight: 48,
     paddingLeft: SPACING.md,
-    paddingRight: SPACING.xs,
-    paddingVertical: 8,
+    paddingRight: SPACING.xs + 2,
+    paddingVertical: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
+  divider: {
+    width: StyleSheet.hairlineWidth,
+    height: 18,
+  },
   undoBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: RADII.pill,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
   },
   dismissBtn: {
-    width: 32,
-    height: 32,
+    width: 28,
+    height: 28,
     alignItems: 'center',
     justifyContent: 'center',
   },

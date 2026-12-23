@@ -23,6 +23,8 @@ import {
   Eye,
   EyeOff,
   Lock,
+  Pencil,
+  Trash2,
 } from 'lucide-react-native';
 import {
   isLiabilityAccount,
@@ -50,11 +52,13 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   EmptyState,
   MetricPill,
   ScreenContainer,
   SectionHeader,
   SegmentedControl,
+  UndoBanner,
   WalletCard,
 } from '@/components/ui';
 
@@ -159,6 +163,9 @@ export default function AccountsIndexScreen() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [walletLimitDialogOpen, setWalletLimitDialogOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
+  const [menuAccount, setMenuAccount] = useState<Account | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const { canCreateWallet, maxActiveWallets } = useEntitlements();
   const [showArchived, setShowArchived] = useState(false);
   const [orderOpen, setOrderOpen] = useState(false);
@@ -186,14 +193,49 @@ export default function AccountsIndexScreen() {
     [],
   );
 
-  const editingAccountTransactionCount = useMemo(() => {
-    if (!editingAccount) return 0;
-    return transactions.filter(
-      (t) =>
-        !t.deletedAt &&
-        (t.accountId === editingAccount.id || t.toAccountId === editingAccount.id),
-    ).length;
-  }, [editingAccount, transactions]);
+  const countAccountTransactions = useCallback(
+    (accountId: string) =>
+      transactions.filter(
+        (t) =>
+          !t.deletedAt &&
+          (t.accountId === accountId || t.toAccountId === accountId),
+      ).length,
+    [transactions],
+  );
+
+  const editingAccountTransactionCount = useMemo(
+    () => (editingAccount ? countAccountTransactions(editingAccount.id) : 0),
+    [countAccountTransactions, editingAccount],
+  );
+
+  const menuAccountTransactionCount = useMemo(
+    () => (menuAccount ? countAccountTransactions(menuAccount.id) : 0),
+    [countAccountTransactions, menuAccount],
+  );
+
+  const handleOpenAccountMenu = useCallback((acc: Account) => {
+    setMenuAccount(acc);
+  }, []);
+
+  const handleArchiveAccount = useCallback(
+    async (acc: Account) => {
+      await archiveAccount(acc.id, !acc.isArchived);
+      if (!acc.isArchived) {
+        if (acc.id === manualInvestmentAccountId) await linkInvestmentAccount('manual', null);
+        if (acc.id === automatedInvestmentAccountId) await linkInvestmentAccount('automated', null);
+      }
+    },
+    [archiveAccount, automatedInvestmentAccountId, linkInvestmentAccount, manualInvestmentAccountId],
+  );
+
+  const handleDeleteAccount = useCallback(
+    async (acc: Account) => {
+      await deleteAccount(acc.id);
+      if (acc.id === manualInvestmentAccountId) await linkInvestmentAccount('manual', null);
+      if (acc.id === automatedInvestmentAccountId) await linkInvestmentAccount('automated', null);
+    },
+    [automatedInvestmentAccountId, deleteAccount, linkInvestmentAccount, manualInvestmentAccountId],
+  );
 
   const baseCurrency = settings.baseCurrency;
   const masked = settings.hideBalances;
@@ -333,7 +375,7 @@ export default function AccountsIndexScreen() {
           gridCols={gridCols}
           gridGap={gridGap}
           onOpen={openAccountDetail}
-          onEdit={openEditModal}
+          onEdit={handleOpenAccountMenu}
         />
       ))}
     </View>
@@ -602,18 +644,8 @@ export default function AccountsIndexScreen() {
           automatedInvestmentAccountId &&
             activeAccounts.some((a) => a.id === automatedInvestmentAccountId),
         )}
-        onArchiveToggle={async (acc) => {
-          await archiveAccount(acc.id, !acc.isArchived);
-          if (!acc.isArchived) {
-            if (acc.id === manualInvestmentAccountId) await linkInvestmentAccount('manual', null);
-            if (acc.id === automatedInvestmentAccountId) await linkInvestmentAccount('automated', null);
-          }
-        }}
-        onDelete={async (acc) => {
-          await deleteAccount(acc.id);
-          if (acc.id === manualInvestmentAccountId) await linkInvestmentAccount('manual', null);
-          if (acc.id === automatedInvestmentAccountId) await linkInvestmentAccount('automated', null);
-        }}
+        onArchiveToggle={handleArchiveAccount}
+        onDelete={handleDeleteAccount}
         onSubmit={async (payload) => {
           if (editingAccount) {
             await updateAccount(editingAccount.id, {
@@ -648,6 +680,154 @@ export default function AccountsIndexScreen() {
         onClose={() => setOrderOpen(false)}
         onSave={reorderAccounts}
       />
+      {/* Long-Press Quick Action Popup */}
+      <AppDialog
+        visible={menuAccount !== null}
+        onClose={() => setMenuAccount(null)}
+        title={menuAccount?.name ?? ''}
+        message={
+          menuAccount
+            ? formatMoney(menuAccount.currentBalanceMinor, menuAccount.currencyCode, { masked })
+            : undefined
+        }
+      >
+        {menuAccount ? (
+          <View style={styles.actionMenuList}>
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                const target = menuAccount;
+                setMenuAccount(null);
+                setEditingAccount(target);
+                setSheetOpen(true);
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.actionMenuRow,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Pencil size={18} color={colors.textPrimary} strokeWidth={1.9} />
+              <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600', flex: 1 }]}>
+                Edit Account
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                const target = menuAccount;
+                setMenuAccount(null);
+                void handleArchiveAccount(target);
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.actionMenuRow,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Archive size={18} color={colors.textPrimary} strokeWidth={1.9} />
+              <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600', flex: 1 }]}>
+                {menuAccount.isArchived ? 'Restore Account' : 'Archive Account'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              disabled={menuAccountTransactionCount > 0}
+              onPress={() => {
+                haptics.selection();
+                const target = menuAccount;
+                setMenuAccount(null);
+                setDeleteTarget(target);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: menuAccountTransactionCount > 0 }}
+              style={({ pressed }) => [
+                styles.actionMenuRow,
+                {
+                  backgroundColor:
+                    menuAccountTransactionCount > 0
+                      ? colors.surfaceSubtle
+                      : pressed
+                        ? colors.expenseSoft
+                        : colors.expenseSoft,
+                  borderColor:
+                    menuAccountTransactionCount > 0 ? colors.border : colors.expense,
+                  opacity: menuAccountTransactionCount > 0 ? 0.5 : 1,
+                },
+              ]}
+            >
+              <Trash2
+                size={18}
+                color={menuAccountTransactionCount > 0 ? colors.textTertiary : colors.expense}
+                strokeWidth={1.9}
+              />
+              <View style={{ flex: 1 }}>
+                <Text
+                  style={[
+                    TYPOGRAPHY.callout,
+                    {
+                      color:
+                        menuAccountTransactionCount > 0 ? colors.textSecondary : colors.expense,
+                      fontWeight: '600',
+                    },
+                  ]}
+                >
+                  Delete Account
+                </Text>
+                {menuAccountTransactionCount > 0 ? (
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                    Has {menuAccountTransactionCount}{' '}
+                    {menuAccountTransactionCount === 1 ? 'transaction' : 'transactions'} · archive instead
+                  </Text>
+                ) : null}
+              </View>
+            </Pressable>
+          </View>
+        ) : null}
+      </AppDialog>
+
+      <ConfirmDialog
+        visible={deleteTarget !== null}
+        title={deleteTarget ? `Delete "${deleteTarget.name}"?` : 'Delete Account?'}
+        message="This will remove this account from your wallet. This action cannot be undone."
+        confirmLabel="Delete Account"
+        destructive
+        loading={deletingAccount}
+        preview={
+          deleteTarget
+            ? {
+                label: deleteTarget.name,
+                value: formatMoney(deleteTarget.currentBalanceMinor, deleteTarget.currencyCode, {
+                  masked,
+                }),
+              }
+            : null
+        }
+        onCancel={() => {
+          if (!deletingAccount) setDeleteTarget(null);
+        }}
+        onConfirm={async () => {
+          if (!deleteTarget || deletingAccount) return;
+          setDeletingAccount(true);
+          try {
+            await handleDeleteAccount(deleteTarget);
+            haptics.warning();
+            setDeleteTarget(null);
+          } catch {
+            haptics.error();
+          } finally {
+            setDeletingAccount(false);
+          }
+        }}
+      />
+
       <AppDialog
         visible={walletLimitDialogOpen}
         onClose={() => setWalletLimitDialogOpen(false)}
@@ -675,6 +855,7 @@ export default function AccountsIndexScreen() {
           </View>
         )}
       />
+      <UndoBanner aboveDock={false} />
     </ScreenContainer>
   );
 }
@@ -708,6 +889,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
+  },
+  actionMenuList: {
+    gap: SPACING.sm,
+  },
+  actionMenuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm + 2,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 13,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   heroCard: {
     marginTop: SPACING.sm,

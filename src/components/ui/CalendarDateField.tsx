@@ -1,6 +1,6 @@
-import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -156,7 +156,7 @@ export function CalendarDateField({
   const yesterdayKey = toDateKey(yesterday);
   const isAllowed = (key: string) => (!maxToday || key <= todayKey) && (!minDate || key >= minDate);
 
-  const daysGrid = useMemo(() => {
+  const weeks = useMemo(() => {
     const firstOfMonth = new Date(viewYear, viewMonth, 1);
     const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
     // Convert Sunday=0..Saturday=6 into Monday=0..Sunday=6
@@ -169,16 +169,40 @@ export function CalendarDateField({
       const dd = String(day).padStart(2, '0');
       cells.push(`${viewYear}-${mm}-${dd}`);
     }
-    while (cells.length % 7 !== 0) cells.push(null);
-    return cells;
-  }, [viewMonth, viewYear]);
+    const targetCells = embedded ? 42 : Math.ceil(cells.length / 7) * 7;
+    while (cells.length < targetCells) cells.push(null);
 
-  const shiftMonth = (delta: -1 | 1) => {
+    const rows: (string | null)[][] = [];
+    for (let i = 0; i < cells.length; i += 7) {
+      rows.push(cells.slice(i, i + 7));
+    }
+    return rows;
+  }, [embedded, viewMonth, viewYear]);
+
+  const shiftMonth = useCallback((delta: -1 | 1) => {
     haptics.selection();
-    const next = new Date(viewYear, viewMonth + delta, 1);
-    setViewYear(next.getFullYear());
-    setViewMonth(next.getMonth());
-  };
+    setViewYear((y) => {
+      const next = new Date(y, viewMonth + delta, 1);
+      setViewMonth(next.getMonth());
+      return next.getFullYear();
+    });
+  }, [viewMonth]);
+
+  const monthSwipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-18, 18])
+        .failOffsetY([-16, 16])
+        .onEnd((e) => {
+          'worklet';
+          if (e.translationX < -36 || (e.translationX < -16 && e.velocityX < -350)) {
+            scheduleOnRN(shiftMonth, 1);
+          } else if (e.translationX > 36 || (e.translationX > 16 && e.velocityX > 350)) {
+            scheduleOnRN(shiftMonth, -1);
+          }
+        }),
+    [shiftMonth],
+  );
 
   const handleToggle = () => {
     haptics.selection();
@@ -271,47 +295,59 @@ export function CalendarDateField({
         ))}
       </View>
 
-      {/* Day Grid */}
-      <View style={styles.daysGrid}>
-        {daysGrid.map((cellKey, idx) => {
-          if (!cellKey) {
-            return <View key={`empty-${idx}`} style={styles.dayCell} />;
-          }
-          const dayNum = Number(cellKey.slice(8, 10));
-          const isSelected = hasValue && cellKey === value;
-          const isToday = cellKey === todayKey;
-          const isDisabled = !isAllowed(cellKey);
+      {/* Day Grid — explicit 7-column rows prevent percentage-wrap jitter on mount */}
+      <GestureDetector gesture={monthSwipeGesture}>
+        <View style={styles.daysGrid}>
+          {weeks.map((week, rowIdx) => (
+            <View key={`week-${rowIdx}`} style={styles.weekRow}>
+              {week.map((cellKey, colIdx) => {
+                if (!cellKey) {
+                  return <View key={`empty-${rowIdx}-${colIdx}`} style={styles.dayCell} />;
+                }
+                const dayNum = Number(cellKey.slice(8, 10));
+                const isSelected = hasValue && cellKey === value;
+                const isToday = cellKey === todayKey;
+                const isDisabled = !isAllowed(cellKey);
 
-          return (
-            <View key={cellKey} style={styles.dayCell}>
-              <Pressable
-                disabled={isDisabled}
-                onPress={() => handleSelectDay(cellKey)}
-                accessibilityRole="button"
-                accessibilityLabel={cellKey}
-                accessibilityState={{ selected: isSelected, disabled: isDisabled }}
-                style={[
-                  styles.dayBtn,
-                  isSelected && { backgroundColor: colors.accent },
-                  !isSelected && isToday && { borderWidth: 1, borderColor: colors.accent },
-                ]}
-              >
-                <SelectionLabel
-                  selected={isSelected || isToday}
-                  style={[styles.dayText, TABULAR_NUMS, { color: isSelected
-                        ? colors.onAccent
-                        : isDisabled
-                          ? colors.textTertiary
-                          : colors.textPrimary, opacity: isDisabled ? 0.35 : 1, fontWeight: '500' }]}
-                  selectedStyle={{ fontWeight: '700' }}
-                >
-                  {dayNum}
-                </SelectionLabel>
-              </Pressable>
+                return (
+                  <View key={cellKey} style={styles.dayCell}>
+                    <Pressable
+                      disabled={isDisabled}
+                      onPress={() => handleSelectDay(cellKey)}
+                      accessibilityRole="button"
+                      accessibilityLabel={cellKey}
+                      accessibilityState={{ selected: isSelected, disabled: isDisabled }}
+                      style={[
+                        styles.dayBtn,
+                        isSelected && { backgroundColor: colors.accent },
+                        !isSelected && isToday && { borderWidth: 1, borderColor: colors.accent },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.dayText,
+                          TABULAR_NUMS,
+                          {
+                            color: isSelected
+                              ? colors.onAccent
+                              : isDisabled
+                                ? colors.textTertiary
+                                : colors.textPrimary,
+                            opacity: isDisabled ? 0.35 : 1,
+                            fontWeight: isSelected || isToday ? '700' : '500',
+                          },
+                        ]}
+                      >
+                        {dayNum}
+                      </Text>
+                    </Pressable>
+                  </View>
+                );
+              })}
             </View>
-          );
-        })}
-      </View>
+          ))}
+        </View>
+      </GestureDetector>
 
       {/* Quick Footer Shortcuts */}
       {showShortcuts && (isAllowed(yesterdayKey) || isAllowed(todayKey)) ? <View style={[styles.calFooter, { borderTopColor: colors.hairline }]}>
@@ -457,14 +493,14 @@ const styles = StyleSheet.create({
   },
   weekRow: {
     flexDirection: 'row',
+    width: '100%',
   },
   daysGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    rowGap: 4,
+    width: '100%',
+    gap: 4,
   },
   dayCell: {
-    width: '14.2857%',
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },

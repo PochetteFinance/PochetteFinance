@@ -3490,53 +3490,65 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         </View>
       </BottomSheet>
 
-      {/* Recurring Frequency Animated Popup */}
-      <BottomSheet
+      {/* Recurring Frequency Dialog */}
+      <AppDialog
         visible={recurringPickerOpen}
         onClose={() => setRecurringPickerOpen(false)}
         title="Repeat Frequency"
-        subtitle="How often should this entry repeat?"
+        message="How often should this entry repeat?"
       >
-        <View style={{ gap: 8 }}>
-          {RECURRENCE_FREQUENCIES.map((freq) => {
+        <View style={styles.accountDialogList}>
+          {RECURRENCE_FREQUENCIES.map((freq, idx) => {
             const active = recurringFreq === freq.value;
+            const isLast = idx === RECURRENCE_FREQUENCIES.length - 1;
             return (
-              <Pressable
-                key={freq.value}
-                onPress={() => {
-                  haptics.selection();
-                  setRecurringFreq(freq.value);
-                  setSaveAsRecurring(true);
-                  setRecurringPickerOpen(false);
-                }}
-                style={[
-                  styles.pickerRow,
-                  {
-                    backgroundColor: active ? colors.surfaceElevated : colors.surfaceSubtle,
-                    borderColor: active ? colors.textPrimary : colors.border,
-                  },
-                ]}
-              >
-                <View style={styles.cardHeaderInline}>
+              <React.Fragment key={freq.value}>
+                <Pressable
+                  onPress={() => {
+                    haptics.selection();
+                    setRecurringFreq(freq.value);
+                    setSaveAsRecurring(true);
+                    setRecurringPickerOpen(false);
+                  }}
+                  style={({ pressed }) => [
+                    styles.accountDialogRow,
+                    (active || pressed) && {
+                      backgroundColor: active ? colors.surfaceSubtle : colors.surfacePressed,
+                    },
+                  ]}
+                >
                   <Repeat
-                    size={16}
-                    color={active ? colors.textPrimary : colors.textTertiary}
+                    size={17}
+                    color={active ? colors.accent : colors.textSecondary}
                     strokeWidth={1.9}
                   />
-                  <SelectionLabel
-                    selected={active}
-                    style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, fontWeight: '500' }]}
-                    selectedStyle={{ fontWeight: '600' }}
+                  <Text
+                    style={[
+                      TYPOGRAPHY.callout,
+                      {
+                        color: colors.textPrimary,
+                        fontWeight: active ? '600' : '500',
+                        flex: 1,
+                      },
+                    ]}
                   >
                     {freq.label}
-                  </SelectionLabel>
-                </View>
-                {active ? <Check size={18} color={colors.accent} strokeWidth={2.5} /> : null}
-              </Pressable>
+                  </Text>
+                  {active ? <Check size={16} color={colors.accent} strokeWidth={2.5} /> : null}
+                </Pressable>
+                {!isLast ? (
+                  <View
+                    style={[
+                      styles.accountDialogDivider,
+                      { backgroundColor: colors.hairline },
+                    ]}
+                  />
+                ) : null}
+              </React.Fragment>
             );
           })}
         </View>
-      </BottomSheet>
+      </AppDialog>
 
       {/* Wide Layout Merchant & Note Sheet */}
       <BottomSheet
@@ -3624,58 +3636,99 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         />
       </AppDialog>
 
-      {/* Account Picker Sheet (Quick Mode) */}
-      <BottomSheet
+      {/* Account Picker Dialog (Quick Mode) */}
+      <AppDialog
         visible={accountPickerTarget !== null}
         onClose={() => setAccountPickerTarget(null)}
-        title={accountPickerTarget === 'to' ? 'Destination Account' : 'Select Account'}
+        title={
+          accountPickerTarget === 'to'
+            ? 'Destination Account'
+            : txType === 'income'
+              ? 'Deposit to'
+              : txType === 'transfer'
+                ? 'Source Account'
+                : 'Pay from'
+        }
       >
-        <View style={{ gap: SPACING.sm, paddingBottom: SPACING.xs }}>
+        <ScrollView
+          style={{ maxHeight: 340 }}
+          contentContainerStyle={styles.accountDialogList}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
           {activeAccounts
             .filter((a) => (accountPickerTarget === 'to' ? a.id !== accountId : true))
-            .map((acc) => {
+            .map((acc, idx, list) => {
               const active =
                 accountPickerTarget === 'to' ? acc.id === toAccountId : acc.id === accountId;
+              const isLast = idx === list.length - 1;
               return (
-                <Pressable
-                  key={acc.id}
-                  onPress={() => {
-                    haptics.selection();
-                    if (accountPickerTarget === 'to') {
-                      setToAccountId(acc.id);
-                    } else {
-                      setAccountId(acc.id);
-                      if (!capture && !receiptReview) setCurrencyCode(acc.currencyCode);
-                    }
-                    setAccountPickerTarget(null);
-                  }}
-                  style={[
-                    styles.pickerRow,
-                    {
-                      backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                      borderColor: active ? colors.accent : colors.border,
-                    },
-                  ]}
-                >
-                  <View style={styles.cardHeaderInline}>
-                    <AppIcon name={acc.icon} size={18} color={colors.textPrimary} />
-                    <View>
-                      <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                        {acc.name}
-                      </Text>
-                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                        {formatMoney(acc.currentBalanceMinor, acc.currencyCode, {
-                          masked: settings.hideBalances,
-                        })}
-                      </Text>
-                    </View>
-                  </View>
-                  {active ? <Check size={18} color={colors.accent} strokeWidth={2.5} /> : null}
-                </Pressable>
+                <React.Fragment key={acc.id}>
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      if (accountPickerTarget === 'to') {
+                        setToAccountId(acc.id);
+                      } else {
+                        setAccountId(acc.id);
+                        if (!capture && !receiptReview) setCurrencyCode(acc.currencyCode);
+                      }
+                      setAccountPickerTarget(null);
+                    }}
+                    style={({ pressed }) => [
+                      styles.accountDialogRow,
+                      (active || pressed) && {
+                        backgroundColor: active ? colors.surfaceSubtle : colors.surfacePressed,
+                      },
+                    ]}
+                  >
+                    <AppIcon
+                      name={acc.icon}
+                      size={18}
+                      color={active ? colors.accent : colors.textSecondary}
+                    />
+                    <Text
+                      style={[
+                        TYPOGRAPHY.callout,
+                        {
+                          color: colors.textPrimary,
+                          fontWeight: active ? '600' : '500',
+                          flex: 1,
+                        },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {acc.name}
+                    </Text>
+                    <Text
+                      style={[
+                        TYPOGRAPHY.subheadline,
+                        {
+                          color: colors.textSecondary,
+                          fontVariant: ['tabular-nums'],
+                        },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {formatMoney(acc.currentBalanceMinor, acc.currencyCode, {
+                        masked: settings.hideBalances,
+                      })}
+                    </Text>
+                    {active ? <Check size={16} color={colors.accent} strokeWidth={2.5} /> : null}
+                  </Pressable>
+                  {!isLast ? (
+                    <View
+                      style={[
+                        styles.accountDialogDivider,
+                        { backgroundColor: colors.hairline },
+                      ]}
+                    />
+                  ) : null}
+                </React.Fragment>
               );
             })}
-        </View>
-      </BottomSheet>
+        </ScrollView>
+      </AppDialog>
         </ScreenContainer>
         {receiptScan.processing && <ReceiptProcessingOverlay />}
       </Animated.View>
@@ -3689,6 +3742,21 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
     gap: SPACING.xs,
+  },
+  accountDialogList: {
+    gap: 2,
+  },
+  accountDialogRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingHorizontal: 10,
+    paddingVertical: 12,
+    borderRadius: RADII.md,
+  },
+  accountDialogDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginHorizontal: 10,
   },
   receiptNotice: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, borderRadius: RADII.lg, padding: SPACING.sm },
   receiptNoticeText: { flex: 1, gap: 3 },

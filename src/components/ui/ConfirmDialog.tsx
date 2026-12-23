@@ -1,6 +1,12 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { AlertTriangle, Trash2 } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
@@ -38,27 +44,72 @@ export function ConfirmDialog({
   onConfirm,
 }: ConfirmDialogProps) {
   const { colors, isDark, reducedMotion } = useTheme();
+  const [mounted, setMounted] = useState(visible);
+  const progress = useSharedValue(visible ? 1 : 0);
 
-  if (!visible) return null;
+  if (visible && !mounted) {
+    setMounted(true);
+  } else if (!visible && mounted && reducedMotion) {
+    setMounted(false);
+  }
+
+  const finishClose = useCallback(() => {
+    setMounted(false);
+  }, []);
+
+  useEffect(() => {
+    if (visible) {
+      if (reducedMotion) {
+        progress.value = 1;
+      } else {
+        progress.value = 0;
+        progress.value = withTiming(1, {
+          duration: 180,
+          easing: Easing.out(Easing.cubic),
+        });
+      }
+    } else if (mounted && !reducedMotion) {
+      progress.value = withTiming(
+        0,
+        {
+          duration: 150,
+          easing: Easing.in(Easing.cubic),
+        },
+        (finished) => {
+          if (finished) scheduleOnRN(finishClose);
+        },
+      );
+    }
+  }, [visible, mounted, reducedMotion, progress, finishClose]);
+
+  const backdropAnimStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+  }));
+
+  const cardAnimStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ scale: 0.94 + progress.value * 0.06 }],
+  }));
+
+  if (!mounted) return null;
 
   const iconBg = destructive ? colors.expenseSoft : colors.accentSoft;
   const iconColor = destructive ? colors.expense : colors.accent;
 
   return (
     <Modal
-      visible={visible}
+      visible={mounted}
       transparent
       animationType="none"
       statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={() => {
         if (!loading) onCancel();
       }}
     >
-      <View style={styles.root}>
+      <View style={styles.root} pointerEvents={visible ? 'auto' : 'none'}>
         <Animated.View
-          entering={reducedMotion ? undefined : FadeIn.duration(180)}
-          exiting={reducedMotion ? undefined : FadeOut.duration(140)}
-          style={[styles.backdrop, { backgroundColor: colors.scrim }]}
+          style={[styles.backdrop, { backgroundColor: colors.scrim }, backdropAnimStyle]}
         >
           <Pressable
             style={StyleSheet.absoluteFill}
@@ -73,8 +124,6 @@ export function ConfirmDialog({
         </Animated.View>
 
         <Animated.View
-          entering={reducedMotion ? undefined : ZoomIn.duration(200)}
-          exiting={reducedMotion ? undefined : FadeOut.duration(130)}
           style={[
             styles.card,
             getElevation(3, isDark),
@@ -82,6 +131,7 @@ export function ConfirmDialog({
               backgroundColor: colors.surface,
               borderColor: colors.borderStrong,
             },
+            cardAnimStyle,
           ]}
         >
           <View style={[styles.iconBadge, { backgroundColor: iconBg }]}>

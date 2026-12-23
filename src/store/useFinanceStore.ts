@@ -65,6 +65,7 @@ import { resolveLinkedAccountBalanceMinor } from '@/utils/goals';
 import { generateId } from '@/utils/id';
 
 const UNDO_TOAST_DURATION_MS = 6_000;
+const recentDeletedAccounts = new Map<string, Account>();
 const MAX_RECENT_CATEGORIES = 8;
 
 const DEFAULT_ACCOUNT_ICONS: Record<AccountType, string> = {
@@ -677,15 +678,66 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
   },
 
   archiveAccount: async (id, archived) => {
-    if (!archived) {
-      const state = get();
-      const existing = state.accounts.find((a) => a.id === id && !a.deletedAt);
-      if (existing?.isArchived) {
-        const activeCount = state.accounts.filter((a) => !a.deletedAt && !a.isArchived).length;
-        assertCanCreateWallet(activeCount);
-      }
+    const state = get();
+    const existing = state.accounts.find((a) => a.id === id && !a.deletedAt);
+    if (!existing) return;
+    if (!archived && existing.isArchived) {
+      const activeCount = state.accounts.filter((a) => !a.deletedAt && !a.isArchived).length;
+      assertCanCreateWallet(activeCount);
     }
+    const previousArchived = existing.isArchived;
     await get().updateAccount(id, { isArchived: archived });
+    if (previousArchived !== archived) {
+      set({
+        undoToast: {
+          kind: 'account-archive',
+          accountId: id,
+          previousArchived,
+          message: archived ? `Archived "${existing.name}"` : `Restored "${existing.name}"`,
+          expiresAt: Date.now() + UNDO_TOAST_DURATION_MS,
+        },
+      });
+    }
+  },
+
+  restoreAccount: async (id) => {
+    const snapshot = recentDeletedAccounts.get(id);
+    if (!snapshot) return;
+
+    const state = get();
+    if (!snapshot.isArchived) {
+      const activeCount = state.accounts.filter((a) => !a.deletedAt && !a.isArchived).length;
+      assertCanCreateWallet(activeCount);
+    }
+
+    const nowIso = new Date().toISOString();
+    const restored: Account = {
+      ...snapshot,
+      deletedAt: null,
+      updatedAt: nowIso,
+      version: snapshot.version + 1,
+    };
+
+    const db = getDatabase();
+    await db.upsertAccount(restored);
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'accounts', entityId: restored.id, operation: 'upsert', payload: restored },
+    ]);
+    if (outbox.length > 0) await db.enqueueOutbox(outbox);
+
+    recentDeletedAccounts.delete(id);
+
+    set((s) => ({
+      accounts: [...s.accounts.filter((a) => a.id !== id), restored].sort(
+        (a, b) => a.sortOrder - b.sortOrder,
+      ),
+      undoToast: s.undoToast?.accountId === id ? null : s.undoToast,
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
   },
 
   deleteAccount: async (id) => {
@@ -723,12 +775,20 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       await db.saveSettings({ ...state.settings, lastUsedAccountId: null });
     }
 
+    recentDeletedAccounts.set(deleted.id, deleted);
+
     set((s) => ({
       accounts: s.accounts.filter((a) => a.id !== id),
       settings:
         s.settings.lastUsedAccountId === id
           ? { ...s.settings, lastUsedAccountId: null }
           : s.settings,
+      undoToast: {
+        kind: 'account-delete',
+        accountId: deleted.id,
+        message: `Deleted "${existing.name}"`,
+        expiresAt: Date.now() + UNDO_TOAST_DURATION_MS,
+      },
       syncStatus: {
         ...s.syncStatus,
         pendingCount: s.syncStatus.pendingCount + outbox.length,
@@ -918,6 +978,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       accounts: nextAccounts,
       transactions: s.transactions.filter((t) => t.id !== id),
       undoToast: {
+        kind: 'transaction',
         transactionId: id,
         message: `Deleted "${existing.merchant}"`,
         expiresAt: Date.now() + UNDO_TOAST_DURATION_MS,

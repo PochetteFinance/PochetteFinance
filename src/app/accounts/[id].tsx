@@ -40,8 +40,9 @@ import {
   RefreshCw,
   Scale,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react-native';
-import { isLiabilityAccount, type AccountType } from '@/types/domain';
+import { isLiabilityAccount, type AccountType, type Transaction } from '@/types/domain';
 import {
   useTheme,
   RADII,
@@ -70,6 +71,7 @@ import { WALLET_ISSUER_BASE_COLORS, WalletIssuerArt } from '@/components/ui/Wall
 import { WalletIssuerMark } from '@/components/ui/WalletIssuerMark';
 import {
   AccountFormSheet,
+  AppDialog,
   BottomSheet,
   Button,
   Card,
@@ -190,6 +192,7 @@ export default function AccountDetailScreen() {
   // Defer heavy chart + transaction list mount until the GPU morph settles
   // so the card-to-top transition runs at a locked 60/120fps without JS thread contention.
   const [contentReady, setContentReady] = useState(!shouldMorph);
+  const [menuTransaction, setMenuTransaction] = useState<Transaction | null>(null);
   const closingRef = useRef(false);
   const openStartedRef = useRef(false);
   const restoreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1240,6 +1243,10 @@ export default function AccountDetailScreen() {
                       onPress={() =>
                         router.push({ pathname: '/transaction/[id]', params: { id: tx.id } })
                       }
+                      onLongPress={() => {
+                        haptics.medium();
+                        setMenuTransaction(tx);
+                      }}
                       onEdit={() =>
                         router.push({
                           pathname: '/transaction/[id]',
@@ -1259,6 +1266,87 @@ export default function AccountDetailScreen() {
       </ScrollView>
 
       <UndoBanner aboveDock={false} />
+
+      <AppDialog
+        visible={menuTransaction !== null}
+        onClose={() => setMenuTransaction(null)}
+        title={menuTransaction?.merchant || 'Transaction'}
+        message={
+          menuTransaction
+            ? formatMoney(menuTransaction.amountMinor, menuTransaction.currencyCode, { masked })
+            : undefined
+        }
+      >
+        {menuTransaction ? (
+          <View style={styles.txActionList}>
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                const target = menuTransaction;
+                setMenuTransaction(null);
+                router.push({ pathname: '/transaction/[id]', params: { id: target.id } });
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.txActionRow,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Eye size={18} color={colors.textPrimary} strokeWidth={1.9} />
+              <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600', flex: 1 }]}>
+                View Details
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                const target = menuTransaction;
+                setMenuTransaction(null);
+                router.push({ pathname: '/transaction/[id]', params: { id: target.id, edit: '1' } });
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.txActionRow,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Pencil size={18} color={colors.textPrimary} strokeWidth={1.9} />
+              <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600', flex: 1 }]}>
+                Edit Transaction
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                haptics.warning();
+                const target = menuTransaction;
+                setMenuTransaction(null);
+                deleteTransaction(target.id).catch(() => {});
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.txActionRow,
+                {
+                  backgroundColor: pressed ? colors.expenseSoft : colors.expenseSoft,
+                  borderColor: colors.expense,
+                },
+              ]}
+            >
+              <Trash2 size={18} color={colors.expense} strokeWidth={1.9} />
+              <Text style={[TYPOGRAPHY.callout, { color: colors.expense, fontWeight: '600', flex: 1 }]}>
+                Delete Transaction
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </AppDialog>
 
       {/* Mount heavy sheets once opened so initial transition has zero overhead, while keeping exit animations intact */}
       <BottomSheet
@@ -1532,5 +1620,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  txActionList: {
+    gap: SPACING.sm,
+  },
+  txActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm + 2,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 13,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
   },
 });

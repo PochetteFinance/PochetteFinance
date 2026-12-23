@@ -278,6 +278,12 @@ export const TYPOGRAPHY: Record<string, TextStyle> = {
     fontWeight: '600',
     letterSpacing: -0.3,
   },
+  title3: {
+    fontSize: 17,
+    lineHeight: 23,
+    fontWeight: '600',
+    letterSpacing: -0.25,
+  },
   headline: {
     fontSize: 16,
     lineHeight: 22,
@@ -305,6 +311,11 @@ export const TYPOGRAPHY: Record<string, TextStyle> = {
     fontWeight: '400',
   },
   caption: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+  },
+  captionMedium: {
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '500',

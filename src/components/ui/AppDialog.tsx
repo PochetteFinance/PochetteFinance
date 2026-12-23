@@ -1,6 +1,13 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from '@/components/Typography';
 import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
@@ -30,6 +37,52 @@ export function AppDialog({
   footer,
 }: AppDialogProps) {
   const { colors, isDark, reducedMotion } = useTheme();
+  const [mounted, setMounted] = useState(visible);
+  const progress = useSharedValue(visible ? 1 : 0);
+
+  if (visible && !mounted) {
+    setMounted(true);
+  } else if (!visible && mounted && reducedMotion) {
+    setMounted(false);
+  }
+
+  const finishClose = useCallback(() => {
+    setMounted(false);
+  }, []);
+
+  useEffect(() => {
+    if (visible) {
+      if (reducedMotion) {
+        progress.value = 1;
+      } else {
+        progress.value = 0;
+        progress.value = withTiming(1, {
+          duration: 180,
+          easing: Easing.out(Easing.cubic),
+        });
+      }
+    } else if (mounted && !reducedMotion) {
+      progress.value = withTiming(
+        0,
+        {
+          duration: 150,
+          easing: Easing.in(Easing.cubic),
+        },
+        (finished) => {
+          if (finished) scheduleOnRN(finishClose);
+        },
+      );
+    }
+  }, [visible, mounted, reducedMotion, progress, finishClose]);
+
+  const backdropAnimStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+  }));
+
+  const cardAnimStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ scale: 0.94 + progress.value * 0.06 }],
+  }));
 
   useEffect(() => {
     if (!visible || !dismissible) return;
@@ -39,7 +92,7 @@ export function AppDialog({
     });
   }, [visible, dismissible, onClose]);
 
-  if (!visible) return null;
+  if (!mounted) return null;
 
   const iconBg =
     tone === 'danger'
@@ -52,19 +105,21 @@ export function AppDialog({
 
   return (
     <Modal
-      visible={visible}
+      visible={mounted}
       transparent
       animationType="none"
       statusBarTranslucent
+      navigationBarTranslucent
       onRequestClose={() => {
         if (dismissible) onClose();
       }}
     >
-      <View style={styles.root}>
+      <GestureHandlerRootView
+        style={styles.root}
+        pointerEvents={visible ? 'auto' : 'none'}
+      >
         <Animated.View
-          entering={reducedMotion ? undefined : FadeIn.duration(180)}
-          exiting={reducedMotion ? undefined : FadeOut.duration(140)}
-          style={[styles.backdrop, { backgroundColor: colors.scrim }]}
+          style={[styles.backdrop, { backgroundColor: colors.scrim }, backdropAnimStyle]}
         >
           <Pressable
             style={StyleSheet.absoluteFill}
@@ -79,8 +134,6 @@ export function AppDialog({
         </Animated.View>
 
         <Animated.View
-          entering={reducedMotion ? undefined : ZoomIn.duration(200)}
-          exiting={reducedMotion ? undefined : FadeOut.duration(130)}
           accessibilityViewIsModal
           style={[
             styles.card,
@@ -89,6 +142,7 @@ export function AppDialog({
               backgroundColor: colors.surface,
               borderColor: colors.borderStrong,
             },
+            cardAnimStyle,
           ]}
         >
           {icon ? (
@@ -118,7 +172,7 @@ export function AppDialog({
 
           {footer ? <View style={styles.footer}>{footer}</View> : null}
         </Animated.View>
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

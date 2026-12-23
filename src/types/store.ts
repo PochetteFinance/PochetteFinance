@@ -124,7 +124,10 @@ export interface CreateRecurringRuleInput {
 }
 
 export interface UndoToastState {
-  transactionId: string;
+  kind?: 'transaction' | 'account-delete' | 'account-archive';
+  transactionId?: string;
+  accountId?: string;
+  previousArchived?: boolean;
   message: string;
   expiresAt: number;
 }
@@ -194,6 +197,7 @@ export interface FinanceStoreState {
   deleteTransaction: (id: string) => Promise<void>;
   deleteTransactionsBulk: (ids: string[]) => Promise<void>;
   restoreTransaction: (id: string) => Promise<void>;
+  restoreAccount: (id: string) => Promise<void>;
   duplicateTransaction: (id: string) => Promise<Transaction>;
   dismissUndoToast: () => void;
 
