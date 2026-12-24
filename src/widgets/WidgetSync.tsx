@@ -5,7 +5,7 @@ import { File } from 'expo-file-system';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { buildThemeColors, type ThemeColors } from '@/theme/tokens';
 import { formatMoney } from '@/utils/money';
-import { endOfDayIso, getPeriodRange, toDateKey } from '@/utils/date';
+import { endOfDayIso, getPeriodRange, isRecurringDueSoon, toDateKey } from '@/utils/date';
 import { computePeriodSummary } from '@/services/analytics/engine';
 import type { SpendingProps, WidgetPalette } from './types';
 
@@ -51,10 +51,9 @@ export function WidgetSync() {
   const scheduled = useMemo(() => {
     if (locked) return [];
     return rules
-      .filter((rule) => !rule.deletedAt && !rule.isPaused && rule.type === 'expense' &&
-        (!rule.endDate || rule.nextDueDate <= rule.endDate))
+      .filter((rule) => rule.type === 'expense' && isRecurringDueSoon(rule, today))
       .sort((a, b) => a.nextDueDate.localeCompare(b.nextDueDate) || a.id.localeCompare(b.id));
-  }, [locked, rules]);
+  }, [locked, rules, today]);
 
   const bills = useMemo(() => scheduled.slice(0, 2).map((rule) => {
     const due = new Date(`${rule.nextDueDate}T12:00:00`);

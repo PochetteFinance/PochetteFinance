@@ -40,7 +40,7 @@ import type { RecurringRule } from '@/types/domain';
 import { computeAnalyticsBundle, computeNetWorthHistory } from '@/services/analytics/engine';
 import { formatMoney, formatPercentage } from '@/utils/money';
 import { getGoalCurrentMinor } from '@/utils/goals';
-import { formatShortDate, getPeriodRange } from '@/utils/date';
+import { formatShortDate, getPeriodRange, isRecurringDueSoon } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { AssistantMark } from '@/components/AssistantMark';
 import { FirstExpensePrompt } from '@/components/FirstExpensePrompt';
@@ -450,7 +450,7 @@ export default function HomeDashboardScreen() {
   const upcomingRecurring = useMemo(
     () =>
       recurringRules
-        .filter((r) => !r.deletedAt && !r.isPaused)
+        .filter((r) => isRecurringDueSoon(r))
         .sort((a, b) => a.nextDueDate.localeCompare(b.nextDueDate))
         .slice(0, 4),
     [recurringRules],

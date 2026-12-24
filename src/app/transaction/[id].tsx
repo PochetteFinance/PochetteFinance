@@ -192,13 +192,18 @@ export default function TransactionDetailScreen() {
         .map((t) => t.trim().replace(/^#/, ''))
         .filter(Boolean);
 
+      const nextCategory =
+        (txType === 'expense' || txType === 'income') && categoryId
+          ? categories.find((c) => c.id === categoryId)
+          : null;
+
       await updateTransaction(tx.id, {
         type: txType,
         amountMinor: parsedMinor,
         accountId,
         toAccountId: txType === 'transfer' ? toAccountId : null,
         categoryId: txType === 'expense' || txType === 'income' ? categoryId : null,
-        merchant: merchant.trim() || tx.merchant,
+        merchant: merchant.trim() || nextCategory?.name || tx.merchant,
         notes: notes.trim() || null,
         occurredAt: Number.isNaN(nextDate.getTime()) ? tx.occurredAt : nextDate.toISOString(),
         tags: parsedTags,
@@ -353,6 +358,7 @@ export default function TransactionDetailScreen() {
               </Text>
               <Badge
                 label={tx.type.toUpperCase()}
+                size="md"
                 tone={
                   tx.type === 'income'
                     ? 'income'
@@ -640,7 +646,23 @@ export default function TransactionDetailScreen() {
                   <CategorySelectField
                     kind={txType === 'income' ? 'income' : 'expense'}
                     selectedId={categoryId}
-                    onSelect={setCategoryId}
+                    onSelect={(nextCategoryId) => {
+                      const prevCat = categoryId
+                        ? categories.find((c) => c.id === categoryId)
+                        : null;
+                      const nextCat = nextCategoryId
+                        ? categories.find((c) => c.id === nextCategoryId)
+                        : null;
+                      setCategoryId(nextCategoryId);
+                      const trimmed = merchant.trim();
+                      const wasDefaultLabel =
+                        !trimmed ||
+                        (prevCat != null &&
+                          trimmed.toLowerCase() === prevCat.name.trim().toLowerCase());
+                      if (wasDefaultLabel && nextCat) {
+                        setMerchant(nextCat.name);
+                      }
+                    }}
                   />
                 </Card>
               ) : null}

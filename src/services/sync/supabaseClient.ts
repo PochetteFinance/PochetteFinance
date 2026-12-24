@@ -7,8 +7,13 @@ export interface SupabaseAuthResult {
   ok: boolean;
   email?: string | null;
   needsEmailConfirmation?: boolean;
+  canceled?: boolean;
+  pendingRedirect?: boolean;
   error?: string;
 }
+
+export const OAUTH_CALLBACK_PATH = 'auth/callback';
+export const NATIVE_OAUTH_CALLBACK_URL = 'pochette://' + OAUTH_CALLBACK_PATH;
 
 export interface SupabaseUserInfo {
   id: string;
@@ -380,6 +385,186 @@ export async function handleSupabaseAuthUrl(url: string): Promise<boolean> {
     return false;
   } catch {
     return false;
+  }
+}
+
+function formatOAuthError(provider: 'google' | 'apple', rawMessage?: string | null): string {
+  const label = provider === 'apple' ? 'Apple' : 'Google';
+  const msg = (rawMessage ?? '').trim();
+  if (!msg) return `Unable to sign in with ${label}. Please try again.`;
+  if (/provider is not enabled|unsupported provider/i.test(msg)) {
+    return `${label} sign-in is not enabled on the server yet.`;
+  }
+  if (/cancel/i.test(msg)) {
+    return `${label} sign-in was canceled.`;
+  }
+  return msg;
+}
+
+async function oauthCallbackRedirect(): Promise<string> {
+  const { Platform } = await import('react-native');
+  if (Platform.OS === 'web') return webAuthRedirect(OAUTH_CALLBACK_PATH);
+  if (await isExpoGoRuntime()) {
+    const { createURL } = await import('expo-linking');
+    return createURL('/' + OAUTH_CALLBACK_PATH);
+  }
+  return NATIVE_OAUTH_CALLBACK_URL;
+}
+
+async function signInWithOAuthProvider(provider: 'google' | 'apple'): Promise<SupabaseAuthResult> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: 'Cloud Sync is not configured. Add Supabase URL and anon key to enable sync.',
+    };
+  }
+
+  try {
+    const { Platform } = await import('react-native');
+    const redirectTo = await oauthCallbackRedirect();
+
+    if (Platform.OS === 'web') {
+      const { error } = await client.auth.signInWithOAuth({
+        provider,
+        options: {
+          redirectTo,
+          ...(provider === 'google' ? { queryParams: { prompt: 'select_account' } } : {}),
+        },
+      });
+      if (error) {
+        return { ok: false, error: formatOAuthError(provider, error.message) };
+      }
+      return { ok: true, pendingRedirect: true };
+    }
+
+    const { data, error } = await client.auth.signInWithOAuth({
+      provider,
+      options: {
+        redirectTo,
+        skipBrowserRedirect: true,
+        ...(provider === 'google' ? { queryParams: { prompt: 'select_account' } } : {}),
+      },
+    });
+    if (error || !data?.url) {
+      return { ok: false, error: formatOAuthError(provider, error?.message) };
+    }
+
+    const WebBrowser = await import('expo-web-browser');
+    WebBrowser.maybeCompleteAuthSession();
+    const res = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+
+    if (res.type === 'cancel' || res.type === 'dismiss') {
+      return { ok: false, canceled: true };
+    }
+
+    if (res.type !== 'success' || !res.url) {
+      return { ok: false, error: formatOAuthError(provider) };
+    }
+
+    try {
+      const params = authLinkParams(res.url);
+      const errDesc = params.get('error_description') ?? params.get('error');
+      if (errDesc) {
+        return { ok: false, error: formatOAuthError(provider, errDesc) };
+      }
+    } catch {
+      // Ignore URL parse error and let handleSupabaseAuthUrl inspect it.
+    }
+
+    const handled = await handleSupabaseAuthUrl(res.url);
+    const user = await getSupabaseUser();
+    if (!handled && !user) {
+      return { ok: false, error: formatOAuthError(provider) };
+    }
+
+    return {
+      ok: true,
+      email: user?.email ?? null,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: formatOAuthError(provider, err instanceof Error ? err.message : undefined),
+    };
+  }
+}
+
+export async function signInWithGoogle(): Promise<SupabaseAuthResult> {
+  return signInWithOAuthProvider('google');
+}
+
+export async function signInWithApple(): Promise<SupabaseAuthResult> {
+  const client = getSupabaseClient();
+  if (!client) {
+    return {
+      ok: false,
+      error: 'Cloud Sync is not configured. Add Supabase URL and anon key to enable sync.',
+    };
+  }
+
+  try {
+    const { Platform } = await import('react-native');
+    if (Platform.OS === 'ios') {
+      const AppleAuthentication = await import('expo-apple-authentication');
+      const available = await AppleAuthentication.isAvailableAsync().catch(() => false);
+      if (available) {
+        const Crypto = await import('expo-crypto');
+        const bytes = await Crypto.getRandomBytesAsync(16);
+        const rawNonce = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+        const hashedNonce = await Crypto.digestStringAsync(
+          Crypto.CryptoDigestAlgorithm.SHA256,
+          rawNonce,
+        );
+
+        const credential = await AppleAuthentication.signInAsync({
+          requestedScopes: [
+            AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+            AppleAuthentication.AppleAuthenticationScope.EMAIL,
+          ],
+          nonce: hashedNonce,
+        });
+
+        if (!credential.identityToken) {
+          return { ok: false, error: 'Apple did not return an identity token. Please try again.' };
+        }
+
+        const { data, error } = await client.auth.signInWithIdToken({
+          provider: 'apple',
+          token: credential.identityToken,
+          nonce: rawNonce,
+        });
+
+        if (error) {
+          return { ok: false, error: formatOAuthError('apple', error.message) };
+        }
+
+        // Apple only sends the user's name on their very first authorization.
+        const fullName = [credential.fullName?.givenName, credential.fullName?.familyName]
+          .filter(Boolean)
+          .join(' ')
+          .trim();
+        if (fullName) {
+          void client.auth.updateUser({ data: { full_name: fullName } }).catch(() => {});
+        }
+
+        return {
+          ok: true,
+          email: data.user?.email ?? credential.email ?? null,
+        };
+      }
+    }
+
+    return await signInWithOAuthProvider('apple');
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code;
+    if (code === 'ERR_REQUEST_CANCELED') {
+      return { ok: false, canceled: true };
+    }
+    return {
+      ok: false,
+      error: formatOAuthError('apple', err instanceof Error ? err.message : undefined),
+    };
   }
 }
 

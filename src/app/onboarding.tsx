@@ -10,6 +10,7 @@ import {
   BellRing,
   Check,
   Cloud,
+  Columns2,
   EyeOff,
   Fingerprint,
   KeyRound,
@@ -44,9 +45,22 @@ import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
 import { BrandLogo } from '@/components/BrandLogo';
 import { OnboardingIntro } from '@/components/OnboardingIntro';
-import { BillingPeriodPicker } from '@/membership/BillingPeriodPicker';
-import { MembershipPlanPicker, type MembershipPlan } from '@/membership/PlanCards';
-import { previewPrices, type BillingInterval, type PaidPlan } from '@/membership/offer';
+import { BillingPeriodPicker, type PickerTerm } from '@/membership/BillingPeriodPicker';
+import {
+  MembershipPlanPicker,
+  type MembershipPlan,
+  type PlanCardPriceDisplay,
+  type PlanPrices,
+} from '@/membership/PlanCards';
+import { PlanCompareCard } from '@/membership/PlanCompare';
+import {
+  previewPlusLifetimePrices,
+  previewPrices,
+  yearlySavingsPercent,
+  type BillingInterval,
+  type PaidPlan,
+  type SubscriptionPrice,
+} from '@/membership/offer';
 import { canSyncMembership, useEntitlements, useMembershipAccess, useMembershipStore } from '@/membership/access';
 import { FREE_MAX_ACTIVE_WALLETS, resolvePlusMonthlyOffer } from '@/membership/catalog';
 import { Welcome } from '@/components/Welcome';
@@ -149,12 +163,32 @@ function ConfigSwitchRow({
   );
 }
 
+function toOnboardingSubscriptionPrice(
+  offer?: { priceString: string; amountMicros: number; currencyCode: string },
+): SubscriptionPrice | undefined {
+  if (!offer) return undefined;
+  return {
+    price: offer.priceString,
+    amountMicros: offer.amountMicros,
+    currency: offer.currencyCode,
+  };
+}
+
+function formatOnboarding12xMonthly(monthly?: SubscriptionPrice, locale?: string): string | undefined {
+  if (!monthly || !/^[A-Z]{3}$/.test(monthly.currency)) return undefined;
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: monthly.currency,
+  }).format((monthly.amountMicros * 12) / 1_000_000);
+}
+
 export default function OnboardingScreen() {
   const { colors, isDark, reducedMotion } = useTheme();
   const { canSync, canUsePro } = useMembershipAccess();
   const { isDesktop } = useResponsive();
-  const params = useLocalSearchParams<{ preview?: string }>();
+  const params = useLocalSearchParams<{ preview?: string; resumeAuth?: string }>();
   const isPreview = Boolean(__DEV__ && params.preview === '1');
+  const resumeAuth = params.resumeAuth === '1' && !isPreview;
 
   const completeOnboarding = useFinanceStore((s) => s.completeOnboarding);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
@@ -165,27 +199,93 @@ export default function OnboardingScreen() {
   const showLogin = isSupabaseConfigured() && (!email || isPreview);
   const [startedSignedIn, setStartedSignedIn] = useState(() => Boolean(email) && !isPreview);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signup');
-  const [membershipPlan, setMembershipPlan] = useState<MembershipPlan>('free');
-  const [membershipInterval, setMembershipInterval] = useState<BillingInterval>('month');
+  const [membershipPlan, setMembershipPlan] = useState<MembershipPlan>('plus');
+  const [membershipInterval, setMembershipInterval] = useState<BillingInterval>('year');
+  const [plusLifetimeSelected, setPlusLifetimeSelected] = useState(false);
+  const [showPlanCompare, setShowPlanCompare] = useState(false);
   const offers = useMembershipStore(state => state.offers);
   const {
     tier: currentPlanTier,
     billingConfigured,
     eligibleForPlusMonthlyIntro,
+    launchOffer,
+    plusLifetimeLaunchOffer,
     storeOffers,
   } = useEntitlements();
   const hasPaidMembership = currentPlanTier !== 'free';
   const paidPlan = membershipPlan === 'free' ? undefined : membershipPlan;
+  const activeMembershipTerm: PickerTerm =
+    membershipPlan === 'plus' && plusLifetimeSelected ? 'lifetime' : membershipInterval;
+
+  const onboardingLocale = billingConfigured ? undefined : 'en-US';
   const plusMonthlyIntro = resolvePlusMonthlyOffer({
     isEligibleNewSubscriber: eligibleForPlusMonthlyIntro,
     billingConfigured,
     storeOffer: storeOffers.pochette_plus_monthly,
   });
-  const membershipPrices = billingConfigured ? offers : previewPrices;
-  const onboardingCardPrices = {
-    ...membershipPrices,
+  const plusMonthPrice: SubscriptionPrice = {
+    price: plusMonthlyIntro.standardPrice,
+    amountMicros: plusMonthlyIntro.standardAmountMicros,
+    currency: plusMonthlyIntro.currencyCode,
+  };
+  const plusYearPrice =
+    (billingConfigured
+      ? toOnboardingSubscriptionPrice(storeOffers.pochette_plus_yearly) ?? offers.plus?.year
+      : undefined) ?? previewPrices.plus.year;
+  const plusYearPct = yearlySavingsPercent(plusMonthPrice, plusYearPrice);
+
+  const lifetimeStoreOffer = storeOffers.pochette_plus_lifetime;
+  const showPlusLifetimeLaunch =
+    !billingConfigured || plusLifetimeLaunchOffer.state === 'eligible';
+  const plusLifetimeCardPrice: PlanCardPriceDisplay = {
+    price: billingConfigured
+      ? showPlusLifetimeLaunch
+        ? (lifetimeStoreOffer?.introOffer?.priceString ??
+          lifetimeStoreOffer?.priceString ??
+          previewPlusLifetimePrices.launch.price)
+        : (lifetimeStoreOffer?.priceString ?? previewPlusLifetimePrices.standard.price)
+      : previewPlusLifetimePrices.launch.price,
+    amountMicros: showPlusLifetimeLaunch
+      ? previewPlusLifetimePrices.launch.amountMicros
+      : previewPlusLifetimePrices.standard.amountMicros,
+    currency: lifetimeStoreOffer?.currencyCode ?? 'USD',
+    compareAtPrice: showPlusLifetimeLaunch
+      ? (lifetimeStoreOffer?.priceString ?? previewPlusLifetimePrices.standard.price)
+      : undefined,
+    discountBadge: showPlusLifetimeLaunch ? '-25%' : undefined,
+    periodLabel: 'once',
+    subline: showPlusLifetimeLaunch ? 'Permanent Plus (first 1,000)' : 'Permanent Plus access',
+  };
+
+  const proMonthBase =
+    (billingConfigured
+      ? toOnboardingSubscriptionPrice(storeOffers.pochette_pro_monthly) ?? offers.pro?.month
+      : undefined) ?? previewPrices.pro.month;
+  const proYearBase =
+    (billingConfigured
+      ? toOnboardingSubscriptionPrice(storeOffers.pochette_pro_yearly) ?? offers.pro?.year
+      : undefined) ?? previewPrices.pro.year;
+  const proYearRegularPct = yearlySavingsPercent(proMonthBase, proYearBase);
+  const showProAnnualLaunch = !billingConfigured || launchOffer.state === 'eligible';
+  const proAnnualCardPrice: PlanCardPriceDisplay = showProAnnualLaunch
+    ? {
+        price: '$29.99',
+        amountMicros: 29_990_000,
+        currency: 'USD',
+        compareAtPrice: proYearBase.price,
+        discountBadge: '-25%',
+        periodLabel: '/1st yr',
+        subline: `Then ${proYearBase.price}/yr (first 1,000)`,
+      }
+    : {
+        ...proYearBase,
+        compareAtPrice: formatOnboarding12xMonthly(proMonthBase, onboardingLocale),
+        discountBadge: proYearRegularPct ? `-${proYearRegularPct}%` : undefined,
+        periodLabel: '/yr',
+      };
+
+  const onboardingCardPrices: PlanPrices = {
     plus: {
-      ...(membershipPrices.plus ?? previewPrices.plus),
       month: plusMonthlyIntro.introApplied
         ? {
             price: plusMonthlyIntro.displayPrice,
@@ -193,16 +293,44 @@ export default function OnboardingScreen() {
             currency: plusMonthlyIntro.currencyCode,
             compareAtPrice: plusMonthlyIntro.compareAtPrice,
             discountBadge: plusMonthlyIntro.discountBadge,
-            periodLabel: '/first month',
-            subline: plusMonthlyIntro.summaryCopy,
+            periodLabel: '/1st mo',
+            subline: `Then ${plusMonthlyIntro.standardPrice}/mo`,
           }
-        : (membershipPrices.plus?.month ?? previewPrices.plus.month),
+        : { ...plusMonthPrice, periodLabel: '/mo' },
+      year: {
+        ...plusYearPrice,
+        compareAtPrice: formatOnboarding12xMonthly(plusMonthPrice, onboardingLocale),
+        discountBadge: plusYearPct ? `-${plusYearPct}%` : undefined,
+        periodLabel: '/yr',
+      },
+      lifetime: plusLifetimeCardPrice,
+    },
+    pro: {
+      month: { ...proMonthBase, periodLabel: '/mo' },
+      year: proAnnualCardPrice,
     },
   };
-  const selectedOffer = paidPlan ? offers[paidPlan]?.[membershipInterval] : undefined;
-  const [step, setStep] = useState<OnboardingStep>(() => (Boolean(email) && !isPreview ? 3 : 1));
+
+  const onboardingPickerPrices: Partial<Record<BillingInterval, SubscriptionPrice>> =
+    paidPlan === 'pro'
+      ? {
+          month: proMonthBase,
+          year: showProAnnualLaunch
+            ? { price: '$29.99', amountMicros: 29_990_000, currency: 'USD' }
+            : proYearBase,
+        }
+      : { month: plusMonthPrice, year: plusYearPrice };
+
+  const selectedOffer = paidPlan
+    ? activeMembershipTerm === 'lifetime'
+      ? lifetimeStoreOffer
+      : offers[paidPlan]?.[membershipInterval]
+    : undefined;
+  const [step, setStep] = useState<OnboardingStep>(() =>
+    ((Boolean(email) || resumeAuth) && !isPreview ? 3 : 1),
+  );
   const [termsAccepted, setTermsAccepted] = useState<boolean>(
-    () => !isPreview && existingTermsVersion === CURRENT_TERMS_VERSION,
+    () => !isPreview && (existingTermsVersion === CURRENT_TERMS_VERSION || resumeAuth),
   );
   const [legalDoc, setLegalDoc] = useState<'terms' | 'privacy' | null>(null);
   const [syncedPreview, setSyncedPreview] = useState(isPreview);
@@ -228,6 +356,7 @@ export default function OnboardingScreen() {
   };
 
   const [restoringAccount, setRestoringAccount] = useState(false);
+  const [submitting, setSubmitting] = useState<boolean>(false);
 
   const handleSignedInOnboarding = async () => {
     Keyboard.dismiss();
@@ -275,6 +404,14 @@ export default function OnboardingScreen() {
     }
   };
 
+  const resumedAuthRef = useRef(false);
+  useEffect(() => {
+    if (!resumeAuth || resumedAuthRef.current) return;
+    resumedAuthRef.current = true;
+    void handleSignedInOnboarding();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resumeAuth]);
+
   // Step 3 — Currency
   const [baseCurrency, setBaseCurrency] = useState<string>('USD');
   const [lbpRateInput, setLbpRateInput] = useState<string>('');
@@ -315,7 +452,6 @@ export default function OnboardingScreen() {
   const [smartCaptureEnabled, setSmartCaptureEnabled] = useState<boolean>(false);
   const [hideBalances, setHideBalances] = useState<boolean>(false);
   const [cloudSyncEnabled, setCloudSyncEnabled] = useState<boolean>(true);
-  const [submitting, setSubmitting] = useState<boolean>(false);
 
   useEffect(() => {
     let active = true;
@@ -553,7 +689,10 @@ export default function OnboardingScreen() {
 
       haptics.success();
       if (reviewPlan) {
-        router.replace({ pathname: '/settings/membership', params: { plan: reviewPlan, interval: membershipInterval } });
+        router.replace({
+          pathname: '/settings/membership',
+          params: { plan: reviewPlan, interval: activeMembershipTerm },
+        });
       } else {
         navigateHomeCleanly(true);
       }
@@ -1186,13 +1325,21 @@ export default function OnboardingScreen() {
               ) : null}
               {step === 6 && (
                 <Animated.View entering={reducedMotion ? undefined : FadeInRight.duration(220)} style={[styles.stepWrap, { gap: SPACING.md }]}>
-                  <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary }]}>Your membership</Text>
+                  <View style={{ gap: 4 }}>
+                    <Text style={[TYPOGRAPHY.title1, { color: colors.textPrimary }]}>Choose your plan</Text>
+                    <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                      Start free on this device, or unlock Cloud Sync, Voice, and AI anytime.
+                    </Text>
+                  </View>
                   <MembershipPlanPicker
                     plan={membershipPlan}
-                    onChange={setMembershipPlan}
+                    onChange={(next) => {
+                      setMembershipPlan(next);
+                      if (next !== 'plus') setPlusLifetimeSelected(false);
+                    }}
                     status={paidPlan && !billingConfigured ? 'USD reference' : undefined}
                     prices={hasPaidMembership ? undefined : onboardingCardPrices}
-                    interval={membershipInterval}
+                    interval={activeMembershipTerm}
                     preview={!billingConfigured}
                   />
                   {!paidPlan && !hasPaidMembership && (
@@ -1208,10 +1355,17 @@ export default function OnboardingScreen() {
                   {paidPlan && !hasPaidMembership && (
                     <>
                       <BillingPeriodPicker
-                        interval={membershipInterval}
+                        interval={activeMembershipTerm}
                         plan={paidPlan}
-                        onChange={(next) => setMembershipInterval(next === 'lifetime' ? 'year' : next)}
-                        prices={membershipPrices[paidPlan]}
+                        onChange={(next) => {
+                          if (next === 'lifetime') {
+                            setPlusLifetimeSelected(true);
+                          } else {
+                            setPlusLifetimeSelected(false);
+                            setMembershipInterval(next);
+                          }
+                        }}
+                        prices={onboardingPickerPrices}
                         preview={!billingConfigured}
                         monthlyDisplayPrice={
                           paidPlan === 'plus' && plusMonthlyIntro.introApplied
@@ -1233,16 +1387,71 @@ export default function OnboardingScreen() {
                             ? `Then ${plusMonthlyIntro.standardPrice}/mo`
                             : undefined
                         }
+                        yearlyCompareAtPrice={
+                          paidPlan === 'pro' && showProAnnualLaunch ? proYearBase.price : undefined
+                        }
+                        yearlyDiscountBadge={
+                          paidPlan === 'pro' && showProAnnualLaunch ? '-25%' : undefined
+                        }
+                        yearlySubtitle={
+                          paidPlan === 'pro' && showProAnnualLaunch
+                            ? `Then ${proYearBase.price}/yr`
+                            : undefined
+                        }
+                        lifetimeOption={
+                          paidPlan === 'plus'
+                            ? {
+                                price: plusLifetimeCardPrice.price,
+                                compareAtPrice: plusLifetimeCardPrice.compareAtPrice,
+                                discountBadge: plusLifetimeCardPrice.discountBadge,
+                                subtitle: showPlusLifetimeLaunch ? 'First 1,000' : 'One-time',
+                              }
+                            : undefined
+                        }
                       />
-                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                        {paidPlan === 'plus' && membershipInterval === 'month' && plusMonthlyIntro.introApplied
-                          ? `${plusMonthlyIntro.summaryCopy} (eligible new subscribers). ${billingConfigured ? 'Localized store pricing applies at checkout.' : 'Purchases coming soon — USD reference.'}`
-                          : billingConfigured
-                            ? 'Localized store pricing and renewal terms appear before you confirm checkout.'
-                            : 'Prices are shown in USD as reference prices. Purchases coming soon.'}
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, textAlign: 'center' }]}>
+                        {paidPlan === 'plus' && activeMembershipTerm === 'lifetime'
+                          ? `${plusLifetimeCardPrice.price} one-time purchase for permanent Plus features.${billingConfigured ? '' : ' USD reference.'}`
+                          : paidPlan === 'plus' && activeMembershipTerm === 'month' && plusMonthlyIntro.introApplied
+                            ? `${plusMonthlyIntro.displayPrice} first month, then ${plusMonthlyIntro.standardPrice}/mo.${billingConfigured ? ' Store pricing applies at checkout.' : ' USD reference.'}`
+                            : paidPlan === 'pro' && activeMembershipTerm === 'year' && showProAnnualLaunch
+                              ? `$29.99 first year, then ${proYearBase.price}/yr (first 1,000).${billingConfigured ? '' : ' USD reference.'}`
+                              : billingConfigured
+                                ? 'Localized store pricing and renewal terms appear before you confirm checkout.'
+                                : 'Prices are shown in USD as reference prices. Cancel anytime when live.'}
                       </Text>
                     </>
                   )}
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      setShowPlanCompare((v) => !v);
+                    }}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [
+                      styles.compareToggle,
+                      {
+                        backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Columns2 size={15} color={colors.textSecondary} strokeWidth={1.9} />
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+                      {showPlanCompare ? 'Hide full comparison' : 'Compare all plans'}
+                    </Text>
+                  </Pressable>
+                  {showPlanCompare ? (
+                    <PlanCompareCard
+                      activePlan={membershipPlan}
+                      interval={activeMembershipTerm}
+                      prices={hasPaidMembership ? undefined : onboardingCardPrices}
+                      onSelectPlan={(next) => {
+                        setMembershipPlan(next);
+                        if (next !== 'plus') setPlusLifetimeSelected(false);
+                      }}
+                    />
+                  ) : null}
                 </Animated.View>
               )}
             </KeyboardAwareScrollView>
@@ -1310,9 +1519,16 @@ export default function OnboardingScreen() {
 
               {step === 6 && (
                 <View style={{ gap: 8 }}>
-                  {paidPlan && selectedOffer && !hasPaidMembership && (
+                  {paidPlan && !hasPaidMembership && billingConfigured && selectedOffer && (
                     <Button
-                      title={paidPlan === 'plus' ? 'Review Plus' : 'Review Pro'}
+                      title={
+                        paidPlan === 'plus'
+                          ? activeMembershipTerm === 'lifetime'
+                            ? 'Review Plus Lifetime'
+                            : 'Review Plus'
+                          : 'Review Pro'
+                      }
+                      variant="primary"
                       size="lg"
                       fullWidth
                       loading={submitting}
@@ -1322,7 +1538,11 @@ export default function OnboardingScreen() {
                   )}
                   <Button
                     title={hasPaidMembership ? 'Finish setup' : 'Continue with Free'}
-                    variant={selectedOffer && !hasPaidMembership ? 'secondary' : 'primary'}
+                    variant={
+                      paidPlan && selectedOffer && billingConfigured && !hasPaidMembership
+                        ? 'secondary'
+                        : 'primary'
+                    }
                     disabled={submitting}
                     size="lg"
                     fullWidth
@@ -1574,6 +1794,17 @@ const styles = StyleSheet.create({
   configCopy: {
     flex: 1,
     gap: 2,
+  },
+  compareToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    alignSelf: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   footer: {
     paddingHorizontal: SPACING.md,

@@ -333,6 +333,9 @@ export function Badge({ label, tone = 'neutral', icon, size = 'sm', style }: Bad
     transfer: { bg: colors.transferSoft, fg: colors.transfer },
   }[tone];
 
+  const hasDigits = /\d/.test(label);
+  const isAllCaps = label.length > 1 && /[A-Z]/.test(label) && label === label.toUpperCase();
+
   return (
     <View
       style={[
@@ -345,8 +348,10 @@ export function Badge({ label, tone = 'neutral', icon, size = 'sm', style }: Bad
       {icon ? <AppIcon name={icon} size={size === 'md' ? 13 : 11} color={palette.fg} /> : null}
       <Text
         style={[
-          size === 'md' ? TYPOGRAPHY.caption : styles.badgeTextSm,
-          { color: palette.fg, fontVariant: ['tabular-nums'] },
+          size === 'md' ? styles.badgeTextMd : styles.badgeTextSm,
+          isAllCaps && styles.badgeTextCaps,
+          { color: palette.fg },
+          hasDigits && { fontVariant: ['tabular-nums'] },
         ]}
         numberOfLines={1}
       >
@@ -1072,6 +1077,17 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 14,
     fontWeight: '600',
+    letterSpacing: 0.2,
+  },
+  badgeTextMd: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+    letterSpacing: 0.2,
+  },
+  badgeTextCaps: {
+    fontWeight: '700',
+    letterSpacing: 0.7,
   },
   button: {
     flexDirection: 'row',

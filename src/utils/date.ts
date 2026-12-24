@@ -1,4 +1,4 @@
-import type { DatePeriodPreset, DateRange, RecurrenceFrequency } from '@/types/domain';
+import type { DatePeriodPreset, DateRange, RecurrenceFrequency, RecurringRule } from '@/types/domain';
 
 const MONTH_YEAR_FMT = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' });
 const SHORT_DATE_FMT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
@@ -217,4 +217,77 @@ export function advanceRecurrenceDate(
 export function daysBetween(startIso: string, endIso: string): number {
   const ms = new Date(endIso).getTime() - new Date(startIso).getTime();
   return Math.max(1, Math.round(ms / (1000 * 60 * 60 * 24)));
+}
+
+export function daysUntilDateKey(targetDateKey: string, todayKey = toDateKey(new Date())): number {
+  const [ty, tm, td] = targetDateKey.split('-').map(Number);
+  const [cy, cm, cd] = todayKey.split('-').map(Number);
+  if (!ty || !tm || !td || !cy || !cm || !cd) return 0;
+  const targetUtc = Date.UTC(ty, tm - 1, td);
+  const todayUtc = Date.UTC(cy, cm - 1, cd);
+  return Math.round((targetUtc - todayUtc) / 86_400_000);
+}
+
+/**
+ * How many days before `nextDueDate` a recurring item should surface in
+ * Upcoming Payments / widgets. Scales with frequency and respects any larger
+ * per-rule `reminderDaysBefore`.
+ */
+export function getUpcomingLeadDays(
+  frequency: RecurrenceFrequency,
+  customIntervalDays?: number | null,
+  reminderDaysBefore?: number | null,
+): number {
+  let baseDays: number;
+  switch (frequency) {
+    case 'weekly':
+      baseDays = 2;
+      break;
+    case 'biweekly':
+      baseDays = 3;
+      break;
+    case 'monthly':
+      baseDays = 5;
+      break;
+    case 'quarterly':
+      baseDays = 10;
+      break;
+    case 'yearly':
+      baseDays = 14;
+      break;
+    case 'custom_days': {
+      const interval = Math.max(1, customIntervalDays ?? 30);
+      baseDays = Math.min(14, Math.max(2, Math.round(interval * 0.2)));
+      break;
+    }
+  }
+  const customReminder =
+    typeof reminderDaysBefore === 'number' && Number.isFinite(reminderDaysBefore)
+      ? Math.max(0, Math.round(reminderDaysBefore))
+      : 0;
+  return Math.max(baseDays, customReminder);
+}
+
+export function isRecurringDueSoon(
+  rule: Pick<
+    RecurringRule,
+    | 'deletedAt'
+    | 'isPaused'
+    | 'nextDueDate'
+    | 'endDate'
+    | 'frequency'
+    | 'customIntervalDays'
+    | 'reminderDaysBefore'
+  >,
+  todayKey = toDateKey(new Date()),
+): boolean {
+  if (rule.deletedAt || rule.isPaused) return false;
+  if (rule.endDate && rule.nextDueDate > rule.endDate) return false;
+  const daysUntil = daysUntilDateKey(rule.nextDueDate, todayKey);
+  const leadDays = getUpcomingLeadDays(
+    rule.frequency,
+    rule.customIntervalDays,
+    rule.reminderDaysBefore,
+  );
+  return daysUntil <= leadDays;
 }
