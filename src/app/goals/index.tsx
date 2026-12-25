@@ -47,7 +47,32 @@ import { formatFullDate } from '@/utils/date';
 import { FEATURED_CURRENCIES } from '@/utils/currencies';
 import { haptics } from '@/utils/haptics';
 
-const GOAL_ICONS = ['target', 'piggy-bank', 'plane', 'car', 'home', 'graduation-cap', 'shield', 'award'] as const;
+const GOAL_ICONS = [
+  'target',
+  'piggy-bank',
+  'shield',
+  'landmark',
+  'trending-up',
+  'coins',
+  'home',
+  'car',
+  'bike',
+  'plane',
+  'graduation-cap',
+  'briefcase',
+  'laptop',
+  'smartphone',
+  'gift',
+  'heart',
+  'paw-print',
+  'dumbbell',
+  'music',
+  'film',
+  'shopping-bag',
+  'book-open',
+  'award',
+  'heart-pulse',
+] as const;
 
 export default function SavingsGoalsScreen() {
   const { colors, reducedMotion } = useTheme();
@@ -361,7 +386,7 @@ export default function SavingsGoalsScreen() {
                         <View style={styles.inlineMeta}>
                           <Landmark size={12} color={colors.textTertiary} />
                           <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                            {linkedAccount.name} · Live balance
+                            {linkedAccount.name} (Live balance)
                           </Text>
                         </View>
                       ) : null}
@@ -390,7 +415,7 @@ export default function SavingsGoalsScreen() {
                     {formatMoney(currentMinor, goal.currencyCode, { masked: settings.hideBalances })}
                   </Text>
                   <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
-                    of {formatMoney(goal.targetAmountMinor, goal.currencyCode, { masked: settings.hideBalances })} · {Math.round(pct)}%
+                    of {formatMoney(goal.targetAmountMinor, goal.currencyCode, { masked: settings.hideBalances })} ({Math.round(pct)}%)
                   </Text>
                 </View>
 
@@ -604,7 +629,7 @@ export default function SavingsGoalsScreen() {
                       {previewTargetMinor > 0
                         ? `Target: ${formatMoney(previewTargetMinor, currencyCode, { masked: settings.hideBalances })}`
                         : `Target in ${currencyCode}`}
-                      {targetDate ? ` · By ${targetDate}` : ''}
+                      {targetDate ? ` by ${targetDate}` : ''}
                     </Text>
                   </View>
                   {editingGoal ? (
@@ -882,7 +907,10 @@ export default function SavingsGoalsScreen() {
                     return (
                       <Pressable
                         key={ic}
-                        onPress={() => setIcon(ic)}
+                        onPress={() => {
+                          haptics.selection();
+                          setIcon(ic);
+                        }}
                         accessibilityRole="button"
                         accessibilityLabel={`Select ${ic} icon`}
                         style={({ pressed }) => [
@@ -919,7 +947,7 @@ export default function SavingsGoalsScreen() {
         visible={contribGoal !== null}
         onClose={() => setContribGoal(null)}
         title={contribType === 'contribute' ? 'Add to Savings Goal' : 'Withdraw from Goal'}
-        subtitle={contribGoal ? `${contribGoal.name} · ${contribGoal.currencyCode}` : undefined}
+        subtitle={contribGoal ? `${contribGoal.name} (${contribGoal.currencyCode})` : undefined}
         footer={
           <Button
             title={contribType === 'contribute' ? 'Record Contribution' : 'Record Withdrawal'}

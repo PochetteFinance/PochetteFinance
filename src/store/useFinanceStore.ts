@@ -66,6 +66,7 @@ import { generateId } from '@/utils/id';
 
 const UNDO_TOAST_DURATION_MS = 6_000;
 const recentDeletedAccounts = new Map<string, Account>();
+const recentDeletedVehicles = new Map<string, Vehicle>();
 const MAX_RECENT_CATEGORIES = 8;
 
 const DEFAULT_ACCOUNT_ICONS: Record<AccountType, string> = {
@@ -801,7 +802,9 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     if (!account) throw new LedgerValidationError(`Account not found: ${accountId}`);
     const input = buildReconciliationInput(account, targetBalanceMinor, note);
     if (!input) return null;
-    return get().addTransaction(input);
+    const created = await get().addTransaction(input);
+    get().showToast('Balance updated');
+    return created;
   },
 
   // ==========================================================================
@@ -994,6 +997,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
   deleteTransactionsBulk: async (ids) => {
     if (ids.length === 0) return;
+    if (ids.length === 1) {
+      await get().deleteTransaction(ids[0]);
+      return;
+    }
     const state = get();
     const idSet = new Set(ids);
     const targets = state.transactions.filter((t) => idSet.has(t.id));
@@ -1038,7 +1045,12 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     set((s) => ({
       accounts: nextAccounts,
       transactions: s.transactions.filter((t) => !idSet.has(t.id)),
-      undoToast: null,
+      undoToast: {
+        kind: 'transaction-bulk',
+        transactionIds: deletedTxs.map((t) => t.id),
+        message: `Deleted ${deletedTxs.length} transactions`,
+        expiresAt: Date.now() + UNDO_TOAST_DURATION_MS,
+      },
       syncStatus: {
         ...s.syncStatus,
         pendingCount: s.syncStatus.pendingCount + outbox.length,
@@ -1098,7 +1110,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     const existing = get().transactions.find((t) => t.id === id);
     if (!existing) throw new LedgerValidationError(`Transaction not found: ${id}`);
 
-    return get().addTransaction({
+    const copy = await get().addTransaction({
       type: existing.type,
       amountMinor: existing.amountMinor,
       adjustmentSign: existing.adjustmentSign,
@@ -1125,7 +1137,18 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       isFullTank: existing.isFullTank,
       isExcludedFromReports: existing.isExcludedFromReports,
     });
+    get().showToast('Transaction duplicated');
+    return copy;
   },
+
+  showToast: (message, durationMs = 2600) =>
+    set({
+      undoToast: {
+        kind: 'info',
+        message,
+        expiresAt: Date.now() + durationMs,
+      },
+    }),
 
   dismissUndoToast: () => set({ undoToast: null }),
 
@@ -1759,6 +1782,73 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
   archiveVehicle: async (id, archived) => {
     await get().updateVehicle(id, { isArchived: archived });
+  },
+
+  deleteVehicle: async (id) => {
+    const state = get();
+    const existing = state.vehicles.find((v) => v.id === id && !v.deletedAt);
+    if (!existing) return;
+
+    const nowIso = new Date().toISOString();
+    const deleted: Vehicle = {
+      ...existing,
+      deletedAt: nowIso,
+      updatedAt: nowIso,
+      version: existing.version + 1,
+    };
+
+    const db = getDatabase();
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'vehicles', entityId: deleted.id, operation: 'delete', payload: deleted },
+    ]);
+    await db.upsertVehicle(deleted, outbox);
+
+    recentDeletedVehicles.set(deleted.id, deleted);
+
+    set((s) => ({
+      vehicles: s.vehicles.filter((v) => v.id !== id),
+      undoToast: {
+        kind: 'vehicle-delete',
+        vehicleId: deleted.id,
+        message: `Deleted "${existing.name}"`,
+        expiresAt: Date.now() + UNDO_TOAST_DURATION_MS,
+      },
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  restoreVehicle: async (id) => {
+    const snapshot = recentDeletedVehicles.get(id);
+    if (!snapshot) return;
+
+    const state = get();
+    const nowIso = new Date().toISOString();
+    const restored: Vehicle = {
+      ...snapshot,
+      deletedAt: null,
+      updatedAt: nowIso,
+      version: snapshot.version + 1,
+    };
+
+    const db = getDatabase();
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'vehicles', entityId: restored.id, operation: 'upsert', payload: restored },
+    ]);
+    await db.upsertVehicle(restored, outbox);
+
+    recentDeletedVehicles.delete(id);
+
+    set((s) => ({
+      vehicles: [...s.vehicles.filter((v) => v.id !== id), restored],
+      undoToast: s.undoToast?.vehicleId === id ? null : s.undoToast,
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
   },
 
   // ==========================================================================

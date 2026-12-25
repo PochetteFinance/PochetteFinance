@@ -1,36 +1,43 @@
 import { openScreen } from '@/utils/openScreen';
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Archive,
   Calendar,
+  Camera,
   Car,
   Fuel,
+  ImagePlus,
   Pencil,
   Receipt,
   ShieldCheck,
+  Trash2,
   Wrench,
 } from 'lucide-react-native';
-import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { HeaderAddButton, ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import type { Vehicle, VehicleExpenseKind } from '@/types/domain';
+import type { Transaction, Vehicle, VehicleExpenseKind } from '@/types/domain';
 import {
+  AppDialog,
   BottomSheet,
   Button,
   CalendarDateField,
   Card,
   CloudPullToRefresh,
+  ConfirmDialog,
   Divider,
   EmptyState,
   IconBadge,
@@ -46,6 +53,12 @@ import { toDateKey } from '@/utils/date';
 import { FEATURED_CURRENCIES } from '@/utils/currencies';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
+import { showAlert } from '@/utils/alert';
+import {
+  getVehiclePhotoUri,
+  pickAndSaveVehiclePhoto,
+  removeVehiclePhoto,
+} from '@/utils/vehiclePhotos';
 
 const MAINTENANCE_CATEGORIES: readonly {
   kind: VehicleExpenseKind;
@@ -85,7 +98,9 @@ export default function VehiclesScreen() {
   const addVehicle = useFinanceStore((s) => s.addVehicle);
   const updateVehicle = useFinanceStore((s) => s.updateVehicle);
   const archiveVehicle = useFinanceStore((s) => s.archiveVehicle);
+  const deleteVehicle = useFinanceStore((s) => s.deleteVehicle);
   const addTransaction = useFinanceStore((s) => s.addTransaction);
+  const deleteTransaction = useFinanceStore((s) => s.deleteTransaction);
 
   const activeAccounts = useMemo(
     () => accounts.filter((a) => !a.deletedAt && !a.isArchived),
@@ -111,8 +126,56 @@ export default function VehiclesScreen() {
   // Streamlined Add/Edit Vehicle sheet (expense-focused, minimal fields)
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<Vehicle | null>(null);
+  const [menuVehicle, setMenuVehicle] = useState<Vehicle | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Vehicle | null>(null);
+  const [deletingVehicle, setDeletingVehicle] = useState(false);
+  const [txActionTarget, setTxActionTarget] = useState<Transaction | null>(null);
+  const [photoUriById, setPhotoUriById] = useState<Record<string, string | null>>({});
+  const [photoPickerVehicle, setPhotoPickerVehicle] = useState<Vehicle | null>(null);
+
+  const selectedVehicleId = selectedVehicle?.id ?? null;
+  useEffect(() => {
+    if (!selectedVehicleId) return;
+    let cancelled = false;
+    void getVehiclePhotoUri(selectedVehicleId).then((uri) => {
+      if (cancelled) return;
+      setPhotoUriById((prev) => (prev[selectedVehicleId] === uri ? prev : { ...prev, [selectedVehicleId]: uri }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedVehicleId]);
+
+  const selectedPhotoUri = selectedVehicleId ? (photoUriById[selectedVehicleId] ?? null) : null;
+
+  const handlePickVehiclePhoto = async (vehicle: Vehicle, source: 'library' | 'camera') => {
+    setPhotoPickerVehicle(null);
+    const res = await pickAndSaveVehiclePhoto(vehicle.id, source);
+    if (res.status === 'saved') {
+      haptics.success();
+      setPhotoUriById((prev) => ({ ...prev, [vehicle.id]: res.uri }));
+    } else if (res.status === 'permission') {
+      showAlert(
+        'Permission needed',
+        source === 'camera'
+          ? 'Allow camera access in your phone settings to take a photo of your vehicle.'
+          : 'Allow photo library access in your phone settings to choose a photo of your vehicle.',
+      );
+    } else if (res.status === 'error') {
+      haptics.error();
+      showAlert('Could not save photo', res.message);
+    }
+  };
+
+  const handleRemoveVehiclePhoto = async (vehicle: Vehicle) => {
+    setPhotoPickerVehicle(null);
+    await removeVehiclePhoto(vehicle.id);
+    haptics.selection();
+    setPhotoUriById((prev) => ({ ...prev, [vehicle.id]: null }));
+  };
   const fixProblemRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [name, setName] = useState('');
+  const [yearInput, setYearInput] = useState('');
   const [currencyCode, setCurrencyCode] = useState(settings.baseCurrency);
   const [nextServiceDate, setNextServiceDate] = useState('');
   const [nextInsuranceDate, setNextInsuranceDate] = useState('');
@@ -183,8 +246,8 @@ export default function VehiclesScreen() {
     const resolvedKind: VehicleExpenseKind = logMode === 'fuel' ? 'fuel' : fixKind;
     const resolvedMerchant =
       logMode === 'fuel'
-        ? `Fuel · ${selectedVehicle.name}`
-        : fixProblem.trim() || `${fixMeta.label} · ${selectedVehicle.name}`;
+        ? `Fuel (${selectedVehicle.name})`
+        : fixProblem.trim() || `${fixMeta.label} (${selectedVehicle.name})`;
 
     setLogSaving(true);
     try {
@@ -285,6 +348,7 @@ export default function VehiclesScreen() {
   const openCreate = () => {
     setEditing(null);
     setName('');
+    setYearInput('');
     setCurrencyCode(settings.baseCurrency);
     setNextServiceDate('');
     setNextInsuranceDate('');
@@ -295,6 +359,7 @@ export default function VehiclesScreen() {
   const openEdit = (v: Vehicle) => {
     setEditing(v);
     setName(v.name);
+    setYearInput(v.year ? String(v.year) : '');
     setCurrencyCode(v.currencyCode);
     setNextServiceDate(v.nextServiceDate ?? '');
     setNextInsuranceDate(v.nextInsuranceDate ?? '');
@@ -307,6 +372,16 @@ export default function VehiclesScreen() {
     if (!cleanName) {
       setFormError('Please enter a vehicle name.');
       return;
+    }
+    const trimmedYear = yearInput.trim();
+    let parsedYear: number | null = null;
+    if (trimmedYear) {
+      const y = Number.parseInt(trimmedYear, 10);
+      if (!/^\d{4}$/.test(trimmedYear) || y < 1900 || y > 2100) {
+        setFormError('Year must be a valid 4-digit year.');
+        return;
+      }
+      parsedYear = y;
     }
     if (nextServiceDate.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(nextServiceDate.trim())) {
       setFormError('Service date must be YYYY-MM-DD.');
@@ -322,6 +397,7 @@ export default function VehiclesScreen() {
       if (editing) {
         await updateVehicle(editing.id, {
           name: cleanName,
+          year: parsedYear,
           currencyCode,
           nextServiceDate: nextServiceDate.trim() || null,
           nextInsuranceDate: nextInsuranceDate.trim() || null,
@@ -331,7 +407,7 @@ export default function VehiclesScreen() {
           name: cleanName,
           make: cleanName,
           model: '',
-          year: null,
+          year: parsedYear,
           currentOdometerKm: 0,
           mileageUnit: 'km',
           purchasePriceMinor: null,
@@ -396,6 +472,10 @@ export default function VehiclesScreen() {
                         haptics.selection();
                         setSelectedId(v.id);
                       }}
+                      onLongPress={() => {
+                        haptics.medium();
+                        setMenuVehicle(v);
+                      }}
                       style={[
                         styles.garageChip,
                         {
@@ -422,70 +502,149 @@ export default function VehiclesScreen() {
             {selectedVehicle && analytics ? (
               <>
                 {/* Expense-First Hero Summary */}
-                <Card elevated style={styles.heroCard}>
-                  <View style={styles.heroTop}>
-                    <View style={styles.heroTitleRow}>
-                      <IconBadge
-                        name="car"
-                        size={38}
-                        iconSize={18}
-                        color={colors.accent}
-                        backgroundColor={colors.accentSoft}
+                <Card elevated padding="none" style={styles.heroCard}>
+                  {selectedPhotoUri ? (
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        setPhotoPickerVehicle(selectedVehicle);
+                      }}
+                      onLongPress={() => {
+                        haptics.medium();
+                        setMenuVehicle(selectedVehicle);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Change photo for ${selectedVehicle.name}`}
+                      style={styles.heroPhotoBanner}
+                    >
+                      <Image
+                        source={{ uri: selectedPhotoUri }}
+                        style={styles.heroPhotoImage}
+                        resizeMode="cover"
                       />
-                      <View style={{ flex: 1 }}>
-                        <Text style={[TYPOGRAPHY.title2, { color: colors.textPrimary }]} numberOfLines={1}>
+                      <LinearGradient
+                        colors={['rgba(0,0,0,0.06)', 'rgba(0,0,0,0.22)', 'rgba(0,0,0,0.82)']}
+                        locations={[0, 0.48, 1]}
+                        style={StyleSheet.absoluteFill}
+                      />
+                      <View style={styles.heroPhotoActions}>
+                        <Pressable
+                          onPress={() => {
+                            haptics.selection();
+                            setPhotoPickerVehicle(selectedVehicle);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel="Change vehicle photo"
+                          style={styles.heroPhotoActionBtn}
+                        >
+                          <Camera size={15} color="#FFFFFF" strokeWidth={2} />
+                        </Pressable>
+                        <Pressable
+                          onPress={() => openEdit(selectedVehicle)}
+                          accessibilityRole="button"
+                          accessibilityLabel="Edit vehicle"
+                          style={styles.heroPhotoActionBtn}
+                        >
+                          <Pencil size={14} color="#FFFFFF" strokeWidth={2} />
+                        </Pressable>
+                      </View>
+                      <View style={styles.heroPhotoTitleOverlay}>
+                        <Text style={[TYPOGRAPHY.title2, { color: '#FFFFFF' }]} numberOfLines={1}>
                           {selectedVehicle.name}
                         </Text>
-                        <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                        <Text style={[TYPOGRAPHY.caption, { color: 'rgba(255,255,255,0.8)' }]}>
+                          {selectedVehicle.year ? `${selectedVehicle.year}  ` : ''}
                           {analytics.transactionCount}{' '}
                           {analytics.transactionCount === 1 ? 'expense logged' : 'expenses logged'}
                         </Text>
                       </View>
-                    </View>
-                    <Pressable
-                      onPress={() => openEdit(selectedVehicle)}
-                      accessibilityRole="button"
-                      accessibilityLabel="Edit vehicle"
-                      style={[styles.editBtn, { backgroundColor: colors.surfaceSubtle }]}
-                    >
-                      <Pencil size={15} color={colors.textSecondary} />
                     </Pressable>
-                  </View>
-
-                  <View style={styles.heroAmountBlock}>
-                    <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
-                      THIS YEAR
-                    </Text>
-                    <Text style={[TYPOGRAPHY.display, { color: colors.textPrimary }]}>
-                      {formatMoney(analytics.yearlyTotalMinor, base, { masked })}
-                    </Text>
-                    <View style={styles.heroSubMetrics}>
-                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                        Avg {formatMoney(analytics.monthlyAverageMinor, base, { compact: true, masked })}/mo
-                      </Text>
-                      <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>·</Text>
-                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                        All-time {formatMoney(analytics.totalSpentMinor, base, { compact: true, masked })}
-                      </Text>
+                  ) : (
+                    <View style={styles.heroHeaderPlain}>
+                      <Pressable
+                        onLongPress={() => {
+                          haptics.medium();
+                          setMenuVehicle(selectedVehicle);
+                        }}
+                        style={styles.heroTitlePlain}
+                      >
+                        <Text style={[TYPOGRAPHY.title2, { color: colors.textPrimary }]} numberOfLines={1}>
+                          {selectedVehicle.name}
+                        </Text>
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                          {selectedVehicle.year ? `${selectedVehicle.year}  ` : ''}
+                          {analytics.transactionCount}{' '}
+                          {analytics.transactionCount === 1 ? 'expense logged' : 'expenses logged'}
+                        </Text>
+                      </Pressable>
+                      <View style={styles.heroPlainActions}>
+                        <Pressable
+                          onPress={() => {
+                            haptics.selection();
+                            setPhotoPickerVehicle(selectedVehicle);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel="Add vehicle photo"
+                          style={({ pressed }) => [
+                            styles.addPhotoPill,
+                            {
+                              backgroundColor: colors.surfaceSubtle,
+                              borderColor: colors.border,
+                              opacity: pressed ? 0.72 : 1,
+                            },
+                          ]}
+                        >
+                          <Camera size={14} color={colors.textSecondary} strokeWidth={2} />
+                          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                            Add photo
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => openEdit(selectedVehicle)}
+                          accessibilityRole="button"
+                          accessibilityLabel="Edit vehicle"
+                          style={[styles.editBtn, { backgroundColor: colors.surfaceSubtle }]}
+                        >
+                          <Pencil size={15} color={colors.textSecondary} />
+                        </Pressable>
+                      </View>
                     </View>
-                  </View>
+                  )}
 
-                  {/* Quick Log Actions */}
-                  <View style={styles.quickLogRow}>
-                    <Button
-                      title="Fuel"
-                      size="sm"
-                      leftElement={<Fuel size={15} color={colors.onAccent} />}
-                      onPress={() => openLogSheet('fuel')}
-                      style={styles.flexBtn}
-                    />
-                    <Button
-                      title="Maintenance"
-                      variant="secondary"
-                      size="sm"
-                      leftElement={<Wrench size={15} color={colors.textPrimary} />}
-                      onPress={() => openLogSheet('maintenance')}
-                      style={styles.flexBtn}
+                  <View style={styles.heroBody}>
+                    <View style={styles.heroAmountBlock}>
+                      <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
+                        THIS YEAR
+                      </Text>
+                      <Text style={[TYPOGRAPHY.display, TABULAR_NUMS, { color: colors.textPrimary }]}>
+                        {formatMoney(analytics.yearlyTotalMinor, base, { masked })}
+                      </Text>
+                      <View style={styles.heroSubMetrics}>
+                        <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textSecondary }]}>
+                          Avg {formatMoney(analytics.monthlyAverageMinor, base, { compact: true, masked })}/mo
+                        </Text>
+                        <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary }]}>
+                          All-time {formatMoney(analytics.totalSpentMinor, base, { compact: true, masked })}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {/* Quick Log Actions */}
+                    <View style={styles.quickLogRow}>
+                      <Button
+                        title="Fuel"
+                        size="sm"
+                        leftElement={<Fuel size={15} color={colors.onAccent} />}
+                        onPress={() => openLogSheet('fuel')}
+                        style={styles.flexBtn}
+                      />
+                      <Button
+                        title="Maintenance"
+                        variant="secondary"
+                        size="sm"
+                        leftElement={<Wrench size={15} color={colors.textPrimary} />}
+                        onPress={() => openLogSheet('maintenance')}
+                        style={styles.flexBtn}
                     />
                     <Pressable
                       onPress={() =>
@@ -500,6 +659,7 @@ export default function VehiclesScreen() {
                     >
                       <Receipt size={16} color={colors.textSecondary} strokeWidth={1.9} />
                     </Pressable>
+                  </View>
                   </View>
                 </Card>
 
@@ -665,6 +825,10 @@ export default function VehiclesScreen() {
                           masked={masked}
                           showDivider={idx < vehicleTransactions.length - 1}
                           onPress={() => openScreen(`/transaction/${tx.id}` as never)}
+                          onLongPress={() => {
+                            haptics.selection();
+                            setTxActionTarget(tx);
+                          }}
                         />
                       ))}
                     </Card>
@@ -686,8 +850,8 @@ export default function VehiclesScreen() {
         title={logMode === 'fuel' ? 'Log Fuel' : 'Log Maintenance'}
         subtitle={
           logMode === 'fuel'
-            ? `${selectedVehicle?.name ?? 'Vehicle'} · Quick fuel entry`
-            : `${selectedVehicle?.name ?? 'Vehicle'} · Service & repair`
+            ? `Quick fuel entry for ${selectedVehicle?.name ?? 'vehicle'}`
+            : `Service & repair for ${selectedVehicle?.name ?? 'vehicle'}`
         }
         footer={
           <Button
@@ -847,34 +1011,65 @@ export default function VehiclesScreen() {
               fullWidth
             />
             {editing ? (
-              <Button
-                title="Archive Vehicle"
-                variant="danger"
-                size="sm"
-                leftElement={<Archive size={14} color={colors.expense} />}
-                onPress={async () => {
-                  await archiveVehicle(editing.id, true);
-                  haptics.warning();
-                  setSheetOpen(false);
-                }}
-                fullWidth
-              />
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm }}>
+                <Button
+                  title="Archive"
+                  variant="secondary"
+                  size="sm"
+                  leftElement={<Archive size={14} color={colors.textPrimary} />}
+                  onPress={async () => {
+                    await archiveVehicle(editing.id, true);
+                    haptics.warning();
+                    setSheetOpen(false);
+                  }}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  title="Delete"
+                  variant="danger"
+                  size="sm"
+                  leftElement={<Trash2 size={14} color={colors.expense} />}
+                  onPress={() => {
+                    haptics.selection();
+                    const target = editing;
+                    setSheetOpen(false);
+                    setDeleteTarget(target);
+                  }}
+                  style={{ flex: 1 }}
+                />
+              </View>
             ) : null}
           </View>
         }
       >
         <View style={styles.sheetFields}>
-          <InputField
-            label="Vehicle Name"
-            value={name}
-            onChangeText={(t) => {
-              setName(t);
-              setFormError(null);
-            }}
-            placeholder="e.g. Honda Civic, Daily Car"
-            returnKeyType="done"
-            error={formError}
-          />
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm }}>
+            <InputField
+              label="Vehicle Name"
+              value={name}
+              onChangeText={(t) => {
+                setName(t);
+                setFormError(null);
+              }}
+              placeholder="e.g. Honda Civic"
+              returnKeyType="next"
+              error={formError}
+              containerStyle={{ flex: 1.7 }}
+            />
+            <InputField
+              label="Year (optional)"
+              value={yearInput}
+              onChangeText={(t) => {
+                setYearInput(t.replace(/\D/g, '').slice(0, 4));
+                setFormError(null);
+              }}
+              placeholder="2022"
+              keyboardType="number-pad"
+              maxLength={4}
+              returnKeyType="done"
+              containerStyle={{ flex: 0.9 }}
+            />
+          </View>
 
           <View>
             <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginBottom: 6 }]}>
@@ -934,6 +1129,239 @@ export default function VehiclesScreen() {
           />
         </View>
       </BottomSheet>
+
+      <AppDialog
+        visible={menuVehicle !== null}
+        onClose={() => setMenuVehicle(null)}
+        title={menuVehicle?.name ?? ''}
+        message={menuVehicle?.year ? `${menuVehicle.year}` : undefined}
+      >
+        {menuVehicle ? (
+          <View style={styles.actionMenuList}>
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                const target = menuVehicle;
+                setMenuVehicle(null);
+                openEdit(target);
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.actionMenuRow,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Pencil size={18} color={colors.textPrimary} strokeWidth={1.9} />
+              <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600', flex: 1 }]}>
+                Edit Vehicle
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                const target = menuVehicle;
+                setMenuVehicle(null);
+                void archiveVehicle(target.id, true);
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.actionMenuRow,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Archive size={18} color={colors.textPrimary} strokeWidth={1.9} />
+              <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600', flex: 1 }]}>
+                Archive Vehicle
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                const target = menuVehicle;
+                setMenuVehicle(null);
+                setDeleteTarget(target);
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.actionMenuRow,
+                {
+                  backgroundColor: pressed ? colors.expenseSoft : colors.expenseSoft,
+                  borderColor: colors.expense,
+                },
+              ]}
+            >
+              <Trash2 size={18} color={colors.expense} strokeWidth={1.9} />
+              <Text style={[TYPOGRAPHY.callout, { color: colors.expense, fontWeight: '600', flex: 1 }]}>
+                Delete Vehicle
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </AppDialog>
+
+      {/* Vehicle Photo Picker Dialog */}
+      <AppDialog
+        visible={photoPickerVehicle !== null}
+        onClose={() => setPhotoPickerVehicle(null)}
+        title={photoPickerVehicle ? `${photoPickerVehicle.name} Photo` : 'Vehicle Photo'}
+        message="Saved locally on your device only."
+      >
+        {photoPickerVehicle ? (
+          <View style={styles.actionMenuList}>
+            <Pressable
+              onPress={() => {
+                void handlePickVehiclePhoto(photoPickerVehicle, 'library');
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.actionMenuRow,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <ImagePlus size={18} color={colors.textPrimary} strokeWidth={1.9} />
+              <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600', flex: 1 }]}>
+                Choose from Photos
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                void handlePickVehiclePhoto(photoPickerVehicle, 'camera');
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.actionMenuRow,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Camera size={18} color={colors.textPrimary} strokeWidth={1.9} />
+              <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600', flex: 1 }]}>
+                Take Photo
+              </Text>
+            </Pressable>
+
+            {photoUriById[photoPickerVehicle.id] ? (
+              <Pressable
+                onPress={() => {
+                  void handleRemoveVehiclePhoto(photoPickerVehicle);
+                }}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.actionMenuRow,
+                  {
+                    backgroundColor: pressed ? colors.expenseSoft : colors.expenseSoft,
+                    borderColor: colors.expense,
+                  },
+                ]}
+              >
+                <Trash2 size={18} color={colors.expense} strokeWidth={1.9} />
+                <Text style={[TYPOGRAPHY.callout, { color: colors.expense, fontWeight: '600', flex: 1 }]}>
+                  Remove Photo
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+      </AppDialog>
+
+      {/* Transaction Long-Press Action Menu */}
+      <AppDialog
+        visible={txActionTarget !== null}
+        onClose={() => setTxActionTarget(null)}
+        title={txActionTarget?.merchant.trim() || 'Transaction'}
+      >
+        {txActionTarget ? (
+          <View style={styles.actionMenuList}>
+            <Pressable
+              onPress={() => {
+                const target = txActionTarget;
+                setTxActionTarget(null);
+                openTransactionEditor({
+                  pathname: '/transaction/[id]',
+                  params: { id: target.id, edit: '1' },
+                });
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.actionMenuRow,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Pencil size={18} color={colors.textPrimary} strokeWidth={1.9} />
+              <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600', flex: 1 }]}>
+                Edit Transaction
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                const target = txActionTarget;
+                setTxActionTarget(null);
+                haptics.warning();
+                void deleteTransaction(target.id);
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.actionMenuRow,
+                {
+                  backgroundColor: pressed ? colors.expenseSoft : colors.expenseSoft,
+                  borderColor: colors.expense,
+                },
+              ]}
+            >
+              <Trash2 size={18} color={colors.expense} strokeWidth={1.9} />
+              <Text style={[TYPOGRAPHY.callout, { color: colors.expense, fontWeight: '600', flex: 1 }]}>
+                Delete Transaction
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </AppDialog>
+
+      <ConfirmDialog
+        visible={deleteTarget !== null}
+        title={deleteTarget ? `Delete "${deleteTarget.name}"?` : 'Delete Vehicle?'}
+        message="This removes the vehicle and its local photo from your garage. Existing transactions stay safe in Activity."
+        confirmLabel="Delete Vehicle"
+        destructive
+        loading={deletingVehicle}
+        onCancel={() => {
+          if (!deletingVehicle) setDeleteTarget(null);
+        }}
+        onConfirm={async () => {
+          if (!deleteTarget || deletingVehicle) return;
+          setDeletingVehicle(true);
+          try {
+            const targetId = deleteTarget.id;
+            await deleteVehicle(targetId);
+            await removeVehiclePhoto(targetId);
+            setPhotoUriById((prev) => ({ ...prev, [targetId]: null }));
+            haptics.warning();
+            setDeleteTarget(null);
+          } catch {
+            haptics.error();
+          } finally {
+            setDeletingVehicle(false);
+          }
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -974,13 +1402,79 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
     borderWidth: 1,
   },
-  heroCard: { gap: SPACING.md },
-  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  heroTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
+  heroCard: { overflow: 'hidden' },
+  heroPhotoBanner: {
+    width: '100%',
+    height: 188,
+    position: 'relative',
+    justifyContent: 'flex-end',
+  },
+  heroPhotoImage: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    width: '100%',
+    height: '100%',
+  },
+  heroPhotoActions: {
+    position: 'absolute',
+    top: SPACING.sm,
+    right: SPACING.sm,
+    flexDirection: 'row',
+    gap: 8,
+  },
+  heroPhotoActionBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(12, 14, 18, 0.56)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroPhotoTitleOverlay: {
+    paddingHorizontal: SPACING.md,
+    paddingBottom: SPACING.sm + 2,
+    gap: 2,
+  },
+  heroHeaderPlain: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.md,
+  },
+  heroTitlePlain: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  heroPlainActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  addPhotoPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 34,
+    paddingHorizontal: 11,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  heroBody: {
+    padding: SPACING.md,
+    gap: SPACING.md,
+  },
   editBtn: {
     width: 34,
     height: 34,
-    borderRadius: RADII.sm,
+    borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -990,7 +1484,8 @@ const styles = StyleSheet.create({
   heroSubMetrics: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
     marginTop: 2,
   },
   quickLogRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.xs },
@@ -1061,5 +1556,17 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: RADII.pill,
     borderWidth: 1,
+  },
+  actionMenuList: {
+    gap: SPACING.sm,
+  },
+  actionMenuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm + 2,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 13,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
   },
 });

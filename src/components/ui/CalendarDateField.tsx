@@ -44,8 +44,8 @@ function formatFriendlyDate(dateKey: string): string {
 
   const d = parseDateKey(dateKey);
   const short = `${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}, ${d.getFullYear()}`;
-  if (dateKey === todayKey) return `Today · ${short}`;
-  if (dateKey === yesterdayKey) return `Yesterday · ${short}`;
+  if (dateKey === todayKey) return `Today, ${short}`;
+  if (dateKey === yesterdayKey) return `Yesterday, ${short}`;
   return short;
 }
 

@@ -58,7 +58,6 @@ import {
   ScreenContainer,
   SectionHeader,
   SegmentedControl,
-  UndoBanner,
   WalletCard,
 } from '@/components/ui';
 
@@ -784,7 +783,7 @@ export default function AccountsIndexScreen() {
                 {menuAccountTransactionCount > 0 ? (
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
                     Has {menuAccountTransactionCount}{' '}
-                    {menuAccountTransactionCount === 1 ? 'transaction' : 'transactions'} · archive instead
+                    {menuAccountTransactionCount === 1 ? 'transaction' : 'transactions'} (archive instead)
                   </Text>
                 ) : null}
               </View>
@@ -855,7 +854,6 @@ export default function AccountsIndexScreen() {
           </View>
         )}
       />
-      <UndoBanner aboveDock={false} />
     </ScreenContainer>
   );
 }

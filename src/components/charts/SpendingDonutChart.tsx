@@ -186,7 +186,7 @@ export function SpendingDonutChart({
           </Text>
           <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary }]}>
             {selectedSegment
-              ? `${formatPercentage(selectedSegment.item.sharePct, 1)} · ${selectedSegment.item.transactionCount} tx`
+              ? `${formatPercentage(selectedSegment.item.sharePct, 1)} (${selectedSegment.item.transactionCount} tx)`
               : `${items.length} ${items.length === 1 ? 'category' : 'categories'}`}
           </Text>
         </Pressable>

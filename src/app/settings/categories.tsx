@@ -1,12 +1,24 @@
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from '@/components/Typography';
 import { CategorySelectField } from '@/components/CategoryPicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -22,6 +34,7 @@ import { HeaderAddButton, ResponsiveHeader, useDesktopContentStyle } from '@/com
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { Category, CategoryKind } from '@/types/domain';
 import {
+  AccentSwitch,
   Badge,
   BottomSheet,
   Button,
@@ -35,6 +48,8 @@ import {
 import { AppIcon, SELECTABLE_ICON_NAMES } from '@/utils/icons';
 import { haptics } from '@/utils/haptics';
 import { showConfirm } from '@/utils/alert';
+
+const PAGER_SPRING = { damping: 28, stiffness: 280, mass: 0.85, overshootClamping: true };
 
 const CATEGORY_COLORS = [
   '#1F8A65',
@@ -53,7 +68,8 @@ const CATEGORY_COLORS = [
 
 export default function CategoriesSettingsScreen() {
   const { create } = useLocalSearchParams<{ create?: CategoryKind }>();
-  const { colors } = useTheme();
+  const { colors, reducedMotion } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
   const desktopContentStyle = useDesktopContentStyle(860);
   const categories = useFinanceStore((s) => s.categories);
   const transactions = useFinanceStore((s) => s.transactions);
@@ -67,6 +83,103 @@ export default function CategoriesSettingsScreen() {
   const [kind, setKind] = useState<CategoryKind>(create === 'income' ? 'income' : 'expense');
   const [showArchived, setShowArchived] = useState(false);
 
+  const [pagerWidth, setPagerWidth] = useState(windowWidth);
+  const pagerWidthSV = useSharedValue(windowWidth);
+  const pagerProgress = useSharedValue(kind === 'income' ? 1 : 0);
+  const dragStartProgress = useSharedValue(kind === 'income' ? 1 : 0);
+
+  useEffect(() => {
+    pagerWidthSV.set(pagerWidth);
+  }, [pagerWidth, pagerWidthSV]);
+
+  useEffect(() => {
+    const target = kind === 'income' ? 1 : 0;
+    if (reducedMotion) {
+      pagerProgress.set(target);
+    } else {
+      pagerProgress.set(withSpring(target, PAGER_SPRING));
+    }
+  }, [kind, pagerProgress, reducedMotion]);
+
+  const commitKind = useCallback((next: CategoryKind) => {
+    setKind((prev) => {
+      if (prev !== next) haptics.selection();
+      return next;
+    });
+  }, []);
+
+  const swipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(Platform.OS !== 'web')
+        .activeOffsetX([-10, 10])
+        .failOffsetY([-18, 18])
+        .onStart(() => {
+          'worklet';
+          cancelAnimation(pagerProgress);
+          dragStartProgress.set(pagerProgress.value);
+        })
+        .onUpdate((e) => {
+          'worklet';
+          const w = pagerWidthSV.value;
+          if (w <= 0 || reducedMotion) return;
+          const raw = dragStartProgress.value - e.translationX / w;
+          pagerProgress.set(Math.max(0, Math.min(1, raw)));
+        })
+        .onEnd((e) => {
+          'worklet';
+          const w = pagerWidthSV.value;
+          const baseIdx = Math.round(dragStartProgress.value);
+          const left = w > 0 && (e.translationX < -w * 0.2 || (e.translationX < -20 && e.velocityX < -320));
+          const right = w > 0 && (e.translationX > w * 0.2 || (e.translationX > 20 && e.velocityX > 320));
+          const targetIdx = Math.max(0, Math.min(1, baseIdx + (left ? 1 : right ? -1 : 0)));
+          if (reducedMotion) {
+            pagerProgress.set(targetIdx);
+          } else {
+            const rawVel = w > 0 ? -e.velocityX / w : 0;
+            const velocity = Math.max(-4, Math.min(4, rawVel));
+            pagerProgress.set(withSpring(targetIdx, { ...PAGER_SPRING, velocity }));
+          }
+          scheduleOnRN(commitKind, targetIdx === 1 ? 'income' : 'expense');
+        })
+        .onFinalize((_, success) => {
+          'worklet';
+          if (success) return;
+          const snapIdx = Math.max(0, Math.min(1, Math.round(pagerProgress.value)));
+          pagerProgress.set(reducedMotion ? snapIdx : withSpring(snapIdx, PAGER_SPRING));
+          scheduleOnRN(commitKind, snapIdx === 1 ? 'income' : 'expense');
+        }),
+    [commitKind, dragStartProgress, pagerProgress, pagerWidthSV, reducedMotion],
+  );
+
+  const pagerTrackStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -pagerProgress.value * pagerWidthSV.value }],
+  }));
+
+  const expensePaneStyle = useAnimatedStyle(() => {
+    if (reducedMotion) return { opacity: 1, transform: [{ scale: 1 }, { translateY: 0 }] };
+    const d = Math.abs(pagerProgress.value - 0);
+    return {
+      opacity: interpolate(d, [0, 0.65, 1], [1, 0.68, 0.42], Extrapolation.CLAMP),
+      transform: [
+        { scale: interpolate(d, [0, 1], [1, 0.96], Extrapolation.CLAMP) },
+        { translateY: interpolate(d, [0, 1], [0, 8], Extrapolation.CLAMP) },
+      ],
+    };
+  }, [reducedMotion]);
+
+  const incomePaneStyle = useAnimatedStyle(() => {
+    if (reducedMotion) return { opacity: 1, transform: [{ scale: 1 }, { translateY: 0 }] };
+    const d = Math.abs(pagerProgress.value - 1);
+    return {
+      opacity: interpolate(d, [0, 0.65, 1], [1, 0.68, 0.42], Extrapolation.CLAMP),
+      transform: [
+        { scale: interpolate(d, [0, 1], [1, 0.96], Extrapolation.CLAMP) },
+        { translateY: interpolate(d, [0, 1], [0, 8], Extrapolation.CLAMP) },
+      ],
+    };
+  }, [reducedMotion]);
+
   const [sheetOpen, setSheetOpen] = useState(create === 'income' || create === 'expense');
   const [editing, setEditing] = useState<Category | null>(null);
   const [name, setName] = useState('');
@@ -77,35 +190,29 @@ export default function CategoriesSettingsScreen() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const filtered = useMemo(
-    () =>
-      categories
-        .filter((c) => !c.deletedAt && c.kind === kind && (showArchived ? c.isArchived : !c.isArchived))
-        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)),
-    [categories, kind, showArchived],
-  );
-
-  const topLevel = useMemo(
-    () => filtered.filter((c) => !c.parentId),
-    [filtered],
-  );
-
-  const childrenByParent = useMemo(() => {
-    const map = new Map<string, Category[]>();
-    for (const c of filtered) {
-      if (c.parentId) {
-        const list = map.get(c.parentId) ?? [];
-        list.push(c);
-        map.set(c.parentId, list);
+  const buildKindGroup = useCallback(
+    (targetKind: CategoryKind) => {
+      const list = categories
+        .filter((c) => !c.deletedAt && c.kind === targetKind && (showArchived ? c.isArchived : !c.isArchived))
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+      const top = list.filter((c) => !c.parentId);
+      const children = new Map<string, Category[]>();
+      for (const c of list) {
+        if (c.parentId) {
+          const arr = children.get(c.parentId) ?? [];
+          arr.push(c);
+          children.set(c.parentId, arr);
+        }
       }
-    }
-    return map;
-  }, [filtered]);
+      const parentIds = new Set(top.map((p) => p.id));
+      const orphans = list.filter((c) => c.parentId && !parentIds.has(c.parentId));
+      return { filtered: list, topLevel: top, childrenByParent: children, orphanSubs: orphans };
+    },
+    [categories, showArchived],
+  );
 
-  const orphanSubs = useMemo(() => {
-    const parentIds = new Set(topLevel.map((p) => p.id));
-    return filtered.filter((c) => c.parentId && !parentIds.has(c.parentId));
-  }, [filtered, topLevel]);
+  const expenseGroup = useMemo(() => buildKindGroup('expense'), [buildKindGroup]);
+  const incomeGroup = useMemo(() => buildKindGroup('income'), [buildKindGroup]);
 
   const availableParents = useMemo(
     () =>
@@ -247,7 +354,11 @@ export default function CategoriesSettingsScreen() {
           </Text>
           {cat.isSystem || isSub ? (
             <View style={styles.catBadgeLine}>
-              {cat.isSystem ? <Badge label="Built-in" tone="neutral" /> : null}
+              {cat.isSystem ? (
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                  Built-in
+                </Text>
+              ) : null}
               {isSub ? <Badge label="Sub" tone="accent" /> : null}
             </View>
           ) : null}
@@ -299,10 +410,7 @@ export default function CategoriesSettingsScreen() {
         right={<HeaderAddButton label="Add Category" onPress={openCreate} />}
       />
 
-      <ScrollView
-        contentContainerStyle={[styles.content, desktopContentStyle]}
-        showsVerticalScrollIndicator={false}
-      >
+      <View style={[styles.segmentedBar, desktopContentStyle]}>
         <SegmentedControl
           options={[
             { value: 'expense', label: 'Expense' },
@@ -311,78 +419,114 @@ export default function CategoriesSettingsScreen() {
           value={kind}
           onChange={setKind}
         />
+      </View>
 
-        <View style={styles.filterLine}>
-          <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary, letterSpacing: 0.7 }]}>
-            {showArchived
-              ? `ARCHIVED (${filtered.length})`
-              : `${kind === 'expense' ? 'EXPENSE' : 'INCOME'} CATEGORIES (${filtered.length})`}
-          </Text>
-          <Pressable
-            onPress={() => {
-              haptics.selection();
-              setShowArchived((prev) => !prev);
-            }}
+      <View
+        style={styles.pagerViewport}
+        onLayout={(e) => {
+          const w = Math.round(e.nativeEvent.layout.width);
+          if (w > 0 && w !== pagerWidth) setPagerWidth(w);
+        }}
+      >
+        <GestureDetector gesture={swipeGesture} touchAction="pan-y">
+          <Animated.View
             style={[
-              styles.archivePill,
-              {
-                backgroundColor: showArchived ? colors.accentSoft : colors.surface,
-                borderColor: showArchived ? colors.accent : colors.border,
-              },
+              styles.pagerTrack,
+              { width: pagerWidth * 2 },
+              pagerTrackStyle,
             ]}
           >
-            <Archive size={13} color={showArchived ? colors.accent : colors.textSecondary} strokeWidth={2} />
-            <SelectionLabel
-              selected={showArchived}
-              style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '500' }]}
-              selectedStyle={{ color: colors.accent, fontWeight: '600' }}
-            >
-              {showArchived ? 'Archived' : 'Show Archived'}
-            </SelectionLabel>
-          </Pressable>
-        </View>
-
-        {topLevel.length === 0 && orphanSubs.length === 0 ? (
-          <Card>
-            <EmptyState
-              icon="tag"
-              title={showArchived ? 'No Archived Categories' : 'No Categories Yet'}
-              description={
-                showArchived
-                  ? 'Archived categories will appear here and can be restored anytime.'
-                  : 'Add custom categories to organize your spending and income.'
-              }
-              actionLabel={showArchived ? undefined : 'Add Category'}
-              onAction={showArchived ? undefined : openCreate}
-            />
-          </Card>
-        ) : (
-          <Card padding="none">
-            {topLevel.map((cat, idx) => {
-              const subs = childrenByParent.get(cat.id) ?? [];
-              const isLast = idx === topLevel.length - 1 && orphanSubs.length === 0;
+            {(['expense', 'income'] as const).map((paneKind) => {
+              const group = paneKind === 'expense' ? expenseGroup : incomeGroup;
+              const paneStyle = paneKind === 'expense' ? expensePaneStyle : incomePaneStyle;
               return (
-                <React.Fragment key={cat.id}>
-                  {renderCategoryRow(cat, false)}
-                  {subs.map((sub) => (
-                    <React.Fragment key={sub.id}>
-                      <Divider inset={64} />
-                      {renderCategoryRow(sub, true)}
-                    </React.Fragment>
-                  ))}
-                  {!isLast && <Divider inset={64} />}
-                </React.Fragment>
+                <Animated.View
+                  key={paneKind}
+                  style={[styles.pagerPane, { width: pagerWidth }, paneStyle]}
+                  pointerEvents={kind === paneKind ? 'auto' : 'none'}
+                >
+                  <ScrollView
+                    contentContainerStyle={[styles.content, desktopContentStyle]}
+                    showsVerticalScrollIndicator={false}
+                    nestedScrollEnabled
+                  >
+                    <View style={styles.filterLine}>
+                      <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary, letterSpacing: 0.7 }]}>
+                        {showArchived
+                          ? `ARCHIVED (${group.filtered.length})`
+                          : `${paneKind === 'expense' ? 'EXPENSE' : 'INCOME'} CATEGORIES (${group.filtered.length})`}
+                      </Text>
+                      <Pressable
+                        onPress={() => {
+                          haptics.selection();
+                          setShowArchived((prev) => !prev);
+                        }}
+                        style={[
+                          styles.archivePill,
+                          {
+                            backgroundColor: showArchived ? colors.accentSoft : colors.surface,
+                            borderColor: showArchived ? colors.accent : colors.border,
+                          },
+                        ]}
+                      >
+                        <Archive size={13} color={showArchived ? colors.accent : colors.textSecondary} strokeWidth={2} />
+                        <SelectionLabel
+                          selected={showArchived}
+                          style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '500' }]}
+                          selectedStyle={{ color: colors.accent, fontWeight: '600' }}
+                        >
+                          {showArchived ? 'Archived' : 'Show Archived'}
+                        </SelectionLabel>
+                      </Pressable>
+                    </View>
+
+                    {group.topLevel.length === 0 && group.orphanSubs.length === 0 ? (
+                      <Card>
+                        <EmptyState
+                          icon="tag"
+                          title={showArchived ? 'No Archived Categories' : 'No Categories Yet'}
+                          description={
+                            showArchived
+                              ? 'Archived categories will appear here and can be restored anytime.'
+                              : 'Add custom categories to organize your spending and income.'
+                          }
+                          actionLabel={showArchived ? undefined : 'Add Category'}
+                          onAction={showArchived ? undefined : openCreate}
+                        />
+                      </Card>
+                    ) : (
+                      <Card padding="none">
+                        {group.topLevel.map((cat, idx) => {
+                          const subs = group.childrenByParent.get(cat.id) ?? [];
+                          const isLast = idx === group.topLevel.length - 1 && group.orphanSubs.length === 0;
+                          return (
+                            <React.Fragment key={cat.id}>
+                              {renderCategoryRow(cat, false)}
+                              {subs.map((sub) => (
+                                <React.Fragment key={sub.id}>
+                                  <Divider inset={64} />
+                                  {renderCategoryRow(sub, true)}
+                                </React.Fragment>
+                              ))}
+                              {!isLast && <Divider inset={64} />}
+                            </React.Fragment>
+                          );
+                        })}
+                        {group.orphanSubs.map((sub, idx) => (
+                          <React.Fragment key={sub.id}>
+                            {renderCategoryRow(sub, true)}
+                            {idx < group.orphanSubs.length - 1 && <Divider inset={64} />}
+                          </React.Fragment>
+                        ))}
+                      </Card>
+                    )}
+                  </ScrollView>
+                </Animated.View>
               );
             })}
-            {orphanSubs.map((sub, idx) => (
-              <React.Fragment key={sub.id}>
-                {renderCategoryRow(sub, true)}
-                {idx < orphanSubs.length - 1 && <Divider inset={64} />}
-              </React.Fragment>
-            ))}
-          </Card>
-        )}
-      </ScrollView>
+          </Animated.View>
+        </GestureDetector>
+      </View>
 
       <BottomSheet
         visible={sheetOpen}
@@ -469,6 +613,46 @@ export default function CategoriesSettingsScreen() {
             allowNone
             noneLabel="Top-Level (No Parent)"
           />
+
+          {/* Vehicle Expense Option (for custom expense categories) */}
+          {kind === 'expense' && !editing?.isSystem ? (
+            <View
+              style={[
+                styles.sheetSection,
+                {
+                  backgroundColor: colors.surfaceSubtle,
+                  borderColor: colors.border,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: SPACING.sm,
+                },
+              ]}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}>
+                  Vehicle expense
+                </Text>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                  Auto-links transactions in this category to your car.
+                </Text>
+              </View>
+              <AccentSwitch
+                value={['car', 'fuel', 'wrench', 'parking'].includes(icon)}
+                onValueChange={(next) => {
+                  haptics.selection();
+                  if (next) {
+                    if (!['car', 'fuel', 'wrench', 'parking'].includes(icon)) {
+                      setIcon('car');
+                    }
+                  } else if (['car', 'fuel', 'wrench', 'parking'].includes(icon)) {
+                    setIcon('tag');
+                  }
+                }}
+                accessibilityLabel="Vehicle expense category"
+              />
+            </View>
+          ) : null}
 
           {/* Accent Color Swatches (2 neat rows of 6) */}
           <View style={[styles.sheetSection, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
@@ -568,7 +752,24 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  content: { padding: SPACING.md, paddingBottom: 56, gap: SPACING.md },
+  segmentedBar: {
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.xs,
+  },
+  pagerViewport: {
+    flex: 1,
+    overflow: 'hidden',
+  },
+  pagerTrack: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  pagerPane: {
+    flex: 1,
+    height: '100%',
+  },
+  content: { padding: SPACING.md, paddingTop: SPACING.sm, paddingBottom: 56, gap: SPACING.md },
   filterLine: {
     flexDirection: 'row',
     alignItems: 'center',

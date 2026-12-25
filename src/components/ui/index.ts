@@ -17,3 +17,4 @@ export * from './CarbonFiberCard';
 export * from './HeroCard';
 export * from './AppDialog';
 export * from './ConfirmDialog';
+export * from './CurrencyPickerDialog';

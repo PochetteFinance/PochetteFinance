@@ -116,16 +116,25 @@ export default function InvestmentsOverviewScreen() {
   const [chartRange, setChartRange] = useState<ChartRange>('1M');
   const [allocView, setAllocView] = useState<AllocationView>('asset');
   const [selectedCoinSymbol, setSelectedCoinSymbol] = useState<string | null>(null);
+  const [pullRefreshing, setPullRefreshing] = useState(false);
 
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
 
+  const hasHoldings = investments.length > 0 || (binance.connected && binance.holdings.length > 0);
+  const hasCryptoHoldings = investments.some((i) => i.mode === 'crypto_holding');
+
   useEffect(() => {
-    if (isHydrated && isOnline) {
-      void refreshQuotes();
-    }
-  }, [isHydrated, isOnline, refreshQuotes]);
+    if (!isHydrated || !isOnline || (!hasHoldings && !hasCryptoHoldings)) return;
+    const latestQuoteMs = Object.values(quotes).reduce((max, q) => {
+      const ts = q.fetchedAt ? Date.parse(q.fetchedAt) : 0;
+      return Number.isFinite(ts) && ts > max ? ts : max;
+    }, 0);
+    // Avoid re-fetching on every screen visit if quotes are still fresh (< 60s old).
+    if (latestQuoteMs > 0 && Date.now() - latestQuoteMs < 60_000) return;
+    void refreshQuotes();
+  }, [isHydrated, isOnline, hasHoldings, hasCryptoHoldings, quotes, refreshQuotes]);
 
   const baseCurrency = settings.baseCurrency;
   const masked = settings.hideBalances;
@@ -424,6 +433,15 @@ export default function InvestmentsOverviewScreen() {
       await refreshBinance();
     }
   }, [isOnline, refreshQuotes, canUseLiveInvestmentSync, binance.connected, hasLocalBinanceCreds, refreshBinance]);
+
+  const handlePullRefresh = useCallback(async () => {
+    setPullRefreshing(true);
+    try {
+      await handleRefreshAll();
+    } finally {
+      setPullRefreshing(false);
+    }
+  }, [handleRefreshAll]);
 
   const handleSelectSymbol = useCallback((symbol: string) => {
     setSelectedCoinSymbol(symbol);
@@ -1013,8 +1031,8 @@ export default function InvestmentsOverviewScreen() {
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
-              refreshing={isRefreshing}
-              onRefresh={() => void handleRefreshAll()}
+              refreshing={pullRefreshing}
+              onRefresh={() => void handlePullRefresh()}
               tintColor={colors.accent}
             />
           }

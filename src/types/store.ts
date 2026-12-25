@@ -124,9 +124,11 @@ export interface CreateRecurringRuleInput {
 }
 
 export interface UndoToastState {
-  kind?: 'transaction' | 'account-delete' | 'account-archive';
+  kind?: 'transaction' | 'transaction-bulk' | 'account-delete' | 'account-archive' | 'vehicle-delete' | 'info';
   transactionId?: string;
+  transactionIds?: string[];
   accountId?: string;
+  vehicleId?: string;
   previousArchived?: boolean;
   message: string;
   expiresAt: number;
@@ -199,6 +201,7 @@ export interface FinanceStoreState {
   restoreTransaction: (id: string) => Promise<void>;
   restoreAccount: (id: string) => Promise<void>;
   duplicateTransaction: (id: string) => Promise<Transaction>;
+  showToast: (message: string, durationMs?: number) => void;
   dismissUndoToast: () => void;
 
   // Categories
@@ -231,6 +234,8 @@ export interface FinanceStoreState {
   addVehicle: (input: CreateVehicleInput) => Promise<Vehicle>;
   updateVehicle: (id: string, patch: Partial<Vehicle>) => Promise<void>;
   archiveVehicle: (id: string, archived: boolean) => Promise<void>;
+  deleteVehicle: (id: string) => Promise<void>;
+  restoreVehicle: (id: string) => Promise<void>;
 
   // Recurring
   addRecurringRule: (input: CreateRecurringRuleInput) => Promise<RecurringRule>;

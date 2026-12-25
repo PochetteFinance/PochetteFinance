@@ -449,10 +449,19 @@ class LocalStoreRepository implements DatabaseRepository {
             this.state = {
               settings: buildDefaultSettings(parsed.settings),
               accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
-              categories:
-                Array.isArray(parsed.categories) && parsed.categories.length > 0
-                  ? parsed.categories
-                  : buildDefaultCategories(),
+              categories: (() => {
+                if (!Array.isArray(parsed.categories) || parsed.categories.length === 0) {
+                  return buildDefaultCategories();
+                }
+                const existingIds = new Set(parsed.categories.map((c) => c.id));
+                const missing = buildDefaultCategories().filter((c) => !existingIds.has(c.id));
+                const normalized = parsed.categories.map((c) => {
+                  if (c.id === 'cat_other_expense' && c.sortOrder < 99) return { ...c, sortOrder: 99 };
+                  if (c.id === 'cat_other_income' && c.sortOrder < 199) return { ...c, sortOrder: 199 };
+                  return c;
+                });
+                return missing.length > 0 ? [...normalized, ...missing] : normalized;
+              })(),
               transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
               budgets: Array.isArray(parsed.budgets) ? parsed.budgets : [],
               savingsGoals: Array.isArray(parsed.savingsGoals) ? parsed.savingsGoals : [],
@@ -1425,17 +1434,32 @@ export class SqliteRepository implements DatabaseRepository {
         });
       }
 
-      // Seed default categories if empty
-      const catCount = await db.getFirstAsync<{ cnt: number }>(
-        'SELECT COUNT(*) as cnt FROM categories',
+      // Seed default categories if empty, and backfill any newly added built-in categories
+      // without resurrecting categories the user deleted/archived (their rows still exist by id).
+      const existingCatRows = await db.getAllAsync<{ id: string }>(
+        'SELECT id FROM categories',
       );
-      if (!catCount || catCount.cnt === 0) {
-        const defaults = buildDefaultCategories();
+      const existingCatIds = new Set(existingCatRows.map((r) => r.id));
+      const missingDefaults = buildDefaultCategories().filter((c) => !existingCatIds.has(c.id));
+      if (missingDefaults.length > 0) {
         await db.withTransactionAsync(async () => {
-          for (const c of defaults) {
+          for (const c of missingDefaults) {
             await this.runUpsertCategory(db, c);
           }
+          await db.runAsync(
+            "UPDATE categories SET sort_order = 99 WHERE id = 'cat_other_expense' AND sort_order < 99",
+          );
+          await db.runAsync(
+            "UPDATE categories SET sort_order = 199 WHERE id = 'cat_other_income' AND sort_order < 199",
+          );
         });
+      } else {
+        await db.runAsync(
+          "UPDATE categories SET sort_order = 99 WHERE id = 'cat_other_expense' AND sort_order < 99",
+        );
+        await db.runAsync(
+          "UPDATE categories SET sort_order = 199 WHERE id = 'cat_other_income' AND sort_order < 199",
+        );
       }
 
       // Seed default settings if empty

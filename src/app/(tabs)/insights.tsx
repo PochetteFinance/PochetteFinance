@@ -947,7 +947,7 @@ export default function InsightsScreen() {
                               Vehicle Ownership ({vehicleFleetSummary.count})
                             </Text>
                             <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
-                              {formatMoney(vehicleFleetSummary.totalYearly, base, { masked })} this year · Avg{' '}
+                              {formatMoney(vehicleFleetSummary.totalYearly, base, { masked })} this year, Avg{' '}
                               {formatMoney(vehicleFleetSummary.totalMonthlyAvg, base, { masked })}/mo
                             </Text>
                           </View>
@@ -1387,7 +1387,7 @@ export default function InsightsScreen() {
                                         {sub.name}
                                       </Text>
                                       <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                                        {sub.transactionCount} {sub.transactionCount === 1 ? 'tx' : 'txs'} · avg{' '}
+                                        {sub.transactionCount} {sub.transactionCount === 1 ? 'tx' : 'txs'}, avg{' '}
                                         {formatMoney(avgSubMinor, base, { compact: true, masked })}
                                       </Text>
                                     </View>

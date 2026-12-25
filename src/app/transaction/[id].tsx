@@ -435,7 +435,7 @@ export default function TransactionDetailScreen() {
                 <>
                   <DetailRow
                     label="Category"
-                    value={subcategory ? `${category.name} · ${subcategory.name}` : category.name}
+                    value={subcategory ? `${category.name} / ${subcategory.name}` : category.name}
                   />
                   <Divider inset={SPACING.md} />
                 </>
@@ -460,7 +460,7 @@ export default function TransactionDetailScreen() {
                   <Divider inset={SPACING.md} />
                   <DetailRow
                     label="Vehicle"
-                    value={`${vehicle.name}${tx.vehicleExpenseKind ? ` · ${tx.vehicleExpenseKind}` : ''}`}
+                    value={`${vehicle.name}${tx.vehicleExpenseKind ? ` (${tx.vehicleExpenseKind})` : ''}`}
                     icon={<Car size={14} color={colors.textTertiary} />}
                   />
                   {tx.fuelLiters || tx.odometerKm ? (
@@ -473,7 +473,7 @@ export default function TransactionDetailScreen() {
                           tx.odometerKm ? `${tx.odometerKm.toLocaleString()} km` : null,
                         ]
                           .filter(Boolean)
-                          .join(' · ')}
+                          .join(', ')}
                       />
                     </>
                   ) : null}
@@ -561,25 +561,57 @@ export default function TransactionDetailScreen() {
                   onChange={setDateKey}
                   maxToday={false}
                 />
-                <InputField
-                  ref={notesRef}
-                  label="Notes"
-                  multiline
-                  value={notes}
-                  onChangeText={setNotes}
-                />
-                <InputField
-                  ref={tagsRef}
-                  label="Tags (comma-separated)"
-                  value={tagsInput}
-                  onChangeText={setTagsInput}
-                  placeholder="work, coffee"
-                  returnKeyType="done"
-                />
               </Card>
+
+              {isWideLayout ? (
+                <Card style={{ gap: SPACING.md }}>
+                  <InputField
+                    ref={notesRef}
+                    label="Notes"
+                    multiline
+                    value={notes}
+                    onChangeText={setNotes}
+                  />
+                  <InputField
+                    ref={tagsRef}
+                    label="Tags (comma-separated)"
+                    value={tagsInput}
+                    onChangeText={setTagsInput}
+                    placeholder="work, coffee"
+                    returnKeyType="done"
+                  />
+                </Card>
+              ) : null}
             </View>
 
             <View style={isWideLayout ? styles.wideEditCol : styles.singleDetailCol}>
+              {/* Category Picker */}
+              {txType === 'expense' || txType === 'income' ? (
+                <Card>
+                  <CategorySelectField
+                    kind={txType === 'income' ? 'income' : 'expense'}
+                    selectedId={categoryId}
+                    onSelect={(nextCategoryId) => {
+                      const prevCat = categoryId
+                        ? categories.find((c) => c.id === categoryId)
+                        : null;
+                      const nextCat = nextCategoryId
+                        ? categories.find((c) => c.id === nextCategoryId)
+                        : null;
+                      setCategoryId(nextCategoryId);
+                      const trimmed = merchant.trim();
+                      const wasDefaultLabel =
+                        !trimmed ||
+                        (prevCat != null &&
+                          trimmed.toLowerCase() === prevCat.name.trim().toLowerCase());
+                      if (wasDefaultLabel && nextCat) {
+                        setMerchant(nextCat.name);
+                      }
+                    }}
+                  />
+                </Card>
+              ) : null}
+
               {/* Account Picker */}
               <Card style={{ gap: SPACING.sm }}>
                 <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Account</Text>
@@ -640,29 +672,22 @@ export default function TransactionDetailScreen() {
                 ) : null}
               </Card>
 
-              {/* Category Picker */}
-              {txType === 'expense' || txType === 'income' ? (
-                <Card>
-                  <CategorySelectField
-                    kind={txType === 'income' ? 'income' : 'expense'}
-                    selectedId={categoryId}
-                    onSelect={(nextCategoryId) => {
-                      const prevCat = categoryId
-                        ? categories.find((c) => c.id === categoryId)
-                        : null;
-                      const nextCat = nextCategoryId
-                        ? categories.find((c) => c.id === nextCategoryId)
-                        : null;
-                      setCategoryId(nextCategoryId);
-                      const trimmed = merchant.trim();
-                      const wasDefaultLabel =
-                        !trimmed ||
-                        (prevCat != null &&
-                          trimmed.toLowerCase() === prevCat.name.trim().toLowerCase());
-                      if (wasDefaultLabel && nextCat) {
-                        setMerchant(nextCat.name);
-                      }
-                    }}
+              {!isWideLayout ? (
+                <Card style={{ gap: SPACING.md }}>
+                  <InputField
+                    ref={notesRef}
+                    label="Notes"
+                    multiline
+                    value={notes}
+                    onChangeText={setNotes}
+                  />
+                  <InputField
+                    ref={tagsRef}
+                    label="Tags (comma-separated)"
+                    value={tagsInput}
+                    onChangeText={setTagsInput}
+                    placeholder="work, coffee"
+                    returnKeyType="done"
                   />
                 </Card>
               ) : null}

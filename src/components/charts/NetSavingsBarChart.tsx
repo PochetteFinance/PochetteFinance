@@ -282,7 +282,6 @@ export function NetSavingsBarChart({
           <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.income }]}>
             In +{formatMoney(activePoint.incomeMinor, currencyCode, { compact: true, masked: hideBalances })}
           </Text>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>·</Text>
           <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.expense }]}>
             Out −{formatMoney(activePoint.expenseMinor, currencyCode, { compact: true, masked: hideBalances })}
           </Text>

@@ -532,6 +532,256 @@ export function getBudgetTransactions(params: {
   return matched;
 }
 
+export interface BudgetPeriodHistoryPoint {
+  key: string;
+  label: string;
+  spentMinor: number;
+  limitMinor: number;
+  utilizationPct: number;
+  isCurrent: boolean;
+}
+
+export interface BudgetBreakdownItem {
+  id: string;
+  label: string;
+  amountMinor: number;
+  sharePct: number;
+  txCount: number;
+  icon?: string;
+  color?: string;
+}
+
+export interface BudgetDetailAnalytics {
+  windowStart: Date;
+  windowEnd: Date;
+  totalDays: number;
+  elapsedDays: number;
+  daysRemaining: number;
+  avgDailySpentMinor: number;
+  projectedEndMinor: number;
+  projectedDeltaMinor: number;
+  previousPeriodSpentMinor: number | null;
+  previousPeriodDeltaPct: number | null;
+  cumulativeSeries: TimeSeriesPoint[];
+  periodHistory: BudgetPeriodHistoryPoint[];
+  breakdownMode: 'category' | 'merchant';
+  breakdown: BudgetBreakdownItem[];
+  largestTx: Transaction | null;
+}
+
+export function computeBudgetDetailAnalytics(params: {
+  budget: Budget;
+  status: BudgetStatus;
+  transactions: readonly Transaction[];
+  categories: readonly Category[];
+  exchangeRates: readonly ExchangeRate[];
+  baseCurrency: string;
+  range: DateRange;
+  now?: Date;
+}): BudgetDetailAnalytics {
+  const {
+    budget,
+    status,
+    transactions,
+    categories,
+    exchangeRates,
+    baseCurrency,
+    range,
+    now = new Date(),
+  } = params;
+
+  const { start, end, prevStart, prevEnd } = getBudgetWindow(budget, range, now);
+  const startDay = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  const endDay = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+  const todayDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  const totalDays = Math.max(1, Math.round((endDay.getTime() - startDay.getTime()) / 86_400_000) + 1);
+  const clampedTodayMs = Math.min(Math.max(todayDay.getTime(), startDay.getTime()), endDay.getTime());
+  const elapsedDays =
+    todayDay.getTime() < startDay.getTime()
+      ? 0
+      : Math.max(1, Math.round((clampedTodayMs - startDay.getTime()) / 86_400_000) + 1);
+
+  const dailyBuckets = new Map<string, number>();
+  const breakdownMap = new Map<string, { label: string; amountMinor: number; txCount: number; icon?: string; color?: string }>();
+  const categoryMap = new Map(categories.map((c) => [c.id, c]));
+
+  let prevSpent = 0;
+  let largestTx: Transaction | null = null;
+  let largestAmt = -1;
+
+  const startMs = start.getTime();
+  const endMs = end.getTime();
+  const prevStartMs = prevStart?.getTime() ?? null;
+  const prevEndMs = prevEnd?.getTime() ?? null;
+
+  for (const tx of transactions) {
+    if (!isReportableTransaction(tx)) continue;
+    if (tx.type !== 'expense') continue;
+    if (budget.categoryId !== null && tx.categoryId !== budget.categoryId) continue;
+
+    const ts = new Date(tx.occurredAt).getTime();
+    if (ts >= startMs && ts <= endMs) {
+      const amt = getTransactionAmountInBudgetCurrency(
+        tx,
+        budget.currencyCode,
+        baseCurrency,
+        exchangeRates,
+      );
+      if (amt === null) continue;
+
+      if (amt > largestAmt) {
+        largestAmt = amt;
+        largestTx = tx;
+      }
+
+      const d = new Date(ts);
+      const dayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      dailyBuckets.set(dayKey, (dailyBuckets.get(dayKey) ?? 0) + amt);
+
+      if (budget.categoryId === null) {
+        const cat = tx.categoryId ? categoryMap.get(tx.categoryId) : null;
+        const key = cat?.id ?? 'uncategorized';
+        const cur = breakdownMap.get(key) ?? {
+          label: cat?.name ?? 'Uncategorized',
+          amountMinor: 0,
+          txCount: 0,
+          icon: cat?.icon ?? 'tag',
+          color: cat?.color,
+        };
+        cur.amountMinor += amt;
+        cur.txCount += 1;
+        breakdownMap.set(key, cur);
+      } else {
+        const label = tx.merchant.trim() || 'Other';
+        const key = label.toLowerCase();
+        const cur = breakdownMap.get(key) ?? {
+          label,
+          amountMinor: 0,
+          txCount: 0,
+        };
+        cur.amountMinor += amt;
+        cur.txCount += 1;
+        breakdownMap.set(key, cur);
+      }
+    } else if (prevStartMs !== null && prevEndMs !== null && ts >= prevStartMs && ts <= prevEndMs) {
+      const amt = getTransactionAmountInBudgetCurrency(
+        tx,
+        budget.currencyCode,
+        baseCurrency,
+        exchangeRates,
+      );
+      if (amt !== null) prevSpent += amt;
+    }
+  }
+
+  // Build cumulative daily burn series from period start up to min(today, end)
+  const cumulativeSeries: TimeSeriesPoint[] = [];
+  let running = 0;
+  const seriesDays = Math.max(1, elapsedDays);
+  for (let i = 0; i < seriesDays; i++) {
+    const d = new Date(startDay.getFullYear(), startDay.getMonth(), startDay.getDate() + i);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    running += dailyBuckets.get(key) ?? 0;
+    const label = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    cumulativeSeries.push({
+      key,
+      label,
+      dateIso: d.toISOString(),
+      valueMinor: running,
+    });
+  }
+
+  const avgDailySpentMinor = elapsedDays > 0 ? Math.round(status.spentMinor / elapsedDays) : 0;
+  const projectedEndMinor = elapsedDays > 0 ? Math.round(avgDailySpentMinor * totalDays) : 0;
+  const projectedDeltaMinor = projectedEndMinor - status.effectiveLimitMinor;
+
+  const previousPeriodSpentMinor = prevStart !== null ? prevSpent : null;
+  const previousPeriodDeltaPct =
+    previousPeriodSpentMinor !== null && previousPeriodSpentMinor > 0
+      ? ((status.spentMinor - previousPeriodSpentMinor) / previousPeriodSpentMinor) * 100
+      : null;
+
+  // Build last 4 periods history for weekly / monthly budgets
+  const periodHistory: BudgetPeriodHistoryPoint[] = [];
+  if (budget.period === 'monthly' || budget.period === 'weekly') {
+    for (let offset = 3; offset >= 0; offset--) {
+      let pStart: Date;
+      let pEnd: Date;
+      let label: string;
+      if (budget.period === 'monthly') {
+        pStart = new Date(start.getFullYear(), start.getMonth() - offset, 1, 0, 0, 0, 0);
+        pEnd = new Date(start.getFullYear(), start.getMonth() - offset + 1, 0, 23, 59, 59, 999);
+        label = pStart.toLocaleDateString('en-US', { month: 'short' });
+      } else {
+        pStart = new Date(start.getFullYear(), start.getMonth(), start.getDate() - offset * 7, 0, 0, 0, 0);
+        pEnd = new Date(pStart.getFullYear(), pStart.getMonth(), pStart.getDate() + 6, 23, 59, 59, 999);
+        label = offset === 0 ? 'This wk' : pStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      }
+
+      const pStartMs = pStart.getTime();
+      const pEndMs = pEnd.getTime();
+      let spent = 0;
+      for (const tx of transactions) {
+        if (!isReportableTransaction(tx)) continue;
+        if (tx.type !== 'expense') continue;
+        if (budget.categoryId !== null && tx.categoryId !== budget.categoryId) continue;
+        const ts = new Date(tx.occurredAt).getTime();
+        if (ts >= pStartMs && ts <= pEndMs) {
+          const amt = getTransactionAmountInBudgetCurrency(
+            tx,
+            budget.currencyCode,
+            baseCurrency,
+            exchangeRates,
+          );
+          if (amt !== null) spent += amt;
+        }
+      }
+      const cap = offset === 0 ? status.effectiveLimitMinor : status.limitMinor;
+      periodHistory.push({
+        key: `${budget.period}-${offset}`,
+        label,
+        spentMinor: spent,
+        limitMinor: cap,
+        utilizationPct: cap > 0 ? (spent / cap) * 100 : 0,
+        isCurrent: offset === 0,
+      });
+    }
+  }
+
+  const totalSpent = status.spentMinor;
+  const breakdown: BudgetBreakdownItem[] = Array.from(breakdownMap.entries())
+    .map(([id, entry]) => ({
+      id,
+      label: entry.label,
+      amountMinor: entry.amountMinor,
+      sharePct: totalSpent > 0 ? (entry.amountMinor / totalSpent) * 100 : 0,
+      txCount: entry.txCount,
+      icon: entry.icon,
+      color: entry.color,
+    }))
+    .sort((a, b) => b.amountMinor - a.amountMinor)
+    .slice(0, 6);
+
+  return {
+    windowStart: start,
+    windowEnd: end,
+    totalDays,
+    elapsedDays,
+    daysRemaining: status.daysRemaining,
+    avgDailySpentMinor,
+    projectedEndMinor,
+    projectedDeltaMinor,
+    previousPeriodSpentMinor,
+    previousPeriodDeltaPct,
+    cumulativeSeries,
+    periodHistory,
+    breakdownMode: budget.categoryId === null ? 'category' : 'merchant',
+    breakdown,
+    largestTx,
+  };
+}
+
 interface TimeBucket {
   key: string;
   label: string;

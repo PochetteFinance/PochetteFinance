@@ -11,7 +11,7 @@ interface SelectionLabelProps extends ComponentProps<typeof Text> {
   containerStyle?: StyleProp<ViewStyle>;
 }
 
-const LABEL_FADE = { duration: 380, easing: Easing.linear };
+const LABEL_FADE = { duration: 140, easing: Easing.out(Easing.quad) };
 
 export function SelectionLabel({
   selected,

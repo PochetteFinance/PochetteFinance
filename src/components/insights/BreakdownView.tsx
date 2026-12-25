@@ -444,7 +444,7 @@ export function BreakdownView({
                         {m.merchant}
                       </Text>
                       <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                        {m.transactionCount} {m.transactionCount === 1 ? 'visit' : 'visits'} ·{' '}
+                        {m.transactionCount} {m.transactionCount === 1 ? 'visit' : 'visits'},{' '}
                         {formatPercentage(m.sharePct, 0)} of spend
                       </Text>
                     </View>
@@ -523,7 +523,7 @@ export function BreakdownView({
                       {m.merchant}
                     </Text>
                     <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                      {m.transactionCount} {m.transactionCount === 1 ? 'visit' : 'visits'} ·{' '}
+                      {m.transactionCount} {m.transactionCount === 1 ? 'visit' : 'visits'},{' '}
                       {formatPercentage(m.sharePct, 0)} of spend
                     </Text>
                   </View>

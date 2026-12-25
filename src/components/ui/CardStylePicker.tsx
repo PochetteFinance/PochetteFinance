@@ -292,7 +292,7 @@ export function CardStylePicker({
                 Customize finish & pattern
               </Text>
               <Text style={[styles.expandSub, { color: colors.textSecondary }]} numberOfLines={1}>
-                {activePalette.label} · {activePatternLabel}
+                {activePalette.label}, {activePatternLabel}
               </Text>
             </View>
             {customExpanded ? (
@@ -447,7 +447,7 @@ export function CardStylePicker({
             <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>CARD DESIGN</Text>
             {isMobile ? (
               <Text style={[styles.previewHint, { color: colors.textTertiary }]}>
-                · Hold to preview
+                (Hold to preview)
               </Text>
             ) : null}
           </View>

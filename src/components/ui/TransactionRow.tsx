@@ -187,7 +187,7 @@ export const TransactionRow = React.memo(function TransactionRow({
         style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}
         numberOfLines={1}
       >
-        {subtitleParts.join(' · ')}
+        {subtitleParts.join(', ')}
       </Text>
     </>
   );

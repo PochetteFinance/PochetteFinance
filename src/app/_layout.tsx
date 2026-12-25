@@ -28,6 +28,7 @@ import { subscribeToRealtimeSync } from '@/services/sync/syncEngine';
 import { AppLoadingScreen } from '@/components/AppLoadingScreen';
 import { AppLockGate } from '@/components/AppLockGate';
 import { EndOfMonthReportPopup } from '@/components/reports/EndOfMonthReportPopup';
+import { UndoBanner } from '@/components/ui/UndoBanner';
 import { useMembership } from '@/membership/store';
 import { useMembershipAccess } from '@/membership/access';
 import { VoiceDockProvider } from '@/components/voice/VoiceDock';
@@ -195,7 +196,7 @@ function RootNavigator() {
               cardStyle: { backgroundColor: colors.background },
               cardOverlayEnabled: false,
               cardShadowEnabled: false,
-              gestureEnabled: true,
+              gestureEnabled: false,
               gestureDirection: 'horizontal',
               animation: reducedMotion ? 'none' : 'default',
               cardStyleInterpolator: CardStyleInterpolators.forHorizontalIOS,
@@ -332,6 +333,7 @@ function RootNavigator() {
           </DesktopShell>
         )}
         <EndOfMonthReportPopup />
+        <UndoBanner aboveDock={firstSegment === '(tabs)'} />
         {mustRedirectToOnboarding ? (
           <View
             style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]}

@@ -58,7 +58,7 @@ export const HERO_CARD_PRESETS: readonly HeroCardPreset[] = [
   {
     id: 'blank',
     name: 'Default',
-    subtitle: 'Clean minimal · Light & Dark',
+    subtitle: 'Clean minimal, Light & Dark',
     material: 'minimal',
     surfaceTone: 'theme',
     chassisBg: '#0E0F12',

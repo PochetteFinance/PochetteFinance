@@ -17,7 +17,9 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  cancelAnimation,
   Easing,
+  Extrapolation,
   FadeIn,
   interpolate,
   useAnimatedStyle,
@@ -62,7 +64,7 @@ import { acquireCaptureReview, confirmCapture, releaseCaptureReview, useCaptureI
 import { candidateMatches, formatCaptureAmount, hasCaptureCurrency, possibleCrossSourceDuplicate, suggestFields, type CaptureWalletUse, type ResolvedSuggestion } from '@/capture/detect';
 import { CaptureCurrencyChoice } from '@/capture/CaptureCurrencyChoice';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import { ALL_CURRENCY_LIST, FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
+import { getCurrencyInfo } from '@/utils/currencies';
 import {
   convertMinorAmount,
   formatMoney,
@@ -81,6 +83,7 @@ import {
   Button,
   CalendarDateField,
   Card,
+  CurrencyPickerDialog,
   Divider,
   IconBadge,
   InputField,
@@ -95,6 +98,8 @@ const DATE_SHORTCUTS = [
 ] as const;
 
 type EntryMode = 'quick' | 'detailed';
+
+const ENTRY_PAGER_SPRING = { damping: 28, stiffness: 280, mass: 0.85, overshootClamping: true };
 
 const MODE_OPTIONS: readonly { value: EntryMode; label: string }[] = [
   { value: 'quick', label: 'Quick' },
@@ -134,6 +139,100 @@ const RECURRENCE_FREQUENCIES: readonly { value: RecurrenceFrequency; label: stri
   { value: 'quarterly', label: 'Quarterly' },
   { value: 'yearly', label: 'Yearly' },
 ];
+
+function CollapsibleSection({
+  expanded,
+  reducedMotion,
+  children,
+}: {
+  expanded: boolean;
+  reducedMotion: boolean;
+  children: React.ReactNode;
+}) {
+  const contentHeight = useSharedValue(0);
+  const progress = useSharedValue(expanded ? 1 : 0);
+  const lastHeightRef = useRef(0);
+
+  useEffect(() => {
+    progress.set(
+      reducedMotion
+        ? expanded
+          ? 1
+          : 0
+        : withTiming(expanded ? 1 : 0, {
+            duration: expanded ? 220 : 180,
+            easing: Easing.out(Easing.cubic),
+          }),
+    );
+  }, [expanded, progress, reducedMotion]);
+
+  const containerStyle = useAnimatedStyle(() => ({
+    height: contentHeight.value > 0 ? progress.value * contentHeight.value : 0,
+    opacity: interpolate(progress.value, [0, 0.35, 1], [0, 0.65, 1], Extrapolation.CLAMP),
+    overflow: 'hidden',
+  }));
+
+  const innerStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: (1 - progress.value) * -6 }],
+  }));
+
+  return (
+    <Animated.View style={containerStyle} pointerEvents={expanded ? 'auto' : 'none'}>
+      <Animated.View
+        style={[styles.collapsibleMeasure, innerStyle]}
+        onLayout={(e) => {
+          const h = Math.ceil(e.nativeEvent.layout.height);
+          if (h > 0 && h !== lastHeightRef.current) {
+            const hadPrev = lastHeightRef.current > 0;
+            lastHeightRef.current = h;
+            contentHeight.set(
+              hadPrev && !reducedMotion
+                ? withTiming(h, { duration: 180, easing: Easing.out(Easing.cubic) })
+                : h,
+            );
+          }
+        }}
+      >
+        {children}
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
+function AnimatedChevron({
+  expanded,
+  color,
+  reducedMotion,
+}: {
+  expanded: boolean;
+  color: string;
+  reducedMotion: boolean;
+}) {
+  const rot = useSharedValue(expanded ? 1 : 0);
+
+  useEffect(() => {
+    rot.set(
+      reducedMotion
+        ? expanded
+          ? 1
+          : 0
+        : withTiming(expanded ? 1 : 0, {
+            duration: 200,
+            easing: Easing.out(Easing.cubic),
+          }),
+    );
+  }, [expanded, reducedMotion, rot]);
+
+  const style = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${rot.value * 180}deg` }],
+  }));
+
+  return (
+    <Animated.View style={style}>
+      <ChevronDown size={15} color={color} />
+    </Animated.View>
+  );
+}
 
 export default function NewTransactionScreen() {
   const { capture } = useLocalSearchParams<{ capture?: string }>();
@@ -347,13 +446,16 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
 
   // Vehicle / Fuel fields
   const [vehicleId, setVehicleId] = useState<string | null>(params.vehicleId ?? null);
+  const [vehicleChoiceManual, setVehicleChoiceManual] = useState<boolean>(Boolean(params.vehicleId));
+  const [vehiclePickerOpen, setVehiclePickerOpen] = useState(false);
   const [vehicleExpenseKind, setVehicleExpenseKind] = useState<VehicleExpenseKind>(
     params.kind === 'maintenance' ? 'maintenance' : 'fuel',
   );
   const [fuelLitersInput, setFuelLitersInput] = useState('');
   const [fuelPriceInput, setFuelPriceInput] = useState('');
   const [odometerInput, setOdometerInput] = useState('');
-  const [isFullTank, setIsFullTank] = useState(true);
+  const [isFullTank, setIsFullTank] = useState(false);
+  const [showVehicleExtras, setShowVehicleExtras] = useState(Boolean(params.vehicleId));
 
   // Save as recurring rule
   const [saveAsRecurring, setSaveAsRecurring] = useState(false);
@@ -420,6 +522,47 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
 
   // Single source of truth for active top-level categories
   const visibleCategories = useVisibleCategories(txType === 'income' ? 'income' : 'expense');
+  const [mountNowMs] = useState(() => Date.now());
+
+  // Rank Quick Entry categories by usage frequency + recency (last 90d, boosted for last 14d),
+  // falling back to everyday defaults when a category hasn't been logged yet.
+  const rankedQuickCategories = useMemo(() => {
+    const FALLBACK_PRIORITY: readonly string[] = [
+      'cat_restaurants',
+      'cat_groceries',
+      'cat_fuel',
+      'cat_shopping',
+      'cat_utilities',
+      'cat_transport',
+      'cat_subscriptions',
+      'cat_entertainment',
+    ];
+    const DAY_MS = 86_400_000;
+    const targetType = txType === 'income' ? 'income' : 'expense';
+    const scores = new Map<string, number>();
+
+    for (const tx of transactions) {
+      if (tx.deletedAt || tx.type !== targetType || !tx.categoryId) continue;
+      const ageDays = Math.max(0, (mountNowMs - Date.parse(tx.occurredAt)) / DAY_MS);
+      if (!Number.isFinite(ageDays) || ageDays > 90) continue;
+      // Recent logs (<=14d) get a gentle 1.5x boost; older logs within 90d decay smoothly.
+      const weight = ageDays <= 14 ? 1.5 : 1 - (ageDays - 14) / 152;
+      scores.set(tx.categoryId, (scores.get(tx.categoryId) ?? 0) + weight);
+    }
+
+    return [...visibleCategories].sort((a, b) => {
+      const scoreDiff = (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0);
+      if (Math.abs(scoreDiff) > 0.001) return scoreDiff;
+      const ai = FALLBACK_PRIORITY.indexOf(a.id);
+      const bi = FALLBACK_PRIORITY.indexOf(b.id);
+      if (ai !== -1 || bi !== -1) {
+        if (ai === -1) return 1;
+        if (bi === -1) return -1;
+        return ai - bi;
+      }
+      return a.sortOrder - b.sortOrder;
+    });
+  }, [mountNowMs, transactions, txType, visibleCategories]);
 
   const effectiveCategoryId = useMemo(() => {
     if (txType === 'transfer' || txType === 'adjustment') return null;
@@ -427,8 +570,8 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
       return categoryId;
     }
     if (receiptReview) return null;
-    return visibleCategories[0]?.id ?? null;
-  }, [txType, visibleCategories, categoryId, receiptReview]);
+    return rankedQuickCategories[0]?.id ?? visibleCategories[0]?.id ?? null;
+  }, [txType, visibleCategories, rankedQuickCategories, categoryId, receiptReview]);
 
   const receiptSelection = receiptReview && receiptKind
     ? resolveReceiptCategory(categories, receiptKind, subcategoryId ?? effectiveCategoryId)
@@ -514,14 +657,85 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
     return convertMinorAmount(parsedAmountMinor, currencyCode, baseCurrency, effectiveRateToBase);
   }, [isForeignCurrency, parsedAmountMinor, currencyCode, baseCurrency, effectiveRateToBase]);
 
-  // Auto-show vehicle section when a car/fuel category is selected or a vehicle is linked
+  const VEHICLE_CATEGORY_IDS = new Set([
+    'cat_fuel',
+    'cat_car_maint',
+    'cat_car_ins',
+    'cat_parking',
+  ]);
+  const VEHICLE_CATEGORY_ICONS = new Set(['car', 'fuel', 'wrench', 'parking']);
+  const activeCategoryObj = effectiveCategoryId
+    ? categories.find((c) => c.id === effectiveCategoryId) ?? null
+    : null;
+
+  // Auto-show vehicle section when a car/fuel category (built-in or custom vehicle category) is selected
+  const isCarCategory =
+    Boolean(effectiveCategoryId && VEHICLE_CATEGORY_IDS.has(effectiveCategoryId)) ||
+    Boolean(activeCategoryObj?.parentId && VEHICLE_CATEGORY_IDS.has(activeCategoryObj.parentId)) ||
+    Boolean(
+      activeCategoryObj &&
+        activeCategoryObj.kind === 'expense' &&
+        !activeCategoryObj.isSystem &&
+        VEHICLE_CATEGORY_ICONS.has(activeCategoryObj.icon),
+    );
+
+  const autoVehicleId =
+    txType === 'expense' && activeVehicles.length > 0 && isCarCategory
+      ? activeVehicles[0].id
+      : null;
+  const effectiveVehicleId =
+    txType === 'expense' ? (vehicleChoiceManual ? vehicleId : autoVehicleId) : null;
+
+  const inferredVehicleKind: VehicleExpenseKind =
+    effectiveCategoryId === 'cat_fuel'
+      ? 'fuel'
+      : effectiveCategoryId === 'cat_car_ins'
+        ? 'insurance'
+        : effectiveCategoryId === 'cat_parking'
+          ? 'parking'
+          : 'maintenance';
+  const effectiveVehicleExpenseKind = vehicleChoiceManual
+    ? vehicleExpenseKind
+    : inferredVehicleKind;
+
   const isVehicleRelevant =
-    activeVehicles.length > 0 &&
-    (vehicleId !== null ||
-      effectiveCategoryId === 'cat_fuel' ||
-      effectiveCategoryId === 'cat_car_maint' ||
-      effectiveCategoryId === 'cat_car_ins' ||
-      effectiveCategoryId === 'cat_parking');
+    activeVehicles.length > 0 && (effectiveVehicleId !== null || isCarCategory);
+  const showQuickVehiclePill = txType === 'expense' && (isCarCategory || effectiveVehicleId !== null);
+
+  const vehiclePillProgress = useSharedValue(showQuickVehiclePill ? 1 : 0);
+  useEffect(() => {
+    vehiclePillProgress.set(
+      reducedMotion
+        ? showQuickVehiclePill
+          ? 1
+          : 0
+        : withTiming(showQuickVehiclePill ? 1 : 0, {
+            duration: 180,
+            easing: Easing.out(Easing.cubic),
+          }),
+    );
+  }, [showQuickVehiclePill, reducedMotion, vehiclePillProgress]);
+
+  const mobileVehiclePillAnim = useAnimatedStyle(() => ({
+    height: vehiclePillProgress.value * 34,
+    opacity: vehiclePillProgress.value,
+    transform: [{ translateY: (1 - vehiclePillProgress.value) * -4 }],
+    overflow: 'hidden',
+  }));
+
+  const wideVehiclePillAnim = useAnimatedStyle(() => ({
+    height: vehiclePillProgress.value * 44,
+    opacity: vehiclePillProgress.value,
+    overflow: 'hidden',
+  }));
+
+  const selectedVehicle = useMemo(
+    () =>
+      effectiveVehicleId
+        ? activeVehicles.find((v) => v.id === effectiveVehicleId) ?? null
+        : null,
+    [activeVehicles, effectiveVehicleId],
+  );
 
   const currencyInfo = getCurrencyInfo(currencyCode);
 
@@ -702,12 +916,13 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         notes: notes.trim() || null,
         tags,
         occurredAt,
-        vehicleId: vehicleId,
-        vehicleExpenseKind: vehicleId ? vehicleExpenseKind : null,
-        fuelLiters: vehicleId && Number.isFinite(fuelLiters) ? fuelLiters : null,
-        fuelPricePerLiterMinor: vehicleId ? fuelPriceMinor : null,
-        odometerKm: vehicleId && Number.isFinite(odometerKm) ? odometerKm : null,
-        isFullTank: vehicleId && vehicleExpenseKind === 'fuel' ? isFullTank : null,
+        vehicleId: effectiveVehicleId,
+        vehicleExpenseKind: effectiveVehicleId ? effectiveVehicleExpenseKind : null,
+        fuelLiters: effectiveVehicleId && Number.isFinite(fuelLiters) ? fuelLiters : null,
+        fuelPricePerLiterMinor: effectiveVehicleId ? fuelPriceMinor : null,
+        odometerKm: effectiveVehicleId && Number.isFinite(odometerKm) ? odometerKm : null,
+        isFullTank:
+          effectiveVehicleId && effectiveVehicleExpenseKind === 'fuel' ? isFullTank : null,
       });
 
       if (receiptReview?.feedbackKey && receiptKind === receiptReview.kind &&
@@ -763,7 +978,11 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         setNotes('');
         setToAmountInput('');
         setFuelLitersInput('');
+        setFuelPriceInput('');
         setOdometerInput('');
+        setIsFullTank(false);
+        setShowVehicleExtras(false);
+        setVehicleChoiceManual(false);
         setSaveAsRecurring(false);
       } else {
         closeWithAnimation();
@@ -783,11 +1002,133 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
     }
   };
 
-  const quickCategories = visibleCategories.slice(0, 5);
+  const quickCategories = rankedQuickCategories.slice(0, 5);
   const selectedCategoryObj = visibleCategories.find((cat) => cat.id === effectiveCategoryId);
   if (selectedCategoryObj && !quickCategories.includes(selectedCategoryObj) && quickCategories.length > 0) {
     quickCategories[quickCategories.length - 1] = selectedCategoryObj;
   }
+
+  const [mobilePagerWidth, setMobilePagerWidth] = useState(windowWidth);
+  const mobilePagerWidthSV = useSharedValue(windowWidth);
+  const modePagerProgress = useSharedValue(mode === 'detailed' ? 1 : 0);
+  const modeDragStartProgress = useSharedValue(mode === 'detailed' ? 1 : 0);
+
+  useEffect(() => {
+    mobilePagerWidthSV.set(mobilePagerWidth);
+  }, [mobilePagerWidth, mobilePagerWidthSV]);
+
+  useEffect(() => {
+    if (isWideLayout) return;
+    const target = mode === 'detailed' ? 1 : 0;
+    if (reducedMotion) {
+      modePagerProgress.set(target);
+    } else {
+      modePagerProgress.set(withSpring(target, ENTRY_PAGER_SPRING));
+    }
+  }, [isWideLayout, mode, modePagerProgress, reducedMotion]);
+
+  const switchEntryMode = useCallback((next: EntryMode) => {
+    setMode((prev) => {
+      if (prev !== next) {
+        haptics.selection();
+      }
+      return next;
+    });
+    if (next === 'quick') {
+      setTxType((prev) => (prev === 'adjustment' ? 'expense' : prev));
+    }
+  }, []);
+
+  const modeSwipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(!isWideLayout && !submitting && !noteOpen && Platform.OS !== 'web')
+        .activeOffsetX([-14, 14])
+        .failOffsetY([-18, 18])
+        .onStart(() => {
+          'worklet';
+          cancelAnimation(modePagerProgress);
+          modeDragStartProgress.set(modePagerProgress.value);
+        })
+        .onUpdate((e) => {
+          'worklet';
+          const w = mobilePagerWidthSV.value;
+          if (w <= 0 || reducedMotion) return;
+          const raw = modeDragStartProgress.value - e.translationX / w;
+          modePagerProgress.set(Math.max(0, Math.min(1, raw)));
+        })
+        .onEnd((e) => {
+          'worklet';
+          const w = mobilePagerWidthSV.value;
+          const baseIdx = Math.round(modeDragStartProgress.value);
+          const left = w > 0 && (e.translationX < -w * 0.2 || (e.translationX < -20 && e.velocityX < -320));
+          const right = w > 0 && (e.translationX > w * 0.2 || (e.translationX > 20 && e.velocityX > 320));
+          const targetIdx = Math.max(0, Math.min(1, baseIdx + (left ? 1 : right ? -1 : 0)));
+          if (reducedMotion) {
+            modePagerProgress.set(targetIdx);
+          } else {
+            const rawVel = w > 0 ? -e.velocityX / w : 0;
+            const velocity = Math.max(-4, Math.min(4, rawVel));
+            modePagerProgress.set(withSpring(targetIdx, { ...ENTRY_PAGER_SPRING, velocity }));
+          }
+          scheduleOnRN(switchEntryMode, targetIdx === 1 ? 'detailed' : 'quick');
+        })
+        .onFinalize((_, success) => {
+          'worklet';
+          if (success) return;
+          const snapIdx = Math.max(0, Math.min(1, Math.round(modePagerProgress.value)));
+          modePagerProgress.set(reducedMotion ? snapIdx : withSpring(snapIdx, ENTRY_PAGER_SPRING));
+          scheduleOnRN(switchEntryMode, snapIdx === 1 ? 'detailed' : 'quick');
+        }),
+    [
+      isWideLayout,
+      mobilePagerWidthSV,
+      modeDragStartProgress,
+      modePagerProgress,
+      noteOpen,
+      reducedMotion,
+      submitting,
+      switchEntryMode,
+    ],
+  );
+
+  const mobilePagerTrackStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -modePagerProgress.value * mobilePagerWidthSV.value }],
+  }));
+
+  const quickPaneAnimStyle = useAnimatedStyle(() => {
+    if (reducedMotion) return { opacity: 1, transform: [{ scale: 1 }, { translateY: 0 }] };
+    const d = Math.abs(modePagerProgress.value - 0);
+    return {
+      opacity: interpolate(d, [0, 0.65, 1], [1, 0.68, 0.42], Extrapolation.CLAMP),
+      transform: [
+        { scale: interpolate(d, [0, 1], [1, 0.96], Extrapolation.CLAMP) },
+        { translateY: interpolate(d, [0, 1], [0, 8], Extrapolation.CLAMP) },
+      ],
+    };
+  }, [reducedMotion]);
+
+  const detailedPaneAnimStyle = useAnimatedStyle(() => {
+    if (reducedMotion) return { opacity: 1, transform: [{ scale: 1 }, { translateY: 0 }] };
+    const d = Math.abs(modePagerProgress.value - 1);
+    return {
+      opacity: interpolate(d, [0, 0.65, 1], [1, 0.68, 0.42], Extrapolation.CLAMP),
+      transform: [
+        { scale: interpolate(d, [0, 1], [1, 0.96], Extrapolation.CLAMP) },
+        { translateY: interpolate(d, [0, 1], [0, 8], Extrapolation.CLAMP) },
+      ],
+    };
+  }, [reducedMotion]);
+
+  const vehicleExtrasSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (odometerInput.trim()) parts.push(`${odometerInput.trim()} km`);
+    if (effectiveVehicleExpenseKind === 'fuel') {
+      if (fuelLitersInput.trim()) parts.push(`${fuelLitersInput.trim()} L`);
+      if (isFullTank) parts.push('Full tank');
+    }
+    return parts.join(', ');
+  }, [effectiveVehicleExpenseKind, fuelLitersInput, isFullTank, odometerInput]);
 
   const openNoteSheet = useCallback(() => {
     if (isWideLayout) {
@@ -1224,8 +1565,8 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
             </View>
           )}
 
-      {mode === 'quick' ? (
-        isWideLayout ? (
+      {isWideLayout ? (
+        mode === 'quick' ? (
           /* ================ QUICK MODE — HORIZONTAL SPLIT (LAPTOP / TABLET) ================ */
           <Animated.View
             key="wide-quick"
@@ -1630,13 +1971,65 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                       numberOfLines={1}
                     >
                       {merchant.trim() || notes.trim()
-                        ? [merchant.trim(), notes.trim()].filter(Boolean).join(' · ')
+                        ? [merchant.trim(), notes.trim()].filter(Boolean).join(', ')
                         : txType === 'transfer'
                           ? 'Add title or note...'
                           : 'Add merchant or note...'}
                     </Text>
                     <ChevronRight size={14} color={colors.textTertiary} strokeWidth={2} />
                   </Pressable>
+
+                  <Animated.View
+                    pointerEvents={showQuickVehiclePill ? 'auto' : 'none'}
+                    style={wideVehiclePillAnim}
+                  >
+                    <Pressable
+                      disabled={!showQuickVehiclePill}
+                      onPress={() => {
+                        haptics.selection();
+                        setVehiclePickerOpen(true);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        selectedVehicle ? `Vehicle, ${selectedVehicle.name}` : 'Link a vehicle'
+                      }
+                      style={({ pressed, hovered }) => [
+                        styles.wideNoteBtn,
+                        {
+                          backgroundColor: pressed
+                            ? colors.surfacePressed
+                            : hovered
+                              ? colors.surfaceElevated
+                              : colors.surfaceSubtle,
+                          borderColor: selectedVehicle ? colors.borderStrong : colors.border,
+                        },
+                      ]}
+                    >
+                      <Car
+                        size={15}
+                        color={selectedVehicle ? colors.textSecondary : colors.textTertiary}
+                        strokeWidth={1.9}
+                      />
+                      <Text
+                        style={[
+                          TYPOGRAPHY.caption,
+                          {
+                            color: selectedVehicle ? colors.textPrimary : colors.textTertiary,
+                            fontWeight: selectedVehicle ? '600' : '400',
+                            flex: 1,
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {selectedVehicle
+                          ? selectedVehicle.name
+                          : activeVehicles.length === 0
+                            ? 'Register a vehicle'
+                            : 'No vehicle linked'}
+                      </Text>
+                      <ChevronRight size={14} color={colors.textTertiary} strokeWidth={2} />
+                    </Pressable>
+                  </Animated.View>
 
                   {recurringBarNode}
                 </View>
@@ -1687,353 +2080,6 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
             </View>
           </Animated.View>
         ) : (
-        /* ========================== QUICK MODE (PORTRAIT MOBILE) ========================== */
-        <View style={styles.quickRoot}>
-          <KeyboardAwareScrollView
-            contentContainerStyle={[
-              styles.quickTopStage,
-              windowHeight < 640 && styles.quickTopStageCompact,
-            ]}
-            keyboardShouldPersistTaps="handled"
-            padForKeyboard={false}
-          >
-            {/* Hero Amount + Currency & Date Pills */}
-            <GestureDetector gesture={heroDismissGesture}>
-              <View style={styles.heroAmountWrap}>
-              <View style={styles.quickHeroPills}>
-                <Pressable
-                  onPress={() => {
-                    haptics.selection();
-                    setCurrencyPickerOpen(true);
-                  }}
-                  style={[
-                    styles.currencyPill,
-                    { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
-                  ]}
-                >
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700' }]}>
-                    {currencyCode.toUpperCase()}
-                  </Text>
-                </Pressable>
-                {txType === 'transfer' ? (
-                  <Pressable
-                    onPress={() => {
-                      haptics.selection();
-                      setDatePickerOpen(true);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Date, ${quickDateLabel}`}
-                    style={[
-                      styles.datePill,
-                      {
-                        backgroundColor: isCustomDate ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: isCustomDate ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <Calendar
-                      size={12}
-                      color={isCustomDate ? colors.accent : colors.textSecondary}
-                      strokeWidth={2}
-                    />
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
-                      {quickDateLabel}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-
-              <Text
-                style={[
-                  styles.heroInputDisplay,
-                  {
-                    color:
-                      txType === 'income'
-                        ? colors.income
-                        : txType === 'transfer'
-                          ? colors.transfer
-                          : colors.textPrimary,
-                  },
-                ]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.55}
-              >
-                {formattedHeroAmount}
-              </Text>
-
-              {isForeignCurrency && previewBaseMinor !== null ? (
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}>
-                  ≈ {formatMoney(previewBaseMinor, baseCurrency)}
-                </Text>
-              ) : null}
-              </View>
-            </GestureDetector>
-
-            {/* Inline missing exchange rate prompt — NEVER guesses! */}
-            {isForeignCurrency && !resolvedRateObj ? (
-              <View
-                style={[
-                  styles.fxAlertBox,
-                  { backgroundColor: colors.warningSoft, borderColor: colors.warning },
-                ]}
-              >
-                <View style={styles.fxAlertTop}>
-                  <AlertTriangle size={15} color={colors.warning} strokeWidth={2} />
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.warning, flex: 1 }]}>
-                    No {currencyCode}→{baseCurrency} rate saved. Enter rate to convert:
-                  </Text>
-                </View>
-                <InputField
-                  placeholder={
-                    isInverseNaturalRate
-                      ? `1 ${baseCurrency} in ${currencyCode} (e.g. 89500)`
-                      : `1 ${currencyCode} in ${baseCurrency}`
-                  }
-                  keyboardType="decimal-pad"
-                  value={customRateInput}
-                  onFocus={() => setEditingQuickRate(true)}
-                  onBlur={() => setEditingQuickRate(false)}
-                  onChangeText={setCustomRateInput}
-                />
-              </View>
-            ) : null}
-
-            {errorMsg ? (
-              <Text style={[TYPOGRAPHY.caption, { color: colors.expense, textAlign: 'center', marginBottom: 4 }]}>
-                {errorMsg}
-              </Text>
-            ) : null}
-
-            {/* Account Selector ("Pay from" / "Deposit to" / "From → To") */}
-            <View
-              style={[
-                styles.quickAccountRow,
-                txType === 'transfer' && styles.quickAccountRowTransfer,
-              ]}
-              onLayout={(e) => {
-                if (noteOpen || keyboardHeight > 0 || lockedNoteTabTopRef.current !== undefined) return;
-                const { y, height } = e.nativeEvent.layout;
-                const maxSafeTop = windowHeight < 640 ? 12 : Math.max(12, Math.round(y + height / 2 - 25));
-                const alignedTop = Math.min(maxSafeTop, Math.max(12, Math.round(y + height / 2 - 25)));
-                lockedNoteTabTopRef.current = alignedTop;
-                setNoteTabTop((prev) => (prev === alignedTop ? prev : alignedTop));
-              }}
-            >
-              <Pressable
-                onPress={() => {
-                  haptics.selection();
-                  setAccountPickerTarget('from');
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  txType === 'income'
-                    ? 'Select deposit account'
-                    : txType === 'transfer'
-                      ? 'Select source account'
-                      : 'Select payment account'
-                }
-                style={[
-                  styles.accountChip,
-                  { backgroundColor: colors.surface, borderColor: colors.borderStrong },
-                ]}
-              >
-                <AppIcon
-                  name={selectedAccount?.icon ?? 'wallet'}
-                  size={15}
-                  color={colors.accent}
-                />
-                <View style={styles.accountChipCopy}>
-                  <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
-                    {txType === 'income' ? 'Deposit to' : txType === 'transfer' ? 'From' : 'Pay from'}
-                  </Text>
-                  <Text
-                    style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
-                    numberOfLines={1}
-                  >
-                    {selectedAccount?.name ?? 'Select Account'}
-                  </Text>
-                </View>
-                <ChevronDown size={14} color={colors.textTertiary} strokeWidth={2} />
-              </Pressable>
-
-              {txType === 'transfer' ? (
-                <>
-                  <ArrowRight size={15} color={colors.textTertiary} />
-                  <Pressable
-                    onPress={() => {
-                      haptics.selection();
-                      setAccountPickerTarget('to');
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Select destination account"
-                    style={[
-                      styles.accountChip,
-                      { backgroundColor: colors.surface, borderColor: colors.borderStrong },
-                    ]}
-                  >
-                    <AppIcon
-                      name={selectedToAccount?.icon ?? 'landmark'}
-                      size={15}
-                      color={colors.transfer}
-                    />
-                    <View style={styles.accountChipCopy}>
-                      <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
-                        To
-                      </Text>
-                      <Text
-                        style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
-                        numberOfLines={1}
-                      >
-                        {selectedToAccount?.name ?? 'Select'}
-                      </Text>
-                    </View>
-                    <ChevronDown size={14} color={colors.textTertiary} strokeWidth={2} />
-                  </Pressable>
-                </>
-              ) : (
-                <Pressable
-                  onPress={() => {
-                    haptics.selection();
-                    setDatePickerOpen(true);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Date, ${quickDateLabel}`}
-                  style={[
-                    styles.accountChip,
-                    {
-                      backgroundColor: isCustomDate ? colors.accentSoft : colors.surface,
-                      borderColor: isCustomDate ? colors.accent : colors.borderStrong,
-                    },
-                  ]}
-                >
-                  <Calendar
-                    size={15}
-                    color={isCustomDate ? colors.accent : colors.textSecondary}
-                    strokeWidth={1.9}
-                  />
-                  <View style={styles.accountChipCopy}>
-                    <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
-                      Date
-                    </Text>
-                    <Text
-                      style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
-                      numberOfLines={1}
-                    >
-                      {quickDateLabel}
-                    </Text>
-                  </View>
-                  <ChevronDown size={14} color={colors.textTertiary} strokeWidth={2} />
-                </Pressable>
-              )}
-            </View>
-
-            {/* Compact preview pill when a merchant or note is attached */}
-            {merchant.trim() || notes.trim() ? (
-              <View style={styles.notePreviewWrap}>
-                <Pressable
-                  onPress={openNoteSheet}
-                  accessibilityRole="button"
-                  accessibilityLabel="Edit note"
-                  style={[
-                    styles.notePreviewPill,
-                    { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong },
-                  ]}
-                >
-                  <StickyNote size={13} color={colors.textSecondary} strokeWidth={2} />
-                  <Text
-                    style={[TYPOGRAPHY.caption, { color: colors.textPrimary, flexShrink: 1 }]}
-                    numberOfLines={1}
-                  >
-                    {[merchant.trim(), notes.trim()].filter(Boolean).join(' · ')}
-                  </Text>
-                </Pressable>
-              </View>
-            ) : null}
-
-            {/* Compact Icon-Only Recent Categories Dock */}
-            {txType !== 'transfer' && visibleCategories.length > 0 ? (
-              <View style={styles.quickCatSection}>
-                <Text
-                  style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600', textAlign: 'center' }]}
-                >
-                  {selectedCategoryObj?.name ?? 'Category'}
-                </Text>
-                <View style={styles.quickCatRow}>
-                  {quickCategories.map((cat) => renderCategory(cat))}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="All categories"
-                    onPress={() => {
-                      haptics.selection();
-                      setCategoryPickerOpen(true);
-                    }}
-                    style={[
-                      styles.quickCatIconBtn,
-                      { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong },
-                    ]}
-                  >
-                    <LayoutGrid size={18} color={colors.accent} strokeWidth={1.9} />
-                  </Pressable>
-                </View>
-              </View>
-            ) : null}
-          </KeyboardAwareScrollView>
-
-          {/* Clean Single-Row Recurring Strip (opens animated frequency popup when turned on) */}
-          {!hideMobileKeypad ? recurringBarNode : null}
-
-          {/* Custom Fintech Numeric Keypad (stays mounted behind note scrim; only hides for inline FX input) */}
-          {!hideMobileKeypad ? (
-            <NumericKeypad
-              value={amountInput}
-              currencyCode={currencyCode}
-              onChange={setAmountInput}
-              spacious={useRoomyKeypad}
-              style={[styles.mobileKeypad, useRoomyKeypad && styles.tabletKeypad]}
-            />
-          ) : null}
-
-          {/* Quick Save Buttons */}
-          <View style={styles.quickFooter}>
-            {!capture && (
-              <Button
-                title="Save & Add"
-                variant="secondary"
-                size="md"
-                disabled={submitting || receiptScan.busy}
-                onPress={() => handleSave(true)}
-                style={{ flex: 1.15 }}
-              />
-            )}
-            <Button
-              title="Save"
-              variant="primary"
-              size="md"
-              loading={submitting}
-              disabled={receiptScan.busy}
-              onPress={() => handleSave(false)}
-              style={{ flex: 1.15 }}
-            />
-          </View>
-
-          {/* Edge-docked note button that morphs into the note card along a CCW quarter arc */}
-          <MorphingNoteTab
-            ref={noteRef}
-            merchant={merchant}
-            notes={notes}
-            onChangeMerchant={setMerchant}
-            onChangeNotes={setNotes}
-            title={txType === 'transfer' ? 'Transfer Note' : 'Note'}
-            merchantLabel={txType === 'transfer' ? 'Title' : 'Merchant / Payee'}
-            merchantPlaceholder={txType === 'transfer' ? 'Title, e.g. Monthly savings' : 'Merchant, e.g. Starbucks'}
-            suggestions={merchantSuggestions}
-            tabTop={noteTabTop}
-            onOpenChange={setNoteOpen}
-          />
-        </View>
-        )
-      ) : isWideLayout ? (
         /* =================== DETAILED MODE — CLEAN 2-PANE SPLIT (LAPTOP / TABLET) =================== */
         <Animated.View
           key="wide-detailed"
@@ -2480,7 +2526,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                   <Divider />
 
                   {/* Recurring Toggle */}
-                  <View style={{ gap: SPACING.xs }}>
+                  <View>
                     <View style={styles.switchRow}>
                       <View style={styles.cardHeaderInline}>
                         <Repeat size={15} color={saveAsRecurring ? colors.accent : colors.textSecondary} />
@@ -2500,8 +2546,8 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                       />
                     </View>
 
-                    {saveAsRecurring ? (
-                      <View style={styles.catGrid}>
+                    <CollapsibleSection expanded={saveAsRecurring} reducedMotion={reducedMotion}>
+                      <View style={[styles.catGrid, { paddingTop: SPACING.xs }]}>
                         {RECURRENCE_FREQUENCIES.map((f) => {
                           const active = recurringFreq === f.value;
                           return (
@@ -2528,13 +2574,13 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                           );
                         })}
                       </View>
-                    ) : null}
+                    </CollapsibleSection>
                   </View>
                 </>
               ) : null}
 
-              {/* Optional Vehicle Link */}
-              {txType === 'expense' && activeVehicles.length > 0 ? (
+              {/* Optional Vehicle Link (only shown for car categories or pre-linked vehicles) */}
+              {txType === 'expense' && isVehicleRelevant ? (
                 <>
                   <Divider />
                   <View style={{ gap: SPACING.xs }}>
@@ -2546,32 +2592,36 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                     </View>
                     <View style={styles.catGrid}>
                       <Pressable
-                        onPress={() => setVehicleId(null)}
+                        onPress={() => {
+                          setVehicleId(null);
+                          setVehicleChoiceManual(true);
+                        }}
                         style={[
                           styles.suggestionChip,
                           {
-                            backgroundColor: vehicleId === null ? colors.accentSoft : colors.surface,
-                            borderColor: vehicleId === null ? colors.accent : colors.borderStrong,
+                            backgroundColor: effectiveVehicleId === null ? colors.accentSoft : colors.surface,
+                            borderColor: effectiveVehicleId === null ? colors.accent : colors.borderStrong,
                           },
                         ]}
                       >
                         <Text
                           style={[
                             TYPOGRAPHY.caption,
-                            { color: vehicleId === null ? colors.accent : colors.textSecondary },
+                            { color: effectiveVehicleId === null ? colors.accent : colors.textSecondary },
                           ]}
                         >
                           None
                         </Text>
                       </Pressable>
                       {activeVehicles.map((v) => {
-                        const active = vehicleId === v.id;
+                        const active = effectiveVehicleId === v.id;
                         return (
                           <Pressable
                             key={v.id}
                             onPress={() => {
                               haptics.selection();
                               setVehicleId(v.id);
+                              setVehicleChoiceManual(true);
                             }}
                             style={[
                               styles.suggestionChip,
@@ -2594,76 +2644,114 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                       })}
                     </View>
 
-                    {vehicleId ? (
-                      <View style={{ gap: SPACING.sm, marginTop: 4 }}>
-                        <View style={styles.catGrid}>
-                          {VEHICLE_KINDS.map((vk) => {
-                            const active = vehicleExpenseKind === vk.value;
-                            return (
-                              <Pressable
-                                key={vk.value}
-                                onPress={() => setVehicleExpenseKind(vk.value)}
-                                style={[
-                                  styles.suggestionChip,
-                                  {
-                                    backgroundColor: active ? colors.accentSoft : colors.surface,
-                                    borderColor: active ? colors.accent : colors.borderStrong,
-                                  },
-                                ]}
-                              >
-                                <Text
-                                  style={[
-                                    TYPOGRAPHY.caption,
-                                    { color: active ? colors.accent : colors.textSecondary },
-                                  ]}
-                                >
-                                  {vk.label}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                        <View style={styles.dateInputsRow}>
-                          <InputField
-                            label="Odometer (km)"
-                            placeholder="e.g. 64200"
-                            keyboardType="number-pad"
-                            value={odometerInput}
-                            onChangeText={setOdometerInput}
-                            containerStyle={{ flex: 1 }}
-                          />
-                          {vehicleExpenseKind === 'fuel' ? (
-                            <InputField
-                              label="Fuel Liters"
-                              placeholder="e.g. 38.5"
-                              keyboardType="decimal-pad"
-                              value={fuelLitersInput}
-                              onChangeText={setFuelLitersInput}
-                              containerStyle={{ flex: 1 }}
-                            />
-                          ) : null}
-                        </View>
-                        {vehicleExpenseKind === 'fuel' ? (
-                          <>
-                            <InputField
-                              label={`Price per Liter (${currencyCode})`}
-                              placeholder="Optional"
-                              keyboardType="decimal-pad"
-                              value={fuelPriceInput}
-                              onChangeText={setFuelPriceInput}
-                            />
-                            <View style={styles.switchRow}>
-                              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                                Full tank fill-up
+                    {effectiveVehicleId ? (
+                      <View style={{ marginTop: 4 }}>
+                        <Pressable
+                          onPress={() => {
+                            haptics.selection();
+                            setShowVehicleExtras((prev) => !prev);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityState={{ expanded: showVehicleExtras }}
+                          style={[
+                            styles.vehicleExtrasToggle,
+                            { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                          ]}
+                        >
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+                              {effectiveVehicleExpenseKind === 'fuel'
+                                ? 'Fuel & odometer details'
+                                : 'Odometer & log details'}
+                            </Text>
+                            {vehicleExtrasSummary ? (
+                              <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]} numberOfLines={1}>
+                                {vehicleExtrasSummary}
                               </Text>
-                              <AccentSwitch
-                                value={isFullTank}
-                                onValueChange={setIsFullTank}
-                                accessibilityLabel="Full tank fill-up"
-                              />
+                            ) : null}
+                          </View>
+                          <AnimatedChevron
+                            expanded={showVehicleExtras}
+                            color={colors.textTertiary}
+                            reducedMotion={reducedMotion}
+                          />
+                        </Pressable>
+
+                        <CollapsibleSection expanded={showVehicleExtras} reducedMotion={reducedMotion}>
+                          <View style={{ gap: SPACING.sm, paddingTop: SPACING.sm }}>
+                            <View style={styles.catGrid}>
+                              {VEHICLE_KINDS.map((vk) => {
+                                const active = effectiveVehicleExpenseKind === vk.value;
+                                return (
+                                  <Pressable
+                                    key={vk.value}
+                                    onPress={() => {
+                                      setVehicleExpenseKind(vk.value);
+                                      setVehicleChoiceManual(true);
+                                    }}
+                                    style={[
+                                      styles.suggestionChip,
+                                      {
+                                        backgroundColor: active ? colors.accentSoft : colors.surface,
+                                        borderColor: active ? colors.accent : colors.borderStrong,
+                                      },
+                                    ]}
+                                  >
+                                    <Text
+                                      style={[
+                                        TYPOGRAPHY.caption,
+                                        { color: active ? colors.accent : colors.textSecondary },
+                                      ]}
+                                    >
+                                      {vk.label}
+                                    </Text>
+                                  </Pressable>
+                                );
+                              })}
                             </View>
-                          </>
-                        ) : null}
+                            <View style={styles.dateInputsRow}>
+                              <InputField
+                                label="Odometer (km)"
+                                placeholder="e.g. 64200"
+                                keyboardType="number-pad"
+                                value={odometerInput}
+                                onChangeText={setOdometerInput}
+                                containerStyle={{ flex: 1 }}
+                              />
+                              {effectiveVehicleExpenseKind === 'fuel' ? (
+                                <InputField
+                                  label="Fuel Liters"
+                                  placeholder="e.g. 38.5"
+                                  keyboardType="decimal-pad"
+                                  value={fuelLitersInput}
+                                  onChangeText={setFuelLitersInput}
+                                  containerStyle={{ flex: 1 }}
+                                />
+                              ) : null}
+                            </View>
+                            {effectiveVehicleExpenseKind === 'fuel' ? (
+                              <>
+                                <InputField
+                                  label={`Price per Liter (${currencyCode})`}
+                                  placeholder="Optional"
+                                  keyboardType="decimal-pad"
+                                  value={fuelPriceInput}
+                                  onChangeText={setFuelPriceInput}
+                                />
+                                <View style={styles.switchRow}>
+                                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                                    Full tank fill-up
+                                  </Text>
+                                  <AccentSwitch
+                                    value={isFullTank}
+                                    onValueChange={setIsFullTank}
+                                    accessibilityLabel="Full tank fill-up"
+                                  />
+                                </View>
+                              </>
+                            ) : null}
+                          </View>
+                        </CollapsibleSection>
                       </View>
                     ) : null}
                   </View>
@@ -2710,9 +2798,422 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
             </View>
           </View>
         </Animated.View>
+        )
       ) : (
-        /* =========================== DETAILED MODE (MOBILE PORTRAIT) =========================== */
-        <View style={styles.flex}>
+        /* =================== MOBILE LIVE PAGER (QUICK <-> DETAILED) =================== */
+        <GestureDetector gesture={modeSwipeGesture}>
+          <View
+            style={styles.mobilePagerViewport}
+            onLayout={(e) => {
+              const w = Math.round(e.nativeEvent.layout.width);
+              if (w > 0 && w !== mobilePagerWidth) setMobilePagerWidth(w);
+            }}
+          >
+            <Animated.View
+              style={[
+                styles.mobilePagerTrack,
+                { width: mobilePagerWidth * 2 },
+                mobilePagerTrackStyle,
+              ]}
+            >
+              <Animated.View
+                style={[styles.quickRoot, { width: mobilePagerWidth }, quickPaneAnimStyle]}
+                pointerEvents={mode === 'quick' ? 'auto' : 'none'}
+              >
+          <KeyboardAwareScrollView
+            contentContainerStyle={[
+              styles.quickTopStage,
+              windowHeight < 640 && styles.quickTopStageCompact,
+            ]}
+            keyboardShouldPersistTaps="handled"
+            padForKeyboard={false}
+          >
+            {/* Hero Amount + Currency & Date Pills */}
+            <GestureDetector gesture={heroDismissGesture}>
+              <View style={styles.heroAmountWrap}>
+              <View style={styles.quickHeroPills}>
+                <Pressable
+                  onPress={() => {
+                    haptics.selection();
+                    setCurrencyPickerOpen(true);
+                  }}
+                  style={[
+                    styles.currencyPill,
+                    { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                  ]}
+                >
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700' }]}>
+                    {currencyCode.toUpperCase()}
+                  </Text>
+                </Pressable>
+                {txType === 'transfer' ? (
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      setDatePickerOpen(true);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Date, ${quickDateLabel}`}
+                    style={[
+                      styles.datePill,
+                      {
+                        backgroundColor: isCustomDate ? colors.accentSoft : colors.surfaceSubtle,
+                        borderColor: isCustomDate ? colors.accent : colors.border,
+                      },
+                    ]}
+                  >
+                    <Calendar
+                      size={12}
+                      color={isCustomDate ? colors.accent : colors.textSecondary}
+                      strokeWidth={2}
+                    />
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+                      {quickDateLabel}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+
+              <Text
+                style={[
+                  styles.heroInputDisplay,
+                  {
+                    color:
+                      txType === 'income'
+                        ? colors.income
+                        : txType === 'transfer'
+                          ? colors.transfer
+                          : colors.textPrimary,
+                  },
+                ]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.55}
+              >
+                {formattedHeroAmount}
+              </Text>
+
+              {isForeignCurrency && previewBaseMinor !== null ? (
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}>
+                  ≈ {formatMoney(previewBaseMinor, baseCurrency)}
+                </Text>
+              ) : null}
+              </View>
+            </GestureDetector>
+
+            {/* Inline missing exchange rate prompt — NEVER guesses! */}
+            {isForeignCurrency && !resolvedRateObj ? (
+              <View
+                style={[
+                  styles.fxAlertBox,
+                  { backgroundColor: colors.warningSoft, borderColor: colors.warning },
+                ]}
+              >
+                <View style={styles.fxAlertTop}>
+                  <AlertTriangle size={15} color={colors.warning} strokeWidth={2} />
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.warning, flex: 1 }]}>
+                    No {currencyCode}→{baseCurrency} rate saved. Enter rate to convert:
+                  </Text>
+                </View>
+                <InputField
+                  placeholder={
+                    isInverseNaturalRate
+                      ? `1 ${baseCurrency} in ${currencyCode} (e.g. 89500)`
+                      : `1 ${currencyCode} in ${baseCurrency}`
+                  }
+                  keyboardType="decimal-pad"
+                  value={customRateInput}
+                  onFocus={() => setEditingQuickRate(true)}
+                  onBlur={() => setEditingQuickRate(false)}
+                  onChangeText={setCustomRateInput}
+                />
+              </View>
+            ) : null}
+
+            {errorMsg ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.expense, textAlign: 'center', marginBottom: 4 }]}>
+                {errorMsg}
+              </Text>
+            ) : null}
+
+            {/* Account Selector ("Pay from" / "Deposit to" / "From → To") */}
+            <View
+              style={[
+                styles.quickAccountRow,
+                txType === 'transfer' && styles.quickAccountRowTransfer,
+              ]}
+              onLayout={(e) => {
+                if (noteOpen || keyboardHeight > 0 || lockedNoteTabTopRef.current !== undefined) return;
+                const { y, height } = e.nativeEvent.layout;
+                const maxSafeTop = windowHeight < 640 ? 12 : Math.max(12, Math.round(y + height / 2 - 25));
+                const alignedTop = Math.min(maxSafeTop, Math.max(12, Math.round(y + height / 2 - 25)));
+                lockedNoteTabTopRef.current = alignedTop;
+                setNoteTabTop((prev) => (prev === alignedTop ? prev : alignedTop));
+              }}
+            >
+              <Pressable
+                onPress={() => {
+                  haptics.selection();
+                  setAccountPickerTarget('from');
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  txType === 'income'
+                    ? 'Select deposit account'
+                    : txType === 'transfer'
+                      ? 'Select source account'
+                      : 'Select payment account'
+                }
+                style={[
+                  styles.accountChip,
+                  { backgroundColor: colors.surface, borderColor: colors.borderStrong },
+                ]}
+              >
+                <AppIcon
+                  name={selectedAccount?.icon ?? 'wallet'}
+                  size={15}
+                  color={colors.accent}
+                />
+                <View style={styles.accountChipCopy}>
+                  <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
+                    {txType === 'income' ? 'Deposit to' : txType === 'transfer' ? 'From' : 'Pay from'}
+                  </Text>
+                  <Text
+                    style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
+                    numberOfLines={1}
+                  >
+                    {selectedAccount?.name ?? 'Select Account'}
+                  </Text>
+                </View>
+                <ChevronDown size={14} color={colors.textTertiary} strokeWidth={2} />
+              </Pressable>
+
+              {txType === 'transfer' ? (
+                <>
+                  <ArrowRight size={15} color={colors.textTertiary} />
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      setAccountPickerTarget('to');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Select destination account"
+                    style={[
+                      styles.accountChip,
+                      { backgroundColor: colors.surface, borderColor: colors.borderStrong },
+                    ]}
+                  >
+                    <AppIcon
+                      name={selectedToAccount?.icon ?? 'landmark'}
+                      size={15}
+                      color={colors.transfer}
+                    />
+                    <View style={styles.accountChipCopy}>
+                      <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
+                        To
+                      </Text>
+                      <Text
+                        style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
+                        numberOfLines={1}
+                      >
+                        {selectedToAccount?.name ?? 'Select'}
+                      </Text>
+                    </View>
+                    <ChevronDown size={14} color={colors.textTertiary} strokeWidth={2} />
+                  </Pressable>
+                </>
+              ) : (
+                <Pressable
+                  onPress={() => {
+                    haptics.selection();
+                    setDatePickerOpen(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Date, ${quickDateLabel}`}
+                  style={[
+                    styles.accountChip,
+                    {
+                      backgroundColor: isCustomDate ? colors.accentSoft : colors.surface,
+                      borderColor: isCustomDate ? colors.accent : colors.borderStrong,
+                    },
+                  ]}
+                >
+                  <Calendar
+                    size={15}
+                    color={isCustomDate ? colors.accent : colors.textSecondary}
+                    strokeWidth={1.9}
+                  />
+                  <View style={styles.accountChipCopy}>
+                    <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
+                      Date
+                    </Text>
+                    <Text
+                      style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
+                      numberOfLines={1}
+                    >
+                      {quickDateLabel}
+                    </Text>
+                  </View>
+                  <ChevronDown size={14} color={colors.textTertiary} strokeWidth={2} />
+                </Pressable>
+              )}
+            </View>
+
+            {/* Compact preview pill when a merchant or note is attached */}
+            {merchant.trim() || notes.trim() ? (
+              <View style={styles.notePreviewWrap}>
+                <Pressable
+                  onPress={openNoteSheet}
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit note"
+                  style={[
+                    styles.notePreviewPill,
+                    { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong },
+                  ]}
+                >
+                  <StickyNote size={13} color={colors.textSecondary} strokeWidth={2} />
+                  <Text
+                    style={[TYPOGRAPHY.caption, { color: colors.textPrimary, flexShrink: 1 }]}
+                    numberOfLines={1}
+                  >
+                    {[merchant.trim(), notes.trim()].filter(Boolean).join(', ')}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
+
+            {/* Compact Icon-Only Recent Categories Dock */}
+            {txType !== 'transfer' && visibleCategories.length > 0 ? (
+              <View style={styles.quickCatSection}>
+                <Text
+                  style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600', textAlign: 'center' }]}
+                >
+                  {selectedCategoryObj?.name ?? 'Category'}
+                </Text>
+                <View style={styles.quickCatRow}>
+                  {quickCategories.map((cat) => renderCategory(cat))}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="All categories"
+                    onPress={() => {
+                      haptics.selection();
+                      setCategoryPickerOpen(true);
+                    }}
+                    style={[
+                      styles.quickCatIconBtn,
+                      { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong },
+                    ]}
+                  >
+                    <LayoutGrid size={18} color={colors.accent} strokeWidth={1.9} />
+                  </Pressable>
+                </View>
+
+                <Animated.View
+                  pointerEvents={showQuickVehiclePill ? 'auto' : 'none'}
+                  style={mobileVehiclePillAnim}
+                >
+                  <Pressable
+                    disabled={!showQuickVehiclePill}
+                    onPress={() => {
+                      haptics.selection();
+                      setVehiclePickerOpen(true);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      selectedVehicle ? `Vehicle, ${selectedVehicle.name}` : 'Link a vehicle'
+                    }
+                    style={({ pressed }) => [
+                      styles.quickVehiclePill,
+                      {
+                        backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Car
+                      size={12}
+                      color={selectedVehicle ? colors.textSecondary : colors.textTertiary}
+                      strokeWidth={1.9}
+                    />
+                    <Text
+                      style={[
+                        TYPOGRAPHY.caption,
+                        {
+                          color: selectedVehicle ? colors.textPrimary : colors.textTertiary,
+                          fontWeight: '500',
+                        },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {selectedVehicle
+                        ? selectedVehicle.name
+                        : activeVehicles.length === 0
+                          ? 'Link a vehicle'
+                          : 'No vehicle'}
+                    </Text>
+                    <ChevronDown size={12} color={colors.textTertiary} strokeWidth={2} />
+                  </Pressable>
+                </Animated.View>
+              </View>
+            ) : null}
+          </KeyboardAwareScrollView>
+
+          {/* Clean Single-Row Recurring Strip (opens animated frequency popup when turned on) */}
+          {!hideMobileKeypad ? recurringBarNode : null}
+
+          {/* Custom Fintech Numeric Keypad (stays mounted behind note scrim; only hides for inline FX input) */}
+          {!hideMobileKeypad ? (
+            <NumericKeypad
+              value={amountInput}
+              currencyCode={currencyCode}
+              onChange={setAmountInput}
+              spacious={useRoomyKeypad}
+              style={[styles.mobileKeypad, useRoomyKeypad && styles.tabletKeypad]}
+            />
+          ) : null}
+
+          {/* Quick Save Buttons */}
+          <View style={styles.quickFooter}>
+            {!capture && (
+              <Button
+                title="Save & Add"
+                variant="secondary"
+                size="md"
+                disabled={submitting || receiptScan.busy}
+                onPress={() => handleSave(true)}
+                style={{ flex: 1.15 }}
+              />
+            )}
+            <Button
+              title="Save"
+              variant="primary"
+              size="md"
+              loading={submitting}
+              disabled={receiptScan.busy}
+              onPress={() => handleSave(false)}
+              style={{ flex: 1.15 }}
+            />
+          </View>
+
+          {/* Edge-docked note button that morphs into the note card along a CCW quarter arc */}
+          <MorphingNoteTab
+            ref={noteRef}
+            merchant={merchant}
+            notes={notes}
+            onChangeMerchant={setMerchant}
+            onChangeNotes={setNotes}
+            title={txType === 'transfer' ? 'Transfer Note' : 'Note'}
+            merchantLabel={txType === 'transfer' ? 'Title' : 'Merchant / Payee'}
+            merchantPlaceholder={txType === 'transfer' ? 'Title, e.g. Monthly savings' : 'Merchant, e.g. Starbucks'}
+            suggestions={merchantSuggestions}
+            tabTop={noteTabTop}
+            onOpenChange={setNoteOpen}
+          />
+              </Animated.View>
+              <Animated.View
+                style={[styles.flex, { width: mobilePagerWidth }, detailedPaneAnimStyle]}
+                pointerEvents={mode === 'detailed' ? 'auto' : 'none'}
+              >
         <KeyboardAwareScrollView
           style={styles.flex}
           contentContainerStyle={[
@@ -3179,12 +3680,12 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                     { color: colors.textTertiary },
                   ]}
                 >
-                  AUTOMATION & EXTRAS
+                  {txType === 'expense' && isVehicleRelevant ? 'VEHICLE & RECURRING' : 'RECURRING'}
                 </Text>
               ) : null}
 
-              {/* Optional Vehicle & Fuel Logging */}
-          {txType === 'expense' && activeVehicles.length > 0 ? (
+              {/* Optional Vehicle & Fuel Logging (only shown for car categories or pre-linked vehicles) */}
+          {txType === 'expense' && isVehicleRelevant ? (
             <Card style={{ gap: SPACING.sm }}>
               <View style={styles.cardHeaderInline}>
                 <Car size={15} color={isVehicleRelevant ? colors.accent : colors.textSecondary} />
@@ -3194,32 +3695,36 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
                 <Pressable
-                  onPress={() => setVehicleId(null)}
+                  onPress={() => {
+                    setVehicleId(null);
+                    setVehicleChoiceManual(true);
+                  }}
                   style={[
                     styles.suggestionChip,
                     {
-                      backgroundColor: vehicleId === null ? colors.accentSoft : colors.surfaceSubtle,
-                      borderColor: vehicleId === null ? colors.accent : colors.border,
+                      backgroundColor: effectiveVehicleId === null ? colors.accentSoft : colors.surfaceSubtle,
+                      borderColor: effectiveVehicleId === null ? colors.accent : colors.border,
                     },
                   ]}
                 >
                   <Text
                     style={[
                       TYPOGRAPHY.caption,
-                      { color: vehicleId === null ? colors.accent : colors.textSecondary },
+                      { color: effectiveVehicleId === null ? colors.accent : colors.textSecondary },
                     ]}
                   >
                     None
                   </Text>
                 </Pressable>
                 {activeVehicles.map((v) => {
-                  const active = vehicleId === v.id;
+                  const active = effectiveVehicleId === v.id;
                   return (
                     <Pressable
                       key={v.id}
                       onPress={() => {
                         haptics.selection();
                         setVehicleId(v.id);
+                        setVehicleChoiceManual(true);
                       }}
                       style={[
                         styles.suggestionChip,
@@ -3242,101 +3747,139 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 })}
               </ScrollView>
 
-              {vehicleId ? (
-                <View style={{ gap: SPACING.sm, marginTop: 4 }}>
-                  <View style={styles.catGrid}>
-                    {VEHICLE_KINDS.map((vk) => {
-                      const active = vehicleExpenseKind === vk.value;
-                      return (
-                        <Pressable
-                          key={vk.value}
-                          onPress={() => setVehicleExpenseKind(vk.value)}
-                          style={[
-                            styles.suggestionChip,
-                            {
-                              backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                              borderColor: active ? colors.accent : colors.border,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              TYPOGRAPHY.caption,
-                              { color: active ? colors.accent : colors.textSecondary },
-                            ]}
-                          >
-                            {vk.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-
-                  <View style={styles.dateInputsRow}>
-                    <InputField
-                      label="Odometer (km)"
-                      placeholder="e.g. 64200"
-                      keyboardType="number-pad"
-                      value={odometerInput}
-                      onChangeText={setOdometerInput}
-                      returnKeyType={vehicleExpenseKind === 'fuel' ? 'next' : 'done'}
-                      submitBehavior={vehicleExpenseKind === 'fuel' ? 'submit' : 'blurAndSubmit'}
-                      onSubmitEditing={() => {
-                        if (vehicleExpenseKind === 'fuel') fuelLitersRef.current?.focus();
-                      }}
-                      containerStyle={{ flex: 1 }}
+              {effectiveVehicleId ? (
+                <View style={{ marginTop: 4 }}>
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      setShowVehicleExtras((prev) => !prev);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: showVehicleExtras }}
+                    style={[
+                      styles.vehicleExtrasToggle,
+                      { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+                        {effectiveVehicleExpenseKind === 'fuel'
+                          ? 'Fuel & odometer details'
+                          : 'Odometer & log details'}
+                      </Text>
+                      {vehicleExtrasSummary ? (
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]} numberOfLines={1}>
+                          {vehicleExtrasSummary}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <AnimatedChevron
+                      expanded={showVehicleExtras}
+                      color={colors.textTertiary}
+                      reducedMotion={reducedMotion}
                     />
-                    {vehicleExpenseKind === 'fuel' ? (
-                      <InputField
-                        ref={fuelLitersRef}
-                        label="Fuel Liters"
-                        placeholder="e.g. 38.5"
-                        keyboardType="decimal-pad"
-                        value={fuelLitersInput}
-                        onChangeText={setFuelLitersInput}
-                        returnKeyType="next"
-                        submitBehavior="submit"
-                        onSubmitEditing={() => fuelPriceRef.current?.focus()}
-                        containerStyle={{ flex: 1 }}
-                      />
-                    ) : null}
-                  </View>
+                  </Pressable>
 
-                  {vehicleExpenseKind === 'fuel' ? (
-                    <>
-                      <InputField
-                        ref={fuelPriceRef}
-                        label={`Price per Liter (${currencyCode})`}
-                        placeholder="Optional"
-                        keyboardType="decimal-pad"
-                        value={fuelPriceInput}
-                        onChangeText={setFuelPriceInput}
-                        returnKeyType="done"
-                      />
-                      <View style={styles.switchRow}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>
-                            Full tank fill-up
-                          </Text>
-                          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                            Used to calculate accurate L/100km fuel efficiency.
-                          </Text>
-                        </View>
-                        <AccentSwitch
-                          value={isFullTank}
-                          onValueChange={setIsFullTank}
-                          accessibilityLabel="Full tank fill-up"
-                        />
+                  <CollapsibleSection expanded={showVehicleExtras} reducedMotion={reducedMotion}>
+                    <View style={{ gap: SPACING.sm, paddingTop: SPACING.sm }}>
+                      <View style={styles.catGrid}>
+                        {VEHICLE_KINDS.map((vk) => {
+                          const active = effectiveVehicleExpenseKind === vk.value;
+                          return (
+                            <Pressable
+                              key={vk.value}
+                              onPress={() => {
+                                setVehicleExpenseKind(vk.value);
+                                setVehicleChoiceManual(true);
+                              }}
+                              style={[
+                                styles.suggestionChip,
+                                {
+                                  backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
+                                  borderColor: active ? colors.accent : colors.border,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  TYPOGRAPHY.caption,
+                                  { color: active ? colors.accent : colors.textSecondary },
+                                ]}
+                              >
+                                {vk.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
                       </View>
-                    </>
-                  ) : null}
+
+                      <View style={styles.dateInputsRow}>
+                        <InputField
+                          label="Odometer (km)"
+                          placeholder="e.g. 64200"
+                          keyboardType="number-pad"
+                          value={odometerInput}
+                          onChangeText={setOdometerInput}
+                          returnKeyType={effectiveVehicleExpenseKind === 'fuel' ? 'next' : 'done'}
+                          submitBehavior={effectiveVehicleExpenseKind === 'fuel' ? 'submit' : 'blurAndSubmit'}
+                          onSubmitEditing={() => {
+                            if (effectiveVehicleExpenseKind === 'fuel') fuelLitersRef.current?.focus();
+                          }}
+                          containerStyle={{ flex: 1 }}
+                        />
+                        {effectiveVehicleExpenseKind === 'fuel' ? (
+                          <InputField
+                            ref={fuelLitersRef}
+                            label="Fuel Liters"
+                            placeholder="e.g. 38.5"
+                            keyboardType="decimal-pad"
+                            value={fuelLitersInput}
+                            onChangeText={setFuelLitersInput}
+                            returnKeyType="next"
+                            submitBehavior="submit"
+                            onSubmitEditing={() => fuelPriceRef.current?.focus()}
+                            containerStyle={{ flex: 1 }}
+                          />
+                        ) : null}
+                      </View>
+
+                      {effectiveVehicleExpenseKind === 'fuel' ? (
+                        <>
+                          <InputField
+                            ref={fuelPriceRef}
+                            label={`Price per Liter (${currencyCode})`}
+                            placeholder="Optional"
+                            keyboardType="decimal-pad"
+                            value={fuelPriceInput}
+                            onChangeText={setFuelPriceInput}
+                            returnKeyType="done"
+                          />
+                          <View style={styles.switchRow}>
+                            <View style={{ flex: 1 }}>
+                              <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]}>
+                                Full tank fill-up
+                              </Text>
+                              <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                                Used to calculate accurate L/100km fuel efficiency.
+                              </Text>
+                            </View>
+                            <AccentSwitch
+                              value={isFullTank}
+                              onValueChange={setIsFullTank}
+                              accessibilityLabel="Full tank fill-up"
+                            />
+                          </View>
+                        </>
+                      ) : null}
+                    </View>
+                  </CollapsibleSection>
                 </View>
               ) : null}
             </Card>
           ) : null}
 
           {/* Optional Save as Recurring */}
-            {!capture && <Card style={{ gap: SPACING.sm }}>
+            {!capture && <Card>
               <View style={styles.switchRow}>
                 <View style={styles.cardHeaderInline}>
                   <Repeat size={16} color={colors.textSecondary} />
@@ -3356,8 +3899,8 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 />
               </View>
 
-              {saveAsRecurring ? (
-                <View style={styles.catGrid}>
+              <CollapsibleSection expanded={saveAsRecurring} reducedMotion={reducedMotion}>
+                <View style={[styles.catGrid, { paddingTop: SPACING.sm }]}>
                   {RECURRENCE_FREQUENCIES.map((f) => {
                     const active = recurringFreq === f.value;
                     return (
@@ -3384,7 +3927,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                     );
                   })}
                 </View>
-              ) : null}
+              </CollapsibleSection>
             </Card>}
             </View>
           ) : null}
@@ -3437,7 +3980,10 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
             />
           </View>
         </View>
-        </View>
+              </Animated.View>
+            </Animated.View>
+          </View>
+        </GestureDetector>
       )}
 
       <CategoryPicker visible={categoryPickerOpen} categories={visibleCategories} selectedId={effectiveCategoryId}
@@ -3448,47 +3994,16 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
           setCategoryPickerOpen(false);
         }} />
 
-      {/* Currency Picker Sheet */}
-      <BottomSheet
+      {/* Currency Picker Dialog */}
+      <CurrencyPickerDialog
         visible={currencyPickerOpen}
+        value={currencyCode}
+        onSelect={(code) => {
+          setCurrencyCode(code);
+          setReceiptCurrencyConfirmed(true);
+        }}
         onClose={() => setCurrencyPickerOpen(false)}
-        title="Select Currency"
-      >
-        <View style={{ gap: 8 }}>
-          {(receiptReview ? ALL_CURRENCY_LIST.map(({ code }) => code) : FEATURED_CURRENCIES).map((code) => {
-            const info = getCurrencyInfo(code);
-            const active = currencyCode.toUpperCase() === code;
-            return (
-              <Pressable
-                key={code}
-                onPress={() => {
-                  haptics.selection();
-                  setCurrencyCode(code);
-                  setReceiptCurrencyConfirmed(true);
-                  setCurrencyPickerOpen(false);
-                }}
-                style={[
-                  styles.pickerRow,
-                  {
-                    backgroundColor: active ? colors.accentSoft : colors.surfaceSubtle,
-                    borderColor: active ? colors.accent : colors.border,
-                  },
-                ]}
-              >
-                <View>
-                  <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                    {info.code} · {info.symbol}
-                  </Text>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    {info.name}
-                  </Text>
-                </View>
-                {active ? <Check size={18} color={colors.accent} strokeWidth={2.5} /> : null}
-              </Pressable>
-            );
-          })}
-        </View>
-      </BottomSheet>
+      />
 
       {/* Recurring Frequency Dialog */}
       <AppDialog
@@ -3618,6 +4133,141 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
           />
         </View>
       </BottomSheet>
+
+      {/* Vehicle Picker Dialog (Quick Mode) */}
+      <AppDialog
+        visible={vehiclePickerOpen}
+        onClose={() => setVehiclePickerOpen(false)}
+        title="Vehicle"
+        message={
+          activeVehicles.length === 0
+            ? 'Register your vehicle to track fuel, maintenance, and annual car costs automatically.'
+            : undefined
+        }
+      >
+        {activeVehicles.length === 0 ? (
+          <View style={{ gap: SPACING.sm }}>
+            <Button
+              title="Register your vehicle"
+              size="md"
+              fullWidth
+              leftElement={<Plus size={16} color={colors.onAccent} strokeWidth={2.2} />}
+              onPress={() => {
+                haptics.selection();
+                setVehiclePickerOpen(false);
+                openScreen('/vehicles');
+              }}
+            />
+          </View>
+        ) : (
+          <ScrollView
+            style={{ maxHeight: 320 }}
+            contentContainerStyle={styles.accountDialogList}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {activeVehicles.map((v) => {
+              const active = effectiveVehicleId === v.id;
+              const vehicleSubtitle = [
+                v.year,
+                v.make && v.make !== v.name ? v.make : null,
+                v.model,
+              ]
+                .filter(Boolean)
+                .join(', ');
+              return (
+                <React.Fragment key={v.id}>
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      setVehicleId(v.id);
+                      setVehicleChoiceManual(true);
+                      setVehiclePickerOpen(false);
+                    }}
+                    style={({ pressed }) => [
+                      styles.accountDialogRow,
+                      (active || pressed) && {
+                        backgroundColor: active ? colors.surfaceSubtle : colors.surfacePressed,
+                      },
+                    ]}
+                  >
+                    <Car
+                      size={17}
+                      color={active ? colors.accent : colors.textSecondary}
+                      strokeWidth={1.9}
+                    />
+                    <View style={styles.currencyCopyCol}>
+                      <Text
+                        style={[
+                          TYPOGRAPHY.callout,
+                          {
+                            color: colors.textPrimary,
+                            fontWeight: active ? '600' : '500',
+                          },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {v.name}
+                      </Text>
+                      {vehicleSubtitle ? (
+                        <Text
+                          style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}
+                          numberOfLines={1}
+                        >
+                          {vehicleSubtitle}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {active ? <Check size={16} color={colors.accent} strokeWidth={2.5} /> : null}
+                  </Pressable>
+                  <View
+                    style={[
+                      styles.accountDialogDivider,
+                      { backgroundColor: colors.hairline },
+                    ]}
+                  />
+                </React.Fragment>
+              );
+            })}
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                setVehicleId(null);
+                setVehicleChoiceManual(true);
+                setVehiclePickerOpen(false);
+              }}
+              style={({ pressed }) => [
+                styles.accountDialogRow,
+                (effectiveVehicleId === null || pressed) && {
+                  backgroundColor:
+                    effectiveVehicleId === null ? colors.surfaceSubtle : colors.surfacePressed,
+                },
+              ]}
+            >
+              <X
+                size={16}
+                color={effectiveVehicleId === null ? colors.accent : colors.textTertiary}
+                strokeWidth={2}
+              />
+              <Text
+                style={[
+                  TYPOGRAPHY.callout,
+                  {
+                    color: colors.textSecondary,
+                    fontWeight: effectiveVehicleId === null ? '600' : '500',
+                    flex: 1,
+                  },
+                ]}
+              >
+                No vehicle
+              </Text>
+              {effectiveVehicleId === null ? (
+                <Check size={16} color={colors.accent} strokeWidth={2.5} />
+              ) : null}
+            </Pressable>
+          </ScrollView>
+        )}
+      </AppDialog>
 
       {/* Date Picker Dialog (Quick Mode) */}
       <AppDialog
@@ -3757,6 +4407,23 @@ const styles = StyleSheet.create({
   accountDialogDivider: {
     height: StyleSheet.hairlineWidth,
     marginHorizontal: 10,
+  },
+  currencyCopyCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  quickVehiclePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginTop: 6,
+    maxWidth: '72%',
   },
   receiptNotice: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, borderRadius: RADII.lg, padding: SPACING.sm },
   receiptNoticeText: { flex: 1, gap: 3 },
@@ -4416,5 +5083,29 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
     borderRadius: RADII.md,
     borderWidth: 1,
+  },
+  mobilePagerViewport: {
+    flex: 1,
+    overflow: 'hidden',
+  },
+  mobilePagerTrack: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  vehicleExtrasToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+  },
+  collapsibleMeasure: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
   },
 });

@@ -1234,11 +1234,11 @@ export function MonthlyComparisonChart({
               numberOfLines={1}
             >
               {stats.peakPoint
-                ? `${stats.peakPoint.shortLabel} · ${formatMoney(stats.peakValue, currencyCode, {
+                ? `${stats.peakPoint.shortLabel} (${formatMoney(stats.peakValue, currencyCode, {
                     compact: true,
                     showSign: isDiverging,
                     masked: hideBalances,
-                  })}`
+                  })})`
                 : '—'}
             </Text>
           </View>

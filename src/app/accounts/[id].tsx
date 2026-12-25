@@ -81,7 +81,6 @@ import {
   SectionHeader,
   SegmentedControl,
   TransactionRow,
-  UndoBanner,
 } from '@/components/ui';
 
 type HistorySpan = 'month' | 'quarter' | 'year';
@@ -630,8 +629,8 @@ export default function AccountDetailScreen() {
         ? 'Automated Investment'
         : (ACCOUNT_TYPE_LABELS[account.type] ?? 'Account');
   const pillLabel = issuer
-    ? `${WALLET_CARD_ISSUERS[issuer].label} · ${account.currencyCode}`
-    : `${palette.label} · ${account.currencyCode}`;
+    ? `${WALLET_CARD_ISSUERS[issuer].label} (${account.currencyCode})`
+    : `${palette.label} (${account.currencyCode})`;
 
   const openReconcile = () => {
     haptics.selection();
@@ -773,7 +772,7 @@ export default function AccountDetailScreen() {
                 haptics.light();
                 openTransactionEditor({
                   pathname: '/transaction/new',
-                  params: { accountId: account.id },
+                  params: { accountId: account.id, type: 'income' },
                 });
               },
             },
@@ -1006,7 +1005,7 @@ export default function AccountDetailScreen() {
                   </View>
                 ) : null}
                 <Text style={[styles.heroEyebrow, { color: heroMutedText }]} numberOfLines={1}>
-                  {account.name} · {typeLabel}
+                  {account.name} ({typeLabel})
                 </Text>
               </View>
 
@@ -1264,8 +1263,6 @@ export default function AccountDetailScreen() {
           </Animated.View>
         ) : null}
       </ScrollView>
-
-      <UndoBanner aboveDock={false} />
 
       <AppDialog
         visible={menuTransaction !== null}

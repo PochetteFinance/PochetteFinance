@@ -60,7 +60,7 @@ export function SpendingPatterns({ transactions, range, base, masked }: Props) {
     <>
       <ChartCard title="Spending by weekday" subtitle="Daily average, including days with no spending">
         <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-          {day.label} · {money(day.average)} {selected === null ? 'on average · highest' : 'on average'}
+          {day.label}: {money(day.average)} {selected === null ? 'on average (highest)' : 'on average'}
         </Text>
         <View style={{ flexDirection: 'row', marginTop: 16 }}>
           {weekdays.map((d, i) => (

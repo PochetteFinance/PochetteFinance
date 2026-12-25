@@ -72,7 +72,7 @@ export default function MoreHubScreen() {
         ? hasPlusLifetime
           ? 'Plus Lifetime'
           : temporaryGrant
-            ? `Plus · ${temporaryGrant.remainingDays}d`
+            ? `Plus (${temporaryGrant.remainingDays}d)`
             : 'Plus'
         : 'Free';
 

@@ -69,7 +69,6 @@ import {
   SegmentedControl,
   StackedAllocationBar,
   TransactionRow,
-  UndoBanner,
   WalletCard,
   getHeroCardPreset,
   resolveHeroCardTone,
@@ -261,7 +260,7 @@ const UpcomingRecurringRow = React.memo(function UpcomingRecurringRow({
             {rule.title}
           </Text>
           <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}>
-            Due {formatShortDate(rule.nextDueDate)} ·{' '}
+            Due {formatShortDate(rule.nextDueDate)},{' '}
             {formatMoney(rule.amountMinor, rule.currencyCode, { masked })}
           </Text>
         </View>
@@ -1104,7 +1103,7 @@ export default function HomeDashboardScreen() {
             <View>
               <AnimatedPageTitle>Overview</AnimatedPageTitle>
               <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 2 }]}>
-                {range.label} · {activeAccounts.length} {activeAccounts.length === 1 ? 'account' : 'accounts'}
+                {range.label}, {activeAccounts.length} {activeAccounts.length === 1 ? 'account' : 'accounts'}
               </Text>
             </View>
             <View style={styles.desktopHeaderRight}>
@@ -1230,7 +1229,6 @@ export default function HomeDashboardScreen() {
         </>
       )}
 
-      <UndoBanner aboveDock />
     </ScreenContainer>
     <FirstExpensePrompt
       visible={firstExpenseOpen && recentTransactions.length === 0}

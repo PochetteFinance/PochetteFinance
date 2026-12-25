@@ -53,7 +53,6 @@ import {
   ScreenContainer,
   SegmentedControl,
   TransactionRow,
-  UndoBanner,
 } from '@/components/ui';
 
 type SortOrder = 'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc';
@@ -732,13 +731,17 @@ export default function ActivityScreen() {
                         },
                       ]}
                     >
-                      <SelectionLabel
-                        selected={active}
-                        style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '500' }]}
-                        selectedStyle={{ color: activeColor, fontWeight: '600' }}
+                      <Text
+                        style={[
+                          TYPOGRAPHY.caption,
+                          {
+                            color: active ? activeColor : colors.textSecondary,
+                            fontWeight: active ? '600' : '500',
+                          },
+                        ]}
                       >
                         {opt.label}
-                      </SelectionLabel>
+                      </Text>
                     </Pressable>
                   );
                 })}
@@ -860,8 +863,6 @@ export default function ActivityScreen() {
       />
         )}
       </CloudPullToRefresh>
-
-      <UndoBanner aboveDock />
 
       {/* Filter Bottom Sheet */}
       <BottomSheet

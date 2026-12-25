@@ -20,13 +20,14 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react-native';
-import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
 import { HeaderAddButton, ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { Budget, BudgetPeriod } from '@/types/domain';
 import {
   AccentSwitch,
+  AppDialog,
   BottomSheet,
   Button,
   CalendarDateField,
@@ -35,9 +36,8 @@ import {
   EmptyState,
   InputField,
   SegmentedControl,
-  TransactionRow,
 } from '@/components/ui';
-import { computeBudgetStatuses, getBudgetTransactions } from '@/services/analytics/engine';
+import { computeBudgetStatuses } from '@/services/analytics/engine';
 import { formatMoney, minorToMajorNumber, parseAmountToMinor } from '@/utils/money';
 import { formatShortDate, getPeriodRange } from '@/utils/date';
 import { FEATURED_CURRENCIES } from '@/utils/currencies';
@@ -147,7 +147,6 @@ export default function BudgetsScreen() {
   const { isDesktop } = useResponsive();
   const desktopContentStyle = useDesktopContentStyle();
   const budgets = useFinanceStore((s) => s.budgets);
-  const accounts = useFinanceStore((s) => s.accounts);
   const categories = useFinanceStore((s) => s.categories);
   const transactions = useFinanceStore((s) => s.transactions);
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
@@ -156,7 +155,7 @@ export default function BudgetsScreen() {
   const updateBudget = useFinanceStore((s) => s.updateBudget);
   const deleteBudget = useFinanceStore((s) => s.deleteBudget);
 
-  const [detailBudgetId, setDetailBudgetId] = useState<string | null>(null);
+  const [actionTarget, setActionTarget] = useState<Budget | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [editing, setEditing] = useState<Budget | null>(null);
@@ -174,11 +173,6 @@ export default function BudgetsScreen() {
   const [thresholdInput, setThresholdInput] = useState('80');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  const accountMap = useMemo(
-    () => new Map(accounts.map((a) => [a.id, a])),
-    [accounts],
-  );
 
   const categoryMap = useMemo(
     () => new Map(categories.map((c) => [c.id, c])),
@@ -203,19 +197,6 @@ export default function BudgetsScreen() {
       }),
     [budgets, currentRange, exchangeRates, settings.baseCurrency, transactions],
   );
-
-  const detailBudget = detailBudgetId ? (budgetMap.get(detailBudgetId) ?? null) : null;
-  const detailStatus = detailBudgetId
-    ? (statuses.find((s) => s.budgetId === detailBudgetId) ?? null)
-    : null;
-  const detailTransactions = useMemo(() => {
-    if (!detailBudget) return [];
-    return getBudgetTransactions({
-      budget: detailBudget,
-      transactions,
-      range: currentRange,
-    });
-  }, [currentRange, detailBudget, transactions]);
 
   const budgetHealth = [
     { label: 'On track', count: statuses.filter((status) => status.health === 'healthy').length, color: colors.accent },
@@ -370,32 +351,50 @@ export default function BudgetsScreen() {
                   const progressColor = status.remainingMinor < 0 ? colors.expense
                     : status.health !== 'healthy' ? colors.warning : colors.accent;
                   const balanceLabel = status.remainingMinor < 0 ? 'over limit'
-                    : status.remainingMinor === 0 ? 'left · limit reached' : 'left';
+                    : status.remainingMinor === 0 ? 'limit reached' : 'left';
                   const remaining = formatAmount(Math.abs(status.remainingMinor));
                   const spending = `${formatAmount(status.spentMinor)} of ${formatAmount(status.effectiveLimitMinor)} spent`;
-                  const periodLabel = PERIOD_OPTIONS.find((option) => option.value === budget.period)?.label;
-                  const details = [
-                    category?.name.toLowerCase() === status.name.trim().toLowerCase() ? null : category?.name,
+                  const periodLabel =
                     budget.period === 'custom' && budget.startDate && budget.endDate
                       ? `${formatShortDate(budget.startDate + 'T00:00:00')} – ${formatShortDate(budget.endDate + 'T00:00:00')}`
-                      : periodLabel,
-                  ].filter(Boolean).join(' · ');
-                  const pace = status.daysRemaining > 0 && status.dailyAllowanceMinor > 0
-                    ? `${formatAmount(status.dailyAllowanceMinor)}/day · ${status.daysRemaining} ${status.daysRemaining === 1 ? 'day' : 'days'} left`
-                    : null;
-                  const rollover = status.rolloverMinor > 0 ? `${formatAmount(status.rolloverMinor)} carried over` : null;
-                  const footnote = [pace, rollover].filter(Boolean).join(' · ');
+                      : PERIOD_OPTIONS.find((option) => option.value === budget.period)?.label ?? 'Monthly';
+                  const nameIncludesCategory = Boolean(
+                    category && status.name.trim().toLowerCase().includes(category.name.toLowerCase()),
+                  );
+                  const subtitle =
+                    category && !nameIncludesCategory ? category.name : periodLabel;
+                  const rightPeriodTag =
+                    category && !nameIncludesCategory ? periodLabel : null;
+                  const dailyAllowanceLabel =
+                    status.daysRemaining > 0 && status.dailyAllowanceMinor > 0
+                      ? `${formatAmount(status.dailyAllowanceMinor)}/day`
+                      : null;
+                  const daysLeftLabel =
+                    status.daysRemaining > 0
+                      ? `${status.daysRemaining} ${status.daysRemaining === 1 ? 'day' : 'days'} left`
+                      : null;
+                  const rolloverLabel =
+                    status.rolloverMinor > 0
+                      ? `+${formatAmount(status.rolloverMinor)} rolled over`
+                      : null;
 
                   return (
                     <Pressable
                       key={status.budgetId}
                       onPress={() => {
                         haptics.selection();
-                        setDetailBudgetId(budget.id);
+                        openScreen({
+                          pathname: '/budgets/[id]',
+                          params: { id: budget.id },
+                        } as unknown as Parameters<typeof openScreen>[0]);
+                      }}
+                      onLongPress={() => {
+                        haptics.selection();
+                        setActionTarget(budget);
                       }}
                       accessibilityRole="button"
-                      accessibilityLabel={`${status.name}, ${details}, ${remaining} ${balanceLabel}, ${spending}${footnote ? `, ${footnote}` : ''}`}
-                      accessibilityHint="View budget spending breakdown"
+                      accessibilityLabel={`${status.name}, ${periodLabel}, ${remaining} ${balanceLabel}, ${spending}${dailyAllowanceLabel && daysLeftLabel ? `, ${dailyAllowanceLabel}, ${daysLeftLabel}` : ''}`}
+                      accessibilityHint="View budget breakdown and insights"
                       style={({ pressed }) => [
                         styles.budgetRow,
                         group.overall && styles.overallRow,
@@ -409,15 +408,27 @@ export default function BudgetsScreen() {
                     >
                       <View style={styles.rowHeader}>
                         <View style={styles.rowTitle}>
-                          <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{status.name}</Text>
-                          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>{details}</Text>
+                          <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]} numberOfLines={1}>
+                            {status.name}
+                          </Text>
+                          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+                            {subtitle}
+                          </Text>
                         </View>
-                        <ChevronRight size={17} color={colors.textTertiary} />
+                        <View style={styles.rowHeaderRight}>
+                          {rightPeriodTag ? (
+                            <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                              {rightPeriodTag}
+                            </Text>
+                          ) : null}
+                          <ChevronRight size={17} color={colors.textTertiary} />
+                        </View>
                       </View>
 
                       <View style={styles.balanceRow}>
                         <Text style={[
                           group.overall ? TYPOGRAPHY.title1 : TYPOGRAPHY.amountLg,
+                          TABULAR_NUMS,
                           { color: status.remainingMinor > 0 ? colors.textPrimary : progressColor },
                         ]}>{remaining}</Text>
                         <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>{balanceLabel}</Text>
@@ -435,11 +446,27 @@ export default function BudgetsScreen() {
                         ]} />
                       </View>
                       <View style={styles.spendingRow}>
-                        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, flexShrink: 1 }]}>{spending}</Text>
-                        <Text style={[TYPOGRAPHY.caption, { color: progressColor }]}>{Math.round(status.utilizationPct)}% used</Text>
+                        <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textSecondary, flexShrink: 1 }]}>
+                          {spending}
+                        </Text>
+                        <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: progressColor, fontWeight: '600' }]}>
+                          {Math.round(status.utilizationPct)}% used
+                        </Text>
                       </View>
-                      {footnote ? (
-                        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>{footnote}</Text>
+                      {dailyAllowanceLabel && daysLeftLabel ? (
+                        <View style={[styles.paceRow, { borderTopColor: colors.hairline }]}>
+                          <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textSecondary }]}>
+                            {dailyAllowanceLabel}
+                          </Text>
+                          <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary }]}>
+                            {daysLeftLabel}
+                          </Text>
+                        </View>
+                      ) : null}
+                      {rolloverLabel ? (
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                          {rolloverLabel}
+                        </Text>
                       ) : null}
                     </Pressable>
                   );
@@ -452,102 +479,52 @@ export default function BudgetsScreen() {
         )}
       </CloudPullToRefresh>
 
-      <BottomSheet
-        visible={Boolean(detailBudget && detailStatus)}
-        onClose={() => setDetailBudgetId(null)}
-        title={detailStatus?.name ?? 'Budget'}
-        footer={
-          detailBudget ? (
-            <Button
-              title="Edit budget"
-              variant="secondary"
-              leftElement={<Pencil size={15} color={colors.textPrimary} strokeWidth={2} />}
-              onPress={() => {
-                const target = detailBudget;
-                setDetailBudgetId(null);
-                openEdit(target);
-              }}
-              fullWidth
-            />
-          ) : undefined
-        }
+      {/* Long-Press Quick Action Menu */}
+      <AppDialog
+        visible={Boolean(actionTarget)}
+        onClose={() => setActionTarget(null)}
+        title={actionTarget?.name ?? 'Budget'}
       >
-        {detailBudget && detailStatus ? (() => {
-          const fmt = (amount: number) =>
-            formatMoney(amount, detailStatus.currencyCode, { masked: settings.hideBalances });
-          const progressColor = detailStatus.remainingMinor < 0 ? colors.expense
-            : detailStatus.health !== 'healthy' ? colors.warning : colors.accent;
-          const balanceLabel = detailStatus.remainingMinor < 0 ? 'over limit'
-            : detailStatus.remainingMinor === 0 ? 'limit reached' : 'left';
-          const periodLabel = detailBudget.period === 'custom' && detailBudget.startDate && detailBudget.endDate
-            ? `${formatShortDate(detailBudget.startDate + 'T00:00:00')} – ${formatShortDate(detailBudget.endDate + 'T00:00:00')}`
-            : PERIOD_OPTIONS.find((o) => o.value === detailBudget.period)?.label ?? 'Monthly';
-
-          return (
-            <View style={styles.detailSheetBody}>
-              <View style={[styles.detailSummaryCard, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
-                <View style={styles.balanceRow}>
-                  <Text style={[TYPOGRAPHY.title2, { color: detailStatus.remainingMinor > 0 ? colors.textPrimary : progressColor }]}>
-                    {fmt(Math.abs(detailStatus.remainingMinor))}
-                  </Text>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    {balanceLabel}
-                  </Text>
-                </View>
-                <View style={[styles.track, { backgroundColor: detailStatus.health === 'healthy' ? colors.accentSoft : colors.border }]}>
-                  <View
-                    style={[
-                      styles.fill,
-                      {
-                        backgroundColor: progressColor,
-                        width: `${Math.min(100, Math.max(0, detailStatus.utilizationPct))}%`,
-                      },
-                    ]}
-                  />
-                </View>
-                <View style={styles.spendingRow}>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    {fmt(detailStatus.spentMinor)} of {fmt(detailStatus.effectiveLimitMinor)} spent
-                  </Text>
-                  <Text style={[TYPOGRAPHY.caption, { color: progressColor }]}>
-                    {Math.round(detailStatus.utilizationPct)}% · {periodLabel}
-                  </Text>
-                </View>
-              </View>
-
-              <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary, marginTop: 4 }]}>
-                Transactions ({detailTransactions.length})
-              </Text>
-
-              {detailTransactions.length === 0 ? (
-                <View style={[styles.detailEmpty, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
-                  <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, textAlign: 'center' }]}>
-                    No expenses recorded for this budget period yet.
-                  </Text>
-                </View>
-              ) : (
-                <View style={[styles.detailTxCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  {detailTransactions.map((tx, idx) => (
-                    <TransactionRow
-                      key={tx.id}
-                      transaction={tx}
-                      category={tx.categoryId ? (categoryMap.get(tx.categoryId) ?? null) : null}
-                      account={accountMap.get(tx.accountId) ?? null}
-                      baseCurrency={settings.baseCurrency}
-                      masked={settings.hideBalances}
-                      showDivider={idx < detailTransactions.length - 1}
-                      onPress={() => {
-                        setDetailBudgetId(null);
-                        openScreen(`/transaction/${tx.id}`);
-                      }}
-                    />
-                  ))}
-                </View>
-              )}
-            </View>
-          );
-        })() : null}
-      </BottomSheet>
+        <View style={styles.actionDialogList}>
+          <Pressable
+            onPress={() => {
+              const target = actionTarget;
+              setActionTarget(null);
+              if (target) openEdit(target);
+            }}
+            style={({ pressed }) => [
+              styles.actionDialogRow,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <Pencil size={17} color={colors.textPrimary} strokeWidth={1.9} />
+            <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
+              Edit budget
+            </Text>
+          </Pressable>
+          <View style={[styles.actionDialogDivider, { backgroundColor: colors.hairline }]} />
+          <Pressable
+            onPress={() => {
+              const target = actionTarget;
+              setActionTarget(null);
+              if (target) {
+                setEditing(target);
+                haptics.warning();
+                setConfirmDeleteOpen(true);
+              }
+            }}
+            style={({ pressed }) => [
+              styles.actionDialogRow,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <Trash2 size={17} color={colors.expense} strokeWidth={1.9} />
+            <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.expense }]}>
+              Delete budget
+            </Text>
+          </Pressable>
+        </View>
+      </AppDialog>
 
       <BottomSheet
         visible={sheetOpen}
@@ -750,7 +727,29 @@ const styles = StyleSheet.create({
   budgetRow: { borderWidth: StyleSheet.hairlineWidth, borderRadius: RADII.md, padding: SPACING.md, gap: 6 },
   overallRow: { padding: SPACING.lg, borderRadius: RADII.lg, gap: 8 },
   rowHeader: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
-  rowTitle: { flex: 1, gap: 2 },
+  rowTitle: { flex: 1, gap: 2, minWidth: 0 },
+  rowHeaderRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  paceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    paddingTop: 6,
+    marginTop: 2,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  actionDialogList: {
+    paddingVertical: 2,
+  },
+  actionDialogRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 13,
+  },
+  actionDialogDivider: {
+    height: StyleSheet.hairlineWidth,
+  },
   balanceRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 6, marginTop: SPACING.xs },
   track: {
     width: '100%',
@@ -787,22 +786,4 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   toggleCopy: { flex: 1, gap: 2 },
-  detailSheetBody: { gap: SPACING.sm, paddingBottom: SPACING.sm },
-  detailSummaryCard: {
-    borderRadius: RADII.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: SPACING.md,
-    gap: 6,
-  },
-  detailEmpty: {
-    borderRadius: RADII.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingVertical: SPACING.lg,
-    paddingHorizontal: SPACING.md,
-  },
-  detailTxCard: {
-    borderRadius: RADII.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    overflow: 'hidden',
-  },
 });

@@ -693,7 +693,7 @@ export default function RecurringScreen() {
                       {isOverdue ? <Badge label="Due" tone="warning" /> : null}
                     </View>
                     <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                      {acc?.name ?? 'Account'} · {rule.frequency.replace('_', ' ')} · {isOverdue ? 'Due' : 'Next'}: {dueDate}
+                      {acc?.name ?? 'Account'}, {rule.frequency.replace('_', ' ')}, {isOverdue ? 'Due' : 'Next'} {dueDate}
                     </Text>
                   </View>
                   <View style={styles.amountCol}>
@@ -891,8 +891,8 @@ export default function RecurringScreen() {
                     ) : null}
                   </View>
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]} numberOfLines={1}>
-                    {selectedAcc?.name ?? 'Account'} · {freqLabel}
-                    {startDate ? ` · ${startDate}` : ''}
+                    {selectedAcc?.name ?? 'Account'}, {freqLabel}
+                    {startDate ? `, ${startDate}` : ''}
                   </Text>
                 </View>
                 <View style={styles.amountCol}>
