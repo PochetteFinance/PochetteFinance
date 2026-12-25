@@ -16,14 +16,18 @@ import {
   Copy,
   Pencil,
   Repeat,
+  Scale,
   Tag,
   Trash2,
+  Users,
 } from 'lucide-react-native';
 import type { TransactionType } from '@/types/domain';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { useWorkspaceStore } from '@/store/useWorkspaceStore';
+import { canUserModifyTransaction } from '@/workspaces/permissions';
 import {
   formatMoney,
   minorToMajorNumber,
@@ -69,6 +73,12 @@ export default function TransactionDetailScreen() {
   const updateTransaction = useFinanceStore((s) => s.updateTransaction);
   const deleteTransaction = useFinanceStore((s) => s.deleteTransaction);
   const duplicateTransaction = useFinanceStore((s) => s.duplicateTransaction);
+  const syncStatus = useFinanceStore((s) => s.syncStatus);
+  const activeWorkspace = useWorkspaceStore((s) => s.getActiveWorkspace());
+  const workspaceAccess = useWorkspaceStore((s) => s.getActiveWorkspaceAccess());
+  const workspaceSplits = useWorkspaceStore(
+    (s) => s.splitsByWorkspace[activeWorkspace.id] ?? [],
+  );
 
   const tx = useMemo(
     () => transactions.find((t) => t.id === id && t.deletedAt == null),
@@ -128,6 +138,12 @@ export default function TransactionDetailScreen() {
   const subcategory = tx.subcategoryId ? categories.find((c) => c.id === tx.subcategoryId) : null;
   const vehicle = tx.vehicleId ? vehicles.find((v) => v.id === tx.vehicleId) : null;
   const masked = settings.hideBalances;
+  const actorId = settings.syncOwnerId || syncStatus.userEmail || 'local';
+  const isSharedWorkspace = !activeWorkspace.isPersonal;
+  const canModifyTx = !isSharedWorkspace || canUserModifyTransaction(workspaceAccess, tx, actorId);
+  const existingSplit = isSharedWorkspace
+    ? workspaceSplits.find((s) => !s.deletedAt && s.transactionId === tx.id)
+    : undefined;
 
   const signedMinor =
     tx.type === 'income'
@@ -208,6 +224,16 @@ export default function TransactionDetailScreen() {
         occurredAt: Number.isNaN(nextDate.getTime()) ? tx.occurredAt : nextDate.toISOString(),
         tags: parsedTags,
       });
+      if (isSharedWorkspace) {
+        await useWorkspaceStore.getState().reconcileSplitOnTransactionEdit(tx.id, parsedMinor);
+        void useWorkspaceStore.getState().logActivity({
+          workspaceId: activeWorkspace.id,
+          actionType: 'transaction_updated',
+          summary: `Edited ${merchant.trim() || tx.merchant}`,
+          entityType: 'transactions',
+          entityId: tx.id,
+        });
+      }
       haptics.success();
       setIsEditing(false);
     } catch (err) {
@@ -235,6 +261,15 @@ export default function TransactionDetailScreen() {
     try {
       haptics.warning();
       await deleteTransaction(tx.id);
+      if (isSharedWorkspace) {
+        void useWorkspaceStore.getState().logActivity({
+          workspaceId: activeWorkspace.id,
+          actionType: 'transaction_deleted',
+          summary: `Deleted ${tx.merchant || category?.name || 'transaction'}`,
+          entityType: 'transactions',
+          entityId: tx.id,
+        });
+      }
       setDeleteConfirmOpen(false);
       safeGoBack('/(tabs)/activity');
     } catch {
@@ -269,7 +304,7 @@ export default function TransactionDetailScreen() {
               safeGoBack('/(tabs)/activity');
             }
           }}
-          right={!isEditing ? (
+          right={!isEditing && canModifyTx ? (
             <Pressable
               onPress={startEdit}
               hitSlop={10}
@@ -399,7 +434,7 @@ export default function TransactionDetailScreen() {
               ) : null}
             </Card>
 
-            {isWideLayout ? (
+            {isWideLayout && canModifyTx ? (
               <View style={styles.wideActionRow}>
                 <Button
                   title="Duplicate"
@@ -445,6 +480,34 @@ export default function TransactionDetailScreen() {
                 value={`${formatFullDate(tx.occurredAt)} at ${formatTime(tx.occurredAt)}`}
                 icon={<Calendar size={14} color={colors.textTertiary} />}
               />
+              {isSharedWorkspace ? (
+                <>
+                  <Divider inset={SPACING.md} />
+                  <DetailRow
+                    label="Shared Pochette"
+                    value={activeWorkspace.name}
+                    icon={<Users size={14} color={colors.textTertiary} />}
+                  />
+                  {tx.createdByName ? (
+                    <>
+                      <Divider inset={SPACING.md} />
+                      <DetailRow
+                        label="Added by"
+                        value={tx.createdByName === 'You' ? 'You' : tx.createdByName}
+                      />
+                    </>
+                  ) : null}
+                  {tx.updatedByName && tx.updatedByUserId !== tx.createdByUserId ? (
+                    <>
+                      <Divider inset={SPACING.md} />
+                      <DetailRow
+                        label="Last edited by"
+                        value={tx.updatedByName}
+                      />
+                    </>
+                  ) : null}
+                </>
+              ) : null}
               {tx.recurringId ? (
                 <>
                   <Divider inset={SPACING.md} />
@@ -503,7 +566,20 @@ export default function TransactionDetailScreen() {
               ) : null}
             </Card>
 
-            {!isWideLayout ? (
+            {isSharedWorkspace && tx.type === 'expense' ? (
+              <Button
+                title={existingSplit ? 'View Expense Split' : 'Split This Expense'}
+                variant="secondary"
+                onPress={() => {
+                  haptics.selection();
+                  router.push(`/workspaces/${activeWorkspace.id}/splits` as never);
+                }}
+                leftElement={<Scale size={16} color={colors.accent} />}
+                fullWidth
+              />
+            ) : null}
+
+            {!isWideLayout && canModifyTx ? (
               <View style={styles.actionRow}>
                 <Button
                   title="Duplicate"

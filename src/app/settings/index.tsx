@@ -36,6 +36,7 @@ import { clearVoiceHistoryForWipe, useVoicePreferences } from '@/voice/preferenc
 import { changeInbox } from '@/capture/inbox';
 import { androidCapture, iosCapture } from '@/capture/native';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { useWorkspaceStore } from '@/store/useWorkspaceStore';
 import type { AccentPreset, AppearanceMode } from '@/types/domain';
 import { BrandLogo } from '@/components/BrandLogo';
 import { AccentSwitch, AppDialog, Button, HeroCard, getHeroCardPreset } from '@/components/ui';
@@ -62,6 +63,18 @@ export default function AppSettingsScreen() {
   const wipeAllData = useFinanceStore((s) => s.wipeAllData);
   const resetCloudAndLocalData = useFinanceStore((s) => s.resetCloudAndLocalData);
   const deleteAccountPermanently = useFinanceStore((s) => s.deleteAccountPermanently);
+  const ownedActiveSharedWorkspaces = useWorkspaceStore((s) => {
+    const myId = settings.syncOwnerId || syncStatus.userEmail || 'local';
+    return s.workspaces.filter(
+      (w) =>
+        !w.isPersonal &&
+        w.status !== 'archived' &&
+        (w.ownerUserId === myId ||
+          (s.membersByWorkspace[w.id] ?? []).some(
+            (m) => m.userId === myId && m.role === 'owner' && !m.removedAt,
+          )),
+    );
+  });
 
   type DangerAction = 'reset_cloud' | 'wipe_local' | 'delete_account';
   const [dangerAction, setDangerAction] = useState<DangerAction | null>(null);
@@ -524,7 +537,9 @@ export default function AppSettingsScreen() {
             ? dangerAction === 'reset_cloud'
               ? 'Every account, transaction, budget, savings goal, recurring rule, vehicle, and exchange rate will be permanently deleted from the cloud and automatically cleared on all your signed-in devices. Your login will stay active so you can start fresh from the beginning.'
               : dangerAction === 'delete_account'
-                ? `Your Pochette account (${syncStatus.userEmail}) and all financial records stored in the cloud and on this device will be permanently deleted. This cannot be undone.`
+                ? ownedActiveSharedWorkspaces.length > 0
+                  ? `You currently own ${ownedActiveSharedWorkspaces.length} active shared ${ownedActiveSharedWorkspaces.length === 1 ? 'Pochette' : 'Pochettes'} (${ownedActiveSharedWorkspaces.map((w) => w.name).join(', ')}). Transfer ownership or delete/archive them in Shared Pochette Settings before deleting your account so other members are not disrupted.`
+                  : `Your Pochette account (${syncStatus.userEmail}) and all personal financial records stored in the cloud and on this device will be permanently deleted. Shared records you contributed to other members' Pochettes will be preserved with anonymized attribution. This cannot be undone.`
                 : 'Every account, transaction, budget, savings goal, recurring rule, vehicle record, and exchange rate stored on this device will be permanently removed. This cannot be undone unless you have an exported backup.'
             : dangerAction === 'reset_cloud'
               ? 'Type RESET below to erase all cloud and local financial data across all devices and start fresh.'

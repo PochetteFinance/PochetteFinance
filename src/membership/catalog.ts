@@ -42,16 +42,26 @@ export type PlanFeatureKey =
   | 'recurring_payments'
   | 'multi_currency'
   | 'local_backup_restore'
+  | 'accept_shared_invitations'
   | 'unlimited_wallets'
   | 'cloud_sync'
   | 'receipt_scanning'
   | 'reports_and_export'
+  | 'shared_pochettes'
+  | 'shared_basic_splitting'
   | 'cloud_ai'
   | 'smart_capture'
   | 'pochette_voice'
-  | 'live_investment_sync';
+  | 'live_investment_sync'
+  | 'shared_advanced_splitting'
+  | 'shared_advanced_permissions'
+  | 'shared_financial_intelligence';
 
 export const FREE_MAX_ACTIVE_WALLETS = 3;
+export const PLUS_MAX_OWNED_SHARED_WORKSPACES = 1;
+export const PRO_MAX_OWNED_SHARED_WORKSPACES = 25; // Unlimited in product UX; technical abuse-prevention cap
+export const PLUS_MAX_WORKSPACE_MEMBERS = 2;
+export const PRO_MAX_WORKSPACE_MEMBERS = 10;
 export const PRO_LAUNCH_CAP = 1_000;
 export const PLUS_LIFETIME_LAUNCH_CAP = 1_000;
 export const REFERRAL_SETUP_REWARD_DAYS = 14;
@@ -255,6 +265,7 @@ export const PLAN_FEATURES: Readonly<Record<PlanTier, readonly PlanFeatureKey[]>
     'recurring_payments',
     'multi_currency',
     'local_backup_restore',
+    'accept_shared_invitations',
   ],
   plus: [
     'manual_tracking',
@@ -263,10 +274,13 @@ export const PLAN_FEATURES: Readonly<Record<PlanTier, readonly PlanFeatureKey[]>
     'recurring_payments',
     'multi_currency',
     'local_backup_restore',
+    'accept_shared_invitations',
     'unlimited_wallets',
     'cloud_sync',
     'receipt_scanning',
     'reports_and_export',
+    'shared_pochettes',
+    'shared_basic_splitting',
   ],
   pro: [
     'manual_tracking',
@@ -275,14 +289,20 @@ export const PLAN_FEATURES: Readonly<Record<PlanTier, readonly PlanFeatureKey[]>
     'recurring_payments',
     'multi_currency',
     'local_backup_restore',
+    'accept_shared_invitations',
     'unlimited_wallets',
     'cloud_sync',
     'receipt_scanning',
     'reports_and_export',
+    'shared_pochettes',
+    'shared_basic_splitting',
     'cloud_ai',
     'smart_capture',
     'pochette_voice',
     'live_investment_sync',
+    'shared_advanced_splitting',
+    'shared_advanced_permissions',
+    'shared_financial_intelligence',
   ],
 } as const;
 
@@ -325,8 +345,8 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, PlanMetadata>> = {
     },
     highlights: [
       'Unlimited accounts & wallets',
-      'Cloud sync across devices',
-      'Receipt scanning, monthly reports & CSV export',
+      '1 Shared Pochette for 2 members & equal expense splitting',
+      'Cloud sync, receipt scanning, reports & CSV export',
     ],
   },
   pro: {
@@ -340,8 +360,8 @@ export const PLAN_CATALOG: Readonly<Record<PlanTier, PlanMetadata>> = {
     },
     highlights: [
       'Everything in Plus',
-      `Online AI chat & Advisor (${PRO_CLOUD_AI_DAILY_LIMIT}/day)`,
-      'Smart Capture, Pochette Voice & live investment sync',
+      'Unlimited Shared Pochettes (up to 10 members), advanced splits & permissions',
+      `Online AI chat & Advisor (${PRO_CLOUD_AI_DAILY_LIMIT}/day), Smart Capture & Pochette Voice`,
     ],
   },
 } as const;
@@ -382,6 +402,18 @@ export function requiredTierForFeature(feature: PlanFeatureKey): PlanTier {
 
 export function maxActiveWalletsForTier(tier: PlanTier): number | null {
   return PLAN_CATALOG[tier].maxActiveWallets;
+}
+
+export function maxOwnedSharedWorkspacesForTier(tier: PlanTier): number {
+  if (tier === 'pro') return PRO_MAX_OWNED_SHARED_WORKSPACES;
+  if (tier === 'plus') return PLUS_MAX_OWNED_SHARED_WORKSPACES;
+  return 0;
+}
+
+export function maxMembersForOwnedWorkspace(tier: PlanTier): number {
+  if (tier === 'pro') return PRO_MAX_WORKSPACE_MEMBERS;
+  if (tier === 'plus') return PLUS_MAX_WORKSPACE_MEMBERS;
+  return 0;
 }
 
 export interface ResolvedPlusMonthlyOffer {

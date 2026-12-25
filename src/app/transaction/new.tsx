@@ -64,6 +64,9 @@ import { acquireCaptureReview, confirmCapture, releaseCaptureReview, useCaptureI
 import { candidateMatches, formatCaptureAmount, hasCaptureCurrency, possibleCrossSourceDuplicate, suggestFields, type CaptureWalletUse, type ResolvedSuggestion } from '@/capture/detect';
 import { CaptureCurrencyChoice } from '@/capture/CaptureCurrencyChoice';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { useWorkspaceStore } from '@/store/useWorkspaceStore';
+import { SharedContextBanner } from '@/components/workspaces/SharedContextBanner';
+import { WorkspaceSwitcherSheet } from '@/components/workspaces/WorkspaceSwitcherSheet';
 import { getCurrencyInfo } from '@/utils/currencies';
 import {
   convertMinorAmount,
@@ -276,6 +279,9 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   captureWalletHistory?: CaptureWalletUse[];
 }) {
   const { colors, reducedMotion } = useTheme();
+  const activeWorkspace = useWorkspaceStore((s) => s.getActiveWorkspace());
+  const workspaceAccess = useWorkspaceStore((s) => s.getActiveWorkspaceAccess());
+  const [workspaceSwitcherOpen, setWorkspaceSwitcherOpen] = useState(false);
   const { check: canAccessReceipt } = useContext(VoiceAccess);
   const { isWideLayout: wideViewport, contentWidth, width: windowWidth, height: windowHeight } = useResponsive();
   const keyboardHeight = useKeyboardHeight();
@@ -774,6 +780,14 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
       return;
     }
     setErrorMsg(null);
+    if (!activeWorkspace.isPersonal && !workspaceAccess.canAddTransactions) {
+      haptics.error();
+      setErrorMsg(
+        workspaceAccess.readOnlyMessage ??
+          'You have view-only access in this shared Pochette.',
+      );
+      return;
+    }
     if (receiptNeedsCurrency) {
       setErrorMsg('Choose the receipt currency before saving.');
       setCurrencyPickerOpen(true);
@@ -924,6 +938,16 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         isFullTank:
           effectiveVehicleId && effectiveVehicleExpenseKind === 'fuel' ? isFullTank : null,
       });
+
+      if (!activeWorkspace.isPersonal) {
+        void useWorkspaceStore.getState().logActivity({
+          workspaceId: activeWorkspace.id,
+          actionType: 'transaction_created',
+          summary: `Recorded ${resolvedMerchant} (${formatMoney(parsedAmountMinor, currencyCode)})`,
+          entityType: 'transactions',
+          entityId: saved.id,
+        });
+      }
 
       if (receiptReview?.feedbackKey && receiptKind === receiptReview.kind &&
           normalizeReceiptName(merchant.trim()) === normalizeReceiptName(receiptReview.draft.merchant ?? '') &&
@@ -1531,6 +1555,15 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
               </View>
             </GestureDetector>
           )}
+
+          {(!activeWorkspace.isPersonal || Boolean(capture) || Boolean(receiptReview)) ? (
+            <View style={{ paddingHorizontal: SPACING.md, paddingTop: SPACING.xs, paddingBottom: 2 }}>
+              <SharedContextBanner
+                compact
+                onPressSwitch={() => setWorkspaceSwitcherOpen(true)}
+              />
+            </View>
+          ) : null}
 
           {canScanReceipts && !capture && receiptKind && !receiptScan.busy && (receiptReview || receiptScan.error) && (
             <View style={[styles.receiptTools, { borderBottomColor: colors.hairline }]}>
@@ -4380,6 +4413,10 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         </ScrollView>
       </AppDialog>
         </ScreenContainer>
+        <WorkspaceSwitcherSheet
+          visible={workspaceSwitcherOpen}
+          onClose={() => setWorkspaceSwitcherOpen(false)}
+        />
         {receiptScan.processing && <ReceiptProcessingOverlay />}
       </Animated.View>
     </View>

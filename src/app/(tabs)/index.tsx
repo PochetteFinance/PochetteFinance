@@ -27,15 +27,20 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   ChevronRight,
   Search,
   Mic,
   Settings2,
+  Users,
 } from 'lucide-react-native';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
 import { AnimatedPageTitle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { useWorkspaceStore } from '@/store/useWorkspaceStore';
+import { WorkspaceSwitcherSheet } from '@/components/workspaces/WorkspaceSwitcherSheet';
+import { SharedContextBanner } from '@/components/workspaces/SharedContextBanner';
 import type { RecurringRule } from '@/types/domain';
 import { computeAnalyticsBundle, computeNetWorthHistory } from '@/services/analytics/engine';
 import { formatMoney, formatPercentage } from '@/utils/money';
@@ -328,6 +333,11 @@ export default function HomeDashboardScreen() {
 
   const [balanceMode, setBalanceMode] = useState<BalanceMode>('available');
   const [heroStyleSheetOpen, setHeroStyleSheetOpen] = useState(false);
+  const [workspaceSwitcherOpen, setWorkspaceSwitcherOpen] = useState(false);
+  const activeWorkspace = useWorkspaceStore((s) => s.getActiveWorkspace());
+  const sharedWorkspaceCount = useWorkspaceStore(
+    (s) => s.workspaces.filter((w) => !w.isPersonal && w.status !== 'archived').length,
+  );
   const [periodPreset, setPeriodPreset] = useState<SelectablePeriodPreset>('month');
   const [periodOffset, setPeriodOffset] = useState(0);
   const { firstExpense } = useLocalSearchParams<{ firstExpense?: string }>();
@@ -1170,11 +1180,56 @@ export default function HomeDashboardScreen() {
       {isDesktop ? (
         <>
           <View style={styles.desktopHeader}>
-            <View>
-              <AnimatedPageTitle>Overview</AnimatedPageTitle>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 2 }]}>
-                {range.label}, {activeAccounts.length} {activeAccounts.length === 1 ? 'account' : 'accounts'}
-              </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACING.md }}>
+              <View>
+                <AnimatedPageTitle>{activeWorkspace.isPersonal ? 'Overview' : activeWorkspace.name}</AnimatedPageTitle>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 2 }]}>
+                  {range.label}, {activeAccounts.length} {activeAccounts.length === 1 ? 'account' : 'accounts'}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => {
+                  haptics.selection();
+                  setWorkspaceSwitcherOpen(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Switch Pochette workspace. Current: ${activeWorkspace.name}`}
+                style={({ pressed }) => [
+                  styles.workspacePill,
+                  {
+                    backgroundColor: activeWorkspace.isPersonal ? colors.surface : colors.accentSoft,
+                    borderColor: activeWorkspace.isPersonal ? colors.border : colors.accent,
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Users
+                  size={14}
+                  color={activeWorkspace.isPersonal ? colors.textSecondary : colors.accent}
+                  strokeWidth={2}
+                />
+                <Text
+                  style={[
+                    TYPOGRAPHY.caption,
+                    {
+                      color: activeWorkspace.isPersonal ? colors.textPrimary : colors.accent,
+                      fontWeight: '600',
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {activeWorkspace.isPersonal
+                    ? sharedWorkspaceCount > 0
+                      ? 'Personal'
+                      : 'Pochettes'
+                    : activeWorkspace.name}
+                </Text>
+                <ChevronDown
+                  size={13}
+                  color={activeWorkspace.isPersonal ? colors.textTertiary : colors.accent}
+                  strokeWidth={2}
+                />
+              </Pressable>
             </View>
             <View style={styles.desktopHeaderRight}>
               <PeriodSelector
@@ -1186,6 +1241,12 @@ export default function HomeDashboardScreen() {
               />
             </View>
           </View>
+
+          {!activeWorkspace.isPersonal ? (
+            <View style={{ marginBottom: SPACING.md }}>
+              <SharedContextBanner onPressSwitch={() => setWorkspaceSwitcherOpen(true)} />
+            </View>
+          ) : null}
 
           <View style={styles.desktopKpiRow}>
             {kpiCards.income}
@@ -1231,6 +1292,47 @@ export default function HomeDashboardScreen() {
 
             <View style={styles.headerActions}>
               <Pressable
+                onPress={() => {
+                  haptics.selection();
+                  setWorkspaceSwitcherOpen(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Switch Pochette workspace. Current: ${activeWorkspace.name}`}
+                style={({ pressed }) => [
+                  styles.workspacePill,
+                  {
+                    backgroundColor: activeWorkspace.isPersonal ? colors.surface : colors.accentSoft,
+                    borderColor: activeWorkspace.isPersonal ? colors.border : colors.accent,
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Users
+                  size={14}
+                  color={activeWorkspace.isPersonal ? colors.textSecondary : colors.accent}
+                  strokeWidth={2}
+                />
+                <Text
+                  style={[
+                    TYPOGRAPHY.caption,
+                    {
+                      color: activeWorkspace.isPersonal ? colors.textPrimary : colors.accent,
+                      fontWeight: '600',
+                      maxWidth: 88,
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {activeWorkspace.isPersonal ? 'Personal' : activeWorkspace.name}
+                </Text>
+                <ChevronDown
+                  size={13}
+                  color={activeWorkspace.isPersonal ? colors.textTertiary : colors.accent}
+                  strokeWidth={2}
+                />
+              </Pressable>
+
+              <Pressable
                 onPress={() => { haptics.selection(); router.push('/settings'); }}
                 accessibilityRole="button"
                 accessibilityLabel="Settings"
@@ -1256,6 +1358,12 @@ export default function HomeDashboardScreen() {
               </Pressable>
             </View>
           </View>
+
+          {!activeWorkspace.isPersonal ? (
+            <View style={{ marginBottom: SPACING.sm }}>
+              <SharedContextBanner onPressSwitch={() => setWorkspaceSwitcherOpen(true)} />
+            </View>
+          ) : null}
 
           {isWideLayout && !isDesktop ? (
             <View style={styles.landscapeHeroRow}>
@@ -1314,6 +1422,10 @@ export default function HomeDashboardScreen() {
         void updateSettings({ heroCardStyle: next });
       }}
     />
+    <WorkspaceSwitcherSheet
+      visible={workspaceSwitcherOpen}
+      onClose={() => setWorkspaceSwitcherOpen(false)}
+    />
     </NativeTabSwipeWrapper>
   );
 }
@@ -1351,6 +1463,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  workspacePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 36,
+    paddingHorizontal: 11,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   headerBtn: {
     width: 44,

@@ -20,6 +20,10 @@ import { DEFAULT_APP_SETTINGS, DEFAULT_CATEGORIES } from './defaultCategories';
 import { recalculateAllAccountBalances } from './ledger';
 import { SCHEMA_MIGRATIONS, SQLITE_PRAGMAS } from './schema';
 import { openNativeSqliteDatabase } from './sqliteLoader';
+import {
+  loadSharedWorkspaceBundle,
+  saveSharedWorkspaceBundle,
+} from './workspaceDb';
 
 export interface DatabaseSnapshot {
   settings: AppSettings;
@@ -411,13 +415,32 @@ class LocalStoreRepository implements DatabaseRepository {
   readonly backend: 'web-storage' | 'memory';
   private state: DatabaseSnapshot | null = null;
   private initialized = false;
+  private readonly sharedWorkspaceId: string | null;
+  private readonly sharedBaseCurrency: string;
 
-  constructor(useWebStorage: boolean) {
+  constructor(
+    useWebStorage: boolean,
+    sharedOptions?: { workspaceId: string; baseCurrency?: string },
+  ) {
     this.backend = useWebStorage ? 'web-storage' : 'memory';
+    this.sharedWorkspaceId = sharedOptions?.workspaceId ?? null;
+    this.sharedBaseCurrency = sharedOptions?.baseCurrency ?? 'USD';
   }
 
   private persist(): void {
-    if (this.backend !== 'web-storage' || !this.state) return;
+    if (!this.state) return;
+    if (this.sharedWorkspaceId) {
+      const wsId = this.sharedWorkspaceId;
+      const snapCopy = cloneSnapshot(this.state);
+      void loadSharedWorkspaceBundle(wsId, this.sharedBaseCurrency).then((existing) =>
+        saveSharedWorkspaceBundle(wsId, {
+          ...existing,
+          snapshot: snapCopy,
+        }),
+      );
+      return;
+    }
+    if (this.backend !== 'web-storage') return;
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(WEB_STORAGE_KEY, JSON.stringify(this.state));
@@ -432,13 +455,37 @@ class LocalStoreRepository implements DatabaseRepository {
 
   private ensureState(): DatabaseSnapshot {
     if (!this.state) {
-      this.state = createEmptySnapshot();
+      this.state = createEmptySnapshot({
+        baseCurrency: this.sharedBaseCurrency,
+        hasCompletedOnboarding: Boolean(this.sharedWorkspaceId),
+      });
     }
     return this.state;
   }
 
   async init(): Promise<void> {
     if (this.initialized && this.state) return;
+
+    if (this.sharedWorkspaceId) {
+      const bundle = await loadSharedWorkspaceBundle(
+        this.sharedWorkspaceId,
+        this.sharedBaseCurrency,
+      );
+      this.state = {
+        ...bundle.snapshot,
+        settings: buildDefaultSettings({
+          ...bundle.snapshot.settings,
+          baseCurrency: bundle.snapshot.settings?.baseCurrency || this.sharedBaseCurrency,
+          hasCompletedOnboarding: true,
+        }),
+        categories:
+          Array.isArray(bundle.snapshot.categories) && bundle.snapshot.categories.length > 0
+            ? bundle.snapshot.categories
+            : buildDefaultCategories(),
+      };
+      this.initialized = true;
+      return;
+    }
 
     if (this.backend === 'web-storage') {
       try {
@@ -2736,12 +2783,14 @@ function detectRuntimeBackend(): 'sqlite' | 'web-storage' | 'memory' {
 }
 
 let singletonRepo: DatabaseRepository | null = null;
+let activeWorkspaceId = 'personal';
+const sharedWorkspaceRepos = new Map<string, LocalStoreRepository>();
 
 export function createInMemoryRepository(): DatabaseRepository {
   return new LocalStoreRepository(false);
 }
 
-export function getDatabase(): DatabaseRepository {
+export function getPersonalDatabase(): DatabaseRepository {
   if (!singletonRepo) {
     const backend = detectRuntimeBackend();
     if (backend === 'sqlite') {
@@ -2755,10 +2804,53 @@ export function getDatabase(): DatabaseRepository {
   return singletonRepo;
 }
 
+export function getWorkspaceDatabase(
+  workspaceId: string,
+  baseCurrency = 'USD',
+): DatabaseRepository {
+  if (!workspaceId || workspaceId === 'personal') {
+    return getPersonalDatabase();
+  }
+  let repo = sharedWorkspaceRepos.get(workspaceId);
+  if (!repo) {
+    repo = new LocalStoreRepository(false, { workspaceId, baseCurrency });
+    sharedWorkspaceRepos.set(workspaceId, repo);
+  }
+  return repo;
+}
+
+export function setActiveWorkspaceDatabase(
+  workspaceId: string,
+  baseCurrency = 'USD',
+): DatabaseRepository {
+  activeWorkspaceId = workspaceId || 'personal';
+  return getWorkspaceDatabase(activeWorkspaceId, baseCurrency);
+}
+
+export function getActiveWorkspaceDatabaseId(): string {
+  return activeWorkspaceId;
+}
+
+export function evictSharedWorkspaceRepository(workspaceId: string): void {
+  sharedWorkspaceRepos.delete(workspaceId);
+  if (activeWorkspaceId === workspaceId) {
+    activeWorkspaceId = 'personal';
+  }
+}
+
+export function getDatabase(): DatabaseRepository {
+  if (activeWorkspaceId && activeWorkspaceId !== 'personal') {
+    return getWorkspaceDatabase(activeWorkspaceId);
+  }
+  return getPersonalDatabase();
+}
+
 /**
  * Replaces the singleton repository with a fresh in-memory instance (intended for unit tests).
  */
 export function resetDatabaseForTests(): DatabaseRepository {
+  activeWorkspaceId = 'personal';
+  sharedWorkspaceRepos.clear();
   singletonRepo = createInMemoryRepository();
   return singletonRepo;
 }

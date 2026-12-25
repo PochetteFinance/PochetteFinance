@@ -6,6 +6,7 @@ import type {
   RecurringRule,
   SavingsGoal,
   Vehicle,
+  WorkspaceMemberPreferences,
 } from '@/types/domain';
 import type { BudgetStatus } from '@/types/analytics';
 import { formatMoney } from '@/utils/money';
@@ -107,6 +108,9 @@ export interface SyncNotificationsParams {
   savingsGoals: readonly SavingsGoal[];
   vehicles: readonly Vehicle[];
   baseCurrency: string;
+  /** Optional shared workspace context; when set, member-specific notification preferences apply. */
+  workspaceName?: string | null;
+  workspacePreferences?: WorkspaceMemberPreferences | null;
 }
 
 export interface SyncNotificationsResult {
@@ -149,9 +153,19 @@ export async function syncScheduledNotifications(
   await ensureAndroidChannel();
   await cancelAllScheduledNotifications();
 
-  const { settings, recurringRules, budgetStatuses, savingsGoals, vehicles } = params;
+  const { settings, recurringRules, budgetStatuses, savingsGoals, vehicles, workspaceName, workspacePreferences } = params;
   const prefs = settings.notifications;
   const hideAmounts = settings.hideNotificationAmounts;
+  const isShared = Boolean(workspaceName);
+  const allowRecurring = isShared
+    ? (workspacePreferences ? workspacePreferences.notifyRecurringDue : true) && (prefs.bills || prefs.recurring)
+    : (prefs.bills || prefs.recurring);
+  const allowBudgets = isShared
+    ? (workspacePreferences ? workspacePreferences.notifyBudgetLimit : true) && (prefs.budgetThresholds || prefs.budgetOverruns)
+    : (prefs.budgetThresholds || prefs.budgetOverruns);
+  const allowGoals = isShared
+    ? (workspacePreferences ? workspacePreferences.notifyGoalMilestone : true) && prefs.goalMilestones
+    : prefs.goalMilestones;
   const now = new Date();
   const thirtyDaysAhead = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
@@ -181,7 +195,7 @@ export async function syncScheduledNotifications(
   }
 
   // 2. Upcoming recurring payments & bills
-  if (prefs.bills || prefs.recurring) {
+  if (allowRecurring) {
     const activeRules = recurringRules.filter((r) => !r.deletedAt && !r.isPaused);
     for (const rule of activeRules) {
       if (rule.type === 'expense' && !prefs.bills && !prefs.recurring) continue;
@@ -225,7 +239,7 @@ export async function syncScheduledNotifications(
   }
 
   // 3. Budget thresholds & overruns (scheduled gently for next morning at 9:30 AM)
-  if (prefs.budgetThresholds || prefs.budgetOverruns) {
+  if (allowBudgets) {
     const tomorrowMorning = new Date(
       now.getFullYear(),
       now.getMonth(),
@@ -286,7 +300,7 @@ export async function syncScheduledNotifications(
   }
 
   // 4. Savings goal milestones (target date reminder within 14 days)
-  if (prefs.goalMilestones) {
+  if (allowGoals) {
     const fourteenDaysAhead = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
     for (const goal of savingsGoals) {
       if (goal.deletedAt || goal.isArchived || goal.isCompleted || !goal.targetDate) continue;

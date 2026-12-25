@@ -331,6 +331,9 @@ function toRemoteRow(
       }
       return row;
     }
+    default: {
+      return { ...payload, user_id: userId };
+    }
   }
 }
 
@@ -960,6 +963,8 @@ export async function runSyncCycle(params: {
           goal_contributions: local.goalContributions,
           recurring_rules: local.recurringRules,
           recurring_occurrences: local.recurringOccurrences,
+          expense_splits: [],
+          expense_settlements: [],
         };
         for (const table of SYNC_TABLE_ORDER) {
           const rows = tables[table];
@@ -1096,6 +1101,8 @@ export async function runSyncCycle(params: {
     recurring_rules: [],
     recurring_occurrences: [],
     exchange_rates: [],
+    expense_splits: [],
+    expense_settlements: [],
   };
 
   const doFullPull = Boolean(effectiveFullPull || !effectiveLastSyncedAt || remoteResetDetected);

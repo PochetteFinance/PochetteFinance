@@ -120,7 +120,19 @@ export const TransactionRow = React.memo(function TransactionRow({
   if (category && transaction.merchant.trim() && !isTransfer && !isAdjustment) {
     subtitleParts.push(category.name);
   }
-  if (subtitleParts.length < 2) subtitleParts.push(formatTime(transaction.occurredAt));
+  if (
+    transaction.workspaceId &&
+    transaction.workspaceId !== 'personal' &&
+    transaction.createdByName
+  ) {
+    subtitleParts.push(
+      transaction.createdByName === 'You'
+        ? 'Added by you'
+        : `Added by ${transaction.createdByName}`,
+    );
+  } else if (subtitleParts.length < 2) {
+    subtitleParts.push(formatTime(transaction.occurredAt));
+  }
 
   const renderLeading = () => {
     if (selectable) {

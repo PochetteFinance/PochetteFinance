@@ -28,6 +28,7 @@ import {
   Tags,
   Target,
   TrendingUp,
+  Users,
   Wallet,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -35,6 +36,8 @@ import { useTheme, getElevation, SPACING, RADII, TYPOGRAPHY } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
 import { AnimatedPageTitle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { useWorkspaceStore } from '@/store/useWorkspaceStore';
+import { WorkspaceSwitcherSheet } from '@/components/workspaces/WorkspaceSwitcherSheet';
 import { useEntitlements } from '@/membership/access';
 import { useVoicePreferences } from '@/voice/preferences';
 import { useCaptureInbox } from '@/capture/inbox';
@@ -58,6 +61,11 @@ export default function MoreHubScreen() {
   const syncStatus = useFinanceStore((s) => s.syncStatus);
   const monthlyReports = useFinanceStore((s) => s.monthlyReports);
   const { tier: planTier, hasPlusLifetime, temporaryGrant } = useEntitlements();
+  const [workspaceSwitcherOpen, setWorkspaceSwitcherOpen] = React.useState(false);
+  const activeWorkspace = useWorkspaceStore((s) => s.getActiveWorkspace());
+  const sharedCount = useWorkspaceStore(
+    (s) => s.workspaces.filter((w) => !w.isPersonal && w.status !== 'archived').length,
+  );
   const { scope: captureScope } = useVoicePreferences();
   const pendingCaptureCount = useCaptureInbox((state) => {
     const inbox = captureScope ? state[captureScope] : undefined;
@@ -181,7 +189,6 @@ export default function MoreHubScreen() {
         accessibilityLabel={`Membership plan: ${planLabel}`}
         style={({ pressed }) => [
           styles.row,
-          { borderBottomLeftRadius: RADII.lg, borderBottomRightRadius: RADII.lg },
           pressed && { backgroundColor: colors.surfacePressed },
         ]}
       >
@@ -210,6 +217,38 @@ export default function MoreHubScreen() {
             {planLabel}
           </Text>
         </View>
+        <ChevronRight size={18} color={colors.textTertiary} strokeWidth={1.8} />
+      </Pressable>
+
+      <View style={[styles.divider, { backgroundColor: colors.hairline }]} />
+
+      <Pressable
+        onPress={() => {
+          haptics.selection();
+          setWorkspaceSwitcherOpen(true);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={`Shared Pochettes, current workspace ${activeWorkspace.name}`}
+        style={({ pressed }) => [
+          styles.row,
+          { borderBottomLeftRadius: RADII.lg, borderBottomRightRadius: RADII.lg },
+          pressed && { backgroundColor: colors.surfacePressed },
+        ]}
+      >
+        <Users size={21} color={colors.accent} strokeWidth={1.85} />
+        <Text
+          style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, flex: 1 }]}
+          numberOfLines={1}
+        >
+          Shared Pochettes
+        </Text>
+        <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]} numberOfLines={1}>
+          {activeWorkspace.isPersonal
+            ? sharedCount > 0
+              ? `${sharedCount} shared`
+              : 'Personal'
+            : activeWorkspace.name}
+        </Text>
         <ChevronRight size={18} color={colors.textTertiary} strokeWidth={1.8} />
       </Pressable>
     </View>
@@ -330,6 +369,10 @@ export default function MoreHubScreen() {
           )}
         </CloudPullToRefresh>
       </SafeAreaView>
+      <WorkspaceSwitcherSheet
+        visible={workspaceSwitcherOpen}
+        onClose={() => setWorkspaceSwitcherOpen(false)}
+      />
     </NativeTabSwipeWrapper>
   );
 }

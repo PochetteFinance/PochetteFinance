@@ -5,6 +5,7 @@ import { destinations, operations } from './operations';
 import { scoreCommand } from './scoring';
 import { queries } from './queries';
 import { history, transactions } from './transactions';
+import { resolveRegisteredWorkspaceAccess } from '@/workspaces/guardRegistry';
 import { type Context, type Definition, type Field, Missing, type Plan, type Reply, type SessionOptions, type Undo, VoiceError } from './types';
 
 export type { Definition, Reply, SessionOptions } from './types';
@@ -150,9 +151,28 @@ export function createSession(options: SessionOptions) {
       throw new VoiceError('Try the example for this lesson.');
     }
     const state = options.getState();
-    const identity = JSON.stringify([state.settings.syncOwnerId, state.syncStatus.userEmail]);
+    const identity = JSON.stringify([
+      state.settings.syncOwnerId,
+      state.syncStatus.userEmail,
+      state.activeWorkspaceId ?? 'personal',
+    ]);
     if (!state.isHydrated || state.isLoading || owner !== undefined && owner !== identity) {
       throw new VoiceError('Your ledger changed or is still loading. Start again.');
+    }
+    if (
+      state.activeWorkspaceId &&
+      state.activeWorkspaceId !== 'personal' &&
+      entry &&
+      entry.risk !== 'read' &&
+      entry.risk !== 'navigation' &&
+      entry.id !== 'theme'
+    ) {
+      const access = resolveRegisteredWorkspaceAccess(state.activeWorkspaceId);
+      if (access && !access.canWrite) {
+        throw new VoiceError(
+          access.readOnlyMessage ?? 'You have view-only access in this shared Pochette.',
+        );
+      }
     }
     if (state.settings.hideBalances && entry?.risk !== 'navigation' && entry?.id !== 'theme') {
       throw new VoiceError('Financial commands are unavailable while balances are hidden.');

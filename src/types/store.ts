@@ -146,6 +146,7 @@ export interface SyncStatusState {
 export interface FinanceStoreState {
   isHydrated: boolean;
   isLoading: boolean;
+  activeWorkspaceId: string;
   accounts: Account[];
   categories: Category[];
   transactions: Transaction[];
@@ -164,6 +165,7 @@ export interface FinanceStoreState {
 
   // Lifecycle
   hydrate: () => Promise<void>;
+  switchActiveWorkspace: (workspaceId: string, baseCurrency?: string) => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   completeOnboarding: (params: {
     baseCurrency: string;

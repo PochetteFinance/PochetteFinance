@@ -1,4 +1,4 @@
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 
 export interface SchemaMigration {
   version: number;
@@ -320,6 +320,25 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
       `CREATE TABLE IF NOT EXISTS investment_cache (
         key TEXT PRIMARY KEY NOT NULL,
         value_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );`,
+    ],
+  },
+  {
+    version: 5,
+    name: '005_shared_pochettes',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS workspace_meta_blob (
+        key TEXT PRIMARY KEY NOT NULL,
+        payload_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );`,
+      `CREATE TABLE IF NOT EXISTS shared_workspace_snapshots (
+        workspace_id TEXT PRIMARY KEY NOT NULL,
+        snapshot_json TEXT NOT NULL,
+        splits_json TEXT NOT NULL DEFAULT '[]',
+        settlements_json TEXT NOT NULL DEFAULT '[]',
+        outbox_json TEXT NOT NULL DEFAULT '[]',
         updated_at TEXT NOT NULL
       );`,
     ],

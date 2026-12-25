@@ -16,6 +16,8 @@ import { WidgetSync } from '@/widgets/WidgetSync';
 import { setVoiceOwner } from '@/voice/preferences';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { useInvestmentStore } from '@/store/useInvestmentStore';
+import { useWorkspaceStore } from '@/store/useWorkspaceStore';
+import { extractWorkspaceInviteTokenFromUrl } from '@/services/workspaces/workspaceSync';
 import { WEB_STORAGE_KEY } from '@/db/database';
 import { getSupabaseClient, handleSupabaseAuthUrl } from '@/services/sync/supabaseClient';
 import {
@@ -29,6 +31,7 @@ import { AppLoadingScreen } from '@/components/AppLoadingScreen';
 import { AppLockGate } from '@/components/AppLockGate';
 import { EndOfMonthReportPopup } from '@/components/reports/EndOfMonthReportPopup';
 import { UndoBanner } from '@/components/ui/UndoBanner';
+import { AppDialog, Button } from '@/components/ui';
 import { useMembership } from '@/membership/store';
 import { useMembershipAccess } from '@/membership/access';
 import { VoiceDockProvider } from '@/components/voice/VoiceDock';
@@ -105,7 +108,12 @@ function RootNavigator() {
     void clearInterruptedReceiptScan();
   }, []);
   const inOnboarding = firstSegment === 'onboarding';
-  const inAuthFlow = firstSegment === 'reset-password' || firstSegment === 'auth';
+  const inAuthFlow =
+    firstSegment === 'reset-password' ||
+    firstSegment === 'auth' ||
+    firstSegment === 'invite';
+  const revocationNotice = useWorkspaceStore((s) => s.revocationNotice);
+  const dismissRevocationNotice = useWorkspaceStore((s) => s.dismissRevocationNotice);
   const webLegalPage = Platform.OS === 'web' && firstSegment === 'settings' &&
     (segments[1] === 'privacy' || segments[1] === 'terms');
   const isWebDemoIframe =
@@ -334,6 +342,19 @@ function RootNavigator() {
         )}
         <EndOfMonthReportPopup />
         <UndoBanner aboveDock={firstSegment === '(tabs)'} />
+        <AppDialog
+          visible={Boolean(revocationNotice)}
+          onClose={dismissRevocationNotice}
+          title="Shared workspace access ended"
+          message={revocationNotice ?? ''}
+          footer={
+            <Button
+              title="Got it"
+              onPress={dismissRevocationNotice}
+              fullWidth
+            />
+          }
+        />
         {mustRedirectToOnboarding ? (
           <View
             style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]}
@@ -424,6 +445,7 @@ function RootLayout() {
     hydrate()
       .then(() => {
         void useInvestmentStore.getState().hydrate();
+        void useWorkspaceStore.getState().hydrateWorkspaces();
         if (Platform.OS === 'web' && typeof window !== 'undefined') {
           const qs = new URLSearchParams(window.location.search);
           if (qs.get('demo') === '1') {
@@ -449,6 +471,13 @@ function RootLayout() {
         syncStatus: { ...state.syncStatus, userEmail: session?.user.email ?? null },
       }));
       if (session?.user.id && !session.user.is_anonymous) {
+        void useWorkspaceStore.getState().refreshRemoteWorkspaces().catch(() => {});
+        const pendingInvite = useWorkspaceStore.getState().pendingInviteToken;
+        if (pendingInvite) {
+          setTimeout(() => {
+            router.push(`/invite/${encodeURIComponent(pendingInvite)}` as never);
+          }, 120);
+        }
         void getPendingReferralCode()
           .then((pendingCode) => {
             if (pendingCode) return claimReferralCodeOnServer(pendingCode);
@@ -465,6 +494,14 @@ function RootLayout() {
         setTimeout(() => {
           router.replace('/onboarding?preview=1' as never);
         }, 60);
+        return;
+      }
+      const inviteToken = extractWorkspaceInviteTokenFromUrl(url);
+      if (inviteToken) {
+        useWorkspaceStore.getState().setPendingInviteToken(inviteToken);
+        setTimeout(() => {
+          router.push(`/invite/${encodeURIComponent(inviteToken)}` as never);
+        }, 80);
         return;
       }
       const refCode = extractReferralCodeFromUrl(url);

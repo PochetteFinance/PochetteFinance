@@ -6,6 +6,23 @@ const CORS_HEADERS = {
 };
 
 const CHILD_FIRST_TABLES = [
+  'expense_split_participants',
+  'expense_splits',
+  'expense_settlements',
+  'recurring_occurrences',
+  'goal_contributions',
+  'transactions',
+  'budgets',
+  'recurring_rules',
+  'savings_goals',
+  'vehicles',
+  'exchange_rates',
+  'accounts',
+  'categories',
+  'workspace_sync_state',
+] as const;
+
+const LEGACY_USER_TABLES = [
   'recurring_occurrences',
   'goal_contributions',
   'transactions',
@@ -21,6 +38,13 @@ const CHILD_FIRST_TABLES = [
 
 function reply(status: number, body: Record<string, unknown>): Response {
   return Response.json(body, { status, headers: CORS_HEADERS });
+}
+
+interface OwnedWorkspaceRow {
+  id: string;
+  name: string;
+  is_personal: boolean;
+  status: string;
 }
 
 export function createDeleteAccountHandler(
@@ -47,6 +71,13 @@ export function createDeleteAccountHandler(
       return reply(503, { error: 'Account deletion is not configured on the server.' });
     }
 
+    let body: { forceDeleteOwnedSharedWorkspaces?: boolean } = {};
+    try {
+      body = (await req.json()) as { forceDeleteOwnedSharedWorkspaces?: boolean };
+    } catch {
+      body = {};
+    }
+
     const signal = AbortSignal.timeout(25_000);
     try {
       // 1. Verify the caller's JWT with Supabase Auth
@@ -69,11 +100,86 @@ export function createDeleteAccountHandler(
         'content-type': 'application/json',
       };
 
-      // 2. Delete all user rows in strict child-before-parent FK order so ON DELETE RESTRICT
-      // on transactions.account_id and recurring_rules.account_id never blocks auth user deletion.
-      for (const table of CHILD_FIRST_TABLES) {
-        const delRes = await send(
-          `${url}/rest/v1/${table}?user_id=eq.${encodeURIComponent(user.id)}`,
+      // 2. Check owned workspaces (if 004_shared_pochettes migration is applied)
+      const wsRes = await send(
+        `${url}/rest/v1/workspaces?owner_user_id=eq.${encodeURIComponent(user.id)}&deleted_at=is.null&select=id,name,is_personal,status`,
+        {
+          headers: adminHeaders,
+          signal,
+          redirect: 'error',
+        },
+      );
+
+      if (wsRes.ok) {
+        const ownedWorkspaces = (await wsRes.json()) as OwnedWorkspaceRow[];
+        const activeOwnedShared = ownedWorkspaces.filter(
+          (w) => !w.is_personal && w.status !== 'archived',
+        );
+
+        // Require explicit handling of active owned shared workspaces so co-members'
+        // collaborative records are never silently destroyed.
+        if (activeOwnedShared.length > 0 && !body.forceDeleteOwnedSharedWorkspaces) {
+          return reply(409, {
+            error: 'Transfer ownership or archive your active shared Pochettes before deleting your account.',
+            code: 'OWNED_SHARED_WORKSPACES_ACTIVE',
+            ownedSharedWorkspaces: activeOwnedShared.map((w) => ({ id: w.id, name: w.name })),
+          });
+        }
+
+        // Anonymize deleted-user attribution inside OTHER members' shared workspaces
+        // while preserving legitimate collaborative financial history.
+        await send(
+          `${url}/rest/v1/transactions?created_by=eq.${encodeURIComponent(user.id)}`,
+          {
+            method: 'PATCH',
+            headers: adminHeaders,
+            body: JSON.stringify({ created_by_name: 'Former member' }),
+            signal,
+            redirect: 'error',
+          },
+        );
+        await send(
+          `${url}/rest/v1/workspace_activity?actor_user_id=eq.${encodeURIComponent(user.id)}`,
+          {
+            method: 'PATCH',
+            headers: adminHeaders,
+            body: JSON.stringify({ actor_name: 'Former member' }),
+            signal,
+            redirect: 'error',
+          },
+        );
+
+        // Delete financial data for all workspaces owned by this user in strict FK order
+        for (const ws of ownedWorkspaces) {
+          for (const table of CHILD_FIRST_TABLES) {
+            const delRes = await send(
+              `${url}/rest/v1/${table}?workspace_id=eq.${encodeURIComponent(ws.id)}`,
+              {
+                method: 'DELETE',
+                headers: adminHeaders,
+                signal,
+                redirect: 'error',
+              },
+            );
+            if (!delRes.ok && delRes.status !== 404) {
+              const text = await delRes.text().catch(() => '');
+              return reply(500, { error: `Could not clear ${table}: ${text || delRes.status}` });
+            }
+          }
+          await send(
+            `${url}/rest/v1/workspaces?id=eq.${encodeURIComponent(ws.id)}`,
+            {
+              method: 'DELETE',
+              headers: adminHeaders,
+              signal,
+              redirect: 'error',
+            },
+          );
+        }
+
+        // Remove membership rows from any joined shared workspaces
+        await send(
+          `${url}/rest/v1/workspace_members?user_id=eq.${encodeURIComponent(user.id)}`,
           {
             method: 'DELETE',
             headers: adminHeaders,
@@ -81,11 +187,35 @@ export function createDeleteAccountHandler(
             redirect: 'error',
           },
         );
-        // Ignore 404 for user_sync_state if 002_sync_v2 migration hasn't been applied yet
-        if (!delRes.ok && !(table === 'user_sync_state' && delRes.status === 404)) {
-          const text = await delRes.text().catch(() => '');
-          return reply(500, { error: `Could not clear ${table}: ${text || delRes.status}` });
+        await send(
+          `${url}/rest/v1/user_sync_state?user_id=eq.${encodeURIComponent(user.id)}`,
+          {
+            method: 'DELETE',
+            headers: adminHeaders,
+            signal,
+            redirect: 'error',
+          },
+        );
+      } else if (wsRes.status === 404) {
+        // Pre-004 schema fallback: delete strictly by user_id in child-before-parent order
+        for (const table of LEGACY_USER_TABLES) {
+          const delRes = await send(
+            `${url}/rest/v1/${table}?user_id=eq.${encodeURIComponent(user.id)}`,
+            {
+              method: 'DELETE',
+              headers: adminHeaders,
+              signal,
+              redirect: 'error',
+            },
+          );
+          if (!delRes.ok && !(table === 'user_sync_state' && delRes.status === 404)) {
+            const text = await delRes.text().catch(() => '');
+            return reply(500, { error: `Could not clear ${table}: ${text || delRes.status}` });
+          }
         }
+      } else {
+        const text = await wsRes.text().catch(() => '');
+        return reply(500, { error: `Could not inspect workspaces: ${text || wsRes.status}` });
       }
 
       // 3. Permanently delete the Supabase Auth user

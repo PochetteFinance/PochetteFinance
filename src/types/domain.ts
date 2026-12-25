@@ -1,3 +1,5 @@
+export * from './workspaces';
+
 export type CurrencyCode =
   | 'USD'
   | 'LBP'
@@ -102,6 +104,7 @@ export type AccountCardStyle =
 
 export interface Account {
   id: string;
+  workspaceId?: string;
   name: string;
   type: AccountType;
   currencyCode: string;
@@ -124,6 +127,7 @@ export type CategoryKind = 'expense' | 'income';
 
 export interface Category {
   id: string;
+  workspaceId?: string;
   name: string;
   kind: CategoryKind;
   icon: string;
@@ -154,6 +158,7 @@ export type VehicleExpenseKind =
 
 export interface Transaction {
   id: string;
+  workspaceId?: string;
   type: TransactionType;
   /** Always a non-negative integer in minor units of currencyCode */
   amountMinor: number;
@@ -186,6 +191,12 @@ export interface Transaction {
   odometerKm: number | null;
   isFullTank: boolean | null;
   isExcludedFromReports: boolean;
+  createdByUserId?: string | null;
+  createdByName?: string | null;
+  updatedByUserId?: string | null;
+  updatedByName?: string | null;
+  /** Optional explicit link to a personal contribution transaction (private source account never exposed) */
+  linkedPersonalTransactionId?: string | null;
   createdAt: string;
   updatedAt: string;
   version: number;
@@ -196,6 +207,7 @@ export type BudgetPeriod = 'weekly' | 'monthly' | 'custom';
 
 export interface Budget {
   id: string;
+  workspaceId?: string;
   name: string;
   categoryId: string | null; // null => overall budget
   amountMinor: number;
@@ -214,6 +226,7 @@ export interface Budget {
 
 export interface SavingsGoal {
   id: string;
+  workspaceId?: string;
   name: string;
   targetAmountMinor: number;
   currentAmountMinor: number;
@@ -232,6 +245,7 @@ export interface SavingsGoal {
 
 export interface GoalContribution {
   id: string;
+  workspaceId?: string;
   goalId: string;
   /** Positive for contribution, negative for withdrawal */
   amountMinor: number;
@@ -247,6 +261,7 @@ export interface GoalContribution {
 
 export interface Vehicle {
   id: string;
+  workspaceId?: string;
   name: string;
   make: string;
   model: string;
@@ -275,6 +290,7 @@ export type RecurrenceFrequency =
 
 export interface RecurringRule {
   id: string;
+  workspaceId?: string;
   title: string;
   type: 'expense' | 'income' | 'transfer';
   amountMinor: number;
@@ -299,6 +315,7 @@ export interface RecurringRule {
 
 export interface RecurringOccurrence {
   id: string;
+  workspaceId?: string;
   recurringId: string;
   dueDate: string; // YYYY-MM-DD
   status: 'confirmed' | 'skipped' | 'rescheduled';
@@ -356,6 +373,7 @@ export interface AppSettings {
   cloudSyncEnabled: boolean;
   syncOwnerId?: string;
   syncEpoch?: number;
+  activeWorkspaceId?: string;
   lastSyncedAt: string | null;
   lastUsedAccountId: string | null;
   lastUsedCurrency: string | null;
@@ -372,10 +390,13 @@ export type SyncEntityType =
   | 'vehicles'
   | 'recurring_rules'
   | 'recurring_occurrences'
-  | 'exchange_rates';
+  | 'exchange_rates'
+  | 'expense_splits'
+  | 'expense_settlements';
 
 export interface SyncOutboxItem {
   id: string;
+  workspaceId?: string;
   entityType: SyncEntityType;
   entityId: string;
   operation: 'upsert' | 'delete';

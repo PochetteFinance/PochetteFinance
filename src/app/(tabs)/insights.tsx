@@ -36,9 +36,12 @@ import {
   AlertTriangle,
   Car,
   ChevronRight,
+  Lock,
+  Sparkles,
   Store,
   TrendingDown,
   TrendingUp,
+  Users,
   X,
 } from 'lucide-react-native';
 import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
@@ -47,6 +50,8 @@ import { AnimatedPageTitle } from '@/components/web/DesktopPage';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { useWorkspaceStore } from '@/store/useWorkspaceStore';
+import { computeSharedWorkspaceAnalytics } from '@/services/workspaces/sharedAnalytics';
 import type { CategoryBreakdownItem, MerchantBreakdownItem } from '@/types/analytics';
 import {
   BottomSheet,
@@ -224,6 +229,11 @@ export default function InsightsScreen() {
   const vehicles = useFinanceStore((s) => s.vehicles);
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
   const settings = useFinanceStore((s) => s.settings);
+  const activeWorkspace = useWorkspaceStore((s) => s.getActiveWorkspace());
+  const workspaceAccess = useWorkspaceStore((s) => s.getActiveWorkspaceAccess());
+  const workspaceMembers = useWorkspaceStore(
+    (s) => s.membersByWorkspace[activeWorkspace.id] ?? [],
+  );
 
   const [preset, setPreset] = useState<SelectablePeriodPreset>('month');
   const [offset, setOffset] = useState(0);
@@ -932,6 +942,124 @@ export default function InsightsScreen() {
                         hideBalances={masked}
                       />
                     </ChartCard>
+
+                    {!activeWorkspace.isPersonal ? (() => {
+                      const sharedAnalytics = computeSharedWorkspaceAnalytics({
+                        members: workspaceMembers,
+                        transactions,
+                        budgets,
+                        exchangeRates,
+                        baseCurrency: base,
+                        range,
+                      });
+                      return (
+                        <View style={{ gap: SPACING.md }}>
+                          <Card style={{ gap: SPACING.sm }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                                <Users size={16} color={colors.accent} />
+                                <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                                  Contributions by Member
+                                </Text>
+                              </View>
+                              <Pressable
+                                onPress={() => {
+                                  haptics.selection();
+                                  openScreen(`/workspaces/${activeWorkspace.id}/splits` as never);
+                                }}
+                                accessibilityRole="button"
+                              >
+                                <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
+                                  Splits
+                                </Text>
+                              </Pressable>
+                            </View>
+                            {sharedAnalytics.memberContributions.length === 0 ? (
+                              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                                No member contributions recorded in {range.label} yet.
+                              </Text>
+                            ) : (
+                              sharedAnalytics.memberContributions.map((entry) => (
+                                <View
+                                  key={entry.userId}
+                                  style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    paddingVertical: 4,
+                                  }}
+                                >
+                                  <View style={{ flex: 1, minWidth: 0 }}>
+                                    <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary }]} numberOfLines={1}>
+                                      {entry.displayName}
+                                    </Text>
+                                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                                      {entry.transactionCount} {entry.transactionCount === 1 ? 'entry' : 'entries'}, {Math.round(entry.expenseSharePct)}% of shared spend
+                                    </Text>
+                                  </View>
+                                  <Text style={[TYPOGRAPHY.amountSm, { color: colors.textPrimary }]}>
+                                    {formatMoney(entry.expenseMinor, base, { masked })}
+                                  </Text>
+                                </View>
+                              ))
+                            )}
+                          </Card>
+
+                          <Card style={{ gap: SPACING.sm }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                              {workspaceAccess.canUseSharedIntelligence ? (
+                                <Sparkles size={16} color={colors.accent} />
+                              ) : (
+                                <Lock size={15} color={colors.textTertiary} />
+                              )}
+                              <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                                Shared Financial Intelligence
+                              </Text>
+                            </View>
+                            {workspaceAccess.canUseSharedIntelligence ? (
+                              <>
+                                {sharedAnalytics.projectedMonthlyExpenseMinor > 0 ? (
+                                  <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                                    Projected shared spend this period: {formatMoney(sharedAnalytics.projectedMonthlyExpenseMinor, base, { masked })}
+                                  </Text>
+                                ) : null}
+                                {sharedAnalytics.intelligenceAlerts.length === 0 ? (
+                                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                                    Shared spending looks steady with no unusual spikes or overrun warnings.
+                                  </Text>
+                                ) : (
+                                  sharedAnalytics.intelligenceAlerts.map((insight) => (
+                                    <View
+                                      key={insight.id}
+                                      style={{
+                                        padding: SPACING.sm,
+                                        borderRadius: RADII.md,
+                                        backgroundColor:
+                                          insight.severity === 'warning'
+                                            ? colors.warningSoft
+                                            : colors.surfaceSubtle,
+                                        gap: 2,
+                                      }}
+                                    >
+                                      <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}>
+                                        {insight.title}
+                                      </Text>
+                                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                                        {insight.body}
+                                      </Text>
+                                    </View>
+                                  ))
+                                )}
+                              </>
+                            ) : (
+                              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                                Upgrade the workspace owner to Pro for shared spending predictions, budget overrun warnings, and unusual spend alerts.
+                              </Text>
+                            )}
+                          </Card>
+                        </View>
+                      );
+                    })() : null}
 
                     {vehicleFleetSummary ? (
                       <Card

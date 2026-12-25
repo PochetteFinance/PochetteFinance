@@ -4,6 +4,8 @@ import type { BillingInterval, PaidPlan, SubscriptionPrice } from './offer';
 import {
   FREE_MAX_ACTIVE_WALLETS,
   PLAN_CATALOG,
+  maxMembersForOwnedWorkspace,
+  maxOwnedSharedWorkspacesForTier,
   tierHasFeature,
   type InternalProductId,
   type OfferCampaignId,
@@ -393,6 +395,53 @@ export function canUseLiveInvestmentSyncMembership(): boolean {
   return hasFeatureAccess('live_investment_sync');
 }
 
+export function canCreateSharedWorkspaceWithCount(
+  ownedSharedWorkspaceCount: number,
+  tier: PlanTier = getEffectivePlanTier(),
+): boolean {
+  const maxOwned = maxOwnedSharedWorkspacesForTier(tier);
+  return ownedSharedWorkspaceCount < maxOwned;
+}
+
+export function assertCanCreateSharedWorkspace(ownedSharedWorkspaceCount: number): void {
+  const tier = getEffectivePlanTier();
+  const maxOwned = maxOwnedSharedWorkspacesForTier(tier);
+  if (tier === 'free') {
+    throw new PlanLimitError(
+      'Upgrade to Pochette Plus to create a shared Pochette and manage finances together.',
+      'shared_pochettes',
+      'plus',
+      0,
+    );
+  }
+  if (ownedSharedWorkspaceCount >= maxOwned) {
+    throw new PlanLimitError(
+      tier === 'plus'
+        ? 'Pochette Plus includes 1 shared Pochette. Upgrade to Pro to create unlimited shared Pochettes with up to 10 members.'
+        : `You have reached the maximum of ${maxOwned} owned shared Pochettes.`,
+      'shared_pochettes',
+      'pro',
+      maxOwned,
+    );
+  }
+}
+
+export function canCreateSharedPochettesMembership(): boolean {
+  return hasFeatureAccess('shared_pochettes');
+}
+
+export function canUseAdvancedSplittingMembership(): boolean {
+  return hasFeatureAccess('shared_advanced_splitting');
+}
+
+export function canUseAdvancedPermissionsMembership(): boolean {
+  return hasFeatureAccess('shared_advanced_permissions');
+}
+
+export function canUseSharedIntelligenceMembership(): boolean {
+  return hasFeatureAccess('shared_financial_intelligence');
+}
+
 export function useEntitlements() {
   const rawState = useMembershipStore();
   const devPreviewMode = useDevPlanPreviewStore((s) => s.mode);
@@ -427,6 +476,16 @@ export function useEntitlements() {
     canUseSmartCapture: tierHasFeature(tier, 'smart_capture'),
     canUseVoice: tierHasFeature(tier, 'pochette_voice'),
     canUseLiveInvestmentSync: tierHasFeature(tier, 'live_investment_sync'),
+    canAcceptSharedInvitations: tierHasFeature(tier, 'accept_shared_invitations'),
+    canCreateSharedPochettes: tierHasFeature(tier, 'shared_pochettes'),
+    canUseBasicSplitting: tierHasFeature(tier, 'shared_basic_splitting'),
+    canUseAdvancedSplitting: tierHasFeature(tier, 'shared_advanced_splitting'),
+    canUseAdvancedPermissions: tierHasFeature(tier, 'shared_advanced_permissions'),
+    canUseSharedIntelligence: tierHasFeature(tier, 'shared_financial_intelligence'),
+    maxOwnedSharedWorkspaces: maxOwnedSharedWorkspacesForTier(tier),
+    maxMembersPerOwnedWorkspace: maxMembersForOwnedWorkspace(tier),
+    canCreateSharedWorkspace: (ownedSharedCount: number) =>
+      canCreateSharedWorkspaceWithCount(ownedSharedCount, tier),
     billingConfigured,
     launchOffer: state.launchOffer,
     plusLifetimeLaunchOffer: state.plusLifetimeLaunchOffer,

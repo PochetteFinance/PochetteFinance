@@ -1,4 +1,5 @@
 import { computeBudgetStatuses, computeCategoryBreakdown, computePeriodSummary } from '@/services/analytics/engine';
+import { computeWorkspaceSplitBalances } from '@/services/workspaces/splittingEngine';
 import { toDateKey } from '@/utils/date';
 import { convertMinorAmount, formatMoney, resolveExchangeRate } from '@/utils/money';
 import { dateRange, matchCategory, matchNamed, normalize, periodPattern } from './language';
@@ -127,7 +128,55 @@ function service(ctx: Context) {
   return found ? answer(found.merchant + ' · ' + toDateKey(found.occurredAt), [formatMoney(found.amountMinor, found.currencyCode)]) : answer('No recorded maintenance.');
 }
 
+function splitBalances(ctx: Context) {
+  const wsId = ctx.state.activeWorkspaceId ?? 'personal';
+  if (wsId === 'personal') {
+    return answer('Switch to a shared Pochette to check who owes whom.');
+  }
+  // Read lazily from workspace store if loaded in runtime without coupling unit test bundles
+  let members: Parameters<typeof computeWorkspaceSplitBalances>[0]['members'] = [];
+  let splits: Parameters<typeof computeWorkspaceSplitBalances>[0]['splits'] = [];
+  let settlements: Parameters<typeof computeWorkspaceSplitBalances>[0]['settlements'] = [];
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('@/store/useWorkspaceStore') as {
+      useWorkspaceStore: {
+        getState: () => {
+          membersByWorkspace: Record<string, typeof members>;
+          splitsByWorkspace: Record<string, typeof splits>;
+          settlementsByWorkspace: Record<string, typeof settlements>;
+        };
+      };
+    };
+    const wsState = mod.useWorkspaceStore.getState();
+    members = wsState.membersByWorkspace[wsId] ?? [];
+    splits = wsState.splitsByWorkspace[wsId] ?? [];
+    settlements = wsState.settlementsByWorkspace[wsId] ?? [];
+  } catch {
+    return answer('Open Splits in this shared Pochette to view balances.');
+  }
+  const summary = computeWorkspaceSplitBalances({
+    members,
+    splits,
+    settlements,
+    transactions: ctx.state.transactions,
+    baseCurrency: ctx.state.settings.baseCurrency,
+    exchangeRates: ctx.state.exchangeRates,
+  });
+  if (summary.suggestions.length === 0) {
+    return answer('Everyone is settled up in this shared Pochette.');
+  }
+  const lines = summary.suggestions.map(
+    (s) => `${s.fromName} owes ${s.toName} ${formatMoney(s.amountMinor, s.currencyCode)}`,
+  );
+  return answer(lines[0], lines.slice(1));
+}
+
 export const queries = [
+  query({ id: 'splits.balance', category: 'Shared Pochettes', description: 'Check who owes whom in the active shared Pochette.',
+    examples: ['How much do I owe?', 'Who owes me money?', 'Show split balances'],
+    patterns: [/^(?:how much|who)\b.*\b(?:owe|owes|owed)\b/, /^(?:show|check|what)\b.*\bsplit balances?\b/],
+    required: [], optional: [], run: splitBalances }),
   query({ id: 'balance', category: 'Accounts and wallets', description: 'Check balances or your net worth.',
     examples: ['How much money do I have?', 'What’s my cash balance?', 'Show my bank account', 'What’s my total net worth?', 'How much do I have across all accounts?'],
     patterns: [/^(?:how much|what|whats|show)\b.*\b(?:balance|net worth|account|across all accounts)\b/, /^how much (?:money )?do i have(?: in .+)?$/],

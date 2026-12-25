@@ -1,5 +1,7 @@
 import { assertCanCreateWallet, canSyncMembership } from '@/membership/access';
 import { notifyFirstWalletSetupForReferral } from '@/membership/referrals';
+import { canUserModifyTransaction } from '@/workspaces/permissions';
+import { resolveRegisteredWorkspaceAccess } from '@/workspaces/guardRegistry';
 import { create } from 'zustand';
 import type {
   Account,
@@ -32,6 +34,8 @@ import {
   buildDefaultCategories,
   buildDefaultSettings,
   getDatabase,
+  getPersonalDatabase,
+  setActiveWorkspaceDatabase,
 } from '@/db/database';
 import {
   applyBalanceDeltasToAccounts,
@@ -120,6 +124,7 @@ function updateRecentCategories(current: string[], categoryId: string | null): s
 export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
   isHydrated: false,
   isLoading: false,
+  activeWorkspaceId: 'personal',
   accounts: [],
   categories: buildDefaultCategories(),
   transactions: [],
@@ -194,6 +199,58 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     } catch {
       set({ isHydrated: true, isLoading: false });
     }
+  },
+
+  switchActiveWorkspace: async (workspaceId, baseCurrency) => {
+    const prevSettings = get().settings;
+    const resolvedId = workspaceId || 'personal';
+    const repo = setActiveWorkspaceDatabase(resolvedId, baseCurrency || prevSettings.baseCurrency);
+    await repo.init();
+    const snapshot = await repo.loadActiveSnapshot();
+
+    // Preserve device-wide appearance/security/sync identity settings while
+    // applying the target workspace's currency & ledger state.
+    const mergedSettings: AppSettings = buildDefaultSettings({
+      ...prevSettings,
+      activeWorkspaceId: resolvedId,
+      baseCurrency:
+        resolvedId === 'personal'
+          ? snapshot.settings.baseCurrency || prevSettings.baseCurrency
+          : baseCurrency || snapshot.settings.baseCurrency || prevSettings.baseCurrency,
+      lastUsedAccountId: snapshot.settings.lastUsedAccountId ?? snapshot.accounts[0]?.id ?? null,
+      lastUsedCurrency:
+        snapshot.settings.lastUsedCurrency ??
+        (resolvedId === 'personal'
+          ? snapshot.settings.baseCurrency || prevSettings.baseCurrency
+          : baseCurrency || snapshot.settings.baseCurrency || prevSettings.baseCurrency),
+      recentCategoryIds: snapshot.settings.recentCategoryIds ?? [],
+    });
+
+    // Persist activeWorkspaceId onto personal device settings so cold launch restores it cleanly
+    const personalDb = getPersonalDatabase();
+    const personalSnap = await personalDb.loadActiveSnapshot();
+    await personalDb.saveSettings({
+      ...personalSnap.settings,
+      activeWorkspaceId: resolvedId,
+    });
+
+    set({
+      activeWorkspaceId: resolvedId,
+      accounts: snapshot.accounts,
+      categories: snapshot.categories,
+      transactions: snapshot.transactions,
+      budgets: snapshot.budgets,
+      savingsGoals: snapshot.savingsGoals,
+      goalContributions: snapshot.goalContributions,
+      vehicles: snapshot.vehicles,
+      recurringRules: snapshot.recurringRules,
+      recurringOccurrences: snapshot.recurringOccurrences,
+      exchangeRates: snapshot.exchangeRates,
+      monthlyReports: snapshot.monthlyReports,
+      settings: mergedSettings,
+      undoToast: null,
+      previewPopupMonthYear: null,
+    });
   },
 
   updateSettings: async (patch) => {
@@ -537,7 +594,16 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     const currencyCode = input.currencyCode.toUpperCase();
 
     const activeAccounts = state.accounts.filter((a) => !a.deletedAt && !a.isArchived);
-    assertCanCreateWallet(activeAccounts.length);
+    if (state.activeWorkspaceId === 'personal') {
+      assertCanCreateWallet(activeAccounts.length);
+    } else {
+      const access = resolveRegisteredWorkspaceAccess(state.activeWorkspaceId);
+      if (access && !access.canManageAccounts) {
+        throw new LedgerValidationError(
+          access.readOnlyMessage ?? 'You do not have permission to manage accounts in this Pochette.',
+        );
+      }
+    }
 
     if (input.type === 'investment') {
       const activeInvestmentCount = activeAccounts.filter(
@@ -552,6 +618,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
     const account: Account = {
       id: generateId(),
+      workspaceId: state.activeWorkspaceId,
       name: input.name.trim(),
       type: input.type,
       currencyCode,
@@ -600,6 +667,14 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
   updateAccount: async (id, patch) => {
     const state = get();
+    if (state.activeWorkspaceId !== 'personal') {
+      const access = resolveRegisteredWorkspaceAccess(state.activeWorkspaceId);
+      if (access && !access.canManageAccounts) {
+        throw new LedgerValidationError(
+          access.readOnlyMessage ?? 'You do not have permission to edit accounts in this Pochette.',
+        );
+      }
+    }
     const existing = state.accounts.find((a) => a.id === id);
     if (!existing) throw new LedgerValidationError(`Account not found: ${id}`);
 
@@ -813,12 +888,31 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
   addTransaction: async (input: CreateTransactionInput) => {
     const state = get();
+    if (state.activeWorkspaceId !== 'personal') {
+      const access = resolveRegisteredWorkspaceAccess(state.activeWorkspaceId);
+      if (access && !access.canAddTransactions) {
+        throw new LedgerValidationError(
+          access.readOnlyMessage ?? 'You have view-only access in this Pochette.',
+        );
+      }
+    }
+    if (input.type === 'transfer') {
+      const sourceExists = state.accounts.some((a) => a.id === input.accountId && !a.deletedAt);
+      const destExists = input.toAccountId
+        ? state.accounts.some((a) => a.id === input.toAccountId && !a.deletedAt)
+        : false;
+      if (!sourceExists || !destExists) {
+        throw new LedgerValidationError(
+          'Transfers can only be recorded between accounts in the same Pochette.',
+        );
+      }
+    }
     if (input.id && state.transactions.some(transaction => transaction.id === input.id)) {
       throw new Error('This transaction was already recorded. Check Activity.');
     }
     const nowIso = new Date().toISOString();
 
-    const { transaction, deltas } = buildTransactionRecord({
+    const { transaction: builtTx, deltas } = buildTransactionRecord({
       id: input.id,
       input,
       accounts: state.accounts,
@@ -827,6 +921,18 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       existingTransactions: state.transactions,
       nowIso,
     });
+    const actorId = state.settings.syncOwnerId || state.syncStatus.userEmail || 'local';
+    const actorName = state.syncStatus.userEmail
+      ? state.syncStatus.userEmail.split('@')[0]
+      : 'You';
+    const transaction: Transaction = {
+      ...builtTx,
+      workspaceId: state.activeWorkspaceId,
+      createdByUserId: builtTx.createdByUserId ?? actorId,
+      createdByName: builtTx.createdByName ?? actorName,
+      updatedByUserId: actorId,
+      updatedByName: actorName,
+    };
 
     const { accounts: nextAccounts, updatedAccountIds } = applyBalanceDeltasToAccounts(
       state.accounts,
@@ -900,9 +1006,18 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     const state = get();
     const existing = state.transactions.find((t) => t.id === id);
     if (!existing) throw new LedgerValidationError(`Transaction not found: ${id}`);
+    if (state.activeWorkspaceId !== 'personal') {
+      const access = resolveRegisteredWorkspaceAccess(state.activeWorkspaceId);
+      const actorId = state.settings.syncOwnerId || state.syncStatus.userEmail || 'local';
+      if (access && !canUserModifyTransaction(access, existing, actorId)) {
+        throw new LedgerValidationError(
+          access.readOnlyMessage ?? 'You do not have permission to edit this transaction.',
+        );
+      }
+    }
 
     const nowIso = new Date().toISOString();
-    const { transaction: updated, deltas } = buildUpdatedTransactionRecord({
+    const { transaction: builtUpdated, deltas } = buildUpdatedTransactionRecord({
       existing,
       patch,
       accounts: state.accounts,
@@ -911,6 +1026,18 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       existingTransactions: state.transactions,
       nowIso,
     });
+    const actorId = state.settings.syncOwnerId || state.syncStatus.userEmail || 'local';
+    const actorName = state.syncStatus.userEmail
+      ? state.syncStatus.userEmail.split('@')[0]
+      : 'You';
+    const updated: Transaction = {
+      ...builtUpdated,
+      workspaceId: existing.workspaceId ?? state.activeWorkspaceId,
+      createdByUserId: existing.createdByUserId ?? actorId,
+      createdByName: existing.createdByName ?? actorName,
+      updatedByUserId: actorId,
+      updatedByName: actorName,
+    };
 
     const { accounts: nextAccounts, updatedAccountIds } = applyBalanceDeltasToAccounts(
       state.accounts,
@@ -954,6 +1081,15 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     const state = get();
     const existing = state.transactions.find((t) => t.id === id);
     if (!existing) return;
+    if (state.activeWorkspaceId !== 'personal') {
+      const access = resolveRegisteredWorkspaceAccess(state.activeWorkspaceId);
+      const actorId = state.settings.syncOwnerId || state.syncStatus.userEmail || 'local';
+      if (access && !canUserModifyTransaction(access, existing, actorId)) {
+        throw new LedgerValidationError(
+          access.readOnlyMessage ?? 'You do not have permission to delete this transaction.',
+        );
+      }
+    }
 
     const nowIso = new Date().toISOString();
     const { transaction: deleted, deltas } = buildSoftDeletedTransaction(existing, nowIso);
@@ -1424,6 +1560,14 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     if (amountMinor < 0) throw new LedgerValidationError('Budget amount cannot be negative.');
     const nowIso = new Date().toISOString();
     const state = get();
+    if (state.activeWorkspaceId !== 'personal') {
+      const access = resolveRegisteredWorkspaceAccess(state.activeWorkspaceId);
+      if (access && !access.canManageBudgets) {
+        throw new LedgerValidationError(
+          access.readOnlyMessage ?? 'You do not have permission to manage budgets in this Pochette.',
+        );
+      }
+    }
 
     const budget: Budget = {
       id: generateId(),
