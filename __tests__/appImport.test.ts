@@ -352,6 +352,76 @@ describe('App Import — Multi-App Presets & Smart Category/Transfer Mapping', (
     expect(snapshot.accounts.find((a) => a.name === 'USD Cash')?.currentBalanceMinor).toBe(7500);
     expect(snapshot.accounts.find((a) => a.name === 'EUR Bank')?.currentBalanceMinor).toBe(18500);
   });
+
+  test('BudgetBakers Wallet JSON splits categories used for both income and expenses cleanly', () => {
+    const walletJson = {
+      source: 'Wallet by BudgetBakers',
+      schemaVersion: 1,
+      summary: { currencies: 1, accounts: 1, categories: 1, transactions: 2 },
+      currencies: [{ id: 'c_usd', code: 'USD' }],
+      accounts: [
+        {
+          id: 'a_1',
+          name: 'Cash',
+          currencyId: 'c_usd',
+          initAmount: 10000,
+          decimalInitAmount: 100,
+          accountType: 1,
+          reservedCreatedAt: '2026-04-01T00:00:00.000Z',
+          reservedUpdatedAt: '2026-04-01T00:00:00.000Z',
+        },
+      ],
+      categories: [
+        {
+          id: 'cat_gifts',
+          name: 'Gifts',
+          color: '#B36B7C',
+          reservedCreatedAt: '2026-04-01T00:00:00.000Z',
+          reservedUpdatedAt: '2026-04-01T00:00:00.000Z',
+        },
+      ],
+      transactions: [
+        {
+          id: 't_exp',
+          accountId: 'a_1',
+          categoryId: 'cat_gifts',
+          categoryName: 'Gifts',
+          currencyId: 'c_usd',
+          currencyCode: 'USD',
+          amount: 2000,
+          decimalAmount: 20,
+          type: 1,
+          recordState: 1,
+          recordDate: '2026-04-10T12:00:00.000Z',
+          reservedCreatedAt: '2026-04-10T12:00:00.000Z',
+          reservedUpdatedAt: '2026-04-10T12:00:00.000Z',
+        },
+        {
+          id: 't_inc',
+          accountId: 'a_1',
+          categoryId: 'cat_gifts',
+          categoryName: 'Gifts',
+          currencyId: 'c_usd',
+          currencyCode: 'USD',
+          amount: 5000,
+          decimalAmount: 50,
+          type: 0,
+          recordState: 1,
+          recordDate: '2026-04-11T12:00:00.000Z',
+          reservedCreatedAt: '2026-04-11T12:00:00.000Z',
+          reservedUpdatedAt: '2026-04-11T12:00:00.000Z',
+        },
+      ],
+    };
+
+    const { snapshot, warnings } = readWallet(walletJson, makeBaseSnapshot());
+    expect(snapshot.categories).toHaveLength(2);
+    expect(snapshot.categories.find((c) => c.id === 'wallet_cat_gifts')?.kind).toBe('expense');
+    expect(snapshot.categories.find((c) => c.id === 'wallet_cat_gifts_inc')?.kind).toBe('income');
+    expect(snapshot.transactions.find((t) => t.id === 'wallet_t_exp')?.categoryId).toBe('wallet_cat_gifts');
+    expect(snapshot.transactions.find((t) => t.id === 'wallet_t_inc')?.categoryId).toBe('wallet_cat_gifts_inc');
+    expect(warnings.some((w) => w.includes('split into matching income & expense categories'))).toBe(true);
+  });
 });
 
 describe('App Import — Real-World Edge Cases & Safety Guarantees', () => {

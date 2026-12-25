@@ -93,17 +93,61 @@ export function readWallet(file: Row, existing?: DatabaseSnapshot) {
       (row.type === 0 ? incomeIds : expenseIds).add(required(row.categoryId));
     }
   }
-  snapshot.categories = rows(file, 'categories').map((row, index): Category => {
+  const mixedCategoryIds = new Set<string>();
+  const categoriesOut: Category[] = [];
+  rows(file, 'categories').forEach((row, index) => {
     const id = required(row.id);
-    if (incomeIds.has(id) && expenseIds.has(id)) throw new Error('Mixed income and spending category.');
-    const income = incomeIds.has(id) || (!expenseIds.has(id) && Math.floor(Number(row.envelopeId) / 1000) === 10);
-    return {
-      ...metadata(row), name: required(row.name), kind: income ? 'income' : 'expense',
-      color: typeof row.color === 'string' && /^#[a-f0-9]{6}$/i.test(row.color) ? row.color : '#64748B',
-      icon: income ? 'banknote' : 'tag', sortOrder: index, parentId: null,
-      isSystem: false, isArchived: false,
-    };
+    const isMixed = incomeIds.has(id) && expenseIds.has(id);
+    const color =
+      typeof row.color === 'string' && /^#[a-f0-9]{6}$/i.test(row.color) ? row.color : '#64748B';
+    const name = required(row.name);
+    if (isMixed) {
+      mixedCategoryIds.add(id);
+      categoriesOut.push({
+        ...metadata(row),
+        name,
+        kind: 'expense',
+        color,
+        icon: 'tag',
+        sortOrder: index,
+        parentId: null,
+        isSystem: false,
+        isArchived: false,
+      });
+      categoriesOut.push({
+        ...metadata(row),
+        id: 'wallet_' + id + '_inc',
+        name,
+        kind: 'income',
+        color,
+        icon: 'banknote',
+        sortOrder: index,
+        parentId: null,
+        isSystem: false,
+        isArchived: false,
+      });
+      return;
+    }
+    const income =
+      incomeIds.has(id) || (!expenseIds.has(id) && Math.floor(Number(row.envelopeId) / 1000) === 10);
+    categoriesOut.push({
+      ...metadata(row),
+      name,
+      kind: income ? 'income' : 'expense',
+      color,
+      icon: income ? 'banknote' : 'tag',
+      sortOrder: index,
+      parentId: null,
+      isSystem: false,
+      isArchived: false,
+    });
   });
+  snapshot.categories = categoriesOut;
+  if (mixedCategoryIds.size > 0) {
+    warnings.push(
+      `${mixedCategoryIds.size} category(ies) used for both income and expenses were split into matching income & expense categories.`,
+    );
+  }
   const labels = new Map<string, string>();
   if (Array.isArray(file.additionalDocuments)) {
     for (const doc of file.additionalDocuments) {
@@ -133,7 +177,12 @@ export function readWallet(file: Row, existing?: DatabaseSnapshot) {
       type = 'transfer';
       paired++;
     }
-    const categoryId = group ? null : 'wallet_' + required(row.categoryId);
+    const rawCategoryId = group ? null : required(row.categoryId);
+    const categoryId = rawCategoryId
+      ? mixedCategoryIds.has(rawCategoryId) && type === 'income'
+        ? 'wallet_' + rawCategoryId + '_inc'
+        : 'wallet_' + rawCategoryId
+      : null;
     if (categoryId && !snapshot.categories.some(c => c.id === categoryId)) {
       throw new Error('Wallet transaction references a missing category.');
     }
