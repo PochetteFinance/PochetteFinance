@@ -372,13 +372,18 @@ export default function OnboardingScreen() {
       const nextUser = await getSupabaseUser().catch(() => null);
       const canSyncNow = canSyncMembership();
       if (nextUser?.id) {
-        await useFinanceStore.getState().prepareForAccountSignIn({
+        const current = useFinanceStore.getState();
+        const hasUnsyncedTx =
+          current.transactions.some((t) => !t.deletedAt) || current.syncStatus.pendingCount > 0;
+        await current.prepareForAccountSignIn({
           userId: nextUser.id,
           userEmail: nextUser.email,
           wasSignedOut: true,
           enableCloudSync: canSyncNow,
           preserveOnboarding: false,
-          forceWipeLocal: true,
+          // Never force-wipe if the user already has real unsynced transactions;
+          // only wipe empty leftover wallets from incomplete onboarding.
+          forceWipeLocal: !hasUnsyncedTx,
         });
       }
       if (canSyncNow) {

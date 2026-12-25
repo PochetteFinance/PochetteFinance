@@ -127,6 +127,8 @@ export interface CsvImportOptions {
   defaultAccountName?: string;
   /** When true, positive amounts in a single-column Amount field are treated as expenses (common in some credit card statements). */
   invertAmountSign?: boolean;
+  /** Disambiguates slash dates like 01/02/2026 when no row in the file has a day > 12. */
+  dateOrderOverride?: 'auto' | 'MDY' | 'DMY';
 }
 
 export interface SkippedImportRow {
@@ -649,20 +651,26 @@ export function majorToMinor(major: number, currencyCode: string): number {
 
 type SlashDateOrder = 'MDY' | 'DMY';
 
-function inferSlashDateOrder(rows: string[][], dateCol: number | null): SlashDateOrder {
-  if (dateCol === null) return 'MDY';
+function inferSlashDateOrder(
+  rows: string[][],
+  dateCol: number | null,
+): { order: SlashDateOrder; ambiguous: boolean } {
+  if (dateCol === null) return { order: 'MDY', ambiguous: false };
   let dmyVotes = 0;
   let mdyVotes = 0;
-  for (let i = 0; i < Math.min(rows.length, 200); i++) {
+  let slashCount = 0;
+  for (let i = 0; i < Math.min(rows.length, 500); i++) {
     const val = (rows[i][dateCol] ?? '').trim();
-    const m = val.match(/^(\d{1,2})[/. -](\d{1,2})[/. -](\d{2,4})/);
+    const m = val.match(/^(\d{1,2})([/ -])(\d{1,2})\2(\d{2,4})/);
     if (!m) continue;
+    slashCount++;
     const first = Number(m[1]);
     const second = Number(m[2]);
     if (first > 12 && second <= 12) dmyVotes++;
     else if (second > 12 && first <= 12) mdyVotes++;
   }
-  return dmyVotes > mdyVotes ? 'DMY' : 'MDY';
+  const ambiguous = slashCount > 0 && dmyVotes === 0 && mdyVotes === 0;
+  return { order: dmyVotes > mdyVotes ? 'DMY' : 'MDY', ambiguous };
 }
 
 export function parseFlexibleDateIso(
@@ -1121,7 +1129,13 @@ export function previewAppImport(
     });
   }
 
-  const slashOrder = inferSlashDateOrder(rows, mapping.date);
+  const inferredDate = inferSlashDateOrder(rows, mapping.date);
+  const slashOrder: SlashDateOrder =
+    options?.dateOrderOverride && options.dateOrderOverride !== 'auto'
+      ? options.dateOrderOverride
+      : inferredDate.order;
+  const hasAmbiguousSlashDates =
+    inferredDate.ambiguous && (!options?.dateOrderOverride || options.dateOrderOverride === 'auto');
   const skippedRows: SkippedImportRow[] = [];
   const intermediate: IntermediateRow[] = [];
 
@@ -1208,58 +1222,65 @@ export function previewAppImport(
     });
   }
 
-  // Pair outgoing + incoming transfer legs (Wallet CSV, Money Manager, YNAB, etc.)
+  // Pair outgoing + incoming transfer legs in O(N) using amount+currency buckets
   const consumed = new Set<number>();
   let pairedTransfers = 0;
+  const transferBuckets = new Map<string, number[]>();
   for (let i = 0; i < intermediate.length; i++) {
-    if (consumed.has(i)) continue;
-    const a = intermediate[i];
-    if (!a.isTransferHint || a.toAccountName) continue;
+    const row = intermediate[i];
+    if (!row.isTransferHint || row.toAccountName) continue;
+    const key = `${row.amountMinor}|${row.currencyCode}`;
+    const list = transferBuckets.get(key);
+    if (list) list.push(i);
+    else transferBuckets.set(key, [i]);
+  }
+  for (const indices of transferBuckets.values()) {
+    for (let k = 0; k < indices.length; k++) {
+      const i = indices[k];
+      if (consumed.has(i)) continue;
+      const a = intermediate[i];
+      const aTime = Date.parse(a.occurredAt);
+      for (let m = k + 1; m < indices.length; m++) {
+        const j = indices[m];
+        if (consumed.has(j)) continue;
+        const b = intermediate[j];
+        if (b.accountName.toLowerCase() === a.accountName.toLowerCase()) continue;
+        if (b.rawDirection === a.rawDirection) continue;
+        if (Math.abs(Date.parse(b.occurredAt) - aTime) > 86_400_000) continue;
 
-    // Look for opposite-direction transfer leg with same amount & currency within 24 hours on a different account
-    const aTime = Date.parse(a.occurredAt);
-    for (let j = i + 1; j < intermediate.length; j++) {
-      if (consumed.has(j)) continue;
-      const b = intermediate[j];
-      if (!b.isTransferHint || b.toAccountName) continue;
-      if (b.amountMinor !== a.amountMinor || b.currencyCode !== a.currencyCode) continue;
-      if (b.accountName.toLowerCase() === a.accountName.toLowerCase()) continue;
-      if (b.rawDirection === a.rawDirection) continue;
-      if (Math.abs(Date.parse(b.occurredAt) - aTime) > 86_400_000) continue;
-
-      // Pair them into a single transfer from outgoing -> incoming
-      const outLeg = a.rawDirection === 'out' ? a : b;
-      const inLeg = a.rawDirection === 'out' ? b : a;
-      outLeg.type = 'transfer';
-      outLeg.toAccountName = inLeg.accountName;
-      outLeg.categoryName = null;
-      if (!outLeg.merchant || outLeg.merchant === 'Imported Transaction') {
-        outLeg.merchant = `Transfer to ${inLeg.accountName}`;
+        const outLeg = a.rawDirection === 'out' ? a : b;
+        const inLeg = a.rawDirection === 'out' ? b : a;
+        outLeg.type = 'transfer';
+        outLeg.toAccountName = inLeg.accountName;
+        outLeg.categoryName = null;
+        if (!outLeg.merchant || outLeg.merchant === 'Imported Transaction') {
+          outLeg.merchant = `Transfer to ${inLeg.accountName}`;
+        }
+        consumed.add(outLeg === a ? j : i);
+        pairedTransfers++;
+        break;
       }
-      consumed.add(outLeg === a ? j : i);
-      pairedTransfers++;
-      break;
     }
   }
 
-  // Deduplicate YNAB double-sided transfers where both sides specify "Transfer : <Other>"
+  // Deduplicate YNAB double-sided transfers in O(N) using day+amount+currency buckets
+  const ynabOutBuckets = new Map<string, number[]>();
+  for (let i = 0; i < intermediate.length; i++) {
+    const row = intermediate[i];
+    if (!row.isTransferHint || !row.toAccountName || row.rawDirection !== 'out') continue;
+    const key = `${row.occurredAt.slice(0, 10)}|${row.amountMinor}|${row.currencyCode}|${row.accountName.toLowerCase()}|${row.toAccountName.toLowerCase()}`;
+    const list = ynabOutBuckets.get(key);
+    if (list) list.push(i);
+    else ynabOutBuckets.set(key, [i]);
+  }
   for (let i = 0; i < intermediate.length; i++) {
     if (consumed.has(i)) continue;
     const a = intermediate[i];
     if (!a.isTransferHint || !a.toAccountName || a.rawDirection !== 'in') continue;
-    const matchIdx = intermediate.findIndex(
-      (b, idx) =>
-        idx !== i &&
-        !consumed.has(idx) &&
-        b.isTransferHint &&
-        b.rawDirection === 'out' &&
-        b.amountMinor === a.amountMinor &&
-        b.currencyCode === a.currencyCode &&
-        b.occurredAt.slice(0, 10) === a.occurredAt.slice(0, 10) &&
-        b.accountName.toLowerCase() === a.toAccountName!.toLowerCase() &&
-        (b.toAccountName ?? '').toLowerCase() === a.accountName.toLowerCase(),
-    );
-    if (matchIdx !== -1) {
+    const matchKey = `${a.occurredAt.slice(0, 10)}|${a.amountMinor}|${a.currencyCode}|${a.toAccountName.toLowerCase()}|${a.accountName.toLowerCase()}`;
+    const candidates = ynabOutBuckets.get(matchKey);
+    const matchIdx = candidates?.find((idx) => !consumed.has(idx));
+    if (matchIdx !== undefined) {
       intermediate[matchIdx].type = 'transfer';
       intermediate[matchIdx].categoryName = null;
       consumed.add(i);
@@ -1492,6 +1513,11 @@ export function previewAppImport(
   snapshot.categories = Array.from(createdCategories.values());
 
   const warnings: string[] = [];
+  if (hasAmbiguousSlashDates) {
+    warnings.push(
+      'Dates like 01/02/2026 are ambiguous (MM/DD vs DD/MM) because no day exceeded 12. Interpreted as MM/DD/YYYY; verify the sample dates below.',
+    );
+  }
   if (pairedTransfers > 0) {
     warnings.push(`Paired ${pairedTransfers} transfer(s) so moving money between accounts is never double-counted.`);
   }

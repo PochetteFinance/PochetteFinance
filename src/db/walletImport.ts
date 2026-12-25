@@ -154,7 +154,8 @@ export function readWallet(file: Row, existing?: DatabaseSnapshot) {
       toCurrencyCode: type === 'transfer' ? inCurrencyCode : null,
       categoryId, subcategoryId: null, occurredAt: date(row.recordDate),
       merchant: type === 'adjustment' ? 'Unmatched Wallet transfer' :
-        typeof row.payee === 'string' && row.payee.trim() ? row.payee : required(row.categoryName),
+        typeof row.payee === 'string' && row.payee.trim() ? row.payee :
+        type === 'transfer' ? 'Transfer' : required(row.categoryName),
       notes: typeof row.note === 'string' ? row.note : null, tags,
       recurringId: null, recurringOccurrenceDate: null, savingsGoalId: null, vehicleId: null,
       vehicleExpenseKind: null, fuelLiters: null, fuelPricePerLiterMinor: null, odometerKm: null,
