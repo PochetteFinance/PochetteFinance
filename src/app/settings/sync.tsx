@@ -36,9 +36,18 @@ import {
   Divider,
 } from '@/components/ui';
 import {
+  getSupabaseUser,
   isSupabaseConfigured,
+  signOutSupabase,
 } from '@/services/sync/supabaseClient';
-import { resetCloudLedger } from '@/services/sync/syncEngine';
+import {
+  checkRemoteUserHasLedgerData,
+  resetCloudLedger,
+} from '@/services/sync/syncEngine';
+import {
+  inspectSignInConflict,
+  type SignInConflict,
+} from '@/services/sync/sessionIsolation';
 import { Welcome } from '@/components/Welcome';
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { formatFullDate, formatTime } from '@/utils/date';
@@ -67,6 +76,13 @@ export default function CloudSyncSettingsScreen() {
   const [cloudWipeSheetOpen, setCloudWipeSheetOpen] = useState(false);
   const [syncOnSignIn, setSyncOnSignIn] = useState(true);
   const [signOutSheetOpen, setSignOutSheetOpen] = useState(false);
+  const [pendingSignIn, setPendingSignIn] = useState<{
+    userId: string;
+    userEmail: string | null;
+    shouldSync: boolean;
+    conflict: Exclude<SignInConflict, { kind: 'none' }>;
+  } | null>(null);
+  const [conflictBusy, setConflictBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const deferredSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -101,6 +117,96 @@ export default function CloudSyncSettingsScreen() {
       }
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const handleSyncAndSignOut = async (keepOfflineCopy: boolean) => {
+    setAuthBusy(true);
+    try {
+      await triggerSync({ fullPull: false });
+      const err = useFinanceStore.getState().syncStatus.lastError;
+      if (err) {
+        setFeedback({ ok: false, text: `Could not sync pending changes before sign-out: ${err}` });
+        setSignOutSheetOpen(false);
+        return;
+      }
+      await handleConfirmSignOut(keepOfflineCopy);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const finishSignInNavigation = async () => {
+    haptics.success();
+    if (Platform.OS === 'ios') {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    }
+    if (router.canDismiss()) {
+      router.dismissTo('/(tabs)' as never);
+    } else {
+      router.replace('/(tabs)' as never);
+    }
+  };
+
+  const handleResolveSignInConflict = async (
+    action: 'sync_offline' | 'discard_and_pull' | 'clear_and_continue' | 'merge' | 'use_cloud' | 'export_and_cancel' | 'cancel',
+  ) => {
+    if (!pendingSignIn || conflictBusy) return;
+    setConflictBusy(true);
+    try {
+      const { userId, userEmail, shouldSync } = pendingSignIn;
+
+      if (action === 'cancel' || action === 'export_and_cancel') {
+        await signOutSupabase().catch(() => {});
+        useFinanceStore.setState((s) => ({
+          syncStatus: { ...s.syncStatus, userEmail: null },
+        }));
+        setPendingSignIn(null);
+        haptics.selection();
+        if (action === 'export_and_cancel') {
+          openScreen('/settings/backup' as never);
+        }
+        return;
+      }
+
+      if (action === 'sync_offline') {
+        await updateSettings({ cloudSyncEnabled: true });
+        await triggerSync({ fullPull: true });
+        setPendingSignIn(null);
+        await finishSignInNavigation();
+        return;
+      }
+
+      if (action === 'discard_and_pull' || action === 'clear_and_continue') {
+        await useFinanceStore.getState().prepareForAccountSignIn({
+          userId,
+          userEmail,
+          wasSignedOut: true,
+          enableCloudSync: shouldSync,
+          preserveOnboarding: true,
+          forceWipeLocal: true,
+        });
+        if (shouldSync) {
+          await triggerSync({ fullPull: true });
+        }
+        setPendingSignIn(null);
+        await finishSignInNavigation();
+        return;
+      }
+
+      if (action === 'merge' || action === 'use_cloud') {
+        await updateSettings({ cloudSyncEnabled: shouldSync });
+        if (shouldSync) {
+          await triggerSync({
+            fullPull: true,
+            guestConflictResolution: action === 'merge' ? 'merge' : 'use_cloud',
+          });
+        }
+        setPendingSignIn(null);
+        await finishSignInNavigation();
+      }
+    } finally {
+      setConflictBusy(false);
     }
   };
 
@@ -449,19 +555,55 @@ export default function CloudSyncSettingsScreen() {
               onSignedIn={async () => {
                 Keyboard.dismiss();
                 const shouldSync = syncOnSignIn && canSyncMembership();
-                await updateSettings({ cloudSyncEnabled: shouldSync });
-                if (shouldSync) {
-                  void triggerSync({ fullPull: true });
-                }
-                haptics.success();
-                if (Platform.OS === 'ios') {
-                  await new Promise((resolve) => setTimeout(resolve, 80));
-                }
-                if (router.canDismiss()) {
-                  router.dismissTo('/(tabs)' as never);
+                const nextUser = await getSupabaseUser().catch(() => null);
+                const finance = useFinanceStore.getState();
+
+                if (nextUser?.id) {
+                  const activeAccCount = finance.accounts.filter((a) => !a.deletedAt).length;
+                  const activeTxCount = finance.transactions.filter((t) => !t.deletedAt).length;
+                  const isGuestWithData =
+                    !finance.settings.syncOwnerId && (activeAccCount > 0 || activeTxCount > 0);
+                  const cloudHasData =
+                    isGuestWithData && shouldSync
+                      ? await checkRemoteUserHasLedgerData()
+                      : false;
+
+                  const conflict = inspectSignInConflict({
+                    previousOwnerId: finance.settings.syncOwnerId,
+                    nextUserId: nextUser.id,
+                    wasSignedOut: true,
+                    enableCloudSync: shouldSync,
+                    localAccountCount: activeAccCount,
+                    localTransactionCount: activeTxCount,
+                    pendingOutboxCount: finance.syncStatus.pendingCount,
+                    cloudHasUserData: cloudHasData,
+                  });
+
+                  if (conflict.kind !== 'none') {
+                    setPendingSignIn({
+                      userId: nextUser.id,
+                      userEmail: nextUser.email ?? null,
+                      shouldSync,
+                      conflict,
+                    });
+                    return;
+                  }
+
+                  await finance.prepareForAccountSignIn({
+                    userId: nextUser.id,
+                    userEmail: nextUser.email,
+                    wasSignedOut: true,
+                    enableCloudSync: shouldSync,
+                    preserveOnboarding: true,
+                  });
                 } else {
-                  router.replace('/(tabs)' as never);
+                  await updateSettings({ cloudSyncEnabled: shouldSync });
                 }
+
+                if (shouldSync) {
+                  await triggerSync({ fullPull: true });
+                }
+                await finishSignInNavigation();
               }}
             />
           </>
@@ -512,9 +654,21 @@ export default function CloudSyncSettingsScreen() {
         dismissible={!authBusy}
         icon={<LogOut size={22} color={colors.accent} strokeWidth={2.1} />}
         title="Sign Out"
-        message="Choose whether to clear local data or keep an offline copy on this device."
+        message={
+          syncStatus.pendingCount > 0 && canSync
+            ? `You have ${syncStatus.pendingCount} unsynced change${syncStatus.pendingCount === 1 ? '' : 's'} on this device. Sync before signing out so nothing is lost.`
+            : 'Choose whether to clear local data or keep an offline copy on this device.'
+        }
         footer={
           <View style={styles.modalCol}>
+            {syncStatus.pendingCount > 0 && canSync ? (
+              <Button
+                title="Sync Pending Changes & Sign Out"
+                loading={authBusy}
+                onPress={() => void handleSyncAndSignOut(false)}
+                fullWidth
+              />
+            ) : null}
             <Button
               title="Sign Out & Clear This Device"
               variant="danger"
@@ -537,6 +691,106 @@ export default function CloudSyncSettingsScreen() {
               fullWidth
             />
           </View>
+        }
+      />
+
+      {/* Contextual Sign-In Data Safety Dialog (only shown when local data is at risk) */}
+      <AppDialog
+        visible={pendingSignIn !== null}
+        onClose={() => {
+          if (!conflictBusy) void handleResolveSignInConflict('cancel');
+        }}
+        dismissible={!conflictBusy}
+        tone={pendingSignIn?.conflict.kind === 'different_account_local_data' ? 'danger' : 'default'}
+        icon={<AlertTriangle size={22} color={colors.warning} strokeWidth={2.1} />}
+        title={
+          pendingSignIn?.conflict.kind === 'unsynced_same_account'
+            ? 'Unsynced Offline Changes'
+            : pendingSignIn?.conflict.kind === 'guest_and_cloud_conflict'
+              ? 'Local & Cloud Data Found'
+              : 'Offline Data From Previous Account'
+        }
+        message={
+          pendingSignIn?.conflict.kind === 'unsynced_same_account'
+            ? `You have ${pendingSignIn.conflict.pendingCount} unsynced offline change${pendingSignIn.conflict.pendingCount === 1 ? '' : 's'} on this device. Would you like to sync them to your cloud account or discard them and reload from cloud?`
+            : pendingSignIn?.conflict.kind === 'guest_and_cloud_conflict'
+              ? `This device has ${pendingSignIn.conflict.accountCount} local account(s) and ${pendingSignIn.conflict.transactionCount} transaction(s), and your cloud account already has saved data. Choose how to proceed.`
+              : pendingSignIn?.conflict.kind === 'different_account_local_data'
+                ? `This device holds ${pendingSignIn.conflict.accountCount} account(s) and ${pendingSignIn.conflict.transactionCount} transaction(s) from a previous account. Export a backup first if you want to keep it, or clear it to continue into ${pendingSignIn.userEmail ?? 'this account'}.`
+                : ''
+        }
+        footer={
+          pendingSignIn?.conflict.kind === 'unsynced_same_account' ? (
+            <View style={styles.modalCol}>
+              <Button
+                title="Sync Offline Changes to Cloud"
+                loading={conflictBusy}
+                onPress={() => void handleResolveSignInConflict('sync_offline')}
+                fullWidth
+              />
+              <Button
+                title="Discard Offline & Reload Cloud"
+                variant="danger"
+                disabled={conflictBusy}
+                onPress={() => void handleResolveSignInConflict('discard_and_pull')}
+                fullWidth
+              />
+              <Button
+                title="Export Backup First"
+                variant="secondary"
+                disabled={conflictBusy}
+                onPress={() => void handleResolveSignInConflict('export_and_cancel')}
+                fullWidth
+              />
+            </View>
+          ) : pendingSignIn?.conflict.kind === 'guest_and_cloud_conflict' ? (
+            <View style={styles.modalCol}>
+              <Button
+                title="Merge Local & Cloud Data"
+                loading={conflictBusy}
+                onPress={() => void handleResolveSignInConflict('merge')}
+                fullWidth
+              />
+              <Button
+                title="Use Cloud Data Only"
+                variant="danger"
+                disabled={conflictBusy}
+                onPress={() => void handleResolveSignInConflict('use_cloud')}
+                fullWidth
+              />
+              <Button
+                title="Cancel & Export Local Data"
+                variant="secondary"
+                disabled={conflictBusy}
+                onPress={() => void handleResolveSignInConflict('export_and_cancel')}
+                fullWidth
+              />
+            </View>
+          ) : (
+            <View style={styles.modalCol}>
+              <Button
+                title="Export Backup First"
+                variant="secondary"
+                disabled={conflictBusy}
+                onPress={() => void handleResolveSignInConflict('export_and_cancel')}
+                fullWidth
+              />
+              <Button
+                title="Clear Previous Data & Continue"
+                variant="danger"
+                loading={conflictBusy}
+                onPress={() => void handleResolveSignInConflict('clear_and_continue')}
+                fullWidth
+              />
+              <Button
+                title="Cancel"
+                variant="ghost"
+                disabled={conflictBusy}
+                onPress={() => void handleResolveSignInConflict('cancel')}
+                fullWidth
+              />
+            </View>
+          )
         }
       />
     </SafeAreaView>

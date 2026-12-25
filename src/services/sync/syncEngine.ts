@@ -818,6 +818,18 @@ export async function deleteCloudAccount(): Promise<DeleteAccountResult> {
   }
 }
 
+export async function checkRemoteUserHasLedgerData(): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+  const client = getSupabaseClient();
+  const user = await getSupabaseUser().catch(() => null);
+  if (!client || !user) return false;
+  try {
+    return await hasRemoteUserLedgerData(client, user.id);
+  } catch {
+    return false;
+  }
+}
+
 export async function runSyncCycle(params: {
   db?: DatabaseRepository;
   lastSyncedAt: string | null;
@@ -825,6 +837,7 @@ export async function runSyncCycle(params: {
   syncEpoch?: number;
   bindOwner?: (userId: string) => Promise<void>;
   fullPull?: boolean;
+  guestConflictResolution?: 'merge' | 'use_cloud';
 }): Promise<SyncCycleResult> {
   // Keep edits made during a multi-table pull eligible for the next cycle.
   const startedAt = new Date().toISOString();
@@ -934,7 +947,7 @@ export async function runSyncCycle(params: {
         ? await hasRemoteUserLedgerData(client, user.id)
         : false;
 
-      if (localHasUserData && cloudHasUserData) {
+      if (localHasUserData && cloudHasUserData && params.guestConflictResolution !== 'merge') {
         remoteResetDetected = true;
         effectiveFullPull = true;
         await db.wipeAllData({

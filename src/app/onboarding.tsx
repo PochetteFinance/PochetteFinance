@@ -18,6 +18,7 @@ import {
   Palette,
   ScanFace,
   ShieldCheck,
+  Upload,
   type LucideIcon,
 } from 'lucide-react-native';
 import type {
@@ -70,7 +71,7 @@ import {
   PRIVACY_SECTIONS,
   TERMS_SECTIONS,
 } from '@/constants/legal';
-import { isSupabaseConfigured } from '@/services/sync/supabaseClient';
+import { getSupabaseUser, isSupabaseConfigured } from '@/services/sync/supabaseClient';
 import {
   authenticateBiometrics,
   getBiometricCapability,
@@ -368,7 +369,19 @@ export default function OnboardingScreen() {
     let navigatingHome = false;
     try {
       let cloudSyncedOk = false;
-      if (canSyncMembership()) {
+      const nextUser = await getSupabaseUser().catch(() => null);
+      const canSyncNow = canSyncMembership();
+      if (nextUser?.id) {
+        await useFinanceStore.getState().prepareForAccountSignIn({
+          userId: nextUser.id,
+          userEmail: nextUser.email,
+          wasSignedOut: true,
+          enableCloudSync: canSyncNow,
+          preserveOnboarding: false,
+          forceWipeLocal: true,
+        });
+      }
+      if (canSyncNow) {
         await updateSettings({ cloudSyncEnabled: true });
         await triggerSync({ fullPull: true });
         cloudSyncedOk = !useFinanceStore.getState().syncStatus.lastError;
@@ -623,6 +636,7 @@ export default function OnboardingScreen() {
   }, [accountName, accountType, baseCurrency, cardStyle, openingBalance]);
 
   const handleFinish = async (skipAccount: boolean, reviewPlan?: PaidPlan) => {
+    if (submitting) return;
     setSubmitting(true);
     try {
       const initialRates: { fromCurrency: string; toCurrency: string; rate: number }[] = [];
@@ -1019,6 +1033,51 @@ export default function OnboardingScreen() {
                       }
                     />
                   </Card>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      haptics.selection();
+                      router.push('/settings/import?from=onboarding' as never);
+                    }}
+                    style={({ pressed }) => [
+                      {
+                        marginTop: SPACING.md,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: SPACING.sm,
+                        paddingHorizontal: SPACING.md,
+                        paddingVertical: 13,
+                        borderRadius: RADII.lg,
+                        borderWidth: StyleSheet.hairlineWidth,
+                        borderColor: colors.border,
+                        backgroundColor: colors.surface,
+                        opacity: pressed ? 0.78 : 1,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: RADII.sm,
+                        backgroundColor: colors.surfaceSubtle,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Upload size={16} color={colors.textPrimary} strokeWidth={1.9} />
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}>
+                        Coming from another app?
+                      </Text>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        Import CSV or JSON from BudgetBakers, YNAB, Money Manager, Monefy, or your bank.
+                      </Text>
+                    </View>
+                    <ArrowRight size={16} color={colors.textTertiary} />
+                  </Pressable>
                 </Animated.View>
               ) : null}
 

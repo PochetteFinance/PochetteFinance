@@ -1,4 +1,4 @@
-import { assertCanCreateWallet, canSyncMembership } from '@/membership/access';
+import { assertCanCreateWallet, canSyncMembership, PlanLimitError } from '@/membership/access';
 import { notifyFirstWalletSetupForReferral } from '@/membership/referrals';
 import { create } from 'zustand';
 import type {
@@ -46,7 +46,7 @@ import {
   mergeBalanceDeltas,
   recalculateAccountBalance,
 } from '@/db/ledger';
-import { isSupabaseConfigured, signOutSupabase } from '@/services/sync/supabaseClient';
+import { getSupabaseUser, isSupabaseConfigured, signOutSupabase } from '@/services/sync/supabaseClient';
 import { clearAppPin } from '@/services/security/auth';
 import {
   createOutboxItem,
@@ -56,6 +56,7 @@ import {
   subscribeToNetworkReconnect,
   syncBaseCurrencyToCloud,
 } from '@/services/sync/syncEngine';
+import { prepareLedgerForSignIn } from '@/services/sync/sessionIsolation';
 import {
   computeSyncedMonthlyReports,
   toMonthYear,
@@ -264,9 +265,36 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     let lastUsedAccountId: string | undefined;
     let lastUsedCurrency = base;
     if (initialAccount && initialAccount.name.trim()) {
-      const acc = await get().addAccount(initialAccount);
-      lastUsedAccountId = acc.id;
-      lastUsedCurrency = acc.currencyCode;
+      const cleanName = initialAccount.name.trim().toLowerCase();
+      const existingMatch = get().accounts.find(
+        (a) =>
+          !a.deletedAt &&
+          !a.isArchived &&
+          a.name.trim().toLowerCase() === cleanName &&
+          a.type === initialAccount.type &&
+          a.currencyCode.toUpperCase() === initialAccount.currencyCode.toUpperCase(),
+      );
+      if (existingMatch) {
+        lastUsedAccountId = existingMatch.id;
+        lastUsedCurrency = existingMatch.currencyCode;
+      } else {
+        try {
+          const acc = await get().addAccount(initialAccount);
+          lastUsedAccountId = acc.id;
+          lastUsedCurrency = acc.currencyCode;
+        } catch (err) {
+          if (err instanceof PlanLimitError) {
+            // User already has active wallets (e.g. from importing data or re-entering onboarding on Free).
+            const existingFirst = get().accounts.find((a) => !a.deletedAt && !a.isArchived);
+            if (existingFirst) {
+              lastUsedAccountId = existingFirst.id;
+              lastUsedCurrency = existingFirst.currencyCode;
+            }
+          } else {
+            throw err;
+          }
+        }
+      }
     }
 
     await get().updateSettings({
@@ -281,6 +309,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
   wipeAllData: async () => {
     set({ isLoading: true });
+    recentDeletedAccounts.clear();
+    recentDeletedVehicles.clear();
     // Sign out locally so an active cloud session does not immediately pull old data back.
     if (isSupabaseConfigured()) {
       await signOutSupabase().catch(() => {});
@@ -441,15 +471,27 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
   signOutAccount: async (options) => {
     const keepOfflineCopy = Boolean(options?.keepOfflineCopy);
+    const activeUser = keepOfflineCopy ? await getSupabaseUser().catch(() => null) : null;
     const signOutRes = await signOutSupabase();
     if (!signOutRes.ok) {
       return { ok: false, error: signOutRes.error ?? 'Unable to sign out.' };
     }
 
+    recentDeletedAccounts.clear();
+    recentDeletedVehicles.clear();
+
     if (keepOfflineCopy) {
-      // Preserve syncOwnerId so another account can never accidentally merge into this local ledger.
-      await get().updateSettings({ cloudSyncEnabled: false });
+      // Always stamp a non-empty owner marker (even for Free users who never synced)
+      // so re-signing into the same or any other account ALWAYS removes this offline copy.
+      const ownerMarker =
+        get().settings.syncOwnerId || activeUser?.id || '__signed_out_offline_copy__';
+      await get().updateSettings({
+        cloudSyncEnabled: false,
+        syncOwnerId: ownerMarker,
+      });
       set((s) => ({
+        undoToast: null,
+        previewPopupMonthYear: null,
         syncStatus: {
           ...s.syncStatus,
           isSyncing: false,
@@ -495,6 +537,66 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       },
     });
     return { ok: true };
+  },
+
+  prepareForAccountSignIn: async ({
+    userId,
+    userEmail,
+    wasSignedOut,
+    enableCloudSync,
+    preserveOnboarding = true,
+    forceWipeLocal = false,
+  }) => {
+    const db = getDatabase();
+    const currentSettings = get().settings;
+    const res = await prepareLedgerForSignIn({
+      db,
+      currentSettings,
+      nextUserId: userId,
+      wasSignedOut,
+      enableCloudSync,
+      preserveOnboarding,
+      forceWipeLocal,
+    });
+
+    if (res.wiped) {
+      recentDeletedAccounts.clear();
+      recentDeletedVehicles.clear();
+      set((s) => ({
+        accounts: res.snapshot.accounts,
+        categories: res.snapshot.categories,
+        transactions: res.snapshot.transactions,
+        budgets: res.snapshot.budgets,
+        savingsGoals: res.snapshot.savingsGoals,
+        goalContributions: res.snapshot.goalContributions,
+        vehicles: res.snapshot.vehicles,
+        recurringRules: res.snapshot.recurringRules,
+        recurringOccurrences: res.snapshot.recurringOccurrences,
+        exchangeRates: res.snapshot.exchangeRates,
+        monthlyReports: res.snapshot.monthlyReports,
+        previewPopupMonthYear: null,
+        settings: res.snapshot.settings,
+        undoToast: null,
+        syncStatus: {
+          ...s.syncStatus,
+          isSyncing: false,
+          pendingCount: 0,
+          lastSyncedAt: null,
+          lastError: null,
+          userEmail: userEmail ?? s.syncStatus.userEmail,
+        },
+      }));
+    } else {
+      set((s) => ({
+        settings: res.snapshot.settings,
+        syncStatus: {
+          ...s.syncStatus,
+          userEmail: userEmail ?? s.syncStatus.userEmail,
+        },
+      }));
+    }
+
+    return { wiped: res.wiped, reason: res.decision.reason };
   },
 
   reloadFromStorage: async () => {
@@ -2284,7 +2386,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
   // Sync
   // ==========================================================================
 
-  triggerSync: async (options?: { fullPull?: boolean }) => {
+  triggerSync: async (options?: {
+    fullPull?: boolean;
+    guestConflictResolution?: 'merge' | 'use_cloud';
+  }) => {
     const state = get();
     if (!canSyncMembership() || state.syncStatus.isSyncing) return;
 
@@ -2305,6 +2410,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         syncEpoch: state.settings.syncEpoch,
         bindOwner: (syncOwnerId) => get().updateSettings({ syncOwnerId }),
         fullPull: options?.fullPull,
+        guestConflictResolution: options?.guestConflictResolution,
       });
 
       const needsRefresh =

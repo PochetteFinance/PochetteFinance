@@ -30,7 +30,7 @@ import { AppLockGate } from '@/components/AppLockGate';
 import { EndOfMonthReportPopup } from '@/components/reports/EndOfMonthReportPopup';
 import { UndoBanner } from '@/components/ui/UndoBanner';
 import { useMembership } from '@/membership/store';
-import { useMembershipAccess } from '@/membership/access';
+import { canSyncMembership, useMembershipAccess } from '@/membership/access';
 import { VoiceDockProvider } from '@/components/voice/VoiceDock';
 import { NativeAssistantListener } from '@/components/voice/NativeAssistantListener';
 import { CaptureDelivery } from '@/capture/CaptureDelivery';
@@ -105,7 +105,8 @@ function RootNavigator() {
     void clearInterruptedReceiptScan();
   }, []);
   const inOnboarding = firstSegment === 'onboarding';
-  const inAuthFlow = firstSegment === 'reset-password' || firstSegment === 'auth';
+  const inOnboardingImport = firstSegment === 'settings' && segments[1] === 'import';
+  const inAuthFlow = firstSegment === 'reset-password' || firstSegment === 'auth' || inOnboardingImport;
   const webLegalPage = Platform.OS === 'web' && firstSegment === 'settings' &&
     (segments[1] === 'privacy' || segments[1] === 'terms');
   const isWebDemoIframe =
@@ -442,12 +443,50 @@ function RootLayout() {
 
   useEffect(() => {
     const client = getSupabaseClient();
-    const authSub = client?.auth.onAuthStateChange((_event, session) => {
+    const authSub = client?.auth.onAuthStateChange((event, session) => {
       setVoiceOwner(session?.user.id ?? null);
       setAuthUserId(session?.user.id ?? null);
+      const financeState = useFinanceStore.getState();
+      const prevEmail = financeState.syncStatus.userEmail;
       useFinanceStore.setState((state) => ({
         syncStatus: { ...state.syncStatus, userEmail: session?.user.email ?? null },
       }));
+      if (
+        event === 'SIGNED_IN' &&
+        session?.user.id &&
+        !session.user.is_anonymous &&
+        financeState.isHydrated &&
+        financeState.settings.syncOwnerId &&
+        (financeState.settings.syncOwnerId !== session.user.id || !prevEmail) &&
+        financeState.accounts.filter((a) => !a.deletedAt).length === 0 &&
+        financeState.transactions.filter((t) => !t.deletedAt).length === 0 &&
+        financeState.syncStatus.pendingCount === 0
+      ) {
+        const enableSync = Boolean(canSyncMembership() && financeState.settings.cloudSyncEnabled);
+        void financeState
+          .prepareForAccountSignIn({
+            userId: session.user.id,
+            userEmail: session.user.email,
+            wasSignedOut: !prevEmail,
+            enableCloudSync: enableSync,
+            preserveOnboarding: financeState.settings.hasCompletedOnboarding,
+          })
+          .then((res) => {
+            if (res.wiped && enableSync) {
+              void useFinanceStore.getState().triggerSync({ fullPull: true });
+            }
+          })
+          .catch(() => {});
+      } else if (
+        session?.user.id &&
+        !session.user.is_anonymous &&
+        financeState.isHydrated &&
+        !financeState.settings.syncOwnerId &&
+        !canSyncMembership()
+      ) {
+        // Bind ownership immediately for Free accounts so future sign-out / account switches always isolate cleanly.
+        void financeState.updateSettings({ syncOwnerId: session.user.id }).catch(() => {});
+      }
       if (session?.user.id && !session.user.is_anonymous) {
         void getPendingReferralCode()
           .then((pendingCode) => {

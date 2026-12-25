@@ -316,13 +316,39 @@ export default function BackupSettingsScreen() {
         </Text>
         <Card style={styles.cardBody}>
           <View style={styles.cardHeader}>
+            <View style={[styles.iconBox, { backgroundColor: colors.accentSoft }]}>
+              <FileSpreadsheet size={19} color={colors.accent} strokeWidth={1.9} />
+            </View>
+            <View style={styles.copyCol}>
+              <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                Import from Another App
+              </Text>
+              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                Bring transactions from BudgetBakers Wallet (CSV or JSON), Money Manager, Monefy, YNAB, Cashew, Spendee, Mint, or any bank CSV.
+              </Text>
+            </View>
+          </View>
+          <Button
+            title="Import CSV or App Export"
+            onPress={() => {
+              haptics.selection();
+              openScreen('/settings/import' as never);
+            }}
+            fullWidth
+          />
+        </Card>
+
+        <Card style={styles.cardBody}>
+          <View style={styles.cardHeader}>
             <View style={[styles.iconBox, { backgroundColor: colors.surfaceSubtle }]}>
               <Upload size={19} color={colors.textPrimary} strokeWidth={1.9} />
             </View>
             <View style={styles.copyCol}>
-              <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Pochette or Wallet by BudgetBakers</Text>
+              <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                Restore Pochette Backup
+              </Text>
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                Preview a Pochette backup or merge a Wallet USD JSON export into your records.
+                Preview and restore an encrypted or plain Pochette JSON backup archive.
               </Text>
             </View>
           </View>

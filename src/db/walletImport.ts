@@ -47,19 +47,25 @@ function cents(value: unknown, decimal: unknown) {
 
 export function readWallet(file: Row, existing?: DatabaseSnapshot) {
   const currencies = rows(file, 'currencies');
-  if (file.schemaVersion !== 1 || currencies.length !== 1 || currencies[0].code !== 'USD') {
-    throw new Error('Choose a Wallet v1 export with a single USD currency.');
+  if (file.schemaVersion !== 1 || currencies.length === 0) {
+    throw new Error('Choose a Wallet v1 JSON export.');
   }
-  const currencyId = required(currencies[0].id);
+  const currencyCodeById = new Map<string, string>();
+  for (const c of currencies) {
+    const id = required(c.id);
+    const code = required(c.code).toUpperCase();
+    currencyCodeById.set(id, code);
+  }
   const snapshot = createEmptySnapshot(existing?.settings);
   const warnings: string[] = [];
   const accounts = rows(file, 'accounts').map((row, index): Account => {
-    if (row.currencyId !== currencyId) throw new Error('Unknown Wallet account currency.');
+    const code = currencyCodeById.get(required(row.currencyId));
+    if (!code) throw new Error('Unknown Wallet account currency.');
     const openingBalanceMinor = cents(row.initAmount, row.decimalInitAmount);
     const cash = row.accountType === 1;
     return {
       ...metadata(row), name: required(row.name), type: cash ? 'cash' : 'other',
-      currencyCode: 'USD', openingBalanceMinor, currentBalanceMinor: openingBalanceMinor,
+      currencyCode: code, openingBalanceMinor, currentBalanceMinor: openingBalanceMinor,
       creditLimitMinor: null, icon: cash ? 'banknote' : 'wallet',
       cardStyle: cash ? 'graphite' : 'slate',
       includeInNetWorth: !row.excludeFromStats, isArchived: row.archived === true,
@@ -71,7 +77,9 @@ export function readWallet(file: Row, existing?: DatabaseSnapshot) {
   const incomeIds = new Set<string>();
   const expenseIds = new Set<string>();
   for (const row of records) {
-    if (row.currencyId !== currencyId || row.currencyCode !== 'USD' || row.recordState !== 1 ||
+    const expectedCode = currencyCodeById.get(required(row.currencyId));
+    const rowCode = typeof row.currencyCode === 'string' ? row.currencyCode.trim().toUpperCase() : expectedCode;
+    if (!expectedCode || rowCode !== expectedCode || row.recordState !== 1 ||
         (row.type !== 0 && row.type !== 1) || cents(row.amount, row.decimalAmount) <= 0 ||
         !accounts.some(a => a.id === 'wallet_' + required(row.accountId))) {
       throw new Error('Unsupported Wallet transaction or missing account.');
@@ -114,8 +122,13 @@ export function readWallet(file: Row, existing?: DatabaseSnapshot) {
       type = 'adjustment';
       unmatched++;
     } else if (group) {
-      if (group.length !== 2 || !incoming || !outgoing || incoming.amount !== outgoing.amount ||
+      if (group.length !== 2 || !incoming || !outgoing ||
           incoming.accountId === outgoing.accountId) throw new Error('Ambiguous Wallet transfer pair.');
+      const outCode = currencyCodeById.get(required(outgoing.currencyId))!;
+      const inCode = currencyCodeById.get(required(incoming.currencyId))!;
+      if (outCode === inCode && incoming.amount !== outgoing.amount) {
+        throw new Error('Ambiguous Wallet transfer pair.');
+      }
       if (row === incoming) continue;
       type = 'transfer';
       paired++;
@@ -124,18 +137,21 @@ export function readWallet(file: Row, existing?: DatabaseSnapshot) {
     if (categoryId && !snapshot.categories.some(c => c.id === categoryId)) {
       throw new Error('Wallet transaction references a missing category.');
     }
+    const txCurrencyCode = currencyCodeById.get(required(row.currencyId))!;
     const amountMinor = cents(row.amount, row.decimalAmount);
-    const baseCurrencyCode = snapshot.settings.baseCurrency;
-    const sameCurrency = baseCurrencyCode === 'USD';
+    const inAmountMinor = incoming ? cents(incoming.amount, incoming.decimalAmount) : amountMinor;
+    const inCurrencyCode = incoming ? currencyCodeById.get(required(incoming.currencyId))! : txCurrencyCode;
+    const baseCurrencyCode = snapshot.settings.baseCurrency.toUpperCase();
+    const sameCurrency = baseCurrencyCode === txCurrencyCode;
     const tags = Array.isArray(row.labels) ? row.labels.map(id => labels.get(id) ?? required(id)) : [];
     snapshot.transactions.push({
-      ...metadata(row), type, amountMinor, currencyCode: 'USD', baseCurrencyCode,
+      ...metadata(row), type, amountMinor, currencyCode: txCurrencyCode, baseCurrencyCode,
       adjustmentSign: type === 'adjustment' ? (row.type === 0 ? 1 : -1) : null,
       exchangeRate: sameCurrency ? 1 : null, convertedBaseAmountMinor: sameCurrency ? amountMinor : null,
       accountId: 'wallet_' + required(row.accountId),
       toAccountId: type === 'transfer' ? 'wallet_' + required(incoming?.accountId) : null,
-      toAmountMinor: type === 'transfer' ? amountMinor : null,
-      toCurrencyCode: type === 'transfer' ? 'USD' : null,
+      toAmountMinor: type === 'transfer' ? inAmountMinor : null,
+      toCurrencyCode: type === 'transfer' ? inCurrencyCode : null,
       categoryId, subcategoryId: null, occurredAt: date(row.recordDate),
       merchant: type === 'adjustment' ? 'Unmatched Wallet transfer' :
         typeof row.payee === 'string' && row.payee.trim() ? row.payee : required(row.categoryName),

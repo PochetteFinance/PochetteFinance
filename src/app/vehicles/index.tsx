@@ -479,16 +479,16 @@ export default function VehiclesScreen() {
                       style={[
                         styles.garageChip,
                         {
-                          backgroundColor: active ? colors.textPrimary : colors.surface,
-                          borderColor: active ? colors.textPrimary : colors.border,
+                          backgroundColor: active ? colors.accentSoft : colors.surface,
+                          borderColor: active ? colors.accent : colors.border,
                         },
                       ]}
                     >
-                      <Car size={15} color={active ? colors.textInverse : colors.textSecondary} />
+                      <Car size={15} color={active ? colors.accent : colors.textSecondary} />
                       <Text
                         style={[
                           TYPOGRAPHY.callout,
-                          { color: active ? colors.textInverse : colors.textPrimary, fontWeight: '600' },
+                          { color: active ? colors.accent : colors.textPrimary, fontWeight: '600' },
                         ]}
                       >
                         {v.name}

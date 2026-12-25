@@ -183,6 +183,14 @@ export interface FinanceStoreState {
   resetCloudAndLocalData: () => Promise<{ ok: boolean; error?: string }>;
   deleteAccountPermanently: () => Promise<{ ok: boolean; error?: string }>;
   signOutAccount: (options?: { keepOfflineCopy?: boolean }) => Promise<{ ok: boolean; error?: string }>;
+  prepareForAccountSignIn: (params: {
+    userId: string;
+    userEmail?: string | null;
+    wasSignedOut: boolean;
+    enableCloudSync: boolean;
+    preserveOnboarding?: boolean;
+    forceWipeLocal?: boolean;
+  }) => Promise<{ wiped: boolean; reason: string }>;
   reloadFromStorage: () => Promise<void>;
 
   // Accounts
@@ -251,5 +259,8 @@ export interface FinanceStoreState {
   triggerPreviewMonthlyReportPopup: (monthYear: string | null) => void;
 
   // Sync
-  triggerSync: (options?: { fullPull?: boolean }) => Promise<void>;
+  triggerSync: (options?: {
+    fullPull?: boolean;
+    guestConflictResolution?: 'merge' | 'use_cloud';
+  }) => Promise<void>;
 }
