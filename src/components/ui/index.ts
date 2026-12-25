@@ -15,6 +15,7 @@ export * from './CalendarDateField';
 export * from './CloudPullToRefresh';
 export * from './CarbonFiberCard';
 export * from './HeroCard';
+export * from './HeroCardStyleSheet';
 export * from './AppDialog';
 export * from './ConfirmDialog';
 export * from './CurrencyPickerDialog';

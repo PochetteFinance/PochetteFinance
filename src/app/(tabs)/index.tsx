@@ -60,6 +60,7 @@ import {
   Divider,
   EmptyState,
   HeroCard,
+  HeroCardStyleSheet,
   IconBadge,
   MetricPill,
   PeriodSelector,
@@ -326,6 +327,7 @@ export default function HomeDashboardScreen() {
   const confirmRecurringOccurrence = useFinanceStore((s) => s.confirmRecurringOccurrence);
 
   const [balanceMode, setBalanceMode] = useState<BalanceMode>('available');
+  const [heroStyleSheetOpen, setHeroStyleSheetOpen] = useState(false);
   const [periodPreset, setPeriodPreset] = useState<SelectablePeriodPreset>('month');
   const [periodOffset, setPeriodOffset] = useState(0);
   const { firstExpense } = useLocalSearchParams<{ firstExpense?: string }>();
@@ -502,45 +504,54 @@ export default function HomeDashboardScreen() {
 
   const heroCard = (
       <HeroCard cardStyle={heroCardStyle} padding="lg">
-        <View style={styles.heroTopRow}>
-          <View style={{ width: 176, maxWidth: '100%' }}>
-            <SegmentedControl
-              options={BALANCE_MODE_OPTIONS}
-              value={balanceMode}
-              onChange={setBalanceMode}
-              size="sm"
+        <Pressable
+          onLongPress={() => {
+            haptics.medium();
+            setHeroStyleSheetOpen(true);
+          }}
+          delayLongPress={360}
+          accessibilityHint="Long press to customize card style"
+        >
+          <View style={styles.heroTopRow}>
+            <View style={{ width: 176, maxWidth: '100%' }}>
+              <SegmentedControl
+                options={BALANCE_MODE_OPTIONS}
+                value={balanceMode}
+                onChange={setBalanceMode}
+                size="sm"
+                onDarkSurface={heroIsDark}
+                onLightSurface={heroIsLightFixed}
+              />
+            </View>
+
+            <Text
+              style={[
+                TYPOGRAPHY.caption,
+                {
+                  color: heroIsDark
+                    ? 'rgba(255, 255, 255, 0.72)'
+                    : heroIsLightFixed
+                      ? 'rgba(18, 20, 25, 0.72)'
+                      : colors.textSecondary,
+                },
+              ]}
+            >
+              {range.label}
+            </Text>
+          </View>
+
+          <View style={{ marginTop: SPACING.md }}>
+            <AnimatedBalance
+              amountMinor={heroMinor}
+              currencyCode={baseCurrency}
+              masked={masked}
+              onToggleMask={() => updateSettings({ hideBalances: !masked }).catch(() => {})}
+              size="hero"
               onDarkSurface={heroIsDark}
               onLightSurface={heroIsLightFixed}
             />
           </View>
-
-          <Text
-            style={[
-              TYPOGRAPHY.caption,
-              {
-                color: heroIsDark
-                  ? 'rgba(255, 255, 255, 0.72)'
-                  : heroIsLightFixed
-                    ? 'rgba(18, 20, 25, 0.72)'
-                    : colors.textSecondary,
-              },
-            ]}
-          >
-            {range.label}
-          </Text>
-        </View>
-
-        <View style={{ marginTop: SPACING.md }}>
-          <AnimatedBalance
-            amountMinor={heroMinor}
-            currencyCode={baseCurrency}
-            masked={masked}
-            onToggleMask={() => updateSettings({ hideBalances: !masked }).catch(() => {})}
-            size="hero"
-            onDarkSurface={heroIsDark}
-            onLightSurface={heroIsLightFixed}
-          />
-        </View>
+        </Pressable>
 
         {missingRateCount > 0 ? (
           <Pressable
@@ -1235,6 +1246,14 @@ export default function HomeDashboardScreen() {
       canUsePro={canUsePro}
       onOpenVoice={() => openVoice({ listen: true })}
       onClose={() => setFirstExpenseOpen(false)}
+    />
+    <HeroCardStyleSheet
+      visible={heroStyleSheetOpen}
+      onClose={() => setHeroStyleSheetOpen(false)}
+      value={heroCardStyle}
+      onSelect={(next) => {
+        void updateSettings({ heroCardStyle: next });
+      }}
     />
     </NativeTabSwipeWrapper>
   );

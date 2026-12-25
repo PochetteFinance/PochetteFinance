@@ -40,6 +40,7 @@ export interface BottomSheetProps {
   footer?: React.ReactNode;
   headerContent?: React.ReactNode;
   stickyFooter?: boolean;
+  scrimColor?: string;
   contentStyle?: StyleProp<ViewStyle>;
 }
 
@@ -55,6 +56,7 @@ export function BottomSheet({
   footer,
   headerContent,
   stickyFooter = false,
+  scrimColor,
   contentStyle,
 }: BottomSheetProps) {
   const { colors, isDark, reducedMotion } = useTheme();
@@ -243,7 +245,7 @@ export function BottomSheet({
         onLayout={({ nativeEvent }) => setModalHeight(nativeEvent.layout.height)}
       >
         <Animated.View
-          style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, scrimAnim]}
+          style={[StyleSheet.absoluteFill, { backgroundColor: scrimColor ?? colors.scrim }, scrimAnim]}
         >
           <Pressable
             style={StyleSheet.absoluteFill}

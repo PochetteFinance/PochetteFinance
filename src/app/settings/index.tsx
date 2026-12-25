@@ -246,7 +246,7 @@ export default function AppSettingsScreen() {
                 Overview Card
               </Text>
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                {getHeroCardPreset(settings.heroCardStyle).name} · 12 finishes
+                {getHeroCardPreset(settings.heroCardStyle).name} (12 finishes)
               </Text>
             </View>
             <ChevronRight size={18} color={colors.textTertiary} />

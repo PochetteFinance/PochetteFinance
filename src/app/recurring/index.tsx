@@ -1,21 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  cancelAnimation,
   Easing,
+  Extrapolation,
   FadeIn,
+  interpolate,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from '@/components/Typography';
 import { CategorySelectField } from '@/components/CategoryPicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -55,6 +62,8 @@ import { advanceRecurrenceDate, toDateKey } from '@/utils/date';
 import { normalizeRecurringToMonthlyMinor } from '@/services/insights/engine';
 import { haptics } from '@/utils/haptics';
 import { showAlert } from '@/utils/alert';
+
+const PAGER_SPRING = { damping: 28, stiffness: 280, mass: 0.85, overshootClamping: true };
 
 const FREQUENCY_OPTIONS: readonly { value: RecurrenceFrequency; label: string }[] = [
   { value: 'weekly', label: 'Weekly' },
@@ -268,6 +277,7 @@ function ConfirmRuleButton({
 export default function RecurringScreen() {
   const { widgetAction } = useLocalSearchParams<{ widgetAction?: string }>();
   const { colors, reducedMotion } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
   const desktopContentStyle = useDesktopContentStyle();
   const recurringRules = useFinanceStore((s) => s.recurringRules);
   const recurringOccurrences = useFinanceStore((s) => s.recurringOccurrences);
@@ -285,6 +295,103 @@ export default function RecurringScreen() {
   const [tab, setTab] = useState<'active' | 'paused'>('active');
   const [busyItemKey, setBusyItemKey] = useState<string | null>(null);
   const [collapsingItemKey, setCollapsingItemKey] = useState<string | null>(null);
+
+  const [pagerWidth, setPagerWidth] = useState(windowWidth);
+  const pagerWidthSV = useSharedValue(windowWidth);
+  const pagerProgress = useSharedValue(0);
+  const dragStartProgress = useSharedValue(0);
+
+  useEffect(() => {
+    pagerWidthSV.set(pagerWidth);
+  }, [pagerWidth, pagerWidthSV]);
+
+  useEffect(() => {
+    const target = tab === 'paused' ? 1 : 0;
+    if (reducedMotion) {
+      pagerProgress.set(target);
+    } else {
+      pagerProgress.set(withSpring(target, PAGER_SPRING));
+    }
+  }, [pagerProgress, reducedMotion, tab]);
+
+  const commitTab = useCallback((next: 'active' | 'paused') => {
+    setTab((prev) => {
+      if (prev !== next) haptics.selection();
+      return next;
+    });
+  }, []);
+
+  const swipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(Platform.OS !== 'web')
+        .activeOffsetX([-10, 10])
+        .failOffsetY([-18, 18])
+        .onStart(() => {
+          'worklet';
+          cancelAnimation(pagerProgress);
+          dragStartProgress.set(pagerProgress.value);
+        })
+        .onUpdate((e) => {
+          'worklet';
+          const w = pagerWidthSV.value;
+          if (w <= 0 || reducedMotion) return;
+          const raw = dragStartProgress.value - e.translationX / w;
+          pagerProgress.set(Math.max(0, Math.min(1, raw)));
+        })
+        .onEnd((e) => {
+          'worklet';
+          const w = pagerWidthSV.value;
+          const baseIdx = Math.round(dragStartProgress.value);
+          const left = w > 0 && (e.translationX < -w * 0.2 || (e.translationX < -20 && e.velocityX < -320));
+          const right = w > 0 && (e.translationX > w * 0.2 || (e.translationX > 20 && e.velocityX > 320));
+          const targetIdx = Math.max(0, Math.min(1, baseIdx + (left ? 1 : right ? -1 : 0)));
+          if (reducedMotion) {
+            pagerProgress.set(targetIdx);
+          } else {
+            const rawVel = w > 0 ? -e.velocityX / w : 0;
+            const velocity = Math.max(-4, Math.min(4, rawVel));
+            pagerProgress.set(withSpring(targetIdx, { ...PAGER_SPRING, velocity }));
+          }
+          scheduleOnRN(commitTab, targetIdx === 1 ? 'paused' : 'active');
+        })
+        .onFinalize((_, success) => {
+          'worklet';
+          if (success) return;
+          const snapIdx = Math.max(0, Math.min(1, Math.round(pagerProgress.value)));
+          pagerProgress.set(reducedMotion ? snapIdx : withSpring(snapIdx, PAGER_SPRING));
+          scheduleOnRN(commitTab, snapIdx === 1 ? 'paused' : 'active');
+        }),
+    [commitTab, dragStartProgress, pagerProgress, pagerWidthSV, reducedMotion],
+  );
+
+  const pagerTrackStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -pagerProgress.value * pagerWidthSV.value }],
+  }));
+
+  const activePaneStyle = useAnimatedStyle(() => {
+    if (reducedMotion) return { opacity: 1, transform: [{ scale: 1 }, { translateY: 0 }] };
+    const d = Math.abs(pagerProgress.value - 0);
+    return {
+      opacity: interpolate(d, [0, 0.65, 1], [1, 0.68, 0.42], Extrapolation.CLAMP),
+      transform: [
+        { scale: interpolate(d, [0, 1], [1, 0.96], Extrapolation.CLAMP) },
+        { translateY: interpolate(d, [0, 1], [0, 8], Extrapolation.CLAMP) },
+      ],
+    };
+  }, [reducedMotion]);
+
+  const pausedPaneStyle = useAnimatedStyle(() => {
+    if (reducedMotion) return { opacity: 1, transform: [{ scale: 1 }, { translateY: 0 }] };
+    const d = Math.abs(pagerProgress.value - 1);
+    return {
+      opacity: interpolate(d, [0, 0.65, 1], [1, 0.68, 0.42], Extrapolation.CLAMP),
+      transform: [
+        { scale: interpolate(d, [0, 1], [1, 0.96], Extrapolation.CLAMP) },
+        { translateY: interpolate(d, [0, 1], [0, 8], Extrapolation.CLAMP) },
+      ],
+    };
+  }, [reducedMotion]);
 
   // Add / Edit Rule sheet
   const amountRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -323,7 +430,7 @@ export default function RecurringScreen() {
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
-  const visibleItems = useMemo(() => {
+  const { activeItems, pausedItems } = useMemo(() => {
     const handledByRule = new Map<string, Set<string>>();
     for (const occ of recurringOccurrences) {
       if (occ.status !== 'confirmed' && occ.status !== 'skipped') continue;
@@ -335,12 +442,13 @@ export default function RecurringScreen() {
       set.add(occ.dueDate);
     }
 
-    const items: { key: string; rule: RecurringRule; dueDate: string; isOverdue: boolean }[] = [];
+    const activeList: { key: string; rule: RecurringRule; dueDate: string; isOverdue: boolean }[] = [];
+    const pausedList: { key: string; rule: RecurringRule; dueDate: string; isOverdue: boolean }[] = [];
+
     for (const rule of recurringRules) {
       if (rule.deletedAt) continue;
-      if (tab === 'paused') {
-        if (!rule.isPaused) continue;
-        items.push({
+      if (rule.isPaused) {
+        pausedList.push({
           key: `${rule.id}:${rule.nextDueDate}`,
           rule,
           dueDate: rule.nextDueDate,
@@ -349,7 +457,6 @@ export default function RecurringScreen() {
         continue;
       }
 
-      if (rule.isPaused) continue;
       const handled = handledByRule.get(rule.id);
 
       let cursor = rule.nextDueDate;
@@ -359,7 +466,7 @@ export default function RecurringScreen() {
       // Expand every unpaid occurrence due up to today so all unpaid bills appear in the list.
       while (cursor <= todayKey && (!rule.endDate || cursor <= rule.endDate) && guard < 60) {
         if (!handled?.has(cursor)) {
-          items.push({
+          activeList.push({
             key: `${rule.id}:${cursor}`,
             rule,
             dueDate: cursor,
@@ -384,7 +491,7 @@ export default function RecurringScreen() {
           upcomingGuard += 1;
         }
         if (!rule.endDate || upcoming <= rule.endDate) {
-          items.push({
+          activeList.push({
             key: `${rule.id}:${upcoming}`,
             rule,
             dueDate: upcoming,
@@ -394,10 +501,15 @@ export default function RecurringScreen() {
       }
     }
 
-    return items.sort(
-      (a, b) => a.dueDate.localeCompare(b.dueDate) || a.rule.title.localeCompare(b.rule.title),
-    );
-  }, [recurringRules, recurringOccurrences, tab, todayKey]);
+    const sortItems = (
+      list: { key: string; rule: RecurringRule; dueDate: string; isOverdue: boolean }[],
+    ) => list.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.rule.title.localeCompare(b.rule.title));
+
+    return {
+      activeItems: sortItems(activeList),
+      pausedItems: sortItems(pausedList),
+    };
+  }, [recurringRules, recurringOccurrences, todayKey]);
 
   const subscriptionSummary = useMemo(() => {
     let monthlyBaseMinor = 0;
@@ -608,15 +720,8 @@ export default function RecurringScreen() {
         right={<HeaderAddButton label="Add Rule" onPress={openCreate} />}
       />
 
-      <CloudPullToRefresh>
-        {({ scrollProps }) => (
-          <ScrollView
-            style={styles.scroll}
-            contentContainerStyle={[styles.content, desktopContentStyle]}
-            showsVerticalScrollIndicator={false}
-            {...scrollProps}
-          >
-        {/* Subscription & Recurring Expense Summary */}
+      {/* Pinned Summary & Segmented Tab Bar */}
+      <View style={[styles.topPinnedBlock, desktopContentStyle]}>
         <Card elevated style={styles.summaryCard}>
           <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
             Recurring Outflow Estimate ({subscriptionSummary.count} active)
@@ -646,170 +751,210 @@ export default function RecurringScreen() {
           value={tab}
           onChange={setTab}
         />
+      </View>
 
-        {visibleItems.length === 0 ? (
-          <Card>
-            <EmptyState
-              icon="repeat"
-              title={tab === 'paused' ? 'No Paused Rules' : 'No Recurring Items Yet'}
-              description={
-                tab === 'paused'
-                  ? 'Paused subscriptions and bills appear here.'
-                  : 'Track monthly bills, subscriptions, rent, or salary and confirm payments in one tap without duplicates.'
-              }
-              actionLabel={tab === 'active' ? 'Add Recurring Rule' : undefined}
-              onAction={tab === 'active' ? openCreate : undefined}
-            />
-          </Card>
-        ) : (
-          <View style={styles.rulesList}>
-            {visibleItems.map((item, index) => {
-              const { rule, dueDate, isOverdue } = item;
-              const cat = rule.categoryId ? categoryMap.get(rule.categoryId) : null;
-              const acc = accountMap.get(rule.accountId);
-              const isBusy = busyItemKey === item.key;
-
+      <View
+        style={styles.pagerViewport}
+        onLayout={(e) => {
+          const w = Math.round(e.nativeEvent.layout.width);
+          if (w > 0 && w !== pagerWidth) setPagerWidth(w);
+        }}
+      >
+        <GestureDetector gesture={swipeGesture} touchAction="pan-y">
+          <Animated.View
+            style={[
+              styles.pagerTrack,
+              { width: pagerWidth * 2 },
+              pagerTrackStyle,
+            ]}
+          >
+            {(['active', 'paused'] as const).map((paneTab) => {
+              const items = paneTab === 'active' ? activeItems : pausedItems;
+              const paneStyle = paneTab === 'active' ? activePaneStyle : pausedPaneStyle;
               return (
-                <CollapsibleRuleRow
-                  key={item.key}
-                  isCollapsing={collapsingItemKey === item.key}
-                  isLast={index === visibleItems.length - 1}
-                  reducedMotion={reducedMotion}
+                <Animated.View
+                  key={paneTab}
+                  style={[styles.pagerPane, { width: pagerWidth }, paneStyle]}
+                  pointerEvents={tab === paneTab ? 'auto' : 'none'}
                 >
-                  <Card style={styles.ruleCard}>
-                <View style={styles.ruleHeader}>
-                  <IconBadge
-                    name={cat?.icon ?? 'repeat'}
-                    size={40}
-                    color={cat?.color ?? colors.accent}
-                    backgroundColor={cat?.color ? `${cat.color}1E` : colors.accentSoft}
-                  />
-                  <View style={styles.ruleCopy}>
-                    <View style={styles.titleLine}>
-                      <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, flexShrink: 1 }]} numberOfLines={1}>
-                        {rule.title}
-                      </Text>
-                      {rule.isSubscription ? <Badge label="Sub" tone="accent" /> : null}
-                      {isOverdue ? <Badge label="Due" tone="warning" /> : null}
-                    </View>
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                      {acc?.name ?? 'Account'}, {rule.frequency.replace('_', ' ')}, {isOverdue ? 'Due' : 'Next'} {dueDate}
-                    </Text>
-                  </View>
-                  <View style={styles.amountCol}>
-                    <Text
-                      style={[
-                        TYPOGRAPHY.amountMd,
-                        {
-                          color:
-                            rule.type === 'income'
-                              ? colors.income
-                              : rule.type === 'transfer'
-                                ? colors.transfer
-                                : colors.textPrimary,
-                        },
-                      ]}
-                    >
-                      {formatMoney(
-                        rule.type === 'expense' ? -rule.amountMinor : rule.amountMinor,
-                        rule.currencyCode,
-                        { showSign: rule.type === 'income', masked: settings.hideBalances },
-                      )}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.actionsBar}>
-                  {!rule.isPaused ? (
-                    <>
-                      <ConfirmRuleButton
-                        title={rule.title}
-                        isOverdue={isOverdue}
-                        isBusy={isBusy}
-                        onPress={() => handleConfirm(item)}
-                      />
-                      <Pressable
-                        onPress={() => handleSkip(item)}
-                        disabled={isBusy}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Skip ${rule.title}`}
-                        style={({ pressed }) => [
-                          styles.iconPill,
-                          {
-                            backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
-                            borderColor: colors.border,
-                          },
-                        ]}
+                  <CloudPullToRefresh>
+                    {({ scrollProps }) => (
+                      <ScrollView
+                        style={styles.scroll}
+                        contentContainerStyle={[styles.paneContent, desktopContentStyle]}
+                        showsVerticalScrollIndicator={false}
+                        nestedScrollEnabled
+                        {...scrollProps}
                       >
-                        <SkipForward size={15} color={colors.textSecondary} />
-                      </Pressable>
-                      <Pressable
-                        onPress={() => {
-                          setRescheduleTarget({ rule, dueDate });
-                          setNewDueDate(dueDate);
-                          setRescheduleError(null);
-                        }}
-                        disabled={isBusy}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Reschedule ${rule.title}`}
-                        style={({ pressed }) => [
-                          styles.iconPill,
-                          {
-                            backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
-                            borderColor: colors.border,
-                          },
-                        ]}
-                      >
-                        <CalendarClock size={15} color={colors.textSecondary} />
-                      </Pressable>
-                    </>
-                  ) : null}
+                        {items.length === 0 ? (
+                          <Card>
+                            <EmptyState
+                              icon="repeat"
+                              title={paneTab === 'paused' ? 'No Paused Rules' : 'No Recurring Items Yet'}
+                              description={
+                                paneTab === 'paused'
+                                  ? 'Paused subscriptions and bills appear here.'
+                                  : 'Track monthly bills, subscriptions, rent, or salary and confirm payments in one tap without duplicates.'
+                              }
+                              actionLabel={paneTab === 'active' ? 'Add Recurring Rule' : undefined}
+                              onAction={paneTab === 'active' ? openCreate : undefined}
+                            />
+                          </Card>
+                        ) : (
+                          <View style={styles.rulesList}>
+                            {items.map((item, index) => {
+                              const { rule, dueDate, isOverdue } = item;
+                              const cat = rule.categoryId ? categoryMap.get(rule.categoryId) : null;
+                              const acc = accountMap.get(rule.accountId);
+                              const isBusy = busyItemKey === item.key;
 
-                  <Pressable
-                    onPress={() => {
-                      haptics.selection();
-                      updateRecurringRule(rule.id, { isPaused: !rule.isPaused });
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={rule.isPaused ? `Resume ${rule.title}` : `Pause ${rule.title}`}
-                    style={({ pressed }) => [
-                      styles.iconPill,
-                      {
-                        backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
-                        borderColor: colors.border,
-                      },
-                    ]}
-                  >
-                    {rule.isPaused ? (
-                      <Play size={15} color={colors.accent} />
-                    ) : (
-                      <Pause size={15} color={colors.textSecondary} />
+                              return (
+                                <CollapsibleRuleRow
+                                  key={item.key}
+                                  isCollapsing={collapsingItemKey === item.key}
+                                  isLast={index === items.length - 1}
+                                  reducedMotion={reducedMotion}
+                                >
+                                  <Card style={styles.ruleCard}>
+                                    <View style={styles.ruleHeader}>
+                                      <IconBadge
+                                        name={cat?.icon ?? 'repeat'}
+                                        size={40}
+                                        color={cat?.color ?? colors.accent}
+                                        backgroundColor={cat?.color ? `${cat.color}1E` : colors.accentSoft}
+                                      />
+                                      <View style={styles.ruleCopy}>
+                                        <View style={styles.titleLine}>
+                                          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, flexShrink: 1 }]} numberOfLines={1}>
+                                            {rule.title}
+                                          </Text>
+                                          {rule.isSubscription ? <Badge label="Sub" tone="accent" /> : null}
+                                          {isOverdue ? <Badge label="Due" tone="warning" /> : null}
+                                        </View>
+                                        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                                          {acc?.name ?? 'Account'}, {rule.frequency.replace('_', ' ')}, {isOverdue ? 'Due' : 'Next'} {dueDate}
+                                        </Text>
+                                      </View>
+                                      <View style={styles.amountCol}>
+                                        <Text
+                                          style={[
+                                            TYPOGRAPHY.amountMd,
+                                            {
+                                              color:
+                                                rule.type === 'income'
+                                                  ? colors.income
+                                                  : rule.type === 'transfer'
+                                                    ? colors.transfer
+                                                    : colors.textPrimary,
+                                            },
+                                          ]}
+                                        >
+                                          {formatMoney(
+                                            rule.type === 'expense' ? -rule.amountMinor : rule.amountMinor,
+                                            rule.currencyCode,
+                                            { showSign: rule.type === 'income', masked: settings.hideBalances },
+                                          )}
+                                        </Text>
+                                      </View>
+                                    </View>
+
+                                    <View style={styles.actionsBar}>
+                                      {!rule.isPaused ? (
+                                        <>
+                                          <ConfirmRuleButton
+                                            title={rule.title}
+                                            isOverdue={isOverdue}
+                                            isBusy={isBusy}
+                                            onPress={() => handleConfirm(item)}
+                                          />
+                                          <Pressable
+                                            onPress={() => handleSkip(item)}
+                                            disabled={isBusy}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={`Skip ${rule.title}`}
+                                            style={({ pressed }) => [
+                                              styles.iconPill,
+                                              {
+                                                backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                                                borderColor: colors.border,
+                                              },
+                                            ]}
+                                          >
+                                            <SkipForward size={15} color={colors.textSecondary} />
+                                          </Pressable>
+                                          <Pressable
+                                            onPress={() => {
+                                              setRescheduleTarget({ rule, dueDate });
+                                              setNewDueDate(dueDate);
+                                              setRescheduleError(null);
+                                            }}
+                                            disabled={isBusy}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={`Reschedule ${rule.title}`}
+                                            style={({ pressed }) => [
+                                              styles.iconPill,
+                                              {
+                                                backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                                                borderColor: colors.border,
+                                              },
+                                            ]}
+                                          >
+                                            <CalendarClock size={15} color={colors.textSecondary} />
+                                          </Pressable>
+                                        </>
+                                      ) : null}
+
+                                      <Pressable
+                                        onPress={() => {
+                                          haptics.selection();
+                                          updateRecurringRule(rule.id, { isPaused: !rule.isPaused });
+                                        }}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={rule.isPaused ? `Resume ${rule.title}` : `Pause ${rule.title}`}
+                                        style={({ pressed }) => [
+                                          styles.iconPill,
+                                          {
+                                            backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                                            borderColor: colors.border,
+                                          },
+                                        ]}
+                                      >
+                                        {rule.isPaused ? (
+                                          <Play size={15} color={colors.accent} />
+                                        ) : (
+                                          <Pause size={15} color={colors.textSecondary} />
+                                        )}
+                                      </Pressable>
+                                      <Pressable
+                                        onPress={() => openEdit(rule)}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`Edit ${rule.title}`}
+                                        style={({ pressed }) => [
+                                          styles.iconPill,
+                                          {
+                                            backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                                            borderColor: colors.border,
+                                          },
+                                        ]}
+                                      >
+                                        <Pencil size={15} color={colors.textSecondary} />
+                                      </Pressable>
+                                    </View>
+                                  </Card>
+                                </CollapsibleRuleRow>
+                              );
+                            })}
+                          </View>
+                        )}
+                      </ScrollView>
                     )}
-                  </Pressable>
-                  <Pressable
-                    onPress={() => openEdit(rule)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Edit ${rule.title}`}
-                    style={({ pressed }) => [
-                      styles.iconPill,
-                      {
-                        backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
-                        borderColor: colors.border,
-                      },
-                    ]}
-                  >
-                    <Pencil size={15} color={colors.textSecondary} />
-                  </Pressable>
-                    </View>
-                  </Card>
-                </CollapsibleRuleRow>
+                  </CloudPullToRefresh>
+                </Animated.View>
               );
             })}
-          </View>
-        )}
-          </ScrollView>
-        )}
-      </CloudPullToRefresh>
+          </Animated.View>
+        </GestureDetector>
+      </View>
 
       {/* Add / Edit Rule BottomSheet */}
       <BottomSheet
@@ -1318,6 +1463,30 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   backBtn: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  topPinnedBlock: {
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.xs,
+    gap: SPACING.md,
+  },
+  pagerViewport: {
+    flex: 1,
+    overflow: 'hidden',
+  },
+  pagerTrack: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  pagerPane: {
+    flex: 1,
+    height: '100%',
+  },
+  paneContent: {
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.sm,
+    paddingBottom: 56,
+    gap: SPACING.md,
+  },
   content: { padding: SPACING.md, paddingBottom: 56, gap: SPACING.md },
   rulesList: {},
   minimalSpinner: {
