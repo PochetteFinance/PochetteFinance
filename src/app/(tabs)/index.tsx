@@ -926,40 +926,99 @@ export default function HomeDashboardScreen() {
         </View>
       ) : null;
 
-  const insightSection = topInsight ? (
-        <View style={isDesktop ? styles.desktopSection : styles.section}>
-          <SectionHeader
-            title="Worth a look"
-            actionLabel="All Insights"
-            onAction={() => router.navigate('/(tabs)/insights')}
-          />
-          <Card onPress={() => router.navigate('/(tabs)/insights')} style={{ gap: 8 }}>
-            {topInsight.kind !== 'fact' ? (
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                {topInsight.kind === 'projection' ? 'Projection' : 'Suggestion'}
+  const insightSection = topInsight ? (() => {
+    const toneColor =
+      topInsight.severity === 'warning'
+        ? colors.warning
+        : topInsight.severity === 'positive'
+          ? colors.income
+          : colors.accent;
+    const toneSoft =
+      topInsight.severity === 'warning'
+        ? colors.warningSoft
+        : topInsight.severity === 'positive'
+          ? colors.incomeSoft
+          : colors.accentSoft;
+    const insightIcon =
+      topInsight.kind === 'projection'
+        ? 'trending-up'
+        : topInsight.kind === 'suggestion'
+          ? 'zap'
+          : 'target';
+    const kindLabel =
+      topInsight.kind === 'projection'
+        ? 'PROJECTION'
+        : topInsight.kind === 'suggestion'
+          ? 'SUGGESTION'
+          : 'INSIGHT';
+
+    const compactBody = topInsight.body
+      .replace(/\s*This is a pace estimate, not a guaranteed outcome\.?\s*/i, '')
+      .trim();
+
+    return (
+      <View style={isDesktop ? styles.desktopSection : styles.section}>
+        <SectionHeader
+          title="Worth a look"
+          actionLabel="All Insights"
+          onAction={() => router.navigate('/(tabs)/insights')}
+        />
+        <Card
+          onPress={() =>
+            router.navigate({
+              pathname: '/(tabs)/insights',
+              params: { section: 'findings' },
+            })
+          }
+          style={styles.insightCard}
+        >
+          <View style={styles.insightTopRow}>
+            <View style={styles.insightBadgeGroup}>
+              <IconBadge
+                name={insightIcon}
+                size={28}
+                iconSize={14}
+                color={toneColor}
+                backgroundColor={toneSoft}
+              />
+              <Text style={[TYPOGRAPHY.eyebrow, { color: toneColor, letterSpacing: 0.8 }]}>
+                {kindLabel}
+              </Text>
+            </View>
+            <ChevronRight size={15} color={colors.textTertiary} strokeWidth={2} />
+          </View>
+
+          <View style={styles.insightHeader}>
+            <Text
+              style={[TYPOGRAPHY.headline, styles.insightTitle, { color: colors.textPrimary }]}
+              numberOfLines={1}
+            >
+              {topInsight.title}
+            </Text>
+            {topInsight.metricLabel ? (
+              <Text
+                style={[
+                  TYPOGRAPHY.amountMd,
+                  { color: colors.textPrimary, fontVariant: ['tabular-nums'] },
+                ]}
+              >
+                {topInsight.metricLabel}
               </Text>
             ) : null}
-            <View style={styles.insightHeader}>
-              <Text style={[TYPOGRAPHY.headline, styles.insightTitle, { color: colors.textPrimary }]}>
-                {topInsight.title}
-              </Text>
-              {topInsight.metricLabel ? (
-                <Text
-                  style={[
-                    TYPOGRAPHY.amountSm,
-                    { color: colors.textSecondary, fontVariant: ['tabular-nums'] },
-                  ]}
-                >
-                  {topInsight.metricLabel}
-                </Text>
-              ) : null}
-            </View>
-            <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-              {topInsight.body}
+          </View>
+
+          {compactBody ? (
+            <Text
+              style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 18 }]}
+              numberOfLines={2}
+            >
+              {compactBody}
             </Text>
-          </Card>
-        </View>
-      ) : null;
+          ) : null}
+        </Card>
+      </View>
+    );
+  })() : null;
 
   const visibleRecurringCount = Math.min(upcomingRecurring.length, 3);
   const recurringCardHeight =
@@ -1382,6 +1441,20 @@ const styles = StyleSheet.create({
     alignItems: 'baseline',
     justifyContent: 'space-between',
     gap: SPACING.xs,
+  },
+  insightCard: {
+    gap: 8,
+  },
+  insightTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  insightBadgeGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   insightTitle: { flexShrink: 1 },
   recurringCard: {
