@@ -1,18 +1,28 @@
 import { openScreen } from '@/utils/openScreen';
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  cancelAnimation,
   Easing,
+  Extrapolation,
   FadeOutUp,
+  interpolate,
   LinearTransition,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -25,17 +35,19 @@ import {
   Target,
   Trash2,
 } from 'lucide-react-native';
-import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
+import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { HeaderAddButton, ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { SavingsGoal } from '@/types/domain';
 import {
+  AppDialog,
   Badge,
   BottomSheet,
   Button,
   CalendarDateField,
   Card,
   CloudPullToRefresh,
+  ConfirmDialog,
   EmptyState,
   IconBadge,
   InputField,
@@ -46,6 +58,8 @@ import { getGoalCurrentMinor, isGoalCompleted } from '@/utils/goals';
 import { formatFullDate } from '@/utils/date';
 import { FEATURED_CURRENCIES } from '@/utils/currencies';
 import { haptics } from '@/utils/haptics';
+
+const PAGER_SPRING = { damping: 28, stiffness: 280, mass: 0.85, overshootClamping: true };
 
 const GOAL_ICONS = [
   'target',
@@ -76,6 +90,7 @@ const GOAL_ICONS = [
 
 export default function SavingsGoalsScreen() {
   const { colors, reducedMotion } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
   const desktopContentStyle = useDesktopContentStyle();
   const savingsGoals = useFinanceStore((s) => s.savingsGoals);
   const goalContributions = useFinanceStore((s) => s.goalContributions);
@@ -90,6 +105,105 @@ export default function SavingsGoalsScreen() {
 
   const [tab, setTab] = useState<'active' | 'archived'>('active');
   const [referenceNowMs] = useState(() => Date.now());
+  const [menuGoal, setMenuGoal] = useState<SavingsGoal | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SavingsGoal | null>(null);
+
+  const [pagerWidth, setPagerWidth] = useState(windowWidth);
+  const pagerWidthSV = useSharedValue(windowWidth);
+  const pagerProgress = useSharedValue(0);
+  const dragStartProgress = useSharedValue(0);
+
+  useEffect(() => {
+    pagerWidthSV.set(pagerWidth);
+  }, [pagerWidth, pagerWidthSV]);
+
+  useEffect(() => {
+    const target = tab === 'archived' ? 1 : 0;
+    if (reducedMotion) {
+      pagerProgress.set(target);
+    } else {
+      pagerProgress.set(withSpring(target, PAGER_SPRING));
+    }
+  }, [pagerProgress, reducedMotion, tab]);
+
+  const commitTab = useCallback((next: 'active' | 'archived') => {
+    setTab((prev) => {
+      if (prev !== next) haptics.selection();
+      return next;
+    });
+  }, []);
+
+  const swipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(Platform.OS !== 'web')
+        .activeOffsetX([-10, 10])
+        .failOffsetY([-18, 18])
+        .onStart(() => {
+          'worklet';
+          cancelAnimation(pagerProgress);
+          dragStartProgress.set(pagerProgress.value);
+        })
+        .onUpdate((e) => {
+          'worklet';
+          const w = pagerWidthSV.value;
+          if (w <= 0 || reducedMotion) return;
+          const raw = dragStartProgress.value - e.translationX / w;
+          pagerProgress.set(Math.max(0, Math.min(1, raw)));
+        })
+        .onEnd((e) => {
+          'worklet';
+          const w = pagerWidthSV.value;
+          const baseIdx = Math.round(dragStartProgress.value);
+          const left = w > 0 && (e.translationX < -w * 0.2 || (e.translationX < -20 && e.velocityX < -320));
+          const right = w > 0 && (e.translationX > w * 0.2 || (e.translationX > 20 && e.velocityX > 320));
+          const targetIdx = Math.max(0, Math.min(1, baseIdx + (left ? 1 : right ? -1 : 0)));
+          if (reducedMotion) {
+            pagerProgress.set(targetIdx);
+          } else {
+            const rawVel = w > 0 ? -e.velocityX / w : 0;
+            const velocity = Math.max(-4, Math.min(4, rawVel));
+            pagerProgress.set(withSpring(targetIdx, { ...PAGER_SPRING, velocity }));
+          }
+          scheduleOnRN(commitTab, targetIdx === 1 ? 'archived' : 'active');
+        })
+        .onFinalize((_, success) => {
+          'worklet';
+          if (success) return;
+          const snapIdx = Math.max(0, Math.min(1, Math.round(pagerProgress.value)));
+          pagerProgress.set(reducedMotion ? snapIdx : withSpring(snapIdx, PAGER_SPRING));
+          scheduleOnRN(commitTab, snapIdx === 1 ? 'archived' : 'active');
+        }),
+    [commitTab, dragStartProgress, pagerProgress, pagerWidthSV, reducedMotion],
+  );
+
+  const pagerTrackStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -pagerProgress.value * pagerWidthSV.value }],
+  }));
+
+  const activePaneStyle = useAnimatedStyle(() => {
+    if (reducedMotion) return { opacity: 1, transform: [{ scale: 1 }, { translateY: 0 }] };
+    const d = Math.abs(pagerProgress.value - 0);
+    return {
+      opacity: interpolate(d, [0, 0.65, 1], [1, 0.68, 0.42], Extrapolation.CLAMP),
+      transform: [
+        { scale: interpolate(d, [0, 1], [1, 0.96], Extrapolation.CLAMP) },
+        { translateY: interpolate(d, [0, 1], [0, 8], Extrapolation.CLAMP) },
+      ],
+    };
+  }, [reducedMotion]);
+
+  const archivedPaneStyle = useAnimatedStyle(() => {
+    if (reducedMotion) return { opacity: 1, transform: [{ scale: 1 }, { translateY: 0 }] };
+    const d = Math.abs(pagerProgress.value - 1);
+    return {
+      opacity: interpolate(d, [0, 0.65, 1], [1, 0.68, 0.42], Extrapolation.CLAMP),
+      transform: [
+        { scale: interpolate(d, [0, 1], [1, 0.96], Extrapolation.CLAMP) },
+        { translateY: interpolate(d, [0, 1], [0, 8], Extrapolation.CLAMP) },
+      ],
+    };
+  }, [reducedMotion]);
 
   // Add/Edit Goal sheet
   const [goalSheetOpen, setGoalSheetOpen] = useState(false);
@@ -123,29 +237,49 @@ export default function SavingsGoalsScreen() {
     [accounts],
   );
 
-  const visibleGoals = useMemo(
+  const activeGoalsList = useMemo(
     () =>
       savingsGoals
-        .filter((g) => !g.deletedAt && (tab === 'archived' ? g.isArchived : !g.isArchived))
+        .filter((g) => !g.deletedAt && !g.isArchived)
         .sort((a, b) => Number(a.isCompleted) - Number(b.isCompleted)),
-    [savingsGoals, tab],
+    [savingsGoals],
   );
 
-  const totalSavedBase = useMemo(() => {
-    let sum = 0;
-    for (const g of savingsGoals) {
-      if (g.deletedAt || g.isArchived) continue;
+  const archivedGoalsList = useMemo(
+    () =>
+      savingsGoals
+        .filter((g) => !g.deletedAt && g.isArchived)
+        .sort((a, b) => Number(a.isCompleted) - Number(b.isCompleted)),
+    [savingsGoals],
+  );
+
+  const savingsSummary = useMemo(() => {
+    let savedBase = 0;
+    let targetBase = 0;
+    let completedCount = 0;
+    for (const g of activeGoalsList) {
       const currentMinor = getGoalCurrentMinor(g, accounts, exchangeRates);
+      if (isGoalCompleted(g, currentMinor)) completedCount += 1;
       if (g.currencyCode === settings.baseCurrency) {
-        sum += currentMinor;
+        savedBase += currentMinor;
+        targetBase += g.targetAmountMinor;
       } else {
         const rate = resolveExchangeRate(g.currencyCode, settings.baseCurrency, exchangeRates);
-        const conv = convertMinorAmount(currentMinor, g.currencyCode, settings.baseCurrency, rate?.rate);
-        if (conv !== null) sum += conv;
+        const convSaved = convertMinorAmount(currentMinor, g.currencyCode, settings.baseCurrency, rate?.rate);
+        const convTarget = convertMinorAmount(g.targetAmountMinor, g.currencyCode, settings.baseCurrency, rate?.rate);
+        if (convSaved !== null) savedBase += convSaved;
+        if (convTarget !== null) targetBase += convTarget;
       }
     }
-    return sum;
-  }, [accounts, exchangeRates, savingsGoals, settings.baseCurrency]);
+    const overallPct = targetBase > 0 ? Math.min(100, (savedBase / targetBase) * 100) : 0;
+    return {
+      savedBase,
+      targetBase,
+      overallPct,
+      activeCount: activeGoalsList.length,
+      completedCount,
+    };
+  }, [accounts, activeGoalsList, exchangeRates, settings.baseCurrency]);
 
   const computeGoalMetrics = (goal: SavingsGoal) => {
     const currentMinor = getGoalCurrentMinor(goal, accounts, exchangeRates);
@@ -314,21 +448,51 @@ export default function SavingsGoalsScreen() {
         right={<HeaderAddButton label="New Goal" onPress={openCreateGoal} />}
       />
 
-      <CloudPullToRefresh>
-        {({ scrollProps }) => (
-          <ScrollView
-            contentContainerStyle={[styles.content, desktopContentStyle]}
-            showsVerticalScrollIndicator={false}
-            {...scrollProps}
-          >
+      {/* Pinned Summary + Segmented Tab Bar */}
+      <View style={[styles.topPinnedBlock, desktopContentStyle]}>
         <Card elevated style={styles.summaryCard}>
-          <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>Total Allocated Savings</Text>
-          <Text style={[TYPOGRAPHY.display, { color: colors.textPrimary, marginTop: 4 }]}>
-            {formatMoney(totalSavedBase, settings.baseCurrency, { masked: settings.hideBalances })}
+          <View style={styles.summaryTopRow}>
+            <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary, letterSpacing: 0.7 }]}>
+              TOTAL SAVED
+            </Text>
+            {savingsSummary.targetBase > 0 ? (
+              <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.accent, fontWeight: '600' }]}>
+                {Math.round(savingsSummary.overallPct)}% of targets
+              </Text>
+            ) : null}
+          </View>
+          <Text style={[TYPOGRAPHY.display, TABULAR_NUMS, { color: colors.textPrimary }]}>
+            {formatMoney(savingsSummary.savedBase, settings.baseCurrency, { masked: settings.hideBalances })}
           </Text>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 6 }]}>
-            Goal allocations track earmarked savings cleanly without double-counting as expenses.
-          </Text>
+          {savingsSummary.targetBase > 0 ? (
+            <>
+              <View style={[styles.progressTrack, { backgroundColor: colors.accentSoft }]}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    {
+                      width: `${Math.min(100, Math.max(0, savingsSummary.overallPct))}%`,
+                      backgroundColor: savingsSummary.overallPct >= 100 ? colors.income : colors.accent,
+                    },
+                  ]}
+                />
+              </View>
+              <View style={styles.summaryFootRow}>
+                <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textSecondary }]}>
+                  of {formatMoney(savingsSummary.targetBase, settings.baseCurrency, { masked: settings.hideBalances })} total
+                </Text>
+                <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary }]}>
+                  {savingsSummary.completedCount > 0
+                    ? `${savingsSummary.completedCount} of ${savingsSummary.activeCount} reached`
+                    : `${savingsSummary.activeCount} ${savingsSummary.activeCount === 1 ? 'active goal' : 'active goals'}`}
+                </Text>
+              </View>
+            </>
+          ) : (
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+              Set targets for emergency funds, travel, or major purchases.
+            </Text>
+          )}
         </Card>
 
         <SegmentedControl
@@ -339,198 +503,323 @@ export default function SavingsGoalsScreen() {
           value={tab}
           onChange={setTab}
         />
+      </View>
 
-        {visibleGoals.length === 0 ? (
-          <Card>
-            <EmptyState
-              icon="target"
-              title={tab === 'archived' ? 'No Archived Goals' : 'No Savings Goals Yet'}
-              description={
-                tab === 'archived'
-                  ? 'Archived savings goals appear here.'
-                  : 'Create a goal for an emergency fund, travel, or major purchase and track progress over time.'
-              }
-              actionLabel={tab === 'active' ? 'Create Goal' : undefined}
-              onAction={tab === 'active' ? openCreateGoal : undefined}
-            />
-          </Card>
-        ) : (
-          <View style={styles.goalsList}>
-            {visibleGoals.map((goal) => {
-              const { currentMinor, completed, remainingMinor, pct, requiredMonthlyMinor, estimatedDateLabel } =
-                computeGoalMetrics(goal);
-              const linkedAccount = goal.linkedAccountId ? accountMap.get(goal.linkedAccountId) : null;
+      <View
+        style={styles.pagerViewport}
+        onLayout={(e) => {
+          const w = Math.round(e.nativeEvent.layout.width);
+          if (w > 0 && w !== pagerWidth) setPagerWidth(w);
+        }}
+      >
+        <GestureDetector gesture={swipeGesture} touchAction="pan-y">
+          <Animated.View
+            style={[
+              styles.pagerTrack,
+              { width: pagerWidth * 2 },
+              pagerTrackStyle,
+            ]}
+          >
+            {(['active', 'archived'] as const).map((paneTab) => {
+              const goals = paneTab === 'active' ? activeGoalsList : archivedGoalsList;
+              const paneStyle = paneTab === 'active' ? activePaneStyle : archivedPaneStyle;
               return (
                 <Animated.View
-                  key={goal.id}
-                  exiting={reducedMotion ? undefined : FadeOutUp.duration(220).easing(Easing.out(Easing.cubic))}
-                  layout={reducedMotion ? undefined : LinearTransition.duration(260).easing(Easing.out(Easing.cubic))}
+                  key={paneTab}
+                  style={[styles.pagerPane, { width: pagerWidth }, paneStyle]}
+                  pointerEvents={tab === paneTab ? 'auto' : 'none'}
                 >
-                  <Card style={styles.goalCard}>
-                <View style={styles.goalHeader}>
-                  <IconBadge
-                    name={goal.icon}
-                    size={42}
-                    color={colors.accent}
-                    backgroundColor={colors.accentSoft}
-                  />
-                  <View style={styles.goalTitleWrap}>
-                    <View style={styles.titleLine}>
-                      <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]} numberOfLines={1}>
-                        {goal.name}
-                      </Text>
-                      {completed ? <Badge label="Completed" tone="income" /> : null}
-                    </View>
-                    <View style={styles.metaLine}>
-                      {linkedAccount ? (
-                        <View style={styles.inlineMeta}>
-                          <Landmark size={12} color={colors.textTertiary} />
-                          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                            {linkedAccount.name} (Live balance)
-                          </Text>
-                        </View>
-                      ) : null}
-                      {goal.targetDate ? (
-                        <View style={styles.inlineMeta}>
-                          <Calendar size={12} color={colors.textTertiary} />
-                          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                            Target {goal.targetDate}
-                          </Text>
-                        </View>
-                      ) : null}
-                    </View>
-                  </View>
-                  <Pressable
-                    onPress={() => openEditGoal(goal)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Edit ${goal.name}`}
-                    style={[styles.smallIconBtn, { backgroundColor: colors.surfaceSubtle }]}
-                  >
-                    <Pencil size={15} color={colors.textSecondary} />
-                  </Pressable>
-                </View>
+                  <CloudPullToRefresh>
+                    {({ scrollProps }) => (
+                      <ScrollView
+                        contentContainerStyle={[styles.paneContent, desktopContentStyle]}
+                        showsVerticalScrollIndicator={false}
+                        nestedScrollEnabled
+                        {...scrollProps}
+                      >
+                        {goals.length === 0 ? (
+                          <Card>
+                            <EmptyState
+                              icon="target"
+                              title={paneTab === 'archived' ? 'No Archived Goals' : 'No Savings Goals Yet'}
+                              description={
+                                paneTab === 'archived'
+                                  ? 'Archived savings goals appear here.'
+                                  : 'Create a goal for an emergency fund, travel, or major purchase and track progress over time.'
+                              }
+                              actionLabel={paneTab === 'active' ? 'Create Goal' : undefined}
+                              onAction={paneTab === 'active' ? openCreateGoal : undefined}
+                            />
+                          </Card>
+                        ) : (
+                          <View style={styles.goalsList}>
+                            {goals.map((goal) => {
+                              const { currentMinor, completed, remainingMinor, pct, requiredMonthlyMinor, estimatedDateLabel } =
+                                computeGoalMetrics(goal);
+                              const linkedAccount = goal.linkedAccountId ? accountMap.get(goal.linkedAccountId) : null;
+                              const barColor = completed ? colors.income : colors.accent;
 
-                <View style={styles.amountRow}>
-                  <Text style={[TYPOGRAPHY.amountLg, { color: colors.textPrimary }]}>
-                    {formatMoney(currentMinor, goal.currencyCode, { masked: settings.hideBalances })}
-                  </Text>
-                  <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, fontVariant: ['tabular-nums'] }]}>
-                    of {formatMoney(goal.targetAmountMinor, goal.currencyCode, { masked: settings.hideBalances })} ({Math.round(pct)}%)
-                  </Text>
-                </View>
+                              return (
+                                <Animated.View
+                                  key={goal.id}
+                                  exiting={reducedMotion ? undefined : FadeOutUp.duration(220).easing(Easing.out(Easing.cubic))}
+                                  layout={reducedMotion ? undefined : LinearTransition.duration(260).easing(Easing.out(Easing.cubic))}
+                                >
+                                  <Card
+                                    style={styles.goalCard}
+                                    onLongPress={() => {
+                                      haptics.medium();
+                                      setMenuGoal(goal);
+                                    }}
+                                  >
+                                    <View style={styles.goalHeader}>
+                                      <IconBadge
+                                        name={goal.icon}
+                                        size={40}
+                                        iconSize={18}
+                                        color={barColor}
+                                        backgroundColor={completed ? colors.incomeSoft : colors.accentSoft}
+                                      />
+                                      <View style={styles.goalTitleWrap}>
+                                        <View style={styles.titleLine}>
+                                          <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, flexShrink: 1 }]} numberOfLines={1}>
+                                            {goal.name}
+                                          </Text>
+                                          {completed ? <Badge label="Reached" tone="income" /> : null}
+                                        </View>
+                                        {linkedAccount || goal.targetDate ? (
+                                          <View style={styles.metaLine}>
+                                            {linkedAccount ? (
+                                              <View style={styles.inlineMeta}>
+                                                <Landmark size={11} color={colors.textTertiary} />
+                                                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                                                  {linkedAccount.name}
+                                                </Text>
+                                              </View>
+                                            ) : null}
+                                            {goal.targetDate ? (
+                                              <View style={styles.inlineMeta}>
+                                                <Calendar size={11} color={colors.textTertiary} />
+                                                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                                                  By {goal.targetDate}
+                                                </Text>
+                                              </View>
+                                            ) : null}
+                                          </View>
+                                        ) : null}
+                                      </View>
+                                      <Pressable
+                                        onPress={() => openEditGoal(goal)}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`Edit ${goal.name}`}
+                                        style={[styles.smallIconBtn, { backgroundColor: colors.surfaceSubtle }]}
+                                      >
+                                        <Pencil size={15} color={colors.textSecondary} />
+                                      </Pressable>
+                                    </View>
 
-                <View style={[styles.progressTrack, { backgroundColor: colors.accentSoft }]}>
-                  <View
-                    style={[
-                      styles.progressFill,
-                      {
-                        width: `${Math.min(100, Math.max(0, pct))}%`,
-                        backgroundColor: completed ? colors.income : colors.accent,
-                      },
-                    ]}
-                  />
-                </View>
+                                    <View style={styles.amountRow}>
+                                      <View style={styles.amountPrimaryGroup}>
+                                        <Text style={[TYPOGRAPHY.title2, TABULAR_NUMS, { color: colors.textPrimary }]}>
+                                          {formatMoney(currentMinor, goal.currencyCode, { masked: settings.hideBalances })}
+                                        </Text>
+                                        <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary }]}>
+                                          of {formatMoney(goal.targetAmountMinor, goal.currencyCode, { masked: settings.hideBalances })}
+                                        </Text>
+                                      </View>
+                                      <Text style={[TYPOGRAPHY.callout, TABULAR_NUMS, { color: barColor, fontWeight: '700' }]}>
+                                        {Math.round(pct)}%
+                                      </Text>
+                                    </View>
 
-                <View style={styles.insightsGrid}>
-                  <View style={[styles.miniStat, { backgroundColor: colors.surfaceSubtle }]}>
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>Remaining</Text>
-                    <Text style={[TYPOGRAPHY.amountSm, { color: colors.textPrimary, marginTop: 2 }]}>
-                      {formatMoney(remainingMinor, goal.currencyCode, { masked: settings.hideBalances })}
-                    </Text>
-                  </View>
-                  <View style={[styles.miniStat, { backgroundColor: colors.surfaceSubtle }]}>
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                      {requiredMonthlyMinor !== null ? 'Required / mo' : 'Est. Completion'}
-                    </Text>
-                    <Text style={[TYPOGRAPHY.amountSm, { color: colors.textPrimary, marginTop: 2 }]} numberOfLines={1}>
-                      {requiredMonthlyMinor !== null
-                        ? formatMoney(requiredMonthlyMinor, goal.currencyCode, { masked: settings.hideBalances })
-                        : estimatedDateLabel ?? (completed ? 'Reached' : linkedAccount ? 'Tracks account' : 'Log contributions')}
-                    </Text>
-                  </View>
-                </View>
+                                    <View style={[styles.progressTrack, { backgroundColor: completed ? colors.incomeSoft : colors.accentSoft }]}>
+                                      <View
+                                        style={[
+                                          styles.progressFill,
+                                          {
+                                            width: `${Math.min(100, Math.max(0, pct))}%`,
+                                            backgroundColor: barColor,
+                                          },
+                                        ]}
+                                      />
+                                    </View>
 
-                {!goal.isArchived ? (
-                  (() => {
-                    const reachedBg = completed ? colors.accentDarker : undefined;
-                    const reachedPressedBg = completed ? colors.accentDarkerPressed : undefined;
-                    const reachedFg = completed ? '#FFFFFF' : colors.onAccent;
+                                    <View style={[styles.metricsStrip, { borderTopColor: colors.hairline }]}>
+                                      <View style={styles.metricCol}>
+                                        <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                                          Remaining
+                                        </Text>
+                                        <Text style={[TYPOGRAPHY.amountSm, TABULAR_NUMS, { color: colors.textPrimary }]}>
+                                          {formatMoney(remainingMinor, goal.currencyCode, { masked: settings.hideBalances })}
+                                        </Text>
+                                      </View>
+                                      <View style={[styles.metricDivider, { backgroundColor: colors.hairline }]} />
+                                      <View style={[styles.metricCol, styles.metricColRight]}>
+                                        <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                                          {requiredMonthlyMinor !== null ? 'Needed / mo' : 'Est. Completion'}
+                                        </Text>
+                                        <Text style={[TYPOGRAPHY.amountSm, TABULAR_NUMS, { color: colors.textPrimary }]} numberOfLines={1}>
+                                          {requiredMonthlyMinor !== null
+                                            ? formatMoney(requiredMonthlyMinor, goal.currencyCode, { masked: settings.hideBalances })
+                                            : estimatedDateLabel ?? (completed ? 'Reached' : linkedAccount ? 'Live account' : 'Log funds')}
+                                        </Text>
+                                      </View>
+                                    </View>
 
-                    return linkedAccount ? (
-                      <View style={styles.actionRow}>
-                        <Button
-                          title="Add Funds"
-                          variant="primary"
-                          size="sm"
-                          backgroundColor={reachedBg}
-                          pressedBackgroundColor={reachedPressedBg}
-                          textColor={completed ? reachedFg : undefined}
-                          leftElement={<ArrowUpRight size={15} color={reachedFg} />}
-                          onPress={() =>
-                            openTransactionEditor({
-                              pathname: '/transaction/new',
-                              params: { accountId: linkedAccount.id, type: 'income' },
-                            })
-                          }
-                          style={styles.flexBtn}
-                        />
-                        <Button
-                          title="View Account"
-                          variant="secondary"
-                          size="sm"
-                          leftElement={<Landmark size={15} color={colors.textPrimary} />}
-                          onPress={() =>
-                            openScreen({
-                              pathname: '/accounts/[id]',
-                              params: { id: linkedAccount.id },
-                            })
-                          }
-                          style={styles.flexBtn}
-                        />
-                      </View>
-                    ) : (
-                      <View style={styles.actionRow}>
-                        <Button
-                          title="Contribute"
-                          variant="primary"
-                          size="sm"
-                          backgroundColor={reachedBg}
-                          pressedBackgroundColor={reachedPressedBg}
-                          textColor={completed ? reachedFg : undefined}
-                          leftElement={<ArrowUpRight size={15} color={reachedFg} />}
-                          onPress={() => openContributionSheet(goal, 'contribute')}
-                          style={styles.flexBtn}
-                        />
-                        <Button
-                          title="Withdraw"
-                          variant="secondary"
-                          size="sm"
-                          leftElement={<ArrowDownLeft size={15} color={colors.textPrimary} />}
-                          onPress={() => openContributionSheet(goal, 'withdraw')}
-                          disabled={currentMinor <= 0}
-                          style={styles.flexBtn}
-                        />
-                      </View>
-                    );
-                  })()
-                ) : (
-                  <Button
-                    title="Restore Goal"
-                    variant="secondary"
-                    size="sm"
-                    onPress={() => updateSavingsGoal(goal.id, { isArchived: false })}
-                    style={{ marginTop: SPACING.sm }}
-                  />
-                )}
-                  </Card>
+                                    {!goal.isArchived ? (
+                                      (() => {
+                                        const reachedBg = completed ? colors.accentDarker : undefined;
+                                        const reachedPressedBg = completed ? colors.accentDarkerPressed : undefined;
+                                        const reachedFg = completed ? '#FFFFFF' : colors.onAccent;
+
+                                        return linkedAccount ? (
+                                          <View style={styles.actionRow}>
+                                            <Button
+                                              title="Add Funds"
+                                              variant="primary"
+                                              size="sm"
+                                              backgroundColor={reachedBg}
+                                              pressedBackgroundColor={reachedPressedBg}
+                                              textColor={completed ? reachedFg : undefined}
+                                              leftElement={<ArrowUpRight size={15} color={reachedFg} />}
+                                              onPress={() =>
+                                                openTransactionEditor({
+                                                  pathname: '/transaction/new',
+                                                  params: { accountId: linkedAccount.id, type: 'income' },
+                                                })
+                                              }
+                                              style={styles.flexBtn}
+                                            />
+                                            <Button
+                                              title="View Account"
+                                              variant="secondary"
+                                              size="sm"
+                                              leftElement={<Landmark size={15} color={colors.textPrimary} />}
+                                              onPress={() =>
+                                                openScreen({
+                                                  pathname: '/accounts/[id]',
+                                                  params: { id: linkedAccount.id },
+                                                })
+                                              }
+                                              style={styles.flexBtn}
+                                            />
+                                          </View>
+                                        ) : (
+                                          <View style={styles.actionRow}>
+                                            <Button
+                                              title="Contribute"
+                                              variant="primary"
+                                              size="sm"
+                                              backgroundColor={reachedBg}
+                                              pressedBackgroundColor={reachedPressedBg}
+                                              textColor={completed ? reachedFg : undefined}
+                                              leftElement={<ArrowUpRight size={15} color={reachedFg} />}
+                                              onPress={() => openContributionSheet(goal, 'contribute')}
+                                              style={styles.flexBtn}
+                                            />
+                                            <Button
+                                              title="Withdraw"
+                                              variant="secondary"
+                                              size="sm"
+                                              leftElement={<ArrowDownLeft size={15} color={colors.textPrimary} />}
+                                              onPress={() => openContributionSheet(goal, 'withdraw')}
+                                              disabled={currentMinor <= 0}
+                                              style={styles.flexBtn}
+                                            />
+                                          </View>
+                                        );
+                                      })()
+                                    ) : (
+                                      <Button
+                                        title="Restore Goal"
+                                        variant="secondary"
+                                        size="sm"
+                                        onPress={() => updateSavingsGoal(goal.id, { isArchived: false })}
+                                        style={{ marginTop: 2 }}
+                                      />
+                                    )}
+                                  </Card>
+                                </Animated.View>
+                              );
+                            })}
+                          </View>
+                        )}
+                      </ScrollView>
+                    )}
+                  </CloudPullToRefresh>
                 </Animated.View>
               );
             })}
+          </Animated.View>
+        </GestureDetector>
+      </View>
+
+      {/* Long-Press Goal Action Dialog */}
+      <AppDialog
+        visible={menuGoal !== null}
+        onClose={() => setMenuGoal(null)}
+        title={menuGoal?.name ?? 'Savings Goal'}
+      >
+        {menuGoal ? (
+          <View style={styles.actionDialogList}>
+            <Pressable
+              onPress={() => {
+                const target = menuGoal;
+                setMenuGoal(null);
+                openEditGoal(target);
+              }}
+              style={({ pressed }) => [styles.actionDialogRow, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Pencil size={17} color={colors.textPrimary} strokeWidth={1.9} />
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Edit goal</Text>
+            </Pressable>
+            <View style={[styles.actionDialogDivider, { backgroundColor: colors.hairline }]} />
+            <Pressable
+              onPress={async () => {
+                const target = menuGoal;
+                setMenuGoal(null);
+                haptics.selection();
+                await updateSavingsGoal(target.id, { isArchived: !target.isArchived });
+              }}
+              style={({ pressed }) => [styles.actionDialogRow, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Archive size={17} color={colors.textPrimary} strokeWidth={1.9} />
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
+                {menuGoal.isArchived ? 'Restore goal' : 'Archive goal'}
+              </Text>
+            </Pressable>
+            <View style={[styles.actionDialogDivider, { backgroundColor: colors.hairline }]} />
+            <Pressable
+              onPress={() => {
+                const target = menuGoal;
+                setMenuGoal(null);
+                haptics.warning();
+                setDeleteTarget(target);
+              }}
+              style={({ pressed }) => [styles.actionDialogRow, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Trash2 size={17} color={colors.expense} strokeWidth={1.9} />
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.expense }]}>Delete goal</Text>
+            </Pressable>
           </View>
-        )}
-          </ScrollView>
-        )}
-      </CloudPullToRefresh>
+        ) : null}
+      </AppDialog>
+
+      <ConfirmDialog
+        visible={deleteTarget !== null}
+        title={deleteTarget ? `Delete "${deleteTarget.name}"?` : 'Delete Goal?'}
+        message="This removes the savings goal. Your account balances and transactions are not affected."
+        confirmLabel="Delete Goal"
+        destructive
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          const id = deleteTarget.id;
+          setDeleteTarget(null);
+          await deleteSavingsGoal(id);
+          haptics.warning();
+        }}
+      />
 
       {/* Add / Edit Goal Sheet */}
       <BottomSheet
@@ -1019,18 +1308,55 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   content: { padding: SPACING.md, paddingBottom: 56, gap: SPACING.md },
+  topPinnedBlock: {
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.md,
+    paddingBottom: SPACING.xs,
+    gap: SPACING.md,
+  },
+  pagerViewport: {
+    flex: 1,
+    overflow: 'hidden',
+  },
+  pagerTrack: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  pagerPane: {
+    flex: 1,
+    height: '100%',
+  },
+  paneContent: {
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.sm,
+    paddingBottom: 56,
+    gap: SPACING.md,
+  },
   goalsList: { gap: SPACING.md },
-  summaryCard: { paddingVertical: SPACING.lg },
+  summaryCard: { gap: SPACING.xs + 2 },
+  summaryTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  summaryFootRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    marginTop: 2,
+  },
   goalCard: { gap: SPACING.sm },
   goalHeader: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
-  goalTitleWrap: { flex: 1, gap: 3 },
+  goalTitleWrap: { flex: 1, gap: 3, minWidth: 0 },
   titleLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   metaLine: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   inlineMeta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   smallIconBtn: {
     width: 34,
     height: 34,
-    borderRadius: RADII.sm,
+    borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1039,9 +1365,16 @@ const styles = StyleSheet.create({
     alignItems: 'baseline',
     justifyContent: 'space-between',
     gap: SPACING.xs,
+    marginTop: 2,
+  },
+  amountPrimaryGroup: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 6,
+    flexShrink: 1,
   },
   progressTrack: {
-    height: 8,
+    height: 7,
     borderRadius: RADII.pill,
     overflow: 'hidden',
   },
@@ -1049,20 +1382,41 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: RADII.pill,
   },
-  insightsGrid: {
+  metricsStrip: {
     flexDirection: 'row',
-    gap: SPACING.xs,
+    alignItems: 'center',
+    paddingTop: SPACING.sm,
+    marginTop: 2,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
-  miniStat: {
+  metricCol: {
     flex: 1,
-    borderRadius: RADII.sm,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 8,
+    gap: 2,
+  },
+  metricColRight: {
+    alignItems: 'flex-end',
+  },
+  metricDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 28,
+    marginHorizontal: SPACING.sm,
   },
   actionRow: {
     flexDirection: 'row',
     gap: SPACING.xs,
-    marginTop: 4,
+    marginTop: 2,
+  },
+  actionDialogList: {
+    paddingVertical: 2,
+  },
+  actionDialogRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 13,
+  },
+  actionDialogDivider: {
+    height: StyleSheet.hairlineWidth,
   },
   flexBtn: { flex: 1 },
   footerStack: { gap: SPACING.sm },
