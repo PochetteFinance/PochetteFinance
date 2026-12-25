@@ -314,18 +314,42 @@ export function getActiveTemporaryGrant(
   return best;
 }
 
+/**
+ * Master paywall enforcement switch.
+ * - Currently `false` in app builds so ALL users have full access while
+ *   Apple/Google Play billing is not yet live.
+ * - Automatically `true` under Jest (`JEST_WORKER_ID`) so all monetization
+ *   and tier-gating tests remain strictly verified.
+ * - Set `EXPO_PUBLIC_ENFORCE_PAYWALL=true` when store billing launches.
+ */
+export function isPaywallEnforced(): boolean {
+  if (process.env.EXPO_PUBLIC_ENFORCE_PAYWALL === 'true') return true;
+  if (process.env.EXPO_PUBLIC_ENFORCE_PAYWALL === 'false') return false;
+  return Boolean(process.env.JEST_WORKER_ID);
+}
+
 export function getEffectivePlanTier(nowMs = Date.now()): PlanTier {
+  const devPreviewMode = useDevPlanPreviewStore.getState().mode;
+  if (!isPaywallEnforced() && devPreviewMode === 'real') {
+    return 'pro';
+  }
   return resolveEffectivePlanTier(
-    applyDevPlanPreview(useMembershipStore.getState()),
+    applyDevPlanPreview(useMembershipStore.getState(), devPreviewMode),
     nowMs,
   );
 }
 
 export function hasFeatureAccess(feature: PlanFeatureKey, nowMs = Date.now()): boolean {
+  if (!isPaywallEnforced() && useDevPlanPreviewStore.getState().mode === 'real') {
+    return true;
+  }
   return tierHasFeature(getEffectivePlanTier(nowMs), feature);
 }
 
 export function hasProAccess(info?: CustomerInfo, nowMs = Date.now()): boolean {
+  if (!isPaywallEnforced() && useDevPlanPreviewStore.getState().mode === 'real') {
+    return true;
+  }
   const state = useMembershipStore.getState();
   return (
     resolveEffectivePlanTier(
@@ -340,6 +364,9 @@ export function hasProAccess(info?: CustomerInfo, nowMs = Date.now()): boolean {
 }
 
 export function hasPlusOrHigherAccess(info?: CustomerInfo, nowMs = Date.now()): boolean {
+  if (!isPaywallEnforced() && useDevPlanPreviewStore.getState().mode === 'real') {
+    return true;
+  }
   const state = useMembershipStore.getState();
   const tier = resolveEffectivePlanTier(
     {
@@ -409,7 +436,8 @@ export function useEntitlements() {
   const rawState = useMembershipStore();
   const devPreviewMode = useDevPlanPreviewStore((s) => s.mode);
   const state = applyDevPlanPreview(rawState, devPreviewMode);
-  const tier = resolveEffectivePlanTier(state);
+  const unlockedAll = !isPaywallEnforced() && devPreviewMode === 'real';
+  const tier: PlanTier = unlockedAll ? 'pro' : resolveEffectivePlanTier(state);
   const hasPro = tier === 'pro';
   const hasPlus = tier === 'plus' || tier === 'pro';
   const hasPlusLifetime = hasVerifiedPlusLifetime(state);
