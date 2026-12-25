@@ -373,8 +373,20 @@ export function assertCanCreateWallet(activeWalletCount: number): void {
   }
 }
 
+export const ENFORCE_CLOUD_SYNC_PAYWALL =
+  process.env.EXPO_PUBLIC_ENFORCE_SYNC_PAYWALL === 'true';
+
 export function canSyncMembership(): boolean {
   return hasFeatureAccess('cloud_sync');
+}
+
+/**
+ * Runtime Cloud Sync gate. Open to all signed-in accounts while
+ * `ENFORCE_CLOUD_SYNC_PAYWALL` is false so Free accounts can access and sync
+ * their cloud data before store billing enforcement is turned on.
+ */
+export function isCloudSyncAllowedForUser(): boolean {
+  return !ENFORCE_CLOUD_SYNC_PAYWALL || canSyncMembership();
 }
 
 export function canScanReceiptsMembership(): boolean {
@@ -421,6 +433,7 @@ export function useEntitlements() {
     canCreateWallet: (activeWalletCount: number) =>
       canCreateWalletWithCount(activeWalletCount, tier),
     canSync: tierHasFeature(tier, 'cloud_sync'),
+    canAccessCloudSync: !ENFORCE_CLOUD_SYNC_PAYWALL || tierHasFeature(tier, 'cloud_sync'),
     canScanReceipts: tierHasFeature(tier, 'receipt_scanning'),
     canUseReportsAndExport: tierHasFeature(tier, 'reports_and_export'),
     canUseAi: tierHasFeature(tier, 'cloud_ai'),
@@ -441,6 +454,7 @@ export function useMembershipAccess() {
   const ent = useEntitlements();
   return {
     canSync: ent.canSync,
+    canAccessCloudSync: ent.canAccessCloudSync,
     canUsePro: ent.hasPro,
     canScanReceipts: ent.canScanReceipts,
     canUseReportsAndExport: ent.canUseReportsAndExport,

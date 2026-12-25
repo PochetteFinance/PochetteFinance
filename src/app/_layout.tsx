@@ -30,7 +30,7 @@ import { AppLockGate } from '@/components/AppLockGate';
 import { EndOfMonthReportPopup } from '@/components/reports/EndOfMonthReportPopup';
 import { UndoBanner } from '@/components/ui/UndoBanner';
 import { useMembership } from '@/membership/store';
-import { canSyncMembership, useMembershipAccess } from '@/membership/access';
+import { isCloudSyncAllowedForUser, useMembershipAccess } from '@/membership/access';
 import { VoiceDockProvider } from '@/components/voice/VoiceDock';
 import { NativeAssistantListener } from '@/components/voice/NativeAssistantListener';
 import { CaptureDelivery } from '@/capture/CaptureDelivery';
@@ -403,7 +403,7 @@ function RootLayout() {
   const appearanceMode = useFinanceStore((s) => s.settings.appearanceMode);
   const accentPreset = useFinanceStore((s) => s.settings.accentPreset);
   const cloudSyncEnabled = useFinanceStore((s) => s.settings.cloudSyncEnabled);
-  const { canSync } = useMembershipAccess();
+  const { canAccessCloudSync: canSync } = useMembershipAccess();
   const isHydrated = useFinanceStore((s) => s.isHydrated);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
   const initialMotion = useReducedMotion();
@@ -462,7 +462,7 @@ function RootLayout() {
         financeState.transactions.filter((t) => !t.deletedAt).length === 0 &&
         financeState.syncStatus.pendingCount === 0
       ) {
-        const enableSync = Boolean(canSyncMembership() && financeState.settings.cloudSyncEnabled);
+        const enableSync = Boolean(isCloudSyncAllowedForUser() && financeState.settings.cloudSyncEnabled);
         void financeState
           .prepareForAccountSignIn({
             userId: session.user.id,
@@ -482,7 +482,7 @@ function RootLayout() {
         !session.user.is_anonymous &&
         financeState.isHydrated &&
         !financeState.settings.syncOwnerId &&
-        !canSyncMembership()
+        !isCloudSyncAllowedForUser()
       ) {
         // Bind ownership immediately for Free accounts so future sign-out / account switches always isolate cleanly.
         void financeState.updateSettings({ syncOwnerId: session.user.id }).catch(() => {});

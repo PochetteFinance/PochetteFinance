@@ -62,7 +62,7 @@ import {
   type PaidPlan,
   type SubscriptionPrice,
 } from '@/membership/offer';
-import { canSyncMembership, useEntitlements, useMembershipAccess, useMembershipStore } from '@/membership/access';
+import { isCloudSyncAllowedForUser, useEntitlements, useMembershipAccess, useMembershipStore } from '@/membership/access';
 import { FREE_MAX_ACTIVE_WALLETS, resolvePlusMonthlyOffer } from '@/membership/catalog';
 import { Welcome } from '@/components/Welcome';
 import {
@@ -185,7 +185,7 @@ function formatOnboarding12xMonthly(monthly?: SubscriptionPrice, locale?: string
 
 export default function OnboardingScreen() {
   const { colors, isDark, reducedMotion } = useTheme();
-  const { canSync, canUsePro } = useMembershipAccess();
+  const { canAccessCloudSync: canSync, canUsePro } = useMembershipAccess();
   const { isDesktop } = useResponsive();
   const params = useLocalSearchParams<{ preview?: string; resumeAuth?: string }>();
   const isPreview = Boolean(__DEV__ && params.preview === '1');
@@ -370,7 +370,7 @@ export default function OnboardingScreen() {
     try {
       let cloudSyncedOk = false;
       const nextUser = await getSupabaseUser().catch(() => null);
-      const canSyncNow = canSyncMembership();
+      const canSyncNow = isCloudSyncAllowedForUser();
       if (nextUser?.id) {
         const current = useFinanceStore.getState();
         const hasUnsyncedTx =

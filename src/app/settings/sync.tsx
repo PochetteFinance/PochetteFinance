@@ -24,7 +24,7 @@ import {
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
-import { canSyncMembership, useMembershipAccess } from '@/membership/access';
+import { isCloudSyncAllowedForUser, useMembershipAccess } from '@/membership/access';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import {
   AccentSwitch,
@@ -59,7 +59,7 @@ export default function CloudSyncSettingsScreen() {
   const dangerSoft = colors.expenseSoft;
   const desktopContentStyle = useDesktopContentStyle(860);
   const router = useRouter();
-  const { canSync } = useMembershipAccess();
+  const { canAccessCloudSync: canSync } = useMembershipAccess();
 
   const settings = useFinanceStore((s) => s.settings);
   const syncStatus = useFinanceStore((s) => s.syncStatus);
@@ -554,7 +554,7 @@ export default function CloudSyncSettingsScreen() {
               onBusyChange={setSigningIn}
               onSignedIn={async () => {
                 Keyboard.dismiss();
-                const shouldSync = syncOnSignIn && canSyncMembership();
+                const shouldSync = syncOnSignIn && isCloudSyncAllowedForUser();
                 const nextUser = await getSupabaseUser().catch(() => null);
                 const finance = useFinanceStore.getState();
 

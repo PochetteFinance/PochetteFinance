@@ -1,4 +1,4 @@
-import { assertCanCreateWallet, canSyncMembership, PlanLimitError } from '@/membership/access';
+import { assertCanCreateWallet, isCloudSyncAllowedForUser, PlanLimitError } from '@/membership/access';
 import { notifyFirstWalletSetupForReferral } from '@/membership/referrals';
 import { create } from 'zustand';
 import type {
@@ -215,7 +215,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       patch.baseCurrency &&
       patch.baseCurrency.toUpperCase() !== prev.baseCurrency.toUpperCase() &&
       next.cloudSyncEnabled &&
-      canSyncMembership() &&
+      isCloudSyncAllowedForUser() &&
       get().syncStatus.userEmail
     ) {
       void syncBaseCurrencyToCloud(next.baseCurrency);
@@ -302,7 +302,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       lastUsedCurrency,
       hasCompletedOnboarding: true,
     });
-    if (canSyncMembership() && get().settings.cloudSyncEnabled && get().syncStatus.userEmail) {
+    if (isCloudSyncAllowedForUser() && get().settings.cloudSyncEnabled && get().syncStatus.userEmail) {
       void syncBaseCurrencyToCloud(base);
     }
   },
@@ -2391,7 +2391,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     guestConflictResolution?: 'merge' | 'use_cloud';
   }) => {
     const state = get();
-    if (!canSyncMembership() || state.syncStatus.isSyncing) return;
+    if (!isCloudSyncAllowedForUser() || state.syncStatus.isSyncing) return;
 
     set((s) => ({
       syncStatus: {
