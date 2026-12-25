@@ -69,9 +69,9 @@ const HALF_PI = Math.PI / 2;
 
 // Duration-based springs: predictable timing, no long settling tail, and they accept the
 // release velocity so the hand-off from finger to animation has no visible "hitch".
-const OPEN_SPRING = { duration: 520, dampingRatio: 0.86 };
-const CLOSE_SPRING = { duration: 440, dampingRatio: 1 };
-const LEAN_SPRING = { duration: 320, dampingRatio: 1 };
+const OPEN_SPRING = { duration: 480, dampingRatio: 0.88, energyThreshold: 2e-4 };
+const CLOSE_SPRING = { duration: 420, dampingRatio: 1, energyThreshold: 2e-4 };
+const LEAN_SPRING = { duration: 320, dampingRatio: 1, energyThreshold: 2e-4 };
 const MAX_P_VELOCITY = 7; // progress units / second
 
 /** Geometry of the quarter arc for a given container width and card height. */
@@ -113,6 +113,7 @@ export function MorphingNoteTab({
   const { colors, reducedMotion } = useTheme();
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [open, setOpen] = useState(false);
+  const merchantInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
   const noteInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
 
   const progress = useSharedValue(0); // 0 = docked on edge, 1 = full note card
@@ -156,7 +157,11 @@ export function MorphingNoteTab({
   // Focus is requested via state so gesture callbacks never touch refs during render.
   const [focusRequest, setFocusRequest] = useState(0);
   useEffect(() => {
-    if (focusRequest > 0 && open) noteInputRef.current?.focus();
+    if (focusRequest > 0 && open) {
+      if (!merchantInputRef.current?.isFocused?.() && !noteInputRef.current?.isFocused?.()) {
+        noteInputRef.current?.focus();
+      }
+    }
   }, [focusRequest, open]);
   const focusNote = useCallback(() => {
     setFocusRequest((n) => n + 1);
@@ -391,7 +396,6 @@ export function MorphingNoteTab({
               {
                 backgroundColor: colors.surfaceElevated,
                 borderColor: hasContent ? colors.accent : colors.borderStrong,
-                shadowColor: '#000',
               },
               morphStyle,
             ]}
@@ -442,6 +446,7 @@ export function MorphingNoteTab({
                 merchantLabel={merchantLabel}
                 merchantPlaceholder={merchantPlaceholder}
                 suggestions={suggestions}
+                merchantInputRef={merchantInputRef}
                 noteInputRef={noteInputRef}
               />
 
@@ -472,13 +477,13 @@ export function MorphingNoteTab({
 }
 
 
-function NoteFields({
-  merchant, notes, onChangeMerchant, onChangeNotes, merchantLabel, merchantPlaceholder, suggestions, noteInputRef,
+const NoteFields = React.memo(function NoteFields({
+  merchant, notes, onChangeMerchant, onChangeNotes, merchantLabel, merchantPlaceholder, suggestions, merchantInputRef, noteInputRef,
 }: Omit<MorphingNoteTabProps, 'ref' | 'title' | 'tabTop' | 'onOpenChange'> & {
+  merchantInputRef: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
   noteInputRef: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
 }) {
   const { colors } = useTheme();
-  const merchantInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   return (
     <>
       <View style={[styles.merchantRow, { borderColor: colors.border, backgroundColor: colors.surfaceSubtle }]}>
@@ -545,7 +550,7 @@ function NoteFields({
 
     </>
   );
-}
+});
 
 const styles = StyleSheet.create({
   overlayRoot: {
@@ -562,11 +567,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: 1,
     borderRadius: CARD_RADIUS,
-    // Static shadow: animating elevation/shadow re-renders the shadow every frame.
+    // Android-only elevation; iOS clips shadow* when overflow is 'hidden' and
+    // offscreen-rasterizes it on every frame while width/height animate.
     elevation: 10,
-    shadowOffset: { width: 0, height: 8 },
-    shadowRadius: 20,
-    shadowOpacity: 0.2,
   },
   tabFace: {
     position: 'absolute',

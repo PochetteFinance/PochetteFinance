@@ -38,10 +38,22 @@ export function useKeyboardFrame() {
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
 
     const showSub = Keyboard.addListener(showEvent, (event) => {
-      setFrame(event.endCoordinates);
+      const next = event.endCoordinates;
+      if (!next || next.height <= 0) {
+        setFrame((prev) => (prev === null ? prev : null));
+        return;
+      }
+      setFrame((prev) =>
+        prev &&
+        prev.height === next.height &&
+        prev.screenY === next.screenY &&
+        prev.width === next.width
+          ? prev
+          : next,
+      );
     });
     const hideSub = Keyboard.addListener(hideEvent, () => {
-      setFrame(null);
+      setFrame((prev) => (prev === null ? prev : null));
     });
 
     return () => {
