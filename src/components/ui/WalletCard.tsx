@@ -1051,11 +1051,11 @@ export function getWalletCardShadow(isDark: boolean, compact = false): ViewStyle
   }
 
   return {
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: compact ? 6 : 14 },
-    shadowOpacity: isDark ? (compact ? 0.48 : 0.68) : compact ? 0.22 : 0.32,
-    shadowRadius: compact ? 10 : 22,
-    elevation: compact ? 6 : 14,
+    shadowColor: isDark ? '#000000' : 'rgba(15, 23, 42, 0.30)',
+    shadowOffset: { width: 0, height: compact ? 6 : 12 },
+    shadowOpacity: isDark ? (compact ? 0.48 : 0.68) : compact ? 0.18 : 0.25,
+    shadowRadius: compact ? 10 : 18,
+    elevation: isDark ? (compact ? 6 : 14) : compact ? 3.5 : 8,
   };
 }
 

@@ -402,11 +402,11 @@ export function HeroCard({
               : '0 12px 26px -10px rgba(15, 23, 42, 0.14), 0 4px 10px -4px rgba(15, 23, 42, 0.08)',
           } as ViewStyle)
         : {
-            shadowColor: '#000000',
-            shadowOffset: { width: 0, height: compact ? 4 : 10 },
-            shadowOpacity: isDark ? 0.5 : 0.09,
-            shadowRadius: compact ? 8 : 18,
-            elevation: compact ? 4 : 8,
+            shadowColor: isDark ? '#000000' : 'rgba(15, 23, 42, 0.25)',
+            shadowOffset: { width: 0, height: compact ? 4 : 9 },
+            shadowOpacity: isDark ? 0.5 : 0.12,
+            shadowRadius: compact ? 8 : 16,
+            elevation: isDark ? (compact ? 4 : 8) : compact ? 2.5 : 5.5,
           };
 
     return (
@@ -468,11 +468,11 @@ export function HeroCard({
               : '0 20px 36px -8px rgba(9, 10, 14, 0.38), 0 8px 16px -4px rgba(9, 10, 14, 0.24), 0 2px 4px rgba(9, 10, 14, 0.14)',
         } as ViewStyle)
       : {
-          shadowColor: '#000000',
-          shadowOffset: { width: 0, height: compact ? 6 : 14 },
-          shadowOpacity: isDark ? (compact ? 0.48 : 0.68) : compact ? 0.22 : 0.32,
-          shadowRadius: compact ? 10 : 22,
-          elevation: compact ? 6 : 14,
+          shadowColor: isDark ? '#000000' : 'rgba(15, 23, 42, 0.30)',
+          shadowOffset: { width: 0, height: compact ? 6 : 12 },
+          shadowOpacity: isDark ? (compact ? 0.48 : 0.68) : compact ? 0.18 : 0.25,
+          shadowRadius: compact ? 10 : 18,
+          elevation: isDark ? (compact ? 6 : 14) : compact ? 3.5 : 8,
         };
 
   return (

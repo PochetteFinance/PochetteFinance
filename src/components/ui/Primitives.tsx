@@ -242,13 +242,32 @@ export function Card({
     transform: [{ scale: scale.value }],
   }));
 
+  const restingLightLift: ViewStyle | undefined =
+    !isDark && !elevated
+      ? Platform.select<ViewStyle>({
+          ios: {
+            shadowColor: '#0F172A',
+            shadowOffset: { width: 0, height: 2 },
+            shadowOpacity: 0.045,
+            shadowRadius: 6,
+          },
+          android: {
+            elevation: 1.5,
+            shadowColor: 'rgba(15, 23, 42, 0.14)',
+          },
+          default: {
+            boxShadow: '0 2px 8px rgba(15, 23, 42, 0.05)',
+          } as ViewStyle,
+        })
+      : undefined;
+
   const cardStyle: ViewStyle = {
     backgroundColor: elevated ? colors.surfaceElevated : colors.surface,
     borderColor: colors.border,
-    borderWidth: isDark ? 1 : 0,
+    borderWidth: isDark ? 1 : StyleSheet.hairlineWidth,
     borderRadius: RADII.lg,
     padding: CARD_PADDING[padding],
-    ...(elevated || !isDark ? getElevation(1, isDark) : {}),
+    ...(elevated ? getElevation(1, isDark) : restingLightLift),
   };
 
   if (onPress || onLongPress) {

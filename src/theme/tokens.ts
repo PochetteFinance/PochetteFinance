@@ -376,12 +376,15 @@ export function getElevation(level: 0 | 1 | 2 | 3, isDark: boolean): ViewStyle {
 
   return Platform.select({
     ios: {
-      shadowColor: '#09090B',
+      shadowColor: '#0F172A',
       shadowOffset: { width: 0, height: level * 3 },
-      shadowOpacity: 0.05 + level * 0.025,
-      shadowRadius: level * 7,
+      shadowOpacity: 0.06 + level * 0.025,
+      shadowRadius: level * 8,
     },
-    android: { elevation: level * 2 },
+    android: {
+      elevation: level === 1 ? 2 : level === 2 ? 4 : 8,
+      shadowColor: 'rgba(15, 23, 42, 0.24)',
+    },
     default: {
       boxShadow: `0 ${level * 3}px ${level * 10}px rgba(9,9,11,${0.05 + level * 0.02})`,
     } as ViewStyle,
