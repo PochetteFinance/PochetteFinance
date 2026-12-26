@@ -43,6 +43,7 @@ import { getGoalCurrentMinor } from '@/utils/goals';
 import { formatShortDate, getPeriodRange, isRecurringDueSoon } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { AssistantMark } from '@/components/AssistantMark';
+import { SubscriptionBrandBadge } from '@/components/SubscriptionBrandBadge';
 import { FirstExpensePrompt } from '@/components/FirstExpensePrompt';
 import { useMembershipAccess } from '@/membership/access';
 import { useOpenVoice } from '@/components/voice/VoiceDock';
@@ -253,18 +254,43 @@ const UpcomingRecurringRow = React.memo(function UpcomingRecurringRow({
       importantForAccessibility={isStaged ? 'no-hide-descendants' : 'auto'}
     >
       <View style={styles.recurringRow}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text
-            style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}
-            numberOfLines={1}
-          >
-            {rule.title}
-          </Text>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}>
-            Due {formatShortDate(rule.nextDueDate)},{' '}
-            {formatMoney(rule.amountMinor, rule.currencyCode, { masked })}
-          </Text>
-        </View>
+        <Pressable
+          onPress={() => {
+            haptics.selection();
+            router.push('/recurring' as never);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`Open ${rule.title} in Recurring`}
+          style={({ pressed }) => [
+            {
+              flex: 1,
+              minWidth: 0,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: SPACING.sm,
+              opacity: pressed ? 0.72 : 1,
+            },
+          ]}
+        >
+          <SubscriptionBrandBadge
+            title={rule.title}
+            isSubscription={rule.isSubscription}
+            fallbackIcon={rule.type === 'income' ? 'arrow-down-left' : 'credit-card'}
+            size={36}
+          />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text
+              style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}
+              numberOfLines={1}
+            >
+              {rule.title}
+            </Text>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}>
+              Due {formatShortDate(rule.nextDueDate)},{' '}
+              {formatMoney(rule.amountMinor, rule.currencyCode, { masked })}
+            </Text>
+          </View>
+        </Pressable>
 
         <Animated.View style={[styles.confirmPill, pillAnimStyle]}>
           <Pressable
@@ -437,7 +463,7 @@ export default function HomeDashboardScreen() {
 
   const primaryBudget = useMemo(() => {
     if (bundle.budgetStatuses.length === 0) return null;
-    const overall = bundle.budgetStatuses.find((b) => b.categoryId === null);
+    const overall = bundle.budgetStatuses.find((b) => b.categoryIds.length === 0);
     return overall ?? bundle.budgetStatuses[0];
   }, [bundle.budgetStatuses]);
 
