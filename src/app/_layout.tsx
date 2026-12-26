@@ -25,6 +25,8 @@ import {
   savePendingReferralCode,
 } from '@/membership/referrals';
 import { subscribeToRealtimeSync } from '@/services/sync/syncEngine';
+import { syncOnlineExchangeRatesIfNeeded } from '@/services/fx/exchangeRates';
+import { FEATURED_CURRENCIES } from '@/utils/currencies';
 import { AppLoadingScreen } from '@/components/AppLoadingScreen';
 import { AppLockGate } from '@/components/AppLockGate';
 import { EndOfMonthReportPopup } from '@/components/reports/EndOfMonthReportPopup';
@@ -402,6 +404,9 @@ function RootLayout() {
   const hydrate = useFinanceStore((s) => s.hydrate);
   const appearanceMode = useFinanceStore((s) => s.settings.appearanceMode);
   const accentPreset = useFinanceStore((s) => s.settings.accentPreset);
+  const baseCurrency = useFinanceStore((s) => s.settings.baseCurrency);
+  const autoSyncExchangeRates = useFinanceStore((s) => s.settings.autoSyncExchangeRates);
+  const accountsCount = useFinanceStore((s) => s.accounts.length);
   const cloudSyncEnabled = useFinanceStore((s) => s.settings.cloudSyncEnabled);
   const { canAccessCloudSync: canSync } = useMembershipAccess();
   const isHydrated = useFinanceStore((s) => s.isHydrated);
@@ -547,6 +552,26 @@ function RootLayout() {
       urlSub.remove();
     };
   }, []);
+
+  // Automatically fetch live FX rates for active foreign currencies (never overwrites manual overrides)
+  useEffect(() => {
+    if (!isHydrated || autoSyncExchangeRates === false) return;
+    const state = useFinanceStore.getState();
+    const usedCurrencies = [
+      ...FEATURED_CURRENCIES,
+      ...state.accounts.filter((a) => !a.deletedAt).map((a) => a.currencyCode),
+      ...state.budgets.filter((b) => !b.deletedAt).map((b) => b.currencyCode),
+      ...state.recurringRules.filter((r) => !r.deletedAt).map((r) => r.currencyCode),
+      ...state.savingsGoals.filter((g) => !g.deletedAt).map((g) => g.currencyCode),
+    ];
+    void syncOnlineExchangeRatesIfNeeded({
+      baseCurrency,
+      targetCurrencies: usedCurrencies,
+      existingRates: state.exchangeRates,
+      saveRate: (from, to, rate, source) =>
+        useFinanceStore.getState().setExchangeRate(from, to, rate, source),
+    }).catch(() => {});
+  }, [isHydrated, baseCurrency, autoSyncExchangeRates, accountsCount]);
 
   // Supabase Realtime subscription for live cross-device updates & instant cloud reset propagation
   useEffect(() => {

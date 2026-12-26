@@ -349,6 +349,8 @@ export interface AppSettings {
   /** 0 = immediate, 30, 60, 300, -1 = never */
   autoLockTimeoutSec: number;
   hideNotificationAmounts: boolean;
+  /** Automatically fetch online FX rates for foreign currencies (never overwrites manual overrides). Default: true */
+  autoSyncExchangeRates?: boolean;
   notifications: NotificationSettings;
   aiConsentGranted: boolean;
   aiLedgerConsentGranted?: boolean;

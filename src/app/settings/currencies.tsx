@@ -18,6 +18,7 @@ import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { HeaderAddButton, ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import {
+  AccentSwitch,
   Badge,
   BottomSheet,
   Button,
@@ -27,7 +28,7 @@ import {
   InputField,
 } from '@/components/ui';
 import { ALL_CURRENCY_LIST, FEATURED_CURRENCIES } from '@/utils/currencies';
-import { fetchOnlineExchangeRates } from '@/services/fx/exchangeRates';
+import { syncOnlineExchangeRatesIfNeeded } from '@/services/fx/exchangeRates';
 import { haptics } from '@/utils/haptics';
 
 export default function CurrenciesSettingsScreen() {
@@ -88,30 +89,44 @@ export default function CurrenciesSettingsScreen() {
     }
   };
 
+  const accounts = useFinanceStore((s) => s.accounts);
+  const budgets = useFinanceStore((s) => s.budgets);
+  const recurringRules = useFinanceStore((s) => s.recurringRules);
+  const savingsGoals = useFinanceStore((s) => s.savingsGoals);
+  const autoSyncEnabled = settings.autoSyncExchangeRates !== false;
+
   const handleFetchOnline = async () => {
     setFetching(true);
     setFetchFeedback(null);
     try {
-      const result = await fetchOnlineExchangeRates(settings.baseCurrency);
+      const targets = [
+        ...FEATURED_CURRENCIES,
+        ...accounts.filter((a) => !a.deletedAt).map((a) => a.currencyCode),
+        ...budgets.filter((b) => !b.deletedAt).map((b) => b.currencyCode),
+        ...recurringRules.filter((r) => !r.deletedAt).map((r) => r.currencyCode),
+        ...savingsGoals.filter((g) => !g.deletedAt).map((g) => g.currencyCode),
+      ];
+      const result = await syncOnlineExchangeRatesIfNeeded({
+        baseCurrency: settings.baseCurrency,
+        targetCurrencies: targets,
+        existingRates: exchangeRates,
+        saveRate: (from, to, rate, source) => setExchangeRate(from, to, rate, source),
+        force: true,
+      });
       if (!result.ok) {
         haptics.warning();
-        setFetchFeedback({ ok: false, text: result.error });
+        setFetchFeedback({ ok: false, text: result.error ?? 'Could not fetch online exchange rates.' });
         return;
       }
 
-      let updated = 0;
-      for (const code of FEATURED_CURRENCIES) {
-        if (code === result.baseCurrency) continue;
-        const rate = result.rates[code];
-        if (typeof rate === 'number' && Number.isFinite(rate) && rate > 0) {
-          await setExchangeRate(result.baseCurrency, code, rate, 'online');
-          updated += 1;
-        }
-      }
       haptics.success();
+      const manualNote =
+        result.keptManualCount > 0
+          ? ` Kept ${result.keptManualCount} manual ${result.keptManualCount === 1 ? 'override' : 'overrides'}.`
+          : '';
       setFetchFeedback({
         ok: true,
-        text: `Updated ${updated} online rates for ${result.baseCurrency} (${result.rateDate}). Manual overrides like custom USD/LBP rates can still be set anytime.`,
+        text: `Updated ${result.updatedCount} online ${result.updatedCount === 1 ? 'rate' : 'rates'} for ${settings.baseCurrency}${result.rateDate ? ` (${result.rateDate})` : ''}.${manualNote}`,
       });
     } finally {
       setFetching(false);
@@ -179,6 +194,25 @@ export default function CurrenciesSettingsScreen() {
           Exchange Rate Manager
         </Text>
         <Card style={styles.actionsCard}>
+          <View style={styles.autoSyncRow}>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, fontWeight: '600' }]}>
+                Auto-update exchange rates
+              </Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                Fetches live rates automatically while keeping your manual overrides
+              </Text>
+            </View>
+            <AccentSwitch
+              value={autoSyncEnabled}
+              accessibilityLabel="Auto-update exchange rates"
+              onValueChange={(next) => {
+                haptics.selection();
+                void updateSettings({ autoSyncExchangeRates: next });
+              }}
+            />
+          </View>
+          <Divider />
           <View style={styles.actionBtnRow}>
             <Button
               title="Set USD / LBP Rate"
@@ -396,6 +430,7 @@ const styles = StyleSheet.create({
   },
   currencyTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   actionsCard: { gap: SPACING.sm },
+  autoSyncRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   actionBtnRow: { flexDirection: 'row', gap: SPACING.xs },
   flexBtn: { flex: 1 },
   feedbackBox: { borderRadius: RADII.sm, padding: SPACING.sm },

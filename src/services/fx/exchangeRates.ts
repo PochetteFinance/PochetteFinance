@@ -122,3 +122,92 @@ export async function fetchOnlineExchangeRates(
     clearTimeout(timer);
   }
 }
+
+const AUTO_FX_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+let autoSyncInFlight = false;
+
+export interface AutoSyncFxParams {
+  baseCurrency: string;
+  targetCurrencies: readonly string[];
+  existingRates: readonly {
+    fromCurrency: string;
+    toCurrency: string;
+    source: 'manual' | 'online';
+    updatedAt: string;
+    deletedAt?: string | null;
+  }[];
+  saveRate: (from: string, to: string, rate: number, source: 'online') => Promise<unknown>;
+  force?: boolean;
+}
+
+/**
+ * Silently fetches live FX rates for active foreign currencies when missing or older than 12h.
+ * STRICT RULE: Never overwrites a `manual` override and never invents hardcoded fallback rates.
+ */
+export async function syncOnlineExchangeRatesIfNeeded(
+  params: AutoSyncFxParams,
+): Promise<{ ok: boolean; updatedCount: number; keptManualCount: number; rateDate?: string; error?: string }> {
+  if (autoSyncInFlight) {
+    return { ok: true, updatedCount: 0, keptManualCount: 0 };
+  }
+
+  const base = params.baseCurrency.trim().toUpperCase();
+  const uniqueTargets = Array.from(
+    new Set(
+      params.targetCurrencies
+        .map((c) => c.trim().toUpperCase())
+        .filter((c) => /^[A-Z]{3}$/.test(c) && c !== base),
+    ),
+  );
+  if (uniqueTargets.length === 0) {
+    return { ok: true, updatedCount: 0, keptManualCount: 0 };
+  }
+
+  const nowMs = Date.now();
+  const activeRates = params.existingRates.filter((r) => r.deletedAt == null);
+  const manualTargets = new Set<string>();
+  const freshOnlineTargets = new Set<string>();
+
+  for (const r of activeRates) {
+    const from = r.fromCurrency.toUpperCase();
+    const to = r.toCurrency.toUpperCase();
+    const pairTarget = from === base ? to : to === base ? from : null;
+    if (!pairTarget) continue;
+    if (r.source === 'manual') {
+      manualTargets.add(pairTarget);
+    } else if (!params.force) {
+      const updatedMs = Date.parse(r.updatedAt);
+      if (Number.isFinite(updatedMs) && nowMs - updatedMs < AUTO_FX_TTL_MS) {
+        freshOnlineTargets.add(pairTarget);
+      }
+    }
+  }
+
+  const targetsToUpdate = uniqueTargets.filter(
+    (code) => !manualTargets.has(code) && !freshOnlineTargets.has(code),
+  );
+  const keptManualCount = uniqueTargets.filter((code) => manualTargets.has(code)).length;
+
+  if (targetsToUpdate.length === 0) {
+    return { ok: true, updatedCount: 0, keptManualCount };
+  }
+
+  autoSyncInFlight = true;
+  try {
+    const res = await fetchOnlineExchangeRates(base);
+    if (!res.ok) {
+      return { ok: false, updatedCount: 0, keptManualCount, error: res.error };
+    }
+    let updatedCount = 0;
+    for (const code of targetsToUpdate) {
+      const rate = res.rates[code];
+      if (typeof rate === 'number' && Number.isFinite(rate) && rate > 0) {
+        await params.saveRate(base, code, rate, 'online');
+        updatedCount += 1;
+      }
+    }
+    return { ok: true, updatedCount, keptManualCount, rateDate: res.rateDate };
+  } finally {
+    autoSyncInFlight = false;
+  }
+}
