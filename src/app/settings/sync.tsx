@@ -1,5 +1,5 @@
 import { openScreen } from '@/utils/openScreen';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
   Platform,
@@ -7,6 +7,13 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from '@/components/Typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -15,7 +22,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  ChevronUp,
   Cloud,
   CloudOff,
   Download,
@@ -57,7 +63,7 @@ import { formatFullDate, formatTime } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 
 export default function CloudSyncSettingsScreen() {
-  const { colors } = useTheme();
+  const { colors, reducedMotion } = useTheme();
   const dangerRed = colors.expense;
   const dangerSoft = colors.expenseSoft;
   const desktopContentStyle = useDesktopContentStyle(860);
@@ -78,6 +84,57 @@ export default function CloudSyncSettingsScreen() {
   const [cloudWipeBusy, setCloudWipeBusy] = useState(false);
   const [cloudWipeSheetOpen, setCloudWipeSheetOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [advancedRendered, setAdvancedRendered] = useState(false);
+  const [advancedHeight, setAdvancedHeight] = useState(216);
+  const advancedProgress = useSharedValue(0);
+  const advancedHeightSV = useSharedValue(216);
+
+  const finishCloseAdvanced = useCallback(() => {
+    setAdvancedRendered(false);
+  }, []);
+
+  if (advancedOpen && !advancedRendered) {
+    setAdvancedRendered(true);
+  } else if (!advancedOpen && advancedRendered && reducedMotion) {
+    setAdvancedRendered(false);
+  }
+
+  useEffect(() => {
+    if (advancedOpen) {
+      advancedProgress.value = withTiming(1, {
+        duration: reducedMotion ? 90 : 240,
+        easing: Easing.out(Easing.cubic),
+      });
+    } else if (advancedRendered) {
+      if (reducedMotion) {
+        advancedProgress.value = 0;
+      } else {
+        advancedProgress.value = withTiming(
+          0,
+          { duration: 200, easing: Easing.out(Easing.cubic) },
+          (finished) => {
+            if (finished) scheduleOnRN(finishCloseAdvanced);
+          },
+        );
+      }
+    }
+  }, [advancedOpen, advancedRendered, reducedMotion, advancedProgress, finishCloseAdvanced]);
+
+  useEffect(() => {
+    advancedHeightSV.value = withTiming(advancedHeight, {
+      duration: reducedMotion ? 80 : 180,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [advancedHeight, reducedMotion, advancedHeightSV]);
+
+  const advancedAccordionStyle = useAnimatedStyle(() => ({
+    height: advancedProgress.value * advancedHeightSV.value,
+    opacity: advancedProgress.value,
+  }));
+
+  const advancedChevronStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${advancedProgress.value * 180}deg` }],
+  }));
   const [signOutSheetOpen, setSignOutSheetOpen] = useState(false);
   const [pendingSignIn, setPendingSignIn] = useState<{
     userId: string;
@@ -469,15 +526,22 @@ export default function CloudSyncSettingsScreen() {
                     Pause sync, delete cloud copy, or reset account
                   </Text>
                 </View>
-                {advancedOpen ? (
-                  <ChevronUp size={18} color={colors.textTertiary} />
-                ) : (
+                <Animated.View style={advancedChevronStyle}>
                   <ChevronDown size={18} color={colors.textTertiary} />
-                )}
+                </Animated.View>
               </Pressable>
 
-              {advancedOpen ? (
-                <>
+              {advancedRendered ? (
+                <Animated.View style={[styles.accordionClip, advancedAccordionStyle]}>
+                  <View
+                    style={styles.accordionMeasure}
+                    onLayout={(e) => {
+                      const h = Math.ceil(e.nativeEvent.layout.height);
+                      if (h > 0 && Math.abs(h - advancedHeight) > 2) {
+                        setAdvancedHeight(h);
+                      }
+                    }}
+                  >
                   <Divider inset={64} />
 
                   <View style={styles.listRow}>
@@ -566,7 +630,8 @@ export default function CloudSyncSettingsScreen() {
                     </View>
                     <ChevronRight size={18} color={colors.textTertiary} />
                   </Pressable>
-                </>
+                  </View>
+                </Animated.View>
               ) : null}
             </Card>
           </>
@@ -885,6 +950,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   copyCol: { flex: 1, minWidth: 0, gap: 2 },
+  accordionClip: {
+    overflow: 'hidden',
+  },
+  accordionMeasure: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
   listRow: {
     flexDirection: 'row',
     alignItems: 'center',
