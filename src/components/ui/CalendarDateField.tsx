@@ -149,12 +149,26 @@ export function CalendarDateField({
   );
   const [viewYear, setViewYear] = useState(selectedDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(selectedDate.getMonth());
+  const [pickerMode, setPickerMode] = useState<'days' | 'months' | 'years'>('days');
+  const [yearPageStart, setYearPageStart] = useState(() => selectedDate.getFullYear() - 5);
 
-  const todayKey = toDateKey(new Date());
+  const today = new Date();
+  const todayKey = toDateKey(today);
+  const currentYear = today.getFullYear();
+  const currentMonth = today.getMonth();
+  const minYear = minDate && /^\d{4}-\d{2}-\d{2}$/.test(minDate) ? Number(minDate.slice(0, 4)) : null;
+  const minMonth = minDate && /^\d{4}-\d{2}-\d{2}$/.test(minDate) ? Number(minDate.slice(5, 7)) - 1 : null;
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
   const yesterdayKey = toDateKey(yesterday);
   const isAllowed = (key: string) => (!maxToday || key <= todayKey) && (!minDate || key >= minDate);
+  const isYearDisabled = (year: number) =>
+    (maxToday && year > currentYear) || (minYear !== null && year < minYear);
+  const isMonthDisabled = (year: number, month: number) =>
+    (maxToday && (year > currentYear || (year === currentYear && month > currentMonth))) ||
+    (minYear !== null &&
+      minMonth !== null &&
+      (year < minYear || (year === minYear && month < minMonth)));
 
   const weeks = useMemo(() => {
     const firstOfMonth = new Date(viewYear, viewMonth, 1);
@@ -216,6 +230,10 @@ export function CalendarDateField({
       const d = parseDateKey(baseKey);
       setViewYear(d.getFullYear());
       setViewMonth(d.getMonth());
+      setYearPageStart(d.getFullYear() - 5);
+      setPickerMode('days');
+    } else {
+      setPickerMode('days');
     }
     setOpen((prev) => !prev);
   };
@@ -224,7 +242,43 @@ export function CalendarDateField({
     if (!isAllowed(key)) return;
     haptics.selection();
     onChange(key);
+    setPickerMode('days');
     setOpen(false);
+  };
+
+  const openMonthPicker = () => {
+    haptics.selection();
+    setPickerMode((prev) => (prev === 'months' ? 'days' : 'months'));
+  };
+
+  const openYearPicker = () => {
+    haptics.selection();
+    setYearPageStart(viewYear - 5);
+    setPickerMode((prev) => (prev === 'years' ? 'days' : 'years'));
+  };
+
+  const handleHeaderPrev = () => {
+    if (pickerMode === 'years') {
+      haptics.selection();
+      setYearPageStart((start) => start - 12);
+    } else if (pickerMode === 'months') {
+      haptics.selection();
+      setViewYear((y) => y - 1);
+    } else {
+      shiftMonth(-1);
+    }
+  };
+
+  const handleHeaderNext = () => {
+    if (pickerMode === 'years') {
+      haptics.selection();
+      setYearPageStart((start) => start + 12);
+    } else if (pickerMode === 'months') {
+      haptics.selection();
+      setViewYear((y) => y + 1);
+    } else {
+      shiftMonth(1);
+    }
   };
 
   const jumpQuick = (daysAgo: number) => {
@@ -259,33 +313,228 @@ export function CalendarDateField({
             ],
       ]}
     >
-      {/* Quick Shortcuts + Month Switcher */}
+      {/* Header: Prev / Tappable Month & Year / Next */}
       <View style={styles.calHeader}>
         <Pressable
-          onPress={() => shiftMonth(-1)}
+          onPress={handleHeaderPrev}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Previous month"
+          accessibilityLabel={
+            pickerMode === 'years'
+              ? 'Previous years'
+              : pickerMode === 'months'
+                ? 'Previous year'
+                : 'Previous month'
+          }
           style={[styles.calNavBtn, { backgroundColor: colors.surface }]}
         >
           <ChevronLeft size={16} color={colors.textPrimary} strokeWidth={2} />
         </Pressable>
 
-        <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '700' }]}>
-          {MONTHS[viewMonth]} {viewYear}
-        </Text>
+        {pickerMode === 'days' ? (
+          <View style={styles.headerTitleRow}>
+            <Pressable
+              onPress={openMonthPicker}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={`Change month, currently ${MONTHS[viewMonth]}`}
+              style={({ pressed }) => [
+                styles.headerPill,
+                { backgroundColor: pressed ? colors.surfacePressed : colors.surface },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '700' }]}>
+                {MONTHS[viewMonth]}
+              </Text>
+              <ChevronDown size={12} color={colors.textTertiary} strokeWidth={2.4} />
+            </Pressable>
+            <Pressable
+              onPress={openYearPicker}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={`Change year, currently ${viewYear}`}
+              style={({ pressed }) => [
+                styles.headerPill,
+                { backgroundColor: pressed ? colors.surfacePressed : colors.surface },
+              ]}
+            >
+              <Text
+                style={[
+                  TYPOGRAPHY.callout,
+                  TABULAR_NUMS,
+                  { color: colors.textPrimary, fontWeight: '700' },
+                ]}
+              >
+                {viewYear}
+              </Text>
+              <ChevronDown size={12} color={colors.textTertiary} strokeWidth={2.4} />
+            </Pressable>
+          </View>
+        ) : pickerMode === 'months' ? (
+          <Pressable
+            onPress={openYearPicker}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={`Change year, currently ${viewYear}`}
+            style={({ pressed }) => [
+              styles.headerPill,
+              { backgroundColor: pressed ? colors.surfacePressed : colors.surface },
+            ]}
+          >
+            <Text
+              style={[
+                TYPOGRAPHY.callout,
+                TABULAR_NUMS,
+                { color: colors.textPrimary, fontWeight: '700' },
+              ]}
+            >
+              {viewYear}
+            </Text>
+            <ChevronDown size={12} color={colors.textTertiary} strokeWidth={2.4} />
+          </Pressable>
+        ) : (
+          <Pressable
+            onPress={() => {
+              haptics.selection();
+              setPickerMode('days');
+            }}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Back to calendar days"
+            style={({ pressed }) => [
+              styles.headerPill,
+              { backgroundColor: pressed ? colors.surfacePressed : colors.surface },
+            ]}
+          >
+            <Text
+              style={[
+                TYPOGRAPHY.callout,
+                TABULAR_NUMS,
+                { color: colors.textPrimary, fontWeight: '700' },
+              ]}
+            >
+              {yearPageStart} – {yearPageStart + 11}
+            </Text>
+          </Pressable>
+        )}
 
         <Pressable
-          onPress={() => shiftMonth(1)}
+          onPress={handleHeaderNext}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Next month"
+          accessibilityLabel={
+            pickerMode === 'years'
+              ? 'Next years'
+              : pickerMode === 'months'
+                ? 'Next year'
+                : 'Next month'
+          }
           style={[styles.calNavBtn, { backgroundColor: colors.surface }]}
         >
           <ChevronRight size={16} color={colors.textPrimary} strokeWidth={2} />
         </Pressable>
       </View>
 
+      {pickerMode === 'months' ? (
+        <View style={styles.pickerGrid}>
+          {MONTHS.map((name, idx) => {
+            const isSelected = idx === viewMonth;
+            const isCurrent = viewYear === currentYear && idx === currentMonth;
+            const disabled = isMonthDisabled(viewYear, idx);
+            return (
+              <Pressable
+                key={name}
+                disabled={disabled}
+                onPress={() => {
+                  haptics.selection();
+                  setViewMonth(idx);
+                  setPickerMode('days');
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={name}
+                accessibilityState={{ selected: isSelected, disabled }}
+                style={[
+                  styles.pickerCell,
+                  {
+                    backgroundColor: isSelected ? colors.accent : colors.surface,
+                    borderColor: !isSelected && isCurrent ? colors.accent : colors.border,
+                    opacity: disabled ? 0.35 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    TYPOGRAPHY.callout,
+                    {
+                      color: isSelected
+                        ? colors.onAccent
+                        : disabled
+                          ? colors.textTertiary
+                          : colors.textPrimary,
+                      fontWeight: isSelected || isCurrent ? '700' : '500',
+                    },
+                  ]}
+                >
+                  {name.slice(0, 3)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : pickerMode === 'years' ? (
+        <View style={styles.pickerGrid}>
+          {Array.from({ length: 12 }, (_, i) => yearPageStart + i).map((yr) => {
+            const isSelected = yr === viewYear;
+            const isCurrent = yr === currentYear;
+            const disabled = isYearDisabled(yr);
+            return (
+              <Pressable
+                key={yr}
+                disabled={disabled}
+                onPress={() => {
+                  haptics.selection();
+                  setViewYear(yr);
+                  if (maxToday && yr === currentYear && viewMonth > currentMonth) {
+                    setViewMonth(currentMonth);
+                  } else if (minYear !== null && minMonth !== null && yr === minYear && viewMonth < minMonth) {
+                    setViewMonth(minMonth);
+                  }
+                  setPickerMode('months');
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={String(yr)}
+                accessibilityState={{ selected: isSelected, disabled }}
+                style={[
+                  styles.pickerCell,
+                  {
+                    backgroundColor: isSelected ? colors.accent : colors.surface,
+                    borderColor: !isSelected && isCurrent ? colors.accent : colors.border,
+                    opacity: disabled ? 0.35 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    TYPOGRAPHY.callout,
+                    TABULAR_NUMS,
+                    {
+                      color: isSelected
+                        ? colors.onAccent
+                        : disabled
+                          ? colors.textTertiary
+                          : colors.textPrimary,
+                      fontWeight: isSelected || isCurrent ? '700' : '500',
+                    },
+                  ]}
+                >
+                  {yr}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : (
+        <>
       {/* Weekday Headers */}
       <View style={styles.weekRow}>
         {WEEKDAYS.map((wd) => (
@@ -348,6 +597,8 @@ export function CalendarDateField({
           ))}
         </View>
       </GestureDetector>
+        </>
+      )}
 
       {/* Quick Footer Shortcuts */}
       {showShortcuts && (isAllowed(yesterdayKey) || isAllowed(todayKey)) ? <View style={[styles.calFooter, { borderTopColor: colors.hairline }]}>
@@ -488,6 +739,34 @@ const styles = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  headerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.pill,
+  },
+  pickerGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 8,
+    paddingVertical: 6,
+  },
+  pickerCell: {
+    width: '31%',
+    height: 44,
+    borderRadius: RADII.md,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
