@@ -13,7 +13,9 @@ import { useRouter } from 'expo-router';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Cloud,
   CloudOff,
   Download,
@@ -21,6 +23,7 @@ import {
   LogOut,
   RefreshCw,
   RotateCcw,
+  SlidersHorizontal,
 } from 'lucide-react-native';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
@@ -74,7 +77,7 @@ export default function CloudSyncSettingsScreen() {
   const [signingIn, setSigningIn] = useState(false);
   const [cloudWipeBusy, setCloudWipeBusy] = useState(false);
   const [cloudWipeSheetOpen, setCloudWipeSheetOpen] = useState(false);
-  const [syncOnSignIn, setSyncOnSignIn] = useState(true);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [signOutSheetOpen, setSignOutSheetOpen] = useState(false);
   const [pendingSignIn, setPendingSignIn] = useState<{
     userId: string;
@@ -102,18 +105,20 @@ export default function CloudSyncSettingsScreen() {
         setFeedback({ ok: false, text: result.error || 'Unable to sign out.' });
         return;
       }
-      // Signing out leaves the local records intact, including the ledger's ownership.
-      await updateSettings({ cloudSyncEnabled: false, lastSyncedAt: null });
-      setSignOutSheetOpen(false);
-      haptics.selection();
       if (keepOfflineCopy) {
+        // Signing out leaves the local records intact, including the ledger's ownership.
+        await updateSettings({ cloudSyncEnabled: false, lastSyncedAt: null });
+        setSignOutSheetOpen(false);
+        haptics.selection();
         setFeedback({
           ok: true,
           text: 'Signed out. Your offline data stays on this device and remains locked to this account.',
         });
       } else {
+        setSignOutSheetOpen(false);
+        haptics.selection();
         if (router.canDismiss()) router.dismissAll();
-        router.replace('/onboarding' as never);
+        router.replace('/onboarding?signIn=1' as never);
       }
     } finally {
       setAuthBusy(false);
@@ -213,6 +218,9 @@ export default function CloudSyncSettingsScreen() {
   const handleSyncNow = async () => {
     setFeedback(null);
     haptics.light();
+    if (!settings.cloudSyncEnabled && canSync) {
+      await updateSettings({ cloudSyncEnabled: true });
+    }
     await triggerSync({ fullPull: true });
   };
 
@@ -242,6 +250,30 @@ export default function CloudSyncSettingsScreen() {
   };
 
   const lastSyncedLabel = syncStatus.lastSyncedAt ?? settings.lastSyncedAt;
+  const isSyncActive = canSync && settings.cloudSyncEnabled;
+  const statusBadge = syncStatus.isSyncing
+    ? { label: 'Syncing…', tone: 'accent' as const }
+    : !canSync || !settings.cloudSyncEnabled
+      ? { label: 'Paused', tone: 'neutral' as const }
+      : syncStatus.lastError
+        ? { label: 'Needs attention', tone: 'neutral' as const }
+        : syncStatus.pendingCount > 0
+          ? { label: 'Pending', tone: 'neutral' as const }
+          : { label: 'Up to date', tone: 'accent' as const };
+
+  const statusSummary = syncStatus.isSyncing
+    ? 'Syncing your data across devices…'
+    : !canSync
+      ? 'Cloud Sync is paused on this plan.'
+      : !settings.cloudSyncEnabled
+        ? 'Sync is paused. New changes are only saved on this device.'
+        : syncStatus.pendingCount > 0
+          ? `${syncStatus.pendingCount} change${syncStatus.pendingCount === 1 ? '' : 's'} waiting to sync${
+              lastSyncedLabel ? ` · Last synced ${formatTime(lastSyncedLabel)}` : ''
+            }`
+          : lastSyncedLabel
+            ? `Last synced ${formatFullDate(lastSyncedLabel)} · ${formatTime(lastSyncedLabel)}`
+            : 'Automatically backed up and synced across your devices.';
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
@@ -311,74 +343,11 @@ export default function CloudSyncSettingsScreen() {
                       {userEmail}
                     </Text>
                     <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                      Pochette account
+                      {statusSummary}
                     </Text>
                   </View>
-                  <Badge
-                    label={syncStatus.isSyncing ? 'Syncing…' : canSync ? 'Connected' : 'Paused'}
-                    tone={canSync ? 'accent' : 'neutral'}
-                  />
+                  <Badge label={statusBadge.label} tone={statusBadge.tone} />
                 </View>
-              </View>
-
-              <Divider inset={68} />
-
-              <View style={styles.listRow}>
-                <View style={styles.copyCol}>
-                  <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
-                    Automatic Sync
-                  </Text>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    {canSync
-                      ? 'Syncs changes across your devices'
-                      : 'Included with Plus and Pro'}
-                  </Text>
-                </View>
-                <AccentSwitch
-                  value={canSync && settings.cloudSyncEnabled}
-                  disabled={!canSync || syncStatus.isSyncing}
-                  accessibilityLabel="Automatic Sync"
-                  onValueChange={(val) => {
-                    haptics.selection();
-                    if (deferredSyncTimerRef.current) {
-                      clearTimeout(deferredSyncTimerRef.current);
-                      deferredSyncTimerRef.current = null;
-                    }
-                    // Defer store write + sync until the 220ms toggle glide finishes so the UI thread stays 60/120fps
-                    deferredSyncTimerRef.current = setTimeout(() => {
-                      deferredSyncTimerRef.current = null;
-                      void updateSettings({ cloudSyncEnabled: val }).then(() => {
-                        if (val) void triggerSync();
-                      });
-                    }, 230);
-                  }}
-                />
-              </View>
-
-              <Divider inset={SPACING.md} />
-
-              <View style={styles.statRow}>
-                <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>Last synced</Text>
-                <Text style={[TYPOGRAPHY.callout, styles.tabular, { color: colors.textPrimary }]}>
-                  {lastSyncedLabel
-                    ? `${formatFullDate(lastSyncedLabel)} · ${formatTime(lastSyncedLabel)}`
-                    : 'Never'}
-                </Text>
-              </View>
-
-              <Divider inset={SPACING.md} />
-
-              <View style={styles.statRow}>
-                <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>Pending changes</Text>
-                <Text
-                  style={[
-                    TYPOGRAPHY.callout,
-                    styles.tabular,
-                    { color: syncStatus.pendingCount > 0 ? colors.warning : colors.textPrimary },
-                  ]}
-                >
-                  {syncStatus.pendingCount}
-                </Text>
               </View>
 
               {syncStatus.lastError ? (
@@ -392,7 +361,13 @@ export default function CloudSyncSettingsScreen() {
 
               <View style={styles.actionFooter}>
                 <Button
-                  title={canSync ? 'Sync Now' : 'View plans'}
+                  title={
+                    !canSync
+                      ? 'View plans'
+                      : isSyncActive
+                        ? 'Sync Now'
+                        : 'Resume Sync'
+                  }
                   onPress={canSync ? handleSyncNow : () => router.navigate('/settings/membership')}
                   loading={syncStatus.isSyncing}
                   leftElement={<RefreshCw size={15} color={colors.onAccent} />}
@@ -414,7 +389,7 @@ export default function CloudSyncSettingsScreen() {
             </Card>
 
             <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
-              Data
+              More
             </Text>
             <Card padding="none">
               <Pressable
@@ -473,88 +448,150 @@ export default function CloudSyncSettingsScreen() {
 
               <Pressable
                 accessibilityRole="button"
-                disabled={syncStatus.isSyncing || cloudWipeBusy}
-                onPress={() => {
-                  haptics.warning();
-                  setCloudWipeSheetOpen(true);
-                }}
-                style={({ pressed }) => [
-                  styles.navRow,
-                  (syncStatus.isSyncing || cloudWipeBusy) && { opacity: 0.45 },
-                  pressed && { backgroundColor: colors.surfacePressed },
-                ]}
-              >
-                <View style={[styles.rowIconBox, { backgroundColor: dangerSoft }]}>
-                  <CloudOff size={18} color={dangerRed} strokeWidth={1.9} />
-                </View>
-                <View style={styles.copyCol}>
-                  <Text style={[TYPOGRAPHY.bodyMedium, { color: dangerRed }]}>
-                    Delete cloud copy
-                  </Text>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    Keep all data on this device
-                  </Text>
-                </View>
-                <ChevronRight size={18} color={colors.textTertiary} />
-              </Pressable>
-
-              <Divider inset={64} />
-
-              <Pressable
-                accessibilityRole="button"
+                accessibilityState={{ expanded: advancedOpen }}
                 onPress={() => {
                   haptics.selection();
-                  openScreen('/settings' as never);
+                  setAdvancedOpen((prev) => !prev);
                 }}
                 style={({ pressed }) => [
                   styles.navRow,
                   pressed && { backgroundColor: colors.surfacePressed },
                 ]}
               >
-                <View style={[styles.rowIconBox, { backgroundColor: dangerSoft }]}>
-                  <RotateCcw size={18} color={dangerRed} strokeWidth={1.9} />
+                <View style={[styles.rowIconBox, { backgroundColor: colors.surfaceSubtle }]}>
+                  <SlidersHorizontal size={18} color={colors.textSecondary} strokeWidth={1.9} />
                 </View>
                 <View style={styles.copyCol}>
-                  <Text style={[TYPOGRAPHY.bodyMedium, { color: dangerRed }]}>
-                    Reset or delete account
+                  <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
+                    Advanced sync options
                   </Text>
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    Manage in App Settings
+                    Pause sync, delete cloud copy, or reset account
                   </Text>
                 </View>
-                <ChevronRight size={18} color={colors.textTertiary} />
+                {advancedOpen ? (
+                  <ChevronUp size={18} color={colors.textTertiary} />
+                ) : (
+                  <ChevronDown size={18} color={colors.textTertiary} />
+                )}
               </Pressable>
+
+              {advancedOpen ? (
+                <>
+                  <Divider inset={64} />
+
+                  <View style={styles.listRow}>
+                    <View style={styles.copyCol}>
+                      <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
+                        Automatic Sync
+                      </Text>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        {canSync
+                          ? 'Keep your devices synced automatically'
+                          : 'Included with Plus and Pro'}
+                      </Text>
+                    </View>
+                    <AccentSwitch
+                      value={isSyncActive}
+                      disabled={!canSync || syncStatus.isSyncing}
+                      accessibilityLabel="Automatic Sync"
+                      onValueChange={(val) => {
+                        haptics.selection();
+                        if (deferredSyncTimerRef.current) {
+                          clearTimeout(deferredSyncTimerRef.current);
+                          deferredSyncTimerRef.current = null;
+                        }
+                        deferredSyncTimerRef.current = setTimeout(() => {
+                          deferredSyncTimerRef.current = null;
+                          void updateSettings({ cloudSyncEnabled: val }).then(() => {
+                            if (val) void triggerSync();
+                          });
+                        }, 230);
+                      }}
+                    />
+                  </View>
+
+                  <Divider inset={64} />
+
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={syncStatus.isSyncing || cloudWipeBusy}
+                    onPress={() => {
+                      haptics.warning();
+                      setCloudWipeSheetOpen(true);
+                    }}
+                    style={({ pressed }) => [
+                      styles.navRow,
+                      (syncStatus.isSyncing || cloudWipeBusy) && { opacity: 0.45 },
+                      pressed && { backgroundColor: colors.surfacePressed },
+                    ]}
+                  >
+                    <View style={[styles.rowIconBox, { backgroundColor: dangerSoft }]}>
+                      <CloudOff size={18} color={dangerRed} strokeWidth={1.9} />
+                    </View>
+                    <View style={styles.copyCol}>
+                      <Text style={[TYPOGRAPHY.bodyMedium, { color: dangerRed }]}>
+                        Delete cloud copy
+                      </Text>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        Remove synced data from cloud and keep it on this device
+                      </Text>
+                    </View>
+                    <ChevronRight size={18} color={colors.textTertiary} />
+                  </Pressable>
+
+                  <Divider inset={64} />
+
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      haptics.selection();
+                      openScreen('/settings' as never);
+                    }}
+                    style={({ pressed }) => [
+                      styles.navRow,
+                      pressed && { backgroundColor: colors.surfacePressed },
+                    ]}
+                  >
+                    <View style={[styles.rowIconBox, { backgroundColor: dangerSoft }]}>
+                      <RotateCcw size={18} color={dangerRed} strokeWidth={1.9} />
+                    </View>
+                    <View style={styles.copyCol}>
+                      <Text style={[TYPOGRAPHY.bodyMedium, { color: dangerRed }]}>
+                        Reset or delete account
+                      </Text>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        Manage in App Settings
+                      </Text>
+                    </View>
+                    <ChevronRight size={18} color={colors.textTertiary} />
+                  </Pressable>
+                </>
+              ) : null}
             </Card>
           </>
         ) : (
           <>
-            {canSync && (
-              <Card style={styles.cardBody}>
-                <View style={styles.switchRow}>
-                  <View style={styles.copyCol}>
-                    <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
-                      Sync across devices after sign-in
-                    </Text>
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                      Turn off if you want to sign in without syncing local data yet.
-                    </Text>
-                  </View>
-                  <AccentSwitch
-                    value={syncOnSignIn}
-                    accessibilityLabel="Sync across devices after sign-in"
-                    onValueChange={(val) => {
-                      haptics.selection();
-                      setSyncOnSignIn(val);
-                    }}
-                  />
+            <Card padding="sm">
+              <View style={styles.localBannerRow}>
+                <View style={[styles.rowIconBox, { backgroundColor: colors.accentSoft }]}>
+                  <Cloud size={18} color={colors.accent} strokeWidth={1.9} />
                 </View>
-              </Card>
-            )}
+                <View style={styles.copyCol}>
+                  <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
+                    Saved on this device
+                  </Text>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                    Sign in to back up your data and sync it across your devices automatically.
+                  </Text>
+                </View>
+              </View>
+            </Card>
             <Welcome
               onBusyChange={setSigningIn}
               onSignedIn={async () => {
                 Keyboard.dismiss();
-                const shouldSync = syncOnSignIn && isCloudSyncAllowedForUser();
+                const shouldSync = isCloudSyncAllowedForUser();
                 const nextUser = await getSupabaseUser().catch(() => null);
                 const finance = useFinanceStore.getState();
 
@@ -647,50 +684,62 @@ export default function CloudSyncSettingsScreen() {
         }
       />
 
-      {/* Sign Out Options Modal */}
+      {/* Sign Out Modal */}
       <AppDialog
         visible={signOutSheetOpen}
         onClose={() => setSignOutSheetOpen(false)}
         dismissible={!authBusy}
         icon={<LogOut size={22} color={colors.accent} strokeWidth={2.1} />}
-        title="Sign Out"
+        title={syncStatus.pendingCount > 0 && canSync ? 'Unsynced Changes' : 'Sign Out?'}
         message={
           syncStatus.pendingCount > 0 && canSync
-            ? `You have ${syncStatus.pendingCount} unsynced change${syncStatus.pendingCount === 1 ? '' : 's'} on this device. Sync before signing out so nothing is lost.`
-            : 'Choose whether to clear local data or keep an offline copy on this device.'
+            ? `You have ${syncStatus.pendingCount} change${syncStatus.pendingCount === 1 ? '' : 's'} waiting to sync. Sync before signing out so nothing is lost.`
+            : 'Your data stays safely backed up to your account. Signing out clears it from this device.'
         }
         footer={
-          <View style={styles.modalCol}>
-            {syncStatus.pendingCount > 0 && canSync ? (
+          syncStatus.pendingCount > 0 && canSync ? (
+            <View style={styles.modalCol}>
               <Button
-                title="Sync Pending Changes & Sign Out"
+                title="Sync & Sign Out"
                 loading={authBusy}
                 onPress={() => void handleSyncAndSignOut(false)}
                 fullWidth
               />
-            ) : null}
-            <Button
-              title="Sign Out & Clear This Device"
-              variant="danger"
-              loading={authBusy}
-              onPress={() => void handleConfirmSignOut(false)}
-              fullWidth
-            />
-            <Button
-              title="Sign Out & Keep Offline Copy"
-              variant="secondary"
-              disabled={authBusy}
-              onPress={() => void handleConfirmSignOut(true)}
-              fullWidth
-            />
-            <Button
-              title="Cancel"
-              variant="ghost"
-              disabled={authBusy}
-              onPress={() => setSignOutSheetOpen(false)}
-              fullWidth
-            />
-          </View>
+              <Button
+                title="Sign Out Without Syncing"
+                variant="danger"
+                disabled={authBusy}
+                onPress={() => void handleConfirmSignOut(false)}
+                fullWidth
+              />
+              <Button
+                title="Cancel"
+                variant="ghost"
+                disabled={authBusy}
+                onPress={() => setSignOutSheetOpen(false)}
+                fullWidth
+              />
+            </View>
+          ) : (
+            <View style={styles.btnRow}>
+              <Button
+                title="Cancel"
+                variant="secondary"
+                size="md"
+                disabled={authBusy}
+                onPress={() => setSignOutSheetOpen(false)}
+                style={styles.flexBtn}
+              />
+              <Button
+                title="Sign Out"
+                variant="danger"
+                size="md"
+                loading={authBusy}
+                onPress={() => void handleConfirmSignOut(false)}
+                style={styles.flexBtn}
+              />
+            </View>
+          )
         }
       />
 
@@ -816,6 +865,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   bannerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  localBannerRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
   cardBody: { gap: SPACING.md },
   cardSection: { padding: SPACING.md },
   headerLine: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm },
@@ -849,15 +899,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm + 4,
   },
-  switchRow: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
-  statRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 12,
-  },
-  tabular: { fontVariant: ['tabular-nums'] },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',

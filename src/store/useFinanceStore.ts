@@ -316,6 +316,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       await signOutSupabase().catch(() => {});
     }
     await clearAppPin().catch(() => {});
+    const prevSettings = get().settings;
     const db = getDatabase();
     const fresh = await db.wipeAllData({
       hasCompletedOnboarding: false,
@@ -323,6 +324,14 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       syncOwnerId: '',
       syncEpoch: 0,
       lastSyncedAt: null,
+      ...(prevSettings.acceptedTermsVersion
+        ? {
+            acceptedTermsVersion: prevSettings.acceptedTermsVersion,
+            acceptedTermsAt: prevSettings.acceptedTermsAt,
+          }
+        : {}),
+      appearanceMode: prevSettings.appearanceMode,
+      accentPreset: prevSettings.accentPreset,
     });
 
     set({
@@ -503,6 +512,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     }
 
     await clearAppPin().catch(() => {});
+    const prevSettings = get().settings;
     const db = getDatabase();
     const fresh = await db.wipeAllData({
       hasCompletedOnboarding: false,
@@ -510,6 +520,14 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       syncOwnerId: '',
       syncEpoch: 0,
       lastSyncedAt: null,
+      ...(prevSettings.acceptedTermsVersion
+        ? {
+            acceptedTermsVersion: prevSettings.acceptedTermsVersion,
+            acceptedTermsAt: prevSettings.acceptedTermsAt,
+          }
+        : {}),
+      appearanceMode: prevSettings.appearanceMode,
+      accentPreset: prevSettings.accentPreset,
     });
 
     set({
@@ -2390,97 +2408,126 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     fullPull?: boolean;
     guestConflictResolution?: 'merge' | 'use_cloud';
   }) => {
+    if (!isCloudSyncAllowedForUser()) return;
+
+    // If a sync is already in flight, wait for it instead of returning early.
+    // Callers like sign-in / onboarding rely on `await triggerSync({ fullPull: true })`
+    // actually finishing before checking whether cloud data was pulled.
+    if (activeSyncPromise) {
+      const inFlightWasFullPull = activeSyncWasFullPull;
+      await activeSyncPromise;
+      if (!options?.fullPull || inFlightWasFullPull) {
+        return;
+      }
+    }
+
     const state = get();
-    if (!isCloudSyncAllowedForUser() || state.syncStatus.isSyncing) return;
+    if (state.syncStatus.isSyncing) return;
 
-    set((s) => ({
-      syncStatus: {
-        ...s.syncStatus,
-        isSyncing: true,
-        lastError: null,
-      },
-    }));
-
-    try {
-      const db = getDatabase();
-      const result = await runSyncCycle({
-        db,
-        lastSyncedAt: state.settings.lastSyncedAt,
-        ownerId: state.settings.syncOwnerId,
-        syncEpoch: state.settings.syncEpoch,
-        bindOwner: (syncOwnerId) => get().updateSettings({ syncOwnerId }),
-        fullPull: options?.fullPull,
-        guestConflictResolution: options?.guestConflictResolution,
-      });
-
-      const needsRefresh =
-        result.pulled > 0 ||
-        result.removed > 0 ||
-        result.remoteResetDetected ||
-        Boolean(options?.fullPull);
-
-      if (needsRefresh) {
-        const refreshed = await db.loadActiveSnapshot();
-        set({
-          accounts: refreshed.accounts,
-          categories: refreshed.categories,
-          transactions: refreshed.transactions,
-          budgets: refreshed.budgets,
-          savingsGoals: refreshed.savingsGoals,
-          goalContributions: refreshed.goalContributions,
-          vehicles: refreshed.vehicles,
-          recurringRules: refreshed.recurringRules,
-          recurringOccurrences: refreshed.recurringOccurrences,
-          exchangeRates: refreshed.exchangeRates,
-          monthlyReports: refreshed.monthlyReports,
-          settings: refreshed.settings,
-          ...(result.remoteResetDetected ? { undoToast: null, previewPopupMonthYear: null } : {}),
-        });
-        void get().syncMonthlyReports();
-      }
-
-      const settingsPatch: Partial<AppSettings> = {};
-      if (result.syncedAt && result.syncedAt !== get().settings.lastSyncedAt) {
-        settingsPatch.lastSyncedAt = result.syncedAt;
-      }
-      if (result.syncEpoch != null && result.syncEpoch !== get().settings.syncEpoch) {
-        settingsPatch.syncEpoch = result.syncEpoch;
-      }
-      if (
-        result.remoteBaseCurrency &&
-        result.remoteBaseCurrency.toUpperCase() !== get().settings.baseCurrency.toUpperCase()
-      ) {
-        settingsPatch.baseCurrency = result.remoteBaseCurrency.toUpperCase();
-        settingsPatch.lastUsedCurrency = result.remoteBaseCurrency.toUpperCase();
-      }
-      if (result.remoteResetDetected && result.remoteLedgerEmpty) {
-        settingsPatch.hasCompletedOnboarding = false;
-      }
-      if (Object.keys(settingsPatch).length > 0) {
-        await get().updateSettings(settingsPatch);
-      }
-
-      set((s) => ({
-        syncStatus: {
-          isConfigured: result.isConfigured,
-          isSyncing: false,
-          pendingCount: result.pendingCount,
-          lastSyncedAt: result.syncedAt ?? s.syncStatus.lastSyncedAt,
-          lastError: result.error,
-          userEmail: result.userEmail ?? s.syncStatus.userEmail,
-        },
-      }));
-    } catch (error) {
+    const run = (async () => {
       set((s) => ({
         syncStatus: {
           ...s.syncStatus,
-          isSyncing: false,
-          lastError: error instanceof Error ? error.message : 'Could not synchronize this ledger.',
+          isSyncing: true,
+          lastError: null,
         },
       }));
+
+      try {
+        const db = getDatabase();
+        const result = await runSyncCycle({
+          db,
+          lastSyncedAt: state.settings.lastSyncedAt,
+          ownerId: state.settings.syncOwnerId,
+          syncEpoch: state.settings.syncEpoch,
+          bindOwner: (syncOwnerId) => get().updateSettings({ syncOwnerId }),
+          fullPull: options?.fullPull,
+          guestConflictResolution: options?.guestConflictResolution,
+        });
+
+        const needsRefresh =
+          result.pulled > 0 ||
+          result.removed > 0 ||
+          result.remoteResetDetected ||
+          Boolean(options?.fullPull);
+
+        if (needsRefresh) {
+          const refreshed = await db.loadActiveSnapshot();
+          set({
+            accounts: refreshed.accounts,
+            categories: refreshed.categories,
+            transactions: refreshed.transactions,
+            budgets: refreshed.budgets,
+            savingsGoals: refreshed.savingsGoals,
+            goalContributions: refreshed.goalContributions,
+            vehicles: refreshed.vehicles,
+            recurringRules: refreshed.recurringRules,
+            recurringOccurrences: refreshed.recurringOccurrences,
+            exchangeRates: refreshed.exchangeRates,
+            monthlyReports: refreshed.monthlyReports,
+            settings: refreshed.settings,
+            ...(result.remoteResetDetected ? { undoToast: null, previewPopupMonthYear: null } : {}),
+          });
+          void get().syncMonthlyReports();
+        }
+
+        const settingsPatch: Partial<AppSettings> = {};
+        if (result.syncedAt && result.syncedAt !== get().settings.lastSyncedAt) {
+          settingsPatch.lastSyncedAt = result.syncedAt;
+        }
+        if (result.syncEpoch != null && result.syncEpoch !== get().settings.syncEpoch) {
+          settingsPatch.syncEpoch = result.syncEpoch;
+        }
+        if (
+          result.remoteBaseCurrency &&
+          result.remoteBaseCurrency.toUpperCase() !== get().settings.baseCurrency.toUpperCase()
+        ) {
+          settingsPatch.baseCurrency = result.remoteBaseCurrency.toUpperCase();
+          settingsPatch.lastUsedCurrency = result.remoteBaseCurrency.toUpperCase();
+        }
+        if (result.remoteResetDetected && result.remoteLedgerEmpty) {
+          settingsPatch.hasCompletedOnboarding = false;
+        }
+        if (Object.keys(settingsPatch).length > 0) {
+          await get().updateSettings(settingsPatch);
+        }
+
+        set((s) => ({
+          syncStatus: {
+            isConfigured: result.isConfigured,
+            isSyncing: false,
+            pendingCount: result.pendingCount,
+            lastSyncedAt: result.syncedAt ?? s.syncStatus.lastSyncedAt,
+            lastError: result.error,
+            userEmail: result.userEmail ?? s.syncStatus.userEmail,
+          },
+        }));
+      } catch (error) {
+        set((s) => ({
+          syncStatus: {
+            ...s.syncStatus,
+            isSyncing: false,
+            lastError: error instanceof Error ? error.message : 'Could not synchronize this ledger.',
+          },
+        }));
+      }
+    })();
+
+    activeSyncWasFullPull = Boolean(options?.fullPull);
+    activeSyncPromise = run;
+    try {
+      await run;
+    } finally {
+      if (activeSyncPromise === run) {
+        activeSyncPromise = null;
+        activeSyncWasFullPull = false;
+      }
     }
   },
 }));
+
+let activeSyncPromise: Promise<void> | null = null;
+let activeSyncWasFullPull = false;
 
 // Upload after local commits, coalescing bursts. No polling while idle.
 // Writes arriving during a sync get one follow-up, failures wait for another

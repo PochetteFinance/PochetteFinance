@@ -187,9 +187,10 @@ export default function OnboardingScreen() {
   const { colors, isDark, reducedMotion } = useTheme();
   const { canAccessCloudSync: canSync, canUsePro } = useMembershipAccess();
   const { isDesktop } = useResponsive();
-  const params = useLocalSearchParams<{ preview?: string; resumeAuth?: string }>();
+  const params = useLocalSearchParams<{ preview?: string; resumeAuth?: string; signIn?: string }>();
   const isPreview = Boolean(__DEV__ && params.preview === '1');
   const resumeAuth = params.resumeAuth === '1' && !isPreview;
+  const preferSignIn = params.signIn === '1' && !isPreview;
 
   const completeOnboarding = useFinanceStore((s) => s.completeOnboarding);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
@@ -198,8 +199,16 @@ export default function OnboardingScreen() {
   const email = useFinanceStore((s) => s.syncStatus.userEmail);
   const existingTermsVersion = useFinanceStore((s) => s.settings.acceptedTermsVersion);
   const showLogin = isSupabaseConfigured() && (!email || isPreview);
+  const startOnSignIn =
+    !isPreview &&
+    !email &&
+    !resumeAuth &&
+    showLogin &&
+    (preferSignIn || existingTermsVersion === CURRENT_TERMS_VERSION);
   const [startedSignedIn, setStartedSignedIn] = useState(() => Boolean(email) && !isPreview);
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signup');
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>(() =>
+    startOnSignIn ? 'signin' : 'signup',
+  );
   const [membershipPlan, setMembershipPlan] = useState<MembershipPlan>('plus');
   const [membershipInterval, setMembershipInterval] = useState<BillingInterval>('year');
   const [plusLifetimeSelected, setPlusLifetimeSelected] = useState(false);
@@ -327,11 +336,14 @@ export default function OnboardingScreen() {
       ? lifetimeStoreOffer
       : offers[paidPlan]?.[membershipInterval]
     : undefined;
-  const [step, setStep] = useState<OnboardingStep>(() =>
-    ((Boolean(email) || resumeAuth) && !isPreview ? 3 : 1),
-  );
+  const [step, setStep] = useState<OnboardingStep>(() => {
+    if (isPreview) return 1;
+    if (resumeAuth || startOnSignIn) return 2;
+    if (email) return 3;
+    return 1;
+  });
   const [termsAccepted, setTermsAccepted] = useState<boolean>(
-    () => !isPreview && (existingTermsVersion === CURRENT_TERMS_VERSION || resumeAuth),
+    () => !isPreview && (existingTermsVersion === CURRENT_TERMS_VERSION || resumeAuth || preferSignIn),
   );
   const [legalDoc, setLegalDoc] = useState<'terms' | 'privacy' | null>(null);
   const [syncedPreview, setSyncedPreview] = useState(isPreview);
@@ -356,7 +368,7 @@ export default function OnboardingScreen() {
     }
   };
 
-  const [restoringAccount, setRestoringAccount] = useState(false);
+  const [restoringAccount, setRestoringAccount] = useState(() => resumeAuth);
   const [submitting, setSubmitting] = useState<boolean>(false);
 
   const handleSignedInOnboarding = async () => {
