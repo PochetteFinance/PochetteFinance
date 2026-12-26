@@ -29,7 +29,7 @@ import {
   resolvePlusMonthlyOffer,
 } from '@/membership/catalog';
 import { getBillingAdapter } from '@/membership/billingAdapter';
-import { useEntitlements } from '@/membership/access';
+import { isPaywallEnforced, useEntitlements } from '@/membership/access';
 import {
   normalizePromoCode,
   validatePromoCodeWithServer,
@@ -333,7 +333,8 @@ export default function Membership() {
   const activeVerifiedPro = verifiedEntitlements.find(
     (e) => e.source === 'billing_provider' && e.tier === 'pro',
   );
-  const hasActivePaidNonLifetime = currentPlan !== 'free' && !temporaryGrant && !hasPlusLifetime;
+  const hasActivePaidNonLifetime =
+    isPaywallEnforced() && currentPlan !== 'free' && !temporaryGrant && !hasPlusLifetime;
   const isCurrent =
     plan === currentPlan || (plan === 'plus' && hasPlusLifetime && currentPlan === 'pro');
   const store =
