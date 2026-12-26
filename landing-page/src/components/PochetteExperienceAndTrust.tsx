@@ -1265,7 +1265,7 @@ export const MembershipPrivacyFaqSection: React.FC<{
               <button
                 type="button"
                 onClick={onGetApp}
-                className="flex-1 h-11 bg-[var(--cta-bg)] text-[var(--cta-text)] text-[12.5px] font-medium rounded-[2px] border border-[var(--cta-bg)] cursor-pointer hover:opacity-90 transition-opacity"
+                className="w-full sm:w-auto sm:flex-1 h-11 shrink-0 px-5 inline-flex items-center justify-center bg-[var(--cta-bg)] text-[var(--cta-text)] text-[12.5px] font-medium rounded-[2px] border border-[var(--cta-bg)] cursor-pointer hover:opacity-90 transition-opacity"
               >
                 {selectedPlan.id === 'free'
                   ? 'Start with Pochette Free'
