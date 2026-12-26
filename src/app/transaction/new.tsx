@@ -1178,13 +1178,51 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
     return registerEscapeHandler(closeWithAnimation);
   }, [closeWithAnimation]);
 
+  const handleSaveRef = useRef(handleSave);
+  useEffect(() => {
+    handleSaveRef.current = handleSave;
+  });
+
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const anySubModalOpen =
+      currencyPickerOpen ||
+      datePickerOpen ||
+      categoryPickerOpen ||
+      accountPickerTarget !== null ||
+      recurringPickerOpen ||
+      vehiclePickerOpen ||
+      noteOpen ||
+      wideNoteOpen ||
+      editingQuickRate;
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (mode !== 'quick' || submitting) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (submitting || anySubModalOpen || event.isComposing) return;
       const target = event.target as { tagName?: string; isContentEditable?: boolean } | null;
       const tag = (target?.tagName ?? '').toUpperCase();
+
+      if (event.key === 'Enter') {
+        if (event.altKey || event.shiftKey) return;
+        const isCmdOrCtrl = event.metaKey || event.ctrlKey;
+        if (!isCmdOrCtrl) {
+          // Let buttons, links, selects, and multiline textareas handle plain Enter natively
+          if (
+            tag === 'TEXTAREA' ||
+            tag === 'SELECT' ||
+            tag === 'BUTTON' ||
+            tag === 'A' ||
+            target?.isContentEditable
+          ) {
+            return;
+          }
+        }
+        event.preventDefault();
+        void handleSaveRef.current(false);
+        return;
+      }
+
+      if (mode !== 'quick') return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
         return;
       }
@@ -1205,7 +1243,19 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [closeWithAnimation, mode, submitting]);
+  }, [
+    accountPickerTarget,
+    categoryPickerOpen,
+    currencyPickerOpen,
+    datePickerOpen,
+    editingQuickRate,
+    mode,
+    noteOpen,
+    recurringPickerOpen,
+    submitting,
+    vehiclePickerOpen,
+    wideNoteOpen,
+  ]);
 
   const headerDismissGesture = useMemo(
     () =>
