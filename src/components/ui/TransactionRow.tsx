@@ -18,7 +18,11 @@ import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { formatMoney } from '@/utils/money';
 import { formatTime } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
-import { useTabSwipeGesture } from './NativeTabSwipeWrapper';
+import {
+  lockWebTabSwipe,
+  unlockWebTabSwipe,
+  useTabSwipeGesture,
+} from './NativeTabSwipeWrapper';
 import { IconBadge } from './Primitives';
 
 export interface TransactionRowProps {
@@ -58,6 +62,56 @@ export const TransactionRow = React.memo(function TransactionRow({
   const [isSwipeOpen, setIsSwipeOpen] = useState(false);
   const [rowHovered, setRowHovered] = useState(false);
   const [rowPressed, setRowPressed] = useState(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressPressUntilRef = useRef(0);
+  const isSwipingRef = useRef(false);
+  const hasTabLockRef = useRef(false);
+
+  const acquireTabLock = () => {
+    if (hasTabLockRef.current) return;
+    hasTabLockRef.current = true;
+    lockWebTabSwipe();
+  };
+
+  const releaseTabLock = () => {
+    if (!hasTabLockRef.current) return;
+    hasTabLockRef.current = false;
+    unlockWebTabSwipe();
+  };
+
+  React.useEffect(() => {
+    return () => {
+      if (hasTabLockRef.current) {
+        hasTabLockRef.current = false;
+        unlockWebTabSwipe();
+      }
+    };
+  }, []);
+
+  const markSwipeActivity = (active: boolean) => {
+    isSwipingRef.current = active;
+    suppressPressUntilRef.current = Date.now() + (active ? 600 : 380);
+  };
+
+  const handleRowPress = () => {
+    if (isSwipingRef.current || Date.now() < suppressPressUntilRef.current) {
+      return;
+    }
+    if (isSwipeOpen) {
+      swipeableRef.current?.close();
+      return;
+    }
+    haptics.selection();
+    onPress?.();
+  };
+
+  const handleRowLongPress = () => {
+    if (isSwipingRef.current || Date.now() < suppressPressUntilRef.current || isSwipeOpen) {
+      return;
+    }
+    haptics.medium();
+    onLongPress?.();
+  };
 
   const isIncome = transaction.type === 'income';
   const isTransfer = transaction.type === 'transfer';
@@ -309,14 +363,30 @@ export const TransactionRow = React.memo(function TransactionRow({
     </View>
   ) : (
     <Pressable
-      onPress={() => {
-        haptics.selection();
-        onPress?.();
+      onTouchStart={(e) => {
+        const touch = e.nativeEvent;
+        touchStartRef.current = { x: touch.pageX, y: touch.pageY };
       }}
-      onLongPress={() => {
-        haptics.medium();
-        onLongPress?.();
+      onTouchMove={(e) => {
+        const start = touchStartRef.current;
+        if (!start) return;
+        const dx = Math.abs(e.nativeEvent.pageX - start.x);
+        const dy = Math.abs(e.nativeEvent.pageY - start.y);
+        if (dx > 8 || dy > 10) {
+          suppressPressUntilRef.current = Date.now() + 450;
+        }
       }}
+      onTouchEnd={() => {
+        touchStartRef.current = null;
+        releaseTabLock();
+      }}
+      onTouchCancel={() => {
+        touchStartRef.current = null;
+        suppressPressUntilRef.current = Date.now() + 350;
+        releaseTabLock();
+      }}
+      onPress={handleRowPress}
+      onLongPress={handleRowLongPress}
       accessibilityRole="button"
       accessibilityLabel={`${primaryTitle}, ${formattedAmount}`}
       style={({ pressed, hovered }) => [
@@ -344,13 +414,35 @@ export const TransactionRow = React.memo(function TransactionRow({
     <ReanimatedSwipeable
       ref={swipeableRef}
       friction={2}
-      rightThreshold={38}
+      rightThreshold={36}
       overshootRight={false}
-      dragOffsetFromRight={-12}
-      dragOffsetFromLeft={isSwipeOpen ? 12 : 10000}
+      dragOffsetFromRight={-6}
+      dragOffsetFromLeft={isSwipeOpen ? 6 : 10000}
       block={tabSwipeGesture ? (tabSwipeGesture as never) : undefined}
-      onSwipeableOpen={() => setIsSwipeOpen(true)}
-      onSwipeableClose={() => setIsSwipeOpen(false)}
+      onSwipeableOpenStartDrag={() => {
+        markSwipeActivity(true);
+        acquireTabLock();
+      }}
+      onSwipeableCloseStartDrag={() => {
+        markSwipeActivity(true);
+        acquireTabLock();
+      }}
+      onSwipeableWillOpen={() => {
+        markSwipeActivity(true);
+      }}
+      onSwipeableWillClose={() => {
+        markSwipeActivity(true);
+      }}
+      onSwipeableOpen={() => {
+        setIsSwipeOpen(true);
+        markSwipeActivity(false);
+        releaseTabLock();
+      }}
+      onSwipeableClose={() => {
+        setIsSwipeOpen(false);
+        markSwipeActivity(false);
+        releaseTabLock();
+      }}
       renderRightActions={() => (
         <View style={styles.swipeActions}>
           {onEdit ? (

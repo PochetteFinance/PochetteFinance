@@ -209,7 +209,6 @@ function SwipeableTabs() {
   const blurTarget = useRef<React.ComponentRef<typeof View>>(null);
 
   useEffect(() => {
-    if (Platform.OS !== 'web') return;
     return subscribeWebTabSwipeLock((locked) => {
       webSwipeLocked.set(locked);
     });
@@ -278,7 +277,7 @@ function SwipeableTabs() {
   }, []);
 
   const commit = useCallback((next: number) => {
-    if (Platform.OS === 'web' && isWebTabSwipeLocked()) return;
+    if (isWebTabSwipeLocked()) return;
     haptics.selection();
     navigateTab(TAB_TRIGGERS[next].href);
   }, []);
