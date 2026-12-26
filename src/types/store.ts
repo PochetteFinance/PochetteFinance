@@ -71,7 +71,7 @@ export interface CreateCategoryInput {
 
 export interface CreateBudgetInput {
   name: string;
-  categoryId: string | null;
+  categoryIds: string[];
   amountMinor: number;
   currencyCode: string;
   period: BudgetPeriod;
@@ -124,11 +124,22 @@ export interface CreateRecurringRuleInput {
 }
 
 export interface UndoToastState {
-  kind?: 'transaction' | 'transaction-bulk' | 'account-delete' | 'account-archive' | 'vehicle-delete' | 'info';
+  kind?:
+    | 'transaction'
+    | 'transaction-bulk'
+    | 'account-delete'
+    | 'account-archive'
+    | 'vehicle-delete'
+    | 'recurring-confirm'
+    | 'info';
   transactionId?: string;
   transactionIds?: string[];
   accountId?: string;
   vehicleId?: string;
+  recurringId?: string;
+  recurringDueDate?: string;
+  occurrenceId?: string;
+  previousNextDueDate?: string;
   previousArchived?: boolean;
   message: string;
   expiresAt: number;
@@ -250,6 +261,13 @@ export interface FinanceStoreState {
   updateRecurringRule: (id: string, patch: Partial<RecurringRule>) => Promise<void>;
   deleteRecurringRule: (id: string) => Promise<void>;
   confirmRecurringOccurrence: (ruleId: string, dueDate: string, overrideAmountMinor?: number) => Promise<Transaction>;
+  undoRecurringConfirmation: (params: {
+    ruleId: string;
+    dueDate: string;
+    occurrenceId?: string;
+    previousNextDueDate: string;
+    transactionId: string;
+  }) => Promise<void>;
   skipRecurringOccurrence: (ruleId: string, dueDate: string) => Promise<void>;
   rescheduleRecurringOccurrence: (ruleId: string, dueDate: string, newDueDate: string) => Promise<void>;
 

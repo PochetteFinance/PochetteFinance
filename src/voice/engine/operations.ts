@@ -109,7 +109,7 @@ export function budgetMatch(ctx: Context) {
   const category = matchCategory(text, ctx.state.categories.filter(c => c.kind === 'expense' && !c.deletedAt && !c.isArchived));
   const overall = /\b(overall|total|general)\b/.test(text);
   const byName = matchNamed(text, choices, false);
-  const byCategory = choices.filter(b => (category && b.categoryId === (category.parentId ?? category.id)) || (overall && !b.categoryId));
+  const byCategory = choices.filter(b => (category && b.categoryIds.includes(category.parentId ?? category.id)) || (overall && b.categoryIds.length === 0));
   if ((!byName && byCategory.length > 1) || (byName && byCategory.length && !byCategory.includes(byName))) {
     throw new Missing('budget', 'Which budget?', choices.slice(0, 8).map(b => b.name));
   }
@@ -135,7 +135,7 @@ function setBudget(ctx: Context) {
     });
   }
   if (category?.parentId) throw new VoiceError('Use a top-level category for budgets.');
-  const input = { name: category?.name ?? 'Overall', categoryId: category?.id ?? null, amountMinor, currencyCode, period: period ?? 'monthly' as const };
+  const input = { name: category?.name ?? 'Overall', categoryIds: category ? [category.id] : [], amountMinor, currencyCode, period: period ?? 'monthly' as const };
   return plan('Create budget', input.name, [formatMoney(amountMinor, currencyCode), input.period], input, async () => {
     await state.addBudget(input);
     return { message: 'Created your ' + input.name + ' budget.' };

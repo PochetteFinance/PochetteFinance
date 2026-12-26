@@ -179,7 +179,7 @@ describe('Offline Financial Insights Engine', () => {
     const budget: Budget = {
       id: 'b_food',
       name: 'Food Budget',
-      categoryId: 'cat_food',
+      categoryIds: ['cat_food'],
       amountMinor: 10_000,
       currencyCode: 'USD',
       period: 'monthly',

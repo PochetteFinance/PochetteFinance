@@ -87,6 +87,7 @@ export interface DatabaseRepository {
 
   upsertRecurringRule(rule: RecurringRule, outboxItems?: SyncOutboxItem[]): Promise<void>;
   upsertRecurringOccurrence(occurrence: RecurringOccurrence): Promise<void>;
+  deleteRecurringOccurrence(id: string, outboxItems?: SyncOutboxItem[]): Promise<void>;
   confirmRecurringWithTransaction(params: {
     rule: RecurringRule;
     occurrence: RecurringOccurrence;
@@ -463,7 +464,15 @@ class LocalStoreRepository implements DatabaseRepository {
                 return missing.length > 0 ? [...normalized, ...missing] : normalized;
               })(),
               transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
-              budgets: Array.isArray(parsed.budgets) ? parsed.budgets : [],
+              budgets: Array.isArray(parsed.budgets)
+                ? parsed.budgets.map((b) => {
+                    const raw = b as Budget & { categoryId?: string | null };
+                    return {
+                      ...raw,
+                      categoryIds: normalizeBudgetCategoryIds(raw.categoryIds, raw.categoryId),
+                    };
+                  })
+                : [],
               savingsGoals: Array.isArray(parsed.savingsGoals) ? parsed.savingsGoals : [],
               goalContributions: Array.isArray(parsed.goalContributions)
                 ? parsed.goalContributions
@@ -682,6 +691,16 @@ class LocalStoreRepository implements DatabaseRepository {
       s.recurringOccurrences[idx] = { ...occurrence };
     } else {
       s.recurringOccurrences.push({ ...occurrence });
+    }
+    this.persist();
+  }
+
+  async deleteRecurringOccurrence(id: string, outboxItems?: SyncOutboxItem[]): Promise<void> {
+    await this.init();
+    const s = this.ensureState();
+    s.recurringOccurrences = s.recurringOccurrences.filter((o) => o.id !== id);
+    for (const item of outboxItems ?? []) {
+      this.upsertById(s.syncOutbox, { ...item });
     }
     this.persist();
   }
@@ -1107,6 +1126,7 @@ interface BudgetRow {
   id: string;
   name: string;
   category_id: string | null;
+  category_ids_json?: string | null;
   amount_minor: number;
   currency_code: string;
   period: Budget['period'];
@@ -1119,6 +1139,32 @@ interface BudgetRow {
   updated_at: string;
   version: number;
   deleted_at: string | null;
+}
+
+function normalizeBudgetCategoryIds(
+  categoryIds?: unknown,
+  legacyCategoryId?: string | null,
+): string[] {
+  if (Array.isArray(categoryIds)) {
+    const cleaned = categoryIds.filter((x): x is string => typeof x === 'string' && x.length > 0);
+    if (cleaned.length > 0) return Array.from(new Set(cleaned));
+  }
+  return legacyCategoryId ? [legacyCategoryId] : [];
+}
+
+function parseBudgetCategoryIdsJson(
+  json?: string | null,
+  legacyCategoryId?: string | null,
+): string[] {
+  if (json) {
+    try {
+      const parsed = JSON.parse(json) as unknown;
+      return normalizeBudgetCategoryIds(parsed, legacyCategoryId);
+    } catch {
+      // Fallback to legacy single column
+    }
+  }
+  return legacyCategoryId ? [legacyCategoryId] : [];
 }
 
 interface SavingsGoalRow {
@@ -1647,14 +1693,15 @@ export class SqliteRepository implements DatabaseRepository {
   private async runUpsertBudget(db: SQLiteDB, b: Budget): Promise<void> {
     await db.runAsync(
       `INSERT OR REPLACE INTO budgets (
-        id, name, category_id, amount_minor, currency_code, period, start_date,
+        id, name, category_id, category_ids_json, amount_minor, currency_code, period, start_date,
         end_date, rollover_enabled, alert_threshold_pct, is_active,
         created_at, updated_at, version, deleted_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         b.id,
         b.name,
-        b.categoryId,
+        b.categoryIds.length === 1 ? b.categoryIds[0] : null,
+        JSON.stringify(b.categoryIds),
         b.amountMinor,
         b.currencyCode,
         b.period,
@@ -1985,7 +2032,7 @@ export class SqliteRepository implements DatabaseRepository {
       budgets: budgetRows.map((b) => ({
         id: b.id,
         name: b.name,
-        categoryId: b.category_id,
+        categoryIds: parseBudgetCategoryIdsJson(b.category_ids_json, b.category_id),
         amountMinor: b.amount_minor,
         currencyCode: b.currency_code,
         period: b.period,
@@ -2294,6 +2341,16 @@ export class SqliteRepository implements DatabaseRepository {
   async upsertRecurringOccurrence(occurrence: RecurringOccurrence): Promise<void> {
     const db = await this.getDb();
     await this.runUpsertRecurringOccurrence(db, occurrence);
+  }
+
+  async deleteRecurringOccurrence(id: string, outboxItems?: SyncOutboxItem[]): Promise<void> {
+    const db = await this.getDb();
+    await db.withTransactionAsync(async () => {
+      await db.runAsync('DELETE FROM recurring_occurrences WHERE id = ?', [id]);
+      for (const item of outboxItems ?? []) {
+        await this.runUpsertOutbox(db, item);
+      }
+    });
   }
 
   async confirmRecurringWithTransaction(params: {

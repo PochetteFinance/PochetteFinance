@@ -423,7 +423,7 @@ export function computeBudgetStatuses(params: ComputeBudgetStatusesParams): Budg
       if (!isReportableTransaction(tx)) continue;
       // STRICT RULE: Transfers and adjustments NEVER count toward budgets
       if (tx.type !== 'expense') continue;
-      if (budget.categoryId !== null && tx.categoryId !== budget.categoryId) continue;
+      if (budget.categoryIds.length > 0 && (!tx.categoryId || !budget.categoryIds.includes(tx.categoryId))) continue;
 
       const ts = new Date(tx.occurredAt).getTime();
       if (ts >= startMs && ts <= endMs) {
@@ -484,7 +484,7 @@ export function computeBudgetStatuses(params: ComputeBudgetStatusesParams): Budg
     statuses.push({
       budgetId: budget.id,
       name: budget.name,
-      categoryId: budget.categoryId,
+      categoryIds: budget.categoryIds,
       currencyCode: budget.currencyCode,
       limitMinor,
       rolloverMinor,
@@ -521,7 +521,7 @@ export function getBudgetTransactions(params: {
   for (const tx of transactions) {
     if (!isReportableTransaction(tx)) continue;
     if (tx.type !== 'expense') continue;
-    if (budget.categoryId !== null && tx.categoryId !== budget.categoryId) continue;
+    if (budget.categoryIds.length > 0 && (!tx.categoryId || !budget.categoryIds.includes(tx.categoryId))) continue;
     const ts = new Date(tx.occurredAt).getTime();
     if (ts >= startMs && ts <= endMs) {
       matched.push(tx);
@@ -618,7 +618,7 @@ export function computeBudgetDetailAnalytics(params: {
   for (const tx of transactions) {
     if (!isReportableTransaction(tx)) continue;
     if (tx.type !== 'expense') continue;
-    if (budget.categoryId !== null && tx.categoryId !== budget.categoryId) continue;
+    if (budget.categoryIds.length > 0 && (!tx.categoryId || !budget.categoryIds.includes(tx.categoryId))) continue;
 
     const ts = new Date(tx.occurredAt).getTime();
     if (ts >= startMs && ts <= endMs) {
@@ -639,7 +639,7 @@ export function computeBudgetDetailAnalytics(params: {
       const dayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       dailyBuckets.set(dayKey, (dailyBuckets.get(dayKey) ?? 0) + amt);
 
-      if (budget.categoryId === null) {
+      if (budget.categoryIds.length !== 1) {
         const cat = tx.categoryId ? categoryMap.get(tx.categoryId) : null;
         const key = cat?.id ?? 'uncategorized';
         const cur = breakdownMap.get(key) ?? {
@@ -725,7 +725,7 @@ export function computeBudgetDetailAnalytics(params: {
       for (const tx of transactions) {
         if (!isReportableTransaction(tx)) continue;
         if (tx.type !== 'expense') continue;
-        if (budget.categoryId !== null && tx.categoryId !== budget.categoryId) continue;
+        if (budget.categoryIds.length > 0 && (!tx.categoryId || !budget.categoryIds.includes(tx.categoryId))) continue;
         const ts = new Date(tx.occurredAt).getTime();
         if (ts >= pStartMs && ts <= pEndMs) {
           const amt = getTransactionAmountInBudgetCurrency(
@@ -776,7 +776,7 @@ export function computeBudgetDetailAnalytics(params: {
     previousPeriodDeltaPct,
     cumulativeSeries,
     periodHistory,
-    breakdownMode: budget.categoryId === null ? 'category' : 'merchant',
+    breakdownMode: budget.categoryIds.length === 1 ? 'merchant' : 'category',
     breakdown,
     largestTx,
   };

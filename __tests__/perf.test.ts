@@ -372,7 +372,7 @@ describe('3,000-Transaction Real-World Multi-Currency Stress Test', () => {
     const budgets: Budget[] = expenseCatIds.slice(0, 6).map((catId, idx) => ({
       id: `bud_${idx}`,
       name: `Budget ${idx + 1}`,
-      categoryId: catId,
+      categoryIds: [catId],
       amountMinor: 40_000 + idx * 15_000,
       currencyCode: 'USD',
       period: 'monthly',

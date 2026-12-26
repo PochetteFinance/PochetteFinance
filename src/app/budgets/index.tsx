@@ -13,7 +13,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
-import { CategorySelectField } from '@/components/CategoryPicker';
+import { BudgetCategoryPicker } from '@/components/BudgetCategoryPicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ChevronRight,
@@ -163,7 +163,7 @@ export default function BudgetsScreen() {
   const thresholdRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const [name, setName] = useState('');
-  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [categoryIds, setCategoryIds] = useState<string[]>([]);
   const [amountInput, setAmountInput] = useState('');
   const [currencyCode, setCurrencyCode] = useState(settings.baseCurrency);
   const [period, setPeriod] = useState<BudgetPeriod>('monthly');
@@ -207,7 +207,7 @@ export default function BudgetsScreen() {
   const openCreate = () => {
     setEditing(null);
     setName('');
-    setCategoryId(null);
+    setCategoryIds([]);
     setAmountInput('');
     setCurrencyCode(settings.baseCurrency);
     setPeriod('monthly');
@@ -222,7 +222,7 @@ export default function BudgetsScreen() {
   const openEdit = (budget: Budget) => {
     setEditing(budget);
     setName(budget.name);
-    setCategoryId(budget.categoryId);
+    setCategoryIds(budget.categoryIds);
     setAmountInput(String(minorToMajorNumber(budget.amountMinor, budget.currencyCode)));
     setCurrencyCode(budget.currencyCode);
     setPeriod(budget.period);
@@ -235,9 +235,16 @@ export default function BudgetsScreen() {
   };
 
   const handleSave = async () => {
-    const selectedCategory = categoryId ? categoryMap.get(categoryId) : null;
+    const selectedCategories = categoryIds
+      .map((cid) => categoryMap.get(cid))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
     const resolvedName =
-      name.trim() || (selectedCategory ? `${selectedCategory.name} budget` : 'Overall budget');
+      name.trim() ||
+      (selectedCategories.length === 0
+        ? 'Overall budget'
+        : selectedCategories.length === 1
+          ? `${selectedCategories[0].name} budget`
+          : `${selectedCategories[0].name} +${selectedCategories.length - 1} budget`);
 
     const minor = parseAmountToMinor(amountInput, currencyCode);
     if (!minor || minor <= 0) {
@@ -264,7 +271,7 @@ export default function BudgetsScreen() {
       if (editing) {
         await updateBudget(editing.id, {
           name: resolvedName,
-          categoryId,
+          categoryIds,
           amountMinor: minor,
           currencyCode,
           period,
@@ -276,7 +283,7 @@ export default function BudgetsScreen() {
       } else {
         await addBudget({
           name: resolvedName,
-          categoryId,
+          categoryIds,
           amountMinor: minor,
           currencyCode,
           period,
@@ -333,8 +340,8 @@ export default function BudgetsScreen() {
           />
         ) : (
           [
-            { title: 'Overall', overall: true, items: statuses.filter((status) => status.categoryId === null) },
-            { title: 'Category budgets', overall: false, items: statuses.filter((status) => status.categoryId !== null) },
+            { title: 'Overall', overall: true, items: statuses.filter((status) => status.categoryIds.length === 0) },
+            { title: 'Category budgets', overall: false, items: statuses.filter((status) => status.categoryIds.length > 0) },
           ].filter((group) => group.items.length > 0).map((group) => (
             <View key={group.title} style={styles.group}>
               <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]} accessibilityRole="header">
@@ -345,7 +352,7 @@ export default function BudgetsScreen() {
                   const budget = budgetMap.get(status.budgetId);
                   if (!budget) return null;
 
-                  const category = budget.categoryId ? categoryMap.get(budget.categoryId) : null;
+                  const category = budget.categoryIds.length === 1 ? categoryMap.get(budget.categoryIds[0]) : null;
                   const formatAmount = (amount: number) =>
                     formatMoney(amount, status.currencyCode, { masked: settings.hideBalances });
                   const progressColor = status.remainingMinor < 0 ? colors.expense
@@ -565,13 +572,10 @@ export default function BudgetsScreen() {
             onSubmitEditing={() => amountRef.current?.focus()}
           />
 
-          <CategorySelectField
-            label="Category"
-            kind="expense"
-            selectedId={categoryId}
-            onSelect={setCategoryId}
-            allowNone
-            noneLabel="All spending"
+          <BudgetCategoryPicker
+            label="Categories"
+            selectedIds={categoryIds}
+            onChange={setCategoryIds}
           />
 
           <InputField

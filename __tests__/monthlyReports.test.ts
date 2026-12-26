@@ -67,7 +67,7 @@ const BUDGETS: Budget[] = [
   {
     id: 'bud_dining',
     name: 'Dining Budget',
-    categoryId: 'cat_restaurants',
+    categoryIds: ['cat_restaurants'],
     amountMinor: 20_000,
     currencyCode: 'USD',
     period: 'monthly',

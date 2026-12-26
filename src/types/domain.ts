@@ -197,7 +197,7 @@ export type BudgetPeriod = 'weekly' | 'monthly' | 'custom';
 export interface Budget {
   id: string;
   name: string;
-  categoryId: string | null; // null => overall budget
+  categoryIds: string[]; // empty => overall budget
   amountMinor: number;
   currencyCode: string;
   period: BudgetPeriod;

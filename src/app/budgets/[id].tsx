@@ -14,7 +14,7 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
-import { CategorySelectField } from '@/components/CategoryPicker';
+import { BudgetCategoryPicker } from '@/components/BudgetCategoryPicker';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { ChartCard, HorizontalBarBreakdown, ScrubLineChart } from '@/components/charts';
 import {
@@ -78,7 +78,7 @@ export default function BudgetDetailScreen() {
 
   // Edit form state
   const [name, setName] = useState('');
-  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [categoryIds, setCategoryIds] = useState<string[]>([]);
   const [amountInput, setAmountInput] = useState('');
   const [currencyCode, setCurrencyCode] = useState(settings.baseCurrency);
   const [period, setPeriod] = useState<BudgetPeriod>('monthly');
@@ -138,7 +138,7 @@ export default function BudgetDetailScreen() {
     if (!budget) return;
     haptics.selection();
     setName(budget.name);
-    setCategoryId(budget.categoryId);
+    setCategoryIds(budget.categoryIds);
     setAmountInput(String(minorToMajorNumber(budget.amountMinor, budget.currencyCode)));
     setCurrencyCode(budget.currencyCode);
     setPeriod(budget.period);
@@ -152,9 +152,16 @@ export default function BudgetDetailScreen() {
 
   const handleSaveEdit = async () => {
     if (!budget) return;
-    const selectedCategory = categoryId ? categoryMap.get(categoryId) : null;
+    const selectedCategories = categoryIds
+      .map((cid) => categoryMap.get(cid))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
     const resolvedName =
-      name.trim() || (selectedCategory ? `${selectedCategory.name} budget` : 'Overall budget');
+      name.trim() ||
+      (selectedCategories.length === 0
+        ? 'Overall budget'
+        : selectedCategories.length === 1
+          ? `${selectedCategories[0].name} budget`
+          : `${selectedCategories[0].name} +${selectedCategories.length - 1} budget`);
 
     const minor = parseAmountToMinor(amountInput, currencyCode);
     if (!minor || minor <= 0) {
@@ -180,7 +187,7 @@ export default function BudgetDetailScreen() {
     try {
       await updateBudget(budget.id, {
         name: resolvedName,
-        categoryId,
+        categoryIds,
         amountMinor: minor,
         currencyCode,
         period,
@@ -215,7 +222,7 @@ export default function BudgetDetailScreen() {
     );
   }
 
-  const category = budget.categoryId ? (categoryMap.get(budget.categoryId) ?? null) : null;
+  const category = budget.categoryIds.length === 1 ? (categoryMap.get(budget.categoryIds[0]) ?? null) : null;
   const fmt = (amount: number) =>
     formatMoney(amount, status.currencyCode, { masked: settings.hideBalances });
 
@@ -395,7 +402,7 @@ export default function BudgetDetailScreen() {
                     pathname: '/transaction/new',
                     params: {
                       type: 'expense',
-                      ...(budget.categoryId ? { categoryId: budget.categoryId } : {}),
+                      ...(budget.categoryIds.length === 1 ? { categoryId: budget.categoryIds[0] } : {}),
                     },
                   });
                 }}
@@ -757,13 +764,10 @@ export default function BudgetDetailScreen() {
             onSubmitEditing={() => amountRef.current?.focus()}
           />
 
-          <CategorySelectField
-            label="Category"
-            kind="expense"
-            selectedId={categoryId}
-            onSelect={setCategoryId}
-            allowNone
-            noneLabel="All spending"
+          <BudgetCategoryPicker
+            label="Categories"
+            selectedIds={categoryIds}
+            onChange={setCategoryIds}
           />
 
           <InputField

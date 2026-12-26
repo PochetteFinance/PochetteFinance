@@ -120,7 +120,7 @@ function makeTx(
   };
 }
 
-function makeBudget(overrides: Partial<Budget> & Pick<Budget, 'id' | 'name' | 'categoryId' | 'amountMinor'>): Budget {
+function makeBudget(overrides: Partial<Budget> & Pick<Budget, 'id' | 'name' | 'categoryIds' | 'amountMinor'>): Budget {
   return {
     currencyCode: 'USD',
     period: 'monthly',
@@ -201,8 +201,8 @@ function buildTightBudgetContext(): AssistantContext {
       makeTx({ id: 'tx_exp_may', type: 'expense', amountMinor: 90_000, accountId: 'acc_checking', categoryId: 'cat_food', occurredAt: '2026-05-15T12:00:00.000Z' }),
     ],
     budgets: [
-      makeBudget({ id: 'b_overall', name: 'Monthly Budget', categoryId: null, amountMinor: 45_000 }),
-      makeBudget({ id: 'b_shop', name: 'Shopping Budget', categoryId: 'cat_shopping', amountMinor: 20_000 }),
+      makeBudget({ id: 'b_overall', name: 'Monthly Budget', categoryIds: [], amountMinor: 45_000 }),
+      makeBudget({ id: 'b_shop', name: 'Shopping Budget', categoryIds: ['cat_shopping'], amountMinor: 20_000 }),
     ],
     recurringRules: [
       makeRule({
@@ -247,8 +247,8 @@ function buildHealthyContext(): AssistantContext {
       makeTx({ id: 'tx_exp_may', type: 'expense', amountMinor: 120_000, accountId: 'acc_checking', categoryId: 'cat_food', occurredAt: '2026-05-14T12:00:00.000Z' }),
     ],
     budgets: [
-      makeBudget({ id: 'b_overall', name: 'Monthly Budget', categoryId: null, amountMinor: 250_000 }),
-      makeBudget({ id: 'b_food', name: 'Food Budget', categoryId: 'cat_food', amountMinor: 40_000 }),
+      makeBudget({ id: 'b_overall', name: 'Monthly Budget', categoryIds: [], amountMinor: 250_000 }),
+      makeBudget({ id: 'b_food', name: 'Food Budget', categoryIds: ['cat_food'], amountMinor: 40_000 }),
     ],
     recurringRules: [
       makeRule({
@@ -613,7 +613,7 @@ describe('Offline AI Financial Advisor', () => {
         makeTx({ id: 'exp_may_shop', type: 'expense', amountMinor: 15_000, accountId: 'acc_checking', categoryId: 'cat_shopping', merchant: 'Target', occurredAt: '2026-05-18T12:00:00.000Z' }),
       ],
       budgets: [
-        makeBudget({ id: 'b_overall', name: 'Monthly Budget', categoryId: null, amountMinor: 150_000 }),
+        makeBudget({ id: 'b_overall', name: 'Monthly Budget', categoryIds: [], amountMinor: 150_000 }),
       ],
     };
 

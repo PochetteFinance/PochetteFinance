@@ -61,7 +61,7 @@ import {
   computeSyncedMonthlyReports,
   toMonthYear,
 } from '@/services/reports/monthlyReportEngine';
-import { advanceRecurrenceDate, toDateKey } from '@/utils/date';
+import { advanceRecurrenceDate, computeInitialNextDueDate, toDateKey } from '@/utils/date';
 import { resolveLinkedAccountBalanceMinor } from '@/utils/goals';
 import { generateId } from '@/utils/id';
 
@@ -1378,13 +1378,25 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       }));
 
     const deletedBudgets: Budget[] = state.budgets
-      .filter((b) => !b.deletedAt && b.categoryId === id)
-      .map((b) => ({
-        ...b,
-        deletedAt: nowIso,
-        updatedAt: nowIso,
-        version: b.version + 1,
-      }));
+      .filter((b) => !b.deletedAt && b.categoryIds.includes(id))
+      .map((b) => {
+        const nextCategoryIds = b.categoryIds.filter((cid) => cid !== id);
+        if (nextCategoryIds.length === 0) {
+          return {
+            ...b,
+            categoryIds: [],
+            deletedAt: nowIso,
+            updatedAt: nowIso,
+            version: b.version + 1,
+          };
+        }
+        return {
+          ...b,
+          categoryIds: nextCategoryIds,
+          updatedAt: nowIso,
+          version: b.version + 1,
+        };
+      });
 
     const updatedRecurringRules: RecurringRule[] = state.recurringRules
       .filter((r) => !r.deletedAt && r.categoryId === id)
@@ -1548,7 +1560,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     const budget: Budget = {
       id: generateId(),
       name: input.name.trim(),
-      categoryId: input.categoryId,
+      categoryIds: Array.from(new Set(input.categoryIds)),
       amountMinor,
       currencyCode: input.currencyCode.toUpperCase(),
       period: input.period,
@@ -1995,7 +2007,11 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       customIntervalDays: input.customIntervalDays ?? null,
       startDate: input.startDate,
       endDate: input.endDate ?? null,
-      nextDueDate: input.startDate,
+      nextDueDate: computeInitialNextDueDate(
+        input.startDate,
+        input.frequency,
+        input.customIntervalDays,
+      ),
       reminderDaysBefore: input.reminderDaysBefore ?? 1,
       isPaused: false,
       isSubscription: input.isSubscription ?? false,
@@ -2030,9 +2046,25 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     const existing = state.recurringRules.find((r) => r.id === id);
     if (!existing) throw new LedgerValidationError(`Recurring rule not found: ${id}`);
 
+    const startDateChanged =
+      patch.startDate !== undefined && patch.startDate !== existing.startDate;
+    const nextFrequency = patch.frequency ?? existing.frequency;
+    const nextCustomIntervalDays =
+      patch.customIntervalDays !== undefined
+        ? patch.customIntervalDays
+        : existing.customIntervalDays;
+    const nextStartDate = patch.startDate ?? existing.startDate;
+    const computedNextDueDate =
+      patch.nextDueDate !== undefined
+        ? patch.nextDueDate
+        : startDateChanged
+          ? computeInitialNextDueDate(nextStartDate, nextFrequency, nextCustomIntervalDays)
+          : existing.nextDueDate;
+
     const updated: RecurringRule = {
       ...existing,
       ...patch,
+      nextDueDate: computedNextDueDate,
       id: existing.id,
       updatedAt: new Date().toISOString(),
       version: existing.version + 1,
@@ -2207,6 +2239,16 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
           (o) => !(o.recurringId === ruleId && o.dueDate === dueDate),
         ),
       ],
+      undoToast: {
+        kind: 'recurring-confirm',
+        transactionId: transaction.id,
+        recurringId: rule.id,
+        recurringDueDate: dueDate,
+        occurrenceId: occurrence.id,
+        previousNextDueDate: rule.nextDueDate,
+        message: `Confirmed "${rule.title}"`,
+        expiresAt: Date.now() + UNDO_TOAST_DURATION_MS,
+      },
       syncStatus: {
         ...s.syncStatus,
         pendingCount: s.syncStatus.pendingCount + outbox.length,
@@ -2215,6 +2257,123 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
     void get().syncMonthlyReports([toMonthYear(transaction.occurredAt)]);
     return transaction;
+  },
+
+  undoRecurringConfirmation: async ({
+    ruleId,
+    dueDate,
+    occurrenceId,
+    previousNextDueDate,
+    transactionId,
+  }) => {
+    const state = get();
+    const nowIso = new Date().toISOString();
+    const db = getDatabase();
+
+    // 1. Soft-delete the created transaction and reverse account balance deltas
+    const existingTx = state.transactions.find((t) => t.id === transactionId && t.deletedAt == null);
+    let nextAccounts = state.accounts;
+    let affectedMonth: string | null = null;
+    const txOutbox: SyncOutboxItem[] = [];
+    if (existingTx) {
+      affectedMonth = toMonthYear(existingTx.occurredAt);
+      const { transaction: deletedTx, deltas } = buildSoftDeletedTransaction(existingTx, nowIso);
+      const applied = applyBalanceDeltasToAccounts(state.accounts, deltas, nowIso);
+      nextAccounts = applied.accounts;
+      const updatedAccounts = nextAccounts.filter((a) => applied.updatedAccountIds.includes(a.id));
+      txOutbox.push(
+        ...makeOutboxIfEnabled(state.settings, [
+          {
+            entityType: 'transactions',
+            entityId: deletedTx.id,
+            operation: 'delete',
+            payload: deletedTx,
+          },
+          ...updatedAccounts.map((acc) => ({
+            entityType: 'accounts' as SyncEntityType,
+            entityId: acc.id,
+            operation: 'upsert' as const,
+            payload: acc,
+          })),
+        ]),
+      );
+      await db.saveTransactionWithBalances(deletedTx, updatedAccounts, txOutbox);
+    }
+
+    // 2. Restore recurring rule nextDueDate back to before confirmation
+    const rule = state.recurringRules.find((r) => r.id === ruleId);
+    let restoredRule: RecurringRule | null = null;
+    const ruleOutbox: SyncOutboxItem[] = [];
+    if (rule) {
+      restoredRule = {
+        ...rule,
+        nextDueDate: previousNextDueDate < rule.nextDueDate ? previousNextDueDate : rule.nextDueDate,
+        updatedAt: nowIso,
+        version: rule.version + 1,
+      };
+      ruleOutbox.push(
+        ...makeOutboxIfEnabled(state.settings, [
+          {
+            entityType: 'recurring_rules',
+            entityId: restoredRule.id,
+            operation: 'upsert',
+            payload: restoredRule,
+          },
+        ]),
+      );
+      await db.upsertRecurringRule(restoredRule, ruleOutbox);
+    }
+
+    // 3. Remove the confirmed occurrence so it stays due and unpaid
+    const occ = state.recurringOccurrences.find(
+      (o) =>
+        (occurrenceId && o.id === occurrenceId) ||
+        (o.recurringId === ruleId && o.dueDate === dueDate),
+    );
+    const occIdToDelete = occ?.id ?? occurrenceId;
+    const occOutbox: SyncOutboxItem[] = occIdToDelete
+      ? makeOutboxIfEnabled(state.settings, [
+          {
+            entityType: 'recurring_occurrences',
+            entityId: occIdToDelete,
+            operation: 'delete',
+            payload: { id: occIdToDelete },
+          },
+        ])
+      : [];
+    if (occIdToDelete) {
+      await db.deleteRecurringOccurrence(occIdToDelete, occOutbox);
+    }
+
+    const totalOutbox = txOutbox.length + ruleOutbox.length + occOutbox.length;
+
+    set((s) => ({
+      accounts: nextAccounts,
+      transactions: existingTx
+        ? s.transactions.filter((t) => t.id !== transactionId)
+        : s.transactions,
+      recurringRules: restoredRule
+        ? s.recurringRules
+            .map((r) => (r.id === ruleId ? restoredRule! : r))
+            .sort((a, b) => a.nextDueDate.localeCompare(b.nextDueDate))
+        : s.recurringRules,
+      recurringOccurrences: s.recurringOccurrences.filter(
+        (o) =>
+          !(
+            (occIdToDelete && o.id === occIdToDelete) ||
+            (o.recurringId === ruleId && o.dueDate === dueDate)
+          ),
+      ),
+      undoToast: s.undoToast?.transactionId === transactionId ? null : s.undoToast,
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + totalOutbox,
+      },
+    }));
+
+    if (affectedMonth) {
+      void get().syncMonthlyReports([affectedMonth]);
+    }
   },
 
   skipRecurringOccurrence: async (ruleId, dueDate) => {

@@ -32,6 +32,7 @@ export function UndoBanner(_props: UndoBannerProps) {
   const restoreAccount = useFinanceStore((s) => s.restoreAccount);
   const restoreVehicle = useFinanceStore((s) => s.restoreVehicle);
   const archiveAccount = useFinanceStore((s) => s.archiveAccount);
+  const undoRecurringConfirmation = useFinanceStore((s) => s.undoRecurringConfirmation);
   const dismissUndoToast = useFinanceStore((s) => s.dismissUndoToast);
 
   const [renderedToast, setRenderedToast] = useState<UndoToastState | null>(undoToast);
@@ -125,12 +126,27 @@ export function UndoBanner(_props: UndoBannerProps) {
   if (!renderedToast) return null;
 
   const isArchive = renderedToast.kind === 'account-archive';
+  const isRecurringConfirm = renderedToast.kind === 'recurring-confirm';
   const isInfo = renderedToast.kind === 'info';
   const topOffset = Math.max(insets.top, 12) + 8;
 
   const handleUndo = () => {
     haptics.success();
-    if (renderedToast.kind === 'account-delete' && renderedToast.accountId) {
+    if (
+      renderedToast.kind === 'recurring-confirm' &&
+      renderedToast.recurringId &&
+      renderedToast.recurringDueDate &&
+      renderedToast.previousNextDueDate &&
+      renderedToast.transactionId
+    ) {
+      undoRecurringConfirmation({
+        ruleId: renderedToast.recurringId,
+        dueDate: renderedToast.recurringDueDate,
+        occurrenceId: renderedToast.occurrenceId,
+        previousNextDueDate: renderedToast.previousNextDueDate,
+        transactionId: renderedToast.transactionId,
+      }).catch(() => {});
+    } else if (renderedToast.kind === 'account-delete' && renderedToast.accountId) {
       restoreAccount(renderedToast.accountId).catch(() => {});
     } else if (renderedToast.kind === 'vehicle-delete' && renderedToast.vehicleId) {
       restoreVehicle(renderedToast.vehicleId).catch(() => {});
@@ -168,7 +184,7 @@ export function UndoBanner(_props: UndoBannerProps) {
             getElevation(3, isDark),
           ]}
         >
-          {isInfo ? (
+          {isInfo || isRecurringConfirm ? (
             <Check size={15} color={colors.accent} strokeWidth={2.5} />
           ) : isArchive ? (
             <Archive size={15} color={colors.textSecondary} strokeWidth={2} />
@@ -192,7 +208,9 @@ export function UndoBanner(_props: UndoBannerProps) {
               onPress={handleUndo}
               hitSlop={6}
               accessibilityRole="button"
-              accessibilityLabel={isArchive ? 'Undo archive' : 'Undo delete'}
+              accessibilityLabel={
+                isRecurringConfirm ? 'Undo payment confirmation' : isArchive ? 'Undo archive' : 'Undo delete'
+              }
               style={({ pressed }) => [
                 styles.undoPill,
                 {

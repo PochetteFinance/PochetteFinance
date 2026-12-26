@@ -1,4 +1,4 @@
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 5;
 
 export interface SchemaMigration {
   version: number;
@@ -322,6 +322,14 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
         value_json TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );`,
+    ],
+  },
+  {
+    version: 5,
+    name: '005_budget_category_ids',
+    statements: [
+      `ALTER TABLE budgets ADD COLUMN category_ids_json TEXT NOT NULL DEFAULT '[]';`,
+      `UPDATE budgets SET category_ids_json = json_array(category_id) WHERE category_id IS NOT NULL AND category_ids_json = '[]';`,
     ],
   },
 ];

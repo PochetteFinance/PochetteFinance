@@ -194,11 +194,13 @@ function toRemoteRow(
     }
     case 'budgets': {
       const b = payload as unknown as Budget;
+      const categoryIds = Array.isArray(b.categoryIds) ? Array.from(new Set(b.categoryIds)) : [];
       return {
         id: b.id,
         user_id: userId,
         name: b.name,
-        category_id: b.categoryId,
+        category_id: categoryIds.length === 1 ? categoryIds[0] : null,
+        category_ids: categoryIds,
         amount_minor: b.amountMinor,
         currency_code: b.currencyCode,
         period: b.period,
@@ -452,23 +454,29 @@ function mapRemoteSnapshot(rows: Record<SyncEntityType, Record<string, unknown>[
       transactionId: (r.transaction_id as string | null) ?? null,
       createdAt: String(r.created_at),
     })),
-    budgets: (rows.budgets ?? []).map((r) => ({
-      id: String(r.id),
-      name: String(r.name),
-      categoryId: (r.category_id as string | null) ?? null,
-      amountMinor: Number(r.amount_minor ?? 0),
-      currencyCode: String(r.currency_code),
-      period: r.period as Budget['period'],
-      startDate: (r.start_date as string | null) ?? null,
-      endDate: (r.end_date as string | null) ?? null,
-      rolloverEnabled: Boolean(r.rollover_enabled),
-      alertThresholdPct: Number(r.alert_threshold_pct ?? 80),
-      isActive: Boolean(r.is_active),
-      createdAt: String(r.created_at),
-      updatedAt: String(r.updated_at),
-      version: Number(r.version ?? 1),
-      deletedAt: (r.deleted_at as string | null) ?? null,
-    })),
+    budgets: (rows.budgets ?? []).map((r) => {
+      const rawIds = Array.isArray(r.category_ids)
+        ? (r.category_ids as unknown[]).filter((x): x is string => typeof x === 'string' && x.length > 0)
+        : [];
+      const legacyId = (r.category_id as string | null) ?? null;
+      return {
+        id: String(r.id),
+        name: String(r.name),
+        categoryIds: rawIds.length > 0 ? Array.from(new Set(rawIds)) : legacyId ? [legacyId] : [],
+        amountMinor: Number(r.amount_minor ?? 0),
+        currencyCode: String(r.currency_code),
+        period: r.period as Budget['period'],
+        startDate: (r.start_date as string | null) ?? null,
+        endDate: (r.end_date as string | null) ?? null,
+        rolloverEnabled: Boolean(r.rollover_enabled),
+        alertThresholdPct: Number(r.alert_threshold_pct ?? 80),
+        isActive: Boolean(r.is_active),
+        createdAt: String(r.created_at),
+        updatedAt: String(r.updated_at),
+        version: Number(r.version ?? 1),
+        deletedAt: (r.deleted_at as string | null) ?? null,
+      };
+    }),
     exchangeRates: (rows.exchange_rates ?? []).map((r) => ({
       id: String(r.id),
       fromCurrency: String(r.from_currency),

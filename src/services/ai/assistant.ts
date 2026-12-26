@@ -1077,7 +1077,12 @@ function buildLedgerContext(ctx: AssistantContext) {
       .filter((item) => !item.deletedAt)
       .map((item) => ({
         ...item,
-        categoryName: item.categoryId ? (categoryNames.get(item.categoryId) ?? null) : null,
+        categoryName:
+          item.categoryIds.length === 1
+            ? (categoryNames.get(item.categoryIds[0]) ?? null)
+            : item.categoryIds.length > 1
+              ? item.categoryIds.map((cid) => categoryNames.get(cid)).filter(Boolean).join(', ')
+              : null,
       })),
     savingsGoals: ctx.savingsGoals.filter((item) => !item.deletedAt),
     goalContributions:

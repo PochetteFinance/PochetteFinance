@@ -77,7 +77,7 @@ async function seedAccountAData(db: DatabaseRepository, ownerId = 'user_a') {
   const budgetA: Budget = {
     id: 'bud_a_1',
     name: 'Alice Groceries',
-    categoryId: 'cat_groceries',
+    categoryIds: ['cat_groceries'],
     amountMinor: 40000,
     currencyCode: 'USD',
     period: 'monthly',

@@ -175,7 +175,7 @@ export async function seedIsolatedWebDemo(
     period: 'monthly',
     amountMinor: 220000,
     currencyCode: 'USD',
-    categoryId: null,
+    categoryIds: [],
     alertThresholdPct: 80,
   });
 

@@ -88,7 +88,7 @@ export interface YearlyMonthlyComparison {
 export interface BudgetStatus {
   budgetId: string;
   name: string;
-  categoryId: string | null;
+  categoryIds: string[];
   currencyCode: string;
   limitMinor: number;
   rolloverMinor: number;

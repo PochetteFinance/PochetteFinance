@@ -214,6 +214,32 @@ export function advanceRecurrenceDate(
   return toDateKey(date);
 }
 
+/**
+ * Returns the first upcoming due date on or after `todayKey` starting from
+ * `startDate`. When a recurring subscription starts in the past (e.g. started
+ * Nov 30 and added on Dec 26), advances by the recurrence interval so the user
+ * isn't prompted to pay a past cycle.
+ */
+export function computeInitialNextDueDate(
+  startDate: string,
+  frequency: RecurrenceFrequency,
+  customIntervalDays?: number | null,
+  todayKey = toDateKey(new Date()),
+): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return startDate;
+  if (startDate >= todayKey) return startDate;
+
+  let cursor = startDate;
+  let guard = 0;
+  while (cursor < todayKey && guard < 1200) {
+    const next = advanceRecurrenceDate(cursor, frequency, customIntervalDays);
+    if (next <= cursor) break;
+    cursor = next;
+    guard += 1;
+  }
+  return cursor;
+}
+
 export function daysBetween(startIso: string, endIso: string): number {
   const ms = new Date(endIso).getTime() - new Date(startIso).getTime();
   return Math.max(1, Math.round(ms / (1000 * 60 * 60 * 24)));

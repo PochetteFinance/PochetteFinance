@@ -145,7 +145,7 @@ const BUDGETS: Budget[] = [
   {
     id: 'b_food',
     name: 'Food Budget',
-    categoryId: 'cat_food',
+    categoryIds: ['cat_food'],
     amountMinor: 20_000,
     currencyCode: 'USD',
     period: 'monthly',

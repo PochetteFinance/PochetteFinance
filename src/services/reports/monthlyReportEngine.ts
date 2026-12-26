@@ -203,8 +203,9 @@ export function buildMonthlyReport(params: BuildMonthlyReportParams): MonthlyRep
   // Active monthly budgets by top-level categoryId (matching baseCurrency or falling back to budget amount)
   const monthlyBudgetByCategory = new Map<string, number>();
   for (const b of budgets) {
-    if (b.deletedAt != null || !b.isActive || b.period !== 'monthly' || !b.categoryId) continue;
-    const rootBudgetCatId = resolveRootCategoryId(b.categoryId, b.categoryId);
+    if (b.deletedAt != null || !b.isActive || b.period !== 'monthly' || b.categoryIds.length !== 1) continue;
+    const catId = b.categoryIds[0];
+    const rootBudgetCatId = resolveRootCategoryId(catId, catId);
     const prev = monthlyBudgetByCategory.get(rootBudgetCatId) ?? 0;
     monthlyBudgetByCategory.set(rootBudgetCatId, prev + b.amountMinor);
   }

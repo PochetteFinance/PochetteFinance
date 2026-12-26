@@ -873,7 +873,7 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
   const cashSafeToSpendMinor = Math.max(0, cashBottleneckMinor - safetyBufferMinor);
 
   const overallBudget =
-    thisMonthBundle.budgetStatuses.find((b) => b.categoryId === null) ?? null;
+    thisMonthBundle.budgetStatuses.find((b) => b.categoryIds.length === 0) ?? null;
 
   let overallBudgetRemainingBase: number | null = null;
   if (overallBudget) {
@@ -2094,7 +2094,7 @@ function evaluateBudgetPillar(
 } {
   const cur = baseline.baseCurrency;
   const matchedCatBudget = categoryId
-    ? baseline.budgetStatuses.find((b) => b.categoryId === categoryId) ?? null
+    ? baseline.budgetStatuses.find((b) => b.categoryIds.includes(categoryId)) ?? null
     : null;
   const targetBudget = matchedCatBudget ?? baseline.overallBudget;
 
@@ -2560,7 +2560,7 @@ function evaluatePurchaseScenario(
     followUps.push({ label: 'How to make room', prompt: 'How can I make room for it?' });
   }
   if (!intent.categoryId) {
-    const firstCatBudget = baseline.budgetStatuses.find((b) => b.categoryId !== null);
+    const firstCatBudget = baseline.budgetStatuses.find((b) => b.categoryIds.length > 0);
     if (firstCatBudget) {
       followUps.push({
         label: `Check ${firstCatBudget.name}`,

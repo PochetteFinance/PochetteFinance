@@ -169,7 +169,7 @@ describe('Analytics Engine — Financial Accuracy', () => {
     const budget: Budget = {
       id: 'b_all',
       name: 'Monthly Cap',
-      categoryId: null,
+      categoryIds: [],
       amountMinor: 100_000,
       currencyCode: 'USD',
       period: 'monthly',
@@ -278,7 +278,7 @@ describe('Analytics Engine — Financial Accuracy', () => {
       {
         id: 'b_roll',
         name: 'Groceries',
-        categoryId: 'cat_food',
+        categoryIds: ['cat_food'],
         amountMinor: 20_000,
         currencyCode: 'USD',
         period: 'monthly',

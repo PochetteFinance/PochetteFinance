@@ -285,7 +285,7 @@ export default function CategoriesSettingsScreen() {
 
   const getCategoryUsage = (catId: string) => {
     const txCount = transactions.filter((t) => !t.deletedAt && t.categoryId === catId).length;
-    const budgetCount = budgets.filter((b) => !b.deletedAt && b.categoryId === catId).length;
+    const budgetCount = budgets.filter((b) => !b.deletedAt && b.categoryIds.includes(catId)).length;
     const recurringCount = recurringRules.filter((r) => !r.deletedAt && r.categoryId === catId).length;
     const subCount = categories.filter((c) => !c.deletedAt && c.parentId === catId).length;
     return { txCount, budgetCount, recurringCount, subCount };

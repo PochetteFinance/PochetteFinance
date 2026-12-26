@@ -293,6 +293,38 @@ describe('Financial Ledger & Store Invariants', () => {
     ).rejects.toThrow(DuplicateRecurringOccurrenceError);
   });
 
+  test('recurring rule with a past startDate advances nextDueDate to the next upcoming cycle', async () => {
+    const { computeInitialNextDueDate } = await import('@/utils/date');
+    expect(computeInitialNextDueDate('2026-11-30', 'monthly', null, '2026-12-26')).toBe('2026-12-30');
+    expect(computeInitialNextDueDate('2026-10-30', 'monthly', null, '2026-12-26')).toBe('2026-12-30');
+    expect(computeInitialNextDueDate('2026-12-26', 'monthly', null, '2026-12-26')).toBe('2026-12-26');
+    expect(computeInitialNextDueDate('2027-01-15', 'monthly', null, '2026-12-26')).toBe('2027-01-15');
+    expect(computeInitialNextDueDate('2025-11-30', 'yearly', null, '2026-12-26')).toBe('2027-11-30');
+    expect(computeInitialNextDueDate('2026-12-01', 'weekly', null, '2026-12-26')).toBe('2026-12-29');
+
+    const card = await useFinanceStore.getState().addAccount({
+      name: 'Card',
+      type: 'credit_card',
+      currencyCode: 'USD',
+      openingBalanceMinor: 0,
+    });
+
+    const rule = await useFinanceStore.getState().addRecurringRule({
+      title: 'ChatGPT',
+      type: 'expense',
+      amountMinor: 2_000,
+      currencyCode: 'USD',
+      categoryId: 'cat_subscriptions',
+      accountId: card.id,
+      frequency: 'monthly',
+      startDate: '2026-11-30',
+      isSubscription: true,
+    });
+
+    expect(rule.startDate).toBe('2026-11-30');
+    expect(rule.nextDueDate).toBe('2026-12-30');
+  });
+
   test('savings goal contributions update goal balance cleanly without creating fake expenses', async () => {
     const goal = await useFinanceStore.getState().addSavingsGoal({
       name: 'Emergency Fund',
@@ -451,7 +483,7 @@ describe('Financial Ledger & Store Invariants', () => {
     });
     const budget = await useFinanceStore.getState().addBudget({
       name: 'Dining Budget',
-      categoryId: parent.id,
+      categoryIds: [parent.id],
       amountMinor: 30_000,
       currencyCode: 'USD',
       period: 'monthly',

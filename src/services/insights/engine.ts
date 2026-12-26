@@ -128,7 +128,7 @@ export function generateOfflineInsights(
           ? `You have spent ${formatMoney(worst.spentMinor, worst.currencyCode)} against your ${formatMoney(worst.effectiveLimitMinor, worst.currencyCode)} limit (${formatMoney(overMinor, worst.currencyCode)} over).`
           : `${worst.name} is ${formatMoney(overMinor, worst.currencyCode)} over limit, and ${exceededBudgets.length - 1} other budget${exceededBudgets.length - 1 > 1 ? 's are' : ' is'} also exceeded.`,
       metricLabel: formatPercentage(worst.utilizationPct, 0),
-      categoryId: worst.categoryId ?? undefined,
+      categoryId: worst.categoryIds.length === 1 ? worst.categoryIds[0] : undefined,
     });
   } else {
     const approachingBudgets = budgetStatuses.filter((b) => b.health === 'approaching');
@@ -142,7 +142,7 @@ export function generateOfflineInsights(
         title: `${top.name} budget nearing limit`,
         body: `You have used ${formatPercentage(top.utilizationPct, 0)} of ${formatMoney(top.effectiveLimitMinor, top.currencyCode)} with ${formatMoney(Math.max(0, top.remainingMinor), top.currencyCode)} remaining${top.daysRemaining > 0 ? ` (${formatMoney(top.dailyAllowanceMinor, top.currencyCode)}/day left)` : ''}.`,
         metricLabel: formatPercentage(top.utilizationPct, 0),
-        categoryId: top.categoryId ?? undefined,
+        categoryId: top.categoryIds.length === 1 ? top.categoryIds[0] : undefined,
       });
     }
   }
@@ -289,7 +289,7 @@ export function generateOfflineInsights(
 
   // 7. Average daily spend & remaining daily allowance
   if (summary.expenseMinor > 0 && periodExpenses.length >= 2) {
-    const overallBudget = budgetStatuses.find((b) => b.categoryId === null && b.daysRemaining > 0);
+    const overallBudget = budgetStatuses.find((b) => b.categoryIds.length === 0 && b.daysRemaining > 0);
     insights.push({
       id: `daily_spend_${summary.range.label}`,
       kind: 'fact',
