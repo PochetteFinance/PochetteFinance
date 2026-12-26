@@ -13,7 +13,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
   },
   {
     title: '1. Acceptance of Terms',
-    body: 'By accessing or using Pochette on mobile or web, you agree to these Terms & Conditions and our Privacy Policy. If you do not agree, do not use the application.',
+    body: 'Pochette is published by Synoric Labs. By accessing or using Pochette on mobile or web, you agree to these Terms & Conditions and our Privacy Policy. If you do not agree, do not use the application.',
   },
   {
     title: '2. Personal Finance Tool — Not Financial Advice',
@@ -81,5 +81,9 @@ export const PRIVACY_SECTIONS: readonly LegalSection[] = [
   {
     title: 'Backups and exports',
     body: 'You can export your records as a CSV or create a full backup. Use a password to protect backups you store or share outside your device.',
+  },
+  {
+    title: 'Publisher & Contact',
+    body: 'Pochette is published by Synoric Labs. For privacy questions, support, or account deletion requests outside the app, contact privacy@pochette.dev or support@pochette.dev.',
   },
 ];
