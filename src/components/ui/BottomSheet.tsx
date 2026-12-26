@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   Platform,
@@ -27,6 +27,7 @@ import { useTheme, MOTION, RADII, SPACING, TYPOGRAPHY, getElevation } from '@/th
 import { useResponsive } from '@/hooks/useResponsive';
 import { haptics } from '@/utils/haptics';
 import { registerEscapeHandler } from '@/utils/escapeStack';
+import { useWebAutoFocusFirstField } from '@/utils/webAutoFocus';
 
 export interface BottomSheetProps {
   visible: boolean;
@@ -75,6 +76,8 @@ export function BottomSheet({
   const dismissDistance = Math.max(420, Math.round(windowHeight * maxHeightPct));
 
   const [mounted, setMounted] = useState(visible);
+  const sheetContainerRef = useRef<React.ComponentRef<typeof View>>(null);
+  useWebAutoFocusFirstField(visible && mounted, sheetContainerRef);
   const translateY = useSharedValue(dismissDistance);
   const sheetOpacity = useSharedValue(0);
   const sheetScale = useSharedValue(1);
@@ -257,6 +260,7 @@ export function BottomSheet({
         </Animated.View>
 
         <View
+          ref={sheetContainerRef}
           style={[
             styles.sheetArea,
             isDesktop ? styles.desktopDialogArea : { paddingBottom: keyboardOverlap },

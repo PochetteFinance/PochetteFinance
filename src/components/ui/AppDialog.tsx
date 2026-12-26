@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
@@ -12,6 +12,7 @@ import { Text } from '@/components/Typography';
 import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { registerEscapeHandler } from '@/utils/escapeStack';
+import { useWebAutoFocusFirstField } from '@/utils/webAutoFocus';
 
 export interface AppDialogProps {
   visible: boolean;
@@ -38,7 +39,9 @@ export function AppDialog({
 }: AppDialogProps) {
   const { colors, isDark, reducedMotion } = useTheme();
   const [mounted, setMounted] = useState(visible);
+  const cardRef = useRef<React.ComponentRef<typeof View>>(null);
   const progress = useSharedValue(visible ? 1 : 0);
+  useWebAutoFocusFirstField(visible && mounted, cardRef);
 
   if (visible && !mounted) {
     setMounted(true);
@@ -134,6 +137,7 @@ export function AppDialog({
         </Animated.View>
 
         <Animated.View
+          ref={cardRef}
           accessibilityViewIsModal
           style={[
             styles.card,

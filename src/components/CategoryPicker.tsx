@@ -362,6 +362,7 @@ export function CategoryPicker({
               >
                 <Search size={16} color={colors.textTertiary} />
                 <TextInput
+                  autoFocus={Platform.OS === 'web'}
                   accessibilityLabel="Search categories"
                   placeholder="Search categories..."
                   placeholderTextColor={colors.textTertiary}
