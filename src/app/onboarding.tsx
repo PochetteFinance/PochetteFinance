@@ -9,10 +9,12 @@ import {
   ArrowRight,
   BellRing,
   Check,
+  ChevronRight,
   Cloud,
   Columns2,
   EyeOff,
   Fingerprint,
+  Globe,
   KeyRound,
   Mic,
   Palette,
@@ -40,7 +42,7 @@ import {
 } from '@/theme';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import { FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
+import { ALL_CURRENCY_LIST, FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import { parseAmountToMinor } from '@/utils/money';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
@@ -89,6 +91,7 @@ import {
   Button,
   Card,
   CardStylePicker,
+  CurrencyPickerDialog,
   Divider,
   HERO_CARD_PRESETS,
   HeroCard,
@@ -481,6 +484,7 @@ export default function OnboardingScreen() {
 
   // Step 3 — Currency
   const [baseCurrency, setBaseCurrency] = useState<string>('USD');
+  const [currencyPickerOpen, setCurrencyPickerOpen] = useState(false);
   const [lbpRateInput, setLbpRateInput] = useState<string>('');
 
   // Step 4 — First Wallet
@@ -906,6 +910,37 @@ export default function OnboardingScreen() {
                     record transactions in any currency anytime.
                   </Text>
 
+                  {!FEATURED_CURRENCIES.includes(baseCurrency) ? (
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        setCurrencyPickerOpen(true);
+                      }}
+                      style={[
+                        styles.currencyTile,
+                        {
+                          width: '100%',
+                          marginTop: SPACING.md,
+                          backgroundColor: colors.accentSoft,
+                          borderColor: colors.accent,
+                        },
+                      ]}
+                    >
+                      <View style={styles.currencyTop}>
+                        <Text style={[TYPOGRAPHY.headline, { color: colors.accent }]}>
+                          {getCurrencyInfo(baseCurrency).code}
+                        </Text>
+                        <Check size={16} color={colors.accent} strokeWidth={2.5} />
+                      </View>
+                      <Text
+                        style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 4 }]}
+                        numberOfLines={1}
+                      >
+                        {getCurrencyInfo(baseCurrency).name} ({getCurrencyInfo(baseCurrency).symbol})
+                      </Text>
+                    </Pressable>
+                  ) : null}
+
                   <View style={styles.currencyGrid}>
                     {FEATURED_CURRENCIES.map((code) => {
                       const info = getCurrencyInfo(code);
@@ -958,30 +993,67 @@ export default function OnboardingScreen() {
                     })}
                   </View>
 
-                  <Card style={{ marginTop: SPACING.lg }}>
-                    <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
-                      Optional USD / LBP rate
-                    </Text>
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      setCurrencyPickerOpen(true);
+                    }}
+                    style={({ pressed }) => [
+                      {
+                        marginTop: SPACING.sm,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                        paddingHorizontal: SPACING.sm,
+                        paddingVertical: 12,
+                        borderRadius: RADII.md,
+                        borderWidth: StyleSheet.hairlineWidth,
+                        backgroundColor: pressed ? colors.surfacePressed : colors.surface,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Globe size={16} color={colors.accent} strokeWidth={2} />
                     <Text
                       style={[
-                        TYPOGRAPHY.subheadline,
-                        { color: colors.textSecondary, marginTop: 4, marginBottom: SPACING.sm },
+                        TYPOGRAPHY.callout,
+                        { color: colors.textPrimary, flex: 1, fontWeight: '500' },
                       ]}
                     >
-                      Pochette never hardcodes or guesses exchange rates. If you track both USD and
-                      LBP, enter your preferred rate below or configure rates later in Settings.
+                      Browse all {ALL_CURRENCY_LIST.length} currencies
                     </Text>
-                    <InputField
-                      label="1 USD equals (LBP)"
-                      placeholder="e.g. 89500 (optional)"
-                      keyboardType="decimal-pad"
-                      value={lbpRateInput}
-                      onChangeText={setLbpRateInput}
-                      rightElement={
-                        <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>LBP</Text>
-                      }
-                    />
-                  </Card>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>Search</Text>
+                    <ChevronRight size={15} color={colors.textTertiary} strokeWidth={2} />
+                  </Pressable>
+
+                  {baseCurrency === 'LBP' ? (
+                    <Card style={{ marginTop: SPACING.lg }}>
+                      <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>
+                        Optional USD / LBP rate
+                      </Text>
+                      <Text
+                        style={[
+                          TYPOGRAPHY.subheadline,
+                          { color: colors.textSecondary, marginTop: 4, marginBottom: SPACING.sm },
+                        ]}
+                      >
+                        If you use a custom market rate between USD and LBP, enter it below or
+                        configure rates later in Settings.
+                      </Text>
+                      <InputField
+                        label="1 USD equals (LBP)"
+                        placeholder="e.g. 89500 (optional)"
+                        keyboardType="decimal-pad"
+                        value={lbpRateInput}
+                        onChangeText={setLbpRateInput}
+                        rightElement={
+                          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                            LBP
+                          </Text>
+                        }
+                      />
+                    </Card>
+                  ) : null}
                 </Animated.View>
               ) : null}
 
@@ -1668,6 +1740,15 @@ export default function OnboardingScreen() {
           </>
         )}
       </View>
+
+      {/* Searchable currency picker for step 3 */}
+      <CurrencyPickerDialog
+        visible={currencyPickerOpen}
+        value={baseCurrency}
+        title="Reporting Currency"
+        onSelect={(code) => setBaseCurrency(code)}
+        onClose={() => setCurrencyPickerOpen(false)}
+      />
 
       {/* Optional 6-digit PIN setup bottom sheet */}
       <BottomSheet
