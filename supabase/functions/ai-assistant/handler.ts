@@ -1,4 +1,4 @@
-import { createDailyLimiter } from '../_shared/rateLimit.ts';
+import { computeModelCooldownMs, createDailyQuota } from '../_shared/rateLimit.ts';
 
 const headers = {
   'Access-Control-Allow-Origin': '*',
@@ -49,7 +49,7 @@ export function createHandler(env: (name: string) => string | undefined, send = 
   // Best effort per warm worker. Set project-wide quotas at the provider too.
   const cooldowns = new Map<string, { until: number; status: number }>();
   const buckets = new Map<string, { count: number; until: number }>();
-  const checkDailyLimit = createDailyLimiter();
+  const dailyQuota = createDailyQuota();
   return async (req: Request): Promise<Response> => {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     if (req.method !== 'POST') return reply(405, { error: 'POST required.' });
@@ -124,7 +124,7 @@ export function createHandler(env: (name: string) => string | undefined, send = 
       if (bucket.count >= 30 || buckets.size >= 5000) {
         return reply(429, { error: 'Try again in a minute.' });
       }
-      const daily = checkDailyLimit(user.id, env('AI_DAILY_LIMIT'), now);
+      const daily = dailyQuota.peek(user.id, env('AI_DAILY_LIMIT'), now);
       if (!daily.allowed) {
         return reply(429, {
           error: `Daily AI limit reached (${daily.limit} requests/day). Resets at midnight UTC.`,
@@ -191,14 +191,8 @@ export function createHandler(env: (name: string) => string | undefined, send = 
             await upstream.body?.cancel().catch(() => {});
             if (![404, 408, 429].includes(code) && code < 500) break;
             status = code === 429 ? 429 : 502;
-            const retry = upstream.headers.get('retry-after');
-            const delay = retry && /^\d+$/.test(retry)
-              ? Number(retry) * 1000
-              : retry
-              ? Date.parse(retry) - Date.now()
-              : 0;
-            const defaultDelay = code === 429 ? 60000 : code === 404 ? 300000 : 5000;
-            cooldowns.set(model, { until: Date.now() + Math.max(1000, delay || defaultDelay), status });
+            const cooldownMs = computeModelCooldownMs(code, upstream.headers.get('retry-after'));
+            cooldowns.set(model, { until: Date.now() + cooldownMs, status });
             continue;
           }
           const data = await upstream.json();
@@ -217,6 +211,7 @@ export function createHandler(env: (name: string) => string | undefined, send = 
             status = 502;
             continue;
           }
+          dailyQuota.consume(user.id, env('AI_DAILY_LIMIT'), Date.now());
           return reply(200, {
             answer: answer.trim(),
             model,

@@ -2,7 +2,7 @@ import { canSyncMembership, canUseProMembership, setMembershipBillingEnabled, us
 import { expect, jest, test } from '@jest/globals';
 import { monthlyEquivalent, previewPrices, subscriptionOffer, yearlySavings } from '../src/membership/offer';
 import { membershipGate } from '../supabase/functions/_shared/membership';
-import { createDailyLimiter, DEFAULT_AI_DAILY_LIMIT } from '../supabase/functions/_shared/rateLimit';
+import { computeModelCooldownMs, createDailyLimiter, createDailyQuota, DEFAULT_AI_DAILY_LIMIT } from '../supabase/functions/_shared/rateLimit';
 
 const monthly = {
   subscriptionPeriod: 'P1M', priceString: '€3,99', defaultOption: null, price: 3.99, currencyCode: 'EUR',
@@ -133,5 +133,27 @@ test.each([
     useMembershipStore.setState({ info: previous });
     setMembershipBillingEnabled(false);
   }
+});
+
+test('createDailyQuota separates peek from consume so failed calls do not burn quota', () => {
+  const quota = createDailyQuota(2);
+  const day = Date.UTC(2026, 11, 16, 10, 0, 0);
+
+  expect(quota.peek('u1', undefined, day)).toEqual({ allowed: true, limit: 2, remaining: 2 });
+  expect(quota.peek('u1', undefined, day)).toEqual({ allowed: true, limit: 2, remaining: 2 });
+  expect(quota.consume('u1', undefined, day)).toEqual({ allowed: true, limit: 2, remaining: 1 });
+  expect(quota.peek('u1', undefined, day)).toEqual({ allowed: true, limit: 2, remaining: 1 });
+  expect(quota.consume('u1', undefined, day)).toEqual({ allowed: true, limit: 2, remaining: 0 });
+  expect(quota.peek('u1', undefined, day)).toEqual({ allowed: false, limit: 2, remaining: 0 });
+});
+
+test('computeModelCooldownMs caps 429 cooldown with jitter instead of 60s lockouts', () => {
+  const now = Date.UTC(2026, 11, 16, 10, 0, 0);
+  expect(computeModelCooldownMs(429, null, now, () => 0)).toBe(8_000);
+  expect(computeModelCooldownMs(429, null, now, () => 0.5)).toBe(9_000);
+  expect(computeModelCooldownMs(429, '120', now, () => 0)).toBe(15_000);
+  expect(computeModelCooldownMs(429, '2', now, () => 0)).toBe(2_000);
+  expect(computeModelCooldownMs(503, null, now, () => 0)).toBe(3_000);
+  expect(computeModelCooldownMs(404, null, now, () => 0.9)).toBe(300_000);
 });
 

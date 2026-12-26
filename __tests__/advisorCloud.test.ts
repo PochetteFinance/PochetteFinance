@@ -624,4 +624,70 @@ describe('Cloud AI Advisor — Full Database Coverage, Future Insights & Anti-Ha
     expect(grounded.report?.verdict).toBe('caution');
     expect(grounded.report?.assumptionNote).toMatch(/CHF/);
   });
+
+  it('does not burn daily quota when upstream Gemini requests fail', async () => {
+    const dbFetch = createFullDbMockFetch();
+    let failUpstream = true;
+
+    const handler = createAdvisorHandler(
+      (name) =>
+        ({
+          SUPABASE_URL: 'https://example.test',
+          SUPABASE_ANON_KEY: 'public-anon',
+          GEMINI_API_KEY: 'test-gemini',
+          GEMINI_ADVISOR_MODEL: 'gemini-3.5-flash-lite',
+          GEMINI_ADVISOR_FALLBACK_MODELS: 'gemini-3.1-flash-lite',
+          AI_DAILY_LIMIT: '1',
+        })[name],
+      async (url, init) => {
+        const u = String(url);
+        if (u.endsWith('/auth/v1/user')) {
+          return Response.json({ id: 'user-quota-test' });
+        }
+        if (u.includes('/rest/v1/')) {
+          return dbFetch(url, init);
+        }
+        if (failUpstream) {
+          return new Response(null, { status: 403 });
+        }
+        return Response.json({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [{ text: JSON.stringify({ answer: 'Looks good.', followUps: [], report: null }) }],
+              },
+            },
+          ],
+        });
+      },
+    );
+
+    const makeReq = () =>
+      new Request('https://example.test/functions/v1/ai-advisor', {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer test-jwt',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          question: 'How am I doing this month?',
+          baseCurrency: 'USD',
+          today: '2026-06-15',
+        }),
+      });
+
+    // Upstream failure must NOT consume the 1/day quota
+    expect((await handler(makeReq())).status).toBe(502);
+
+    // Retry after upstream recovers succeeds
+    failUpstream = false;
+    expect((await handler(makeReq())).status).toBe(200);
+
+    // Now the 1/day quota IS exhausted
+    const exhaustedRes = await handler(makeReq());
+    expect(exhaustedRes.status).toBe(429);
+    const exhaustedBody = (await exhaustedRes.json()) as { error?: string };
+    expect(exhaustedBody.error).toMatch(/Daily AI limit reached/i);
+  });
 });
