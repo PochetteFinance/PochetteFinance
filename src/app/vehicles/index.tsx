@@ -4,6 +4,7 @@ import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -1043,6 +1044,82 @@ export default function VehiclesScreen() {
         }
       >
         <View style={styles.sheetFields}>
+          {editing ? (
+            <View style={{ gap: 6 }}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                Photo
+              </Text>
+              {photoUriById[editing.id] ? (
+                <View
+                  style={[
+                    styles.editPhotoRow,
+                    { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                  ]}
+                >
+                  <Image
+                    source={{ uri: photoUriById[editing.id] ?? undefined }}
+                    style={styles.editPhotoThumb}
+                    resizeMode="cover"
+                  />
+                  <View style={styles.editPhotoActions}>
+                    <Button
+                      title="Change"
+                      variant="secondary"
+                      size="sm"
+                      leftElement={<Camera size={14} color={colors.textPrimary} />}
+                      onPress={() => {
+                        haptics.selection();
+                        if (Platform.OS === 'web') {
+                          void handlePickVehiclePhoto(editing, 'library');
+                        } else {
+                          setPhotoPickerVehicle(editing);
+                        }
+                      }}
+                      style={{ flex: 1 }}
+                    />
+                    <Button
+                      title="Remove"
+                      variant="danger"
+                      size="sm"
+                      leftElement={<Trash2 size={14} color={colors.expense} />}
+                      onPress={() => {
+                        haptics.warning();
+                        void handleRemoveVehiclePhoto(editing);
+                      }}
+                      style={{ flex: 1 }}
+                    />
+                  </View>
+                </View>
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Add vehicle photo"
+                  onPress={() => {
+                    haptics.selection();
+                    if (Platform.OS === 'web') {
+                      void handlePickVehiclePhoto(editing, 'library');
+                    } else {
+                      setPhotoPickerVehicle(editing);
+                    }
+                  }}
+                  style={({ pressed }) => [
+                    styles.editPhotoEmpty,
+                    {
+                      backgroundColor: colors.surfaceSubtle,
+                      borderColor: colors.border,
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}
+                >
+                  <Camera size={16} color={colors.textSecondary} strokeWidth={1.9} />
+                  <Text style={[TYPOGRAPHY.subheadline, { color: colors.textPrimary, fontWeight: '600' }]}>
+                    Add vehicle photo
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          ) : null}
+
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm }}>
             <InputField
               label="Vehicle Name"
@@ -1522,6 +1599,35 @@ const styles = StyleSheet.create({
   reminderCopy: { flex: 1, gap: 2 },
   footerStack: { gap: SPACING.xs },
   sheetFields: { gap: SPACING.md, paddingBottom: SPACING.sm },
+  editPhotoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    padding: SPACING.xs,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  editPhotoThumb: {
+    width: 68,
+    height: 48,
+    borderRadius: RADII.sm,
+  },
+  editPhotoActions: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  editPhotoEmpty: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: RADII.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderStyle: 'dashed',
+  },
   twoCol: { flexDirection: 'row', gap: SPACING.xs },
   flexField: { flex: 1 },
   chipRow: { gap: 8, paddingVertical: 2 },
