@@ -46,14 +46,16 @@ export default function RootHtml({ children }: { children: React.ReactNode }) {
               input:focus-visible, textarea:focus-visible {
                 outline: none;
               }
-              * {
-                scrollbar-width: none;
-                -ms-overflow-style: none;
+              *, *::before, *::after {
+                scrollbar-width: none !important;
+                -ms-overflow-style: none !important;
               }
+              *::-webkit-scrollbar,
               ::-webkit-scrollbar {
-                display: none;
-                width: 0;
-                height: 0;
+                display: none !important;
+                width: 0 !important;
+                height: 0 !important;
+                background: transparent !important;
               }
             `,
           }}

@@ -390,7 +390,7 @@ export function CategoryPicker({
               style={styles.wideScroll}
               contentContainerStyle={styles.wideScrollContent}
               keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator
+              showsVerticalScrollIndicator={false}
             >
               {allowNone && !search ? (
                 <Pressable
