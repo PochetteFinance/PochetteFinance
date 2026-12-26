@@ -370,9 +370,21 @@ export default function OnboardingScreen() {
 
   const shouldAutoRestore = Boolean(!isPreview && isSupabaseConfigured() && (resumeAuth || email));
   const [restoringAccount, setRestoringAccount] = useState(() => shouldAutoRestore);
+  const [checkedCloudEmail, setCheckedCloudEmail] = useState<string | null>(null);
+  if (!email && checkedCloudEmail !== null) {
+    setCheckedCloudEmail(null);
+  }
+  const [resumeHandled, setResumeHandled] = useState(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const restoringInFlightRef = useRef(false);
   const checkedCloudEmailRef = useRef<string | null>(null);
+  const showRestoring =
+    restoringAccount ||
+    Boolean(
+      !isPreview &&
+        isSupabaseConfigured() &&
+        ((resumeAuth && !resumeHandled) || (email && checkedCloudEmail !== email)),
+    );
 
   const handleSignedInOnboarding = async () => {
     if (restoringInFlightRef.current) return;
@@ -384,12 +396,14 @@ export default function OnboardingScreen() {
       await new Promise((resolve) => setTimeout(resolve, 60));
     }
     let navigatingHome = false;
+    let resolvedEmail: string | null = email ?? null;
     try {
       let cloudSyncedOk = false;
       const nextUser = await getSupabaseUser().catch(() => null);
       const canSyncNow = isCloudSyncAllowedForUser();
       if (nextUser?.id) {
-        checkedCloudEmailRef.current = nextUser.email ?? email ?? null;
+        resolvedEmail = nextUser.email ?? email ?? null;
+        checkedCloudEmailRef.current = resolvedEmail;
         const current = useFinanceStore.getState();
         const hasUnsyncedTx =
           current.transactions.some((t) => !t.deletedAt) || current.syncStatus.pendingCount > 0;
@@ -430,11 +444,14 @@ export default function OnboardingScreen() {
         haptics.success();
         navigateHomeCleanly(false);
       } else {
+        setCheckedCloudEmail(resolvedEmail);
         setStep(3);
       }
     } finally {
       restoringInFlightRef.current = false;
       if (!navigatingHome) {
+        setResumeHandled(true);
+        setCheckedCloudEmail(resolvedEmail);
         setRestoringAccount(false);
         setSubmitting(false);
       }
@@ -774,7 +791,7 @@ export default function OnboardingScreen() {
         ]}
       >
         {/* Restoring existing account — prevents flashing setup steps while cloud data loads */}
-        {restoringAccount ? (
+        {showRestoring ? (
           <View style={styles.restoringWrap} accessibilityLiveRegion="polite">
             <BrandLogo size={46} />
             <ActivityIndicator size="small" color={colors.accent} style={{ marginTop: SPACING.md }} />
