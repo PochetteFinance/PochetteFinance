@@ -31,6 +31,7 @@ export function UndoBanner(_props: UndoBannerProps) {
   const restoreTransaction = useFinanceStore((s) => s.restoreTransaction);
   const restoreAccount = useFinanceStore((s) => s.restoreAccount);
   const restoreVehicle = useFinanceStore((s) => s.restoreVehicle);
+  const restoreSavingsGoal = useFinanceStore((s) => s.restoreSavingsGoal);
   const archiveAccount = useFinanceStore((s) => s.archiveAccount);
   const undoRecurringConfirmation = useFinanceStore((s) => s.undoRecurringConfirmation);
   const dismissUndoToast = useFinanceStore((s) => s.dismissUndoToast);
@@ -150,6 +151,8 @@ export function UndoBanner(_props: UndoBannerProps) {
       restoreAccount(renderedToast.accountId).catch(() => {});
     } else if (renderedToast.kind === 'vehicle-delete' && renderedToast.vehicleId) {
       restoreVehicle(renderedToast.vehicleId).catch(() => {});
+    } else if (renderedToast.kind === 'goal-delete' && renderedToast.goalId) {
+      restoreSavingsGoal(renderedToast.goalId).catch(() => {});
     } else if (renderedToast.kind === 'account-archive' && renderedToast.accountId) {
       archiveAccount(renderedToast.accountId, renderedToast.previousArchived ?? false)
         .then(() => dismissUndoToast())

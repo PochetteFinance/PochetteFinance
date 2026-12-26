@@ -130,12 +130,14 @@ export interface UndoToastState {
     | 'account-delete'
     | 'account-archive'
     | 'vehicle-delete'
+    | 'goal-delete'
     | 'recurring-confirm'
     | 'info';
   transactionId?: string;
   transactionIds?: string[];
   accountId?: string;
   vehicleId?: string;
+  goalId?: string;
   recurringId?: string;
   recurringDueDate?: string;
   occurrenceId?: string;
@@ -242,6 +244,7 @@ export interface FinanceStoreState {
   addSavingsGoal: (input: CreateSavingsGoalInput) => Promise<SavingsGoal>;
   updateSavingsGoal: (id: string, patch: Partial<SavingsGoal>) => Promise<void>;
   deleteSavingsGoal: (id: string) => Promise<void>;
+  restoreSavingsGoal: (id: string) => Promise<void>;
   recordGoalContribution: (params: {
     goalId: string;
     amountMinor: number; // positive contribute, negative withdraw

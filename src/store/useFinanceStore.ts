@@ -68,6 +68,7 @@ import { generateId } from '@/utils/id';
 const UNDO_TOAST_DURATION_MS = 6_000;
 const recentDeletedAccounts = new Map<string, Account>();
 const recentDeletedVehicles = new Map<string, Vehicle>();
+const recentDeletedGoals = new Map<string, SavingsGoal>();
 const MAX_RECENT_CATEGORIES = 8;
 
 const DEFAULT_ACCOUNT_ICONS: Record<AccountType, string> = {
@@ -1778,8 +1779,46 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     ]);
     await db.upsertSavingsGoal(deleted, outbox);
 
+    recentDeletedGoals.set(deleted.id, deleted);
+
     set((s) => ({
       savingsGoals: s.savingsGoals.filter((g) => g.id !== id),
+      undoToast: {
+        kind: 'goal-delete',
+        goalId: deleted.id,
+        message: `Deleted "${existing.name}"`,
+        expiresAt: Date.now() + UNDO_TOAST_DURATION_MS,
+      },
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
+  restoreSavingsGoal: async (id) => {
+    const deleted = recentDeletedGoals.get(id);
+    if (!deleted) return;
+    recentDeletedGoals.delete(id);
+
+    const state = get();
+    const nowIso = new Date().toISOString();
+    const restored: SavingsGoal = {
+      ...deleted,
+      deletedAt: null,
+      updatedAt: nowIso,
+      version: deleted.version + 1,
+    };
+
+    const db = getDatabase();
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'savings_goals', entityId: restored.id, operation: 'upsert', payload: restored },
+    ]);
+    await db.upsertSavingsGoal(restored, outbox);
+
+    set((s) => ({
+      savingsGoals: [...s.savingsGoals.filter((g) => g.id !== id), restored],
+      undoToast: s.undoToast?.goalId === id ? null : s.undoToast,
       syncStatus: {
         ...s.syncStatus,
         pendingCount: s.syncStatus.pendingCount + outbox.length,
