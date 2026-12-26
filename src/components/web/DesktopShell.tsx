@@ -15,6 +15,7 @@ import {
   Car,
   Cloud,
   Coins,
+  CreditCard,
   Download,
   Eye,
   EyeOff,
@@ -41,6 +42,7 @@ import { BrandLogo } from '@/components/BrandLogo';
 import { Text } from '@/components/Typography';
 import { useResponsive, SIDEBAR_WIDTH } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { useEntitlements } from '@/membership/access';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 
 interface SidebarNavItem {
@@ -92,6 +94,18 @@ function DesktopShellLayout({ children }: { children: React.ReactNode }) {
   const syncStatus = useFinanceStore((s) => s.syncStatus);
   const triggerSync = useFinanceStore((s) => s.triggerSync);
   const monthlyReports = useFinanceStore((s) => s.monthlyReports);
+  const { tier: planTier, hasPlusLifetime, temporaryGrant } = useEntitlements();
+
+  const planLabel =
+    planTier === 'pro'
+      ? 'Pro'
+      : planTier === 'plus'
+        ? hasPlusLifetime
+          ? 'Plus Lifetime'
+          : temporaryGrant
+            ? `Plus (${temporaryGrant.remainingDays}d)`
+            : 'Plus'
+        : 'Free';
 
   const unseenReportCount = useMemo(
     () => monthlyReports.filter((r) => !r.isSeen && !r.isEmpty).length,
@@ -211,6 +225,14 @@ function DesktopShellLayout({ children }: { children: React.ReactNode }) {
   ];
 
   const preferencesItems: SidebarNavItem[] = [
+    {
+      id: 'membership',
+      label: 'Membership',
+      href: '/settings/membership',
+      icon: CreditCard,
+      match: (p) => p === '/settings/membership',
+      badge: planLabel,
+    },
     {
       id: 'settings',
       label: 'Settings',
