@@ -422,7 +422,7 @@ export default function OnboardingScreen() {
           acceptedTermsAt: new Date().toISOString(),
         });
         haptics.success();
-        navigateHomeCleanly(latest.transactions.length === 0);
+        navigateHomeCleanly(false);
       } else {
         setStep(3);
       }
