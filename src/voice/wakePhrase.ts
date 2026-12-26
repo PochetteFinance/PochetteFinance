@@ -1,14 +1,15 @@
 const wakePrefix = /^hey[\s,]+(?:poch[eé]t(?:tes?)?|pocket|poshet(?:te)?|post[\s-]*chat|po[\s-]+(?:chat|chette|shet))\b[\s.,!?;:–—-]*/i;
 // The offline English recognizer can render the French name this way.
 // A weaker match may open the panel, but cannot supply a command.
-const wakeOnlyPrefix = /^(?:hey+|hay|ay|eh)[\s,.-]+(?:(?:uh|um)[\s,]+)?(?:porset|posit|push[\s-]*chat|po(?:h)?[\s-]*(?:shet|chette|chat|sheet|set|shat)|pochet(?:te)?|pocket|posh[\s-]*(?:yet|et|ette|at)|pachette|poachette|pouchette|porschette|posette|porshet(?:te)?|po[\s-]+chet)\b/i;
+const wakeOnlyPrefix = /^(?:hey+|hay|ay|eh)[\s,.-]+(?:(?:uh|um)[\s,]+)?(?:porset|posit|push[\s-]*(?:chat|et(?:te)?)|p(?:o|oh|oe|au|ou|our)[\s-]*(?:shet(?:te)?|chette|chat|sheet|set|shat|shit|shed)|p(?:o|a|au|ou)chet(?:te)?|pocket|posh[\s-]*(?:yet|et(?:te)?|at|it|hat|head|ed)|p(?:o|or)s[eh]t(?:te)?|poachette|porschette|posette|porshet(?:te)?|poshit|po[\s-]+chet|pot[\s-]*shed|paw[\s-]*shed)\b/i;
 // Common English words are too broad for a prefix match.
 // Accept only a whole utterance, never "a pocket of change" or "hey post office".
-const clippedWake = /^(?:(?:hey+|hay|ay|eh)[\s,]+(?:p{1,2}ost|poche|poach(?:ette| if| f)|p(?:o|u)sh[\s-]*it))[\s,.!?]*$/i;
+const clippedWake = /^(?:(?:hey+|hay|ay|eh)[\s,]+(?:p{1,2}ost|poche|posh|pos|poach(?:ette| if| f)|p(?:o|u)sh[\s-]*it))[\s,.!?]*$/i;
 // Android sometimes transcribes the name as "poach it". Limit the alias
 // to a short wake or a command-shaped continuation and only open the panel.
 const poachItWake = /^(?:hey|hay)[\s,]+poach[\s-]+it(?:[\s,]+(?:open|show|record|log|add|go back|how much|i spent|i paid)\b.*)?[\s,.!?]*$/i;
 const greeting = /^(?:hey+|hay)[\s,.!?]*$/i;
+const anyHey = /\b(?:hey+|hay)\b/i;
 const repeatedGreeting = /^(?:hey+|hay)[\s,.!?]+(?:hey+|hay)[\s,.!?]*$/i;
 const repeatWindowMs = 4000;
 // Some recognizers attach surrounding speech before a pause. Only the exact
@@ -74,11 +75,12 @@ export function createWakePhraseDetector(
       const splitPhrase = afterGreeting && matches('hey ' + text);
       const alternativePhrase = alternatives.some(value => matches(value) ||
         (afterGreeting && matches('hey ' + value)));
+      const anyHeyMatch =
+        wakeOnHey && (anyHey.test(text) || alternatives.some((value) => anyHey.test(value)));
       if (final) {
         clearProvisional();
-        if (wakeOnHey && greeting.test(text.trim())) wake('');
-        else if (command !== undefined) wake(command);
-        else if (noisyPhrase || splitPhrase || alternativePhrase) wake('');
+        if (command !== undefined) wake(command);
+        else if (noisyPhrase || splitPhrase || alternativePhrase || anyHeyMatch) wake('');
         else if (greeting.test(text.trim()) ||
           alternatives.some(value => greeting.test(value.trim()))) {
           const elapsed = retries.lastHey === null ? Infinity : now - retries.lastHey;
@@ -91,7 +93,13 @@ export function createWakePhraseDetector(
           retries.lastHey = null;
           retries.greetingUntil = 0;
         }
-      } else if (command !== undefined || noisyPhrase || splitPhrase || alternativePhrase) {
+      } else if (
+        command !== undefined ||
+        noisyPhrase ||
+        splitPhrase ||
+        alternativePhrase ||
+        anyHeyMatch
+      ) {
         // Identical interim callbacks must not postpone activation indefinitely.
         // Give a growing inline command time to reach its final result.
         if (provisional && !command) return;

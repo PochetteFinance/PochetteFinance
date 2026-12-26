@@ -38,7 +38,8 @@ describe('on-device wake recognition', () => {
   afterEach(() => { jest.useRealTimers(); });
 
   it.each(['Hey Poshat', 'Hey porshet', 'hey, um, Pochette', 'hey posh it', 'Hey posette',
-    'Hey poach if', 'Hey Poach f', 'Hey poachette', 'Hey poach it', 'Hey poach it open budgets', 'Hey poachette log five dollars'])(
+    'Hey poach if', 'Hey Poach f', 'Hey poachette', 'Hey poach it', 'Hey poach it open budgets', 'Hey poachette log five dollars',
+    'Hey po shit', 'Hey poh shed', 'Hey pauchette', 'Hey pouchette', 'Hey posh head', 'Hey posh hat', 'Hey pot shed', 'Hey pos', 'Hey posh'])(
     'only opens the panel for a familiar mishearing: %s', phrase => {
       expect(wakeRequest(phrase)).toBe('');
     });
@@ -79,15 +80,30 @@ describe('on-device wake recognition', () => {
     expect(activate.mock.calls).toEqual([['']]);
   });
 
-  it('opens on one finalized standalone Hey only when enabled', () => {
+  it('opens on any Hey in the transcript when wakeOnHey is enabled', () => {
     const activate = jest.fn();
-    const detector = createWakePhraseDetector(activate, undefined, undefined, { wakeOnHey: true });
-    detector.accept('Hey', false);
-    detector.accept('Hey Sam', true);
-    detector.accept('Background noise', true, ['Hey']);
-    expect(activate).not.toHaveBeenCalled();
-    detector.accept('Hey!', true);
+    createWakePhraseDetector(activate, undefined, undefined, { wakeOnHey: true }).accept('Hey pos', true);
     expect(activate.mock.calls).toEqual([['']]);
+
+    const activateInline = jest.fn();
+    createWakePhraseDetector(activateInline, undefined, undefined, { wakeOnHey: true }).accept('so hey what is up', true);
+    expect(activateInline.mock.calls).toEqual([['']]);
+
+    const activateAlt = jest.fn();
+    createWakePhraseDetector(activateAlt, undefined, undefined, { wakeOnHey: true }).accept('Background noise', true, ['Hey']);
+    expect(activateAlt.mock.calls).toEqual([['']]);
+
+    const activateCmd = jest.fn();
+    createWakePhraseDetector(activateCmd, undefined, undefined, { wakeOnHey: true }).accept('Hey Pochette, open budgets', true);
+    expect(activateCmd.mock.calls).toEqual([['open budgets']]);
+
+    const activateStandalone = jest.fn();
+    createWakePhraseDetector(activateStandalone, undefined, undefined, { wakeOnHey: true }).accept('Hey!', true);
+    expect(activateStandalone.mock.calls).toEqual([['']]);
+
+    const activateNoHey = jest.fn();
+    createWakePhraseDetector(activateNoHey, undefined, undefined, { wakeOnHey: true }).accept('They said something', true);
+    expect(activateNoHey).not.toHaveBeenCalled();
   });
 
   it('requires two separate greetings when noise hides the name in the primary result', () => {
