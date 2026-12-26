@@ -203,20 +203,51 @@ export default function AppSettingsScreen() {
                 <Pressable
                   key={key}
                   onPress={() => handleAccent(key)}
-                  accessibilityRole="button"
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
                   accessibilityLabel={`Accent ${def.label}`}
-                  style={[
-                    styles.accentChip,
-                    {
-                      backgroundColor: colors.surfaceSubtle,
-                      borderColor: selected ? swatch : colors.border,
-                    },
+                  style={({ pressed }) => [
+                    styles.accentItem,
+                    pressed && { opacity: 0.78 },
                   ]}
                 >
-                  <View style={[styles.accentSwatch, { backgroundColor: swatch }]}>
-                    {selected && <Check size={12} color={isDark ? def.darkOnAccent : def.lightOnAccent} strokeWidth={2.5} />}
+                  <View
+                    style={[
+                      styles.accentRing,
+                      {
+                        borderColor: selected ? swatch : 'transparent',
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.accentSwatch,
+                        {
+                          backgroundColor: swatch,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                    >
+                      {selected ? (
+                        <Check
+                          size={18}
+                          color={isDark ? def.darkOnAccent : def.lightOnAccent}
+                          strokeWidth={2.6}
+                        />
+                      ) : null}
+                    </View>
                   </View>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>{def.label}</Text>
+                  <Text
+                    style={[
+                      TYPOGRAPHY.caption,
+                      {
+                        color: selected ? colors.textPrimary : colors.textSecondary,
+                        fontWeight: selected ? '600' : '500',
+                      },
+                    ]}
+                  >
+                    {def.label}
+                  </Text>
                 </Pressable>
               );
             })}
@@ -673,22 +704,27 @@ const styles = StyleSheet.create({
   },
   accentRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: SPACING.xs,
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
   },
-  accentChip: {
-    flexDirection: 'row',
+  accentItem: {
+    flex: 1,
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: RADII.pill,
-    borderWidth: 1,
+    gap: 6,
+  },
+  accentRing: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   accentSwatch: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
