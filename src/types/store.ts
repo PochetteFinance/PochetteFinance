@@ -264,6 +264,11 @@ export interface FinanceStoreState {
   updateRecurringRule: (id: string, patch: Partial<RecurringRule>) => Promise<void>;
   deleteRecurringRule: (id: string) => Promise<void>;
   confirmRecurringOccurrence: (ruleId: string, dueDate: string, overrideAmountMinor?: number) => Promise<Transaction>;
+  markRecurringOccurrencePaidByTransaction: (
+    ruleId: string,
+    dueDate: string,
+    transactionId: string,
+  ) => Promise<void>;
   undoRecurringConfirmation: (params: {
     ruleId: string;
     dueDate: string;

@@ -13,6 +13,8 @@ import { useFinanceStore } from '@/store/useFinanceStore';
 import { getElevation, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useVoicePreferences } from '@/voice/preferences';
 import { candidateMatches, formatCaptureAmount, hasCaptureCurrency, possibleCrossSourceDuplicate, suggestFields } from './detect';
+import { findMatchingRecurringRule, detectNewSubscriptionSuggestion } from '@/utils/recurringMatch';
+import { toDateKey } from '@/utils/date';
 import { setCaptureStatus, useCaptureInbox } from './inbox';
 import { CaptureCurrencyChoice } from './CaptureCurrencyChoice';
 
@@ -65,6 +67,8 @@ function PendingCapturePrompt({ scope, authorized, pausedIds, pause }: {
   const accounts = useFinanceStore(state => state.accounts);
   const categories = useFinanceStore(state => state.categories);
   const transactions = useFinanceStore(state => state.transactions);
+  const recurringRules = useFinanceStore(state => state.recurringRules);
+  const recurringOccurrences = useFinanceStore(state => state.recurringOccurrences);
   const pending = inbox?.enabled ? inbox.items.filter(entry =>
     (entry.source === 'notification' || entry.source.startsWith('ios-')) && entry.status === 'pending') : [];
   const item = pending.find(entry => !pausedIds.has(entry.id));
@@ -75,6 +79,26 @@ function PendingCapturePrompt({ scope, authorized, pausedIds, pause }: {
   const proposed = resolved ? suggestFields(item, accounts, categories, transactions, preferredWallet, inbox.walletHistory) : undefined;
   const wallet = accounts.find(entry => entry.id === proposed?.accountId)?.name;
   const category = categories.find(entry => entry.id === (proposed?.subcategoryId ?? proposed?.categoryId))?.name;
+  const captureDateKey = toDateKey(new Date(item.receivedAt));
+  const matchedRecurring = resolved && item.kind !== 'refund'
+    ? findMatchingRecurringRule({
+        rules: recurringRules,
+        occurrences: recurringOccurrences,
+        txType: item.direction === 'income' ? 'income' : 'expense',
+        merchant: item.merchant ?? '',
+        amountMinor: item.amountMinor,
+        currencyCode: item.currency,
+        dateKey: captureDateKey,
+      })
+    : null;
+  const suggestedSubscription = !matchedRecurring && resolved && item.kind !== 'refund'
+    ? detectNewSubscriptionSuggestion({
+        merchant: item.merchant ?? '',
+        categoryId: proposed?.categoryId,
+        txType: item.direction === 'income' ? 'income' : 'expense',
+        existingRules: recurringRules,
+      })
+    : null;
   const duplicate = transactions.some(entry => candidateMatches(item, entry)) ||
     inbox.items.some(other => other.id !== item.id && other.status !== 'ignored' && possibleCrossSourceDuplicate(item, other));
   const incoming = item.direction === 'income';
@@ -147,6 +171,21 @@ function PendingCapturePrompt({ scope, authorized, pausedIds, pause }: {
                 <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Category</Text>
                 <Text style={[styles.detailValue, TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>{category}</Text>
               </View>}
+              {matchedRecurring ? (
+                <View style={styles.detailRow}>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.accent }]}>Recurring match</Text>
+                  <Text style={[styles.detailValue, TYPOGRAPHY.bodyMedium, { color: colors.accent, fontWeight: '600' }]}>
+                    {matchedRecurring.rule.title} ({matchedRecurring.dueLabel})
+                  </Text>
+                </View>
+              ) : suggestedSubscription ? (
+                <View style={styles.detailRow}>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.accent }]}>Subscription</Text>
+                  <Text style={[styles.detailValue, TYPOGRAPHY.bodyMedium, { color: colors.accent, fontWeight: '600' }]}>
+                    Track {suggestedSubscription.brandLabel} ({suggestedSubscription.suggestedFrequency})
+                  </Text>
+                </View>
+              ) : null}
             </View> : <CaptureCurrencyChoice key={item.id} item={item} scope={scope} authorized={mayReview} />}
             {duplicate && <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
               Review this possible duplicate before saving.

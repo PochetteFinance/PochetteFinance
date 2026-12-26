@@ -2298,6 +2298,97 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     return transaction;
   },
 
+  markRecurringOccurrencePaidByTransaction: async (ruleId, dueDate, transactionId) => {
+    const state = get();
+    const rule = state.recurringRules.find((r) => r.id === ruleId);
+    if (!rule) return;
+
+    const nowIso = new Date().toISOString();
+    const handledDates = new Set(
+      state.recurringOccurrences
+        .filter(
+          (o) =>
+            o.recurringId === rule.id &&
+            (o.status === 'confirmed' || o.status === 'skipped'),
+        )
+        .map((o) => o.dueDate),
+    );
+    handledDates.add(dueDate);
+
+    let nextDue = rule.nextDueDate;
+    if (dueDate === rule.nextDueDate) {
+      let guard = 0;
+      while (handledDates.has(nextDue) && guard < 120) {
+        const advanced = advanceRecurrenceDate(nextDue, rule.frequency, rule.customIntervalDays);
+        if (advanced <= nextDue) break;
+        nextDue = advanced;
+        guard += 1;
+      }
+    }
+
+    const updatedRule: RecurringRule = {
+      ...rule,
+      nextDueDate: nextDue,
+      updatedAt: nowIso,
+      version: rule.version + 1,
+    };
+
+    const occurrence: RecurringOccurrence = {
+      id: generateId(),
+      recurringId: rule.id,
+      dueDate,
+      status: 'confirmed',
+      rescheduledTo: null,
+      transactionId,
+      createdAt: nowIso,
+    };
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      {
+        entityType: 'recurring_rules',
+        entityId: updatedRule.id,
+        operation: 'upsert',
+        payload: updatedRule,
+      },
+      {
+        entityType: 'recurring_occurrences',
+        entityId: occurrence.id,
+        operation: 'upsert',
+        payload: occurrence,
+      },
+    ]);
+
+    const db = getDatabase();
+    await db.upsertRecurringRule(updatedRule, outbox);
+    await db.upsertRecurringOccurrence(occurrence);
+
+    set((s) => ({
+      recurringRules: s.recurringRules
+        .map((r) => (r.id === ruleId ? updatedRule : r))
+        .sort((a, b) => a.nextDueDate.localeCompare(b.nextDueDate)),
+      recurringOccurrences: [
+        occurrence,
+        ...s.recurringOccurrences.filter(
+          (o) => !(o.recurringId === ruleId && o.dueDate === dueDate),
+        ),
+      ],
+      undoToast: {
+        kind: 'recurring-confirm',
+        transactionId,
+        recurringId: rule.id,
+        recurringDueDate: dueDate,
+        occurrenceId: occurrence.id,
+        previousNextDueDate: rule.nextDueDate,
+        message: `Linked to "${rule.title}"`,
+        expiresAt: Date.now() + UNDO_TOAST_DURATION_MS,
+      },
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+  },
+
   undoRecurringConfirmation: async ({
     ruleId,
     dueDate,

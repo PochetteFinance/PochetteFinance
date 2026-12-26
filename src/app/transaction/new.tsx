@@ -75,6 +75,11 @@ import { toDateKey } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { registerEscapeHandler } from '@/utils/escapeStack';
 import { AppIcon } from '@/utils/icons';
+import { SubscriptionBrandBadge } from '@/components/SubscriptionBrandBadge';
+import {
+  detectNewSubscriptionSuggestion,
+  findMatchingRecurringRule,
+} from '@/utils/recurringMatch';
 import {
   AccentSwitch,
   AppDialog,
@@ -356,10 +361,15 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   const transactions = useFinanceStore((s) => s.transactions);
   const vehicles = useFinanceStore((s) => s.vehicles);
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
+  const recurringRules = useFinanceStore((s) => s.recurringRules);
+  const recurringOccurrences = useFinanceStore((s) => s.recurringOccurrences);
   const settings = useFinanceStore((s) => s.settings);
   const addTransaction = useFinanceStore((s) => s.addTransaction);
   const setExchangeRate = useFinanceStore((s) => s.setExchangeRate);
   const addRecurringRule = useFinanceStore((s) => s.addRecurringRule);
+  const markRecurringOccurrencePaidByTransaction = useFinanceStore(
+    (s) => s.markRecurringOccurrencePaidByTransaction,
+  );
 
   const activeAccounts = useMemo(
     () => accounts.filter((a) => !a.deletedAt && !a.isArchived),
@@ -457,9 +467,11 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   const [isFullTank, setIsFullTank] = useState(false);
   const [showVehicleExtras, setShowVehicleExtras] = useState(Boolean(params.vehicleId));
 
-  // Save as recurring rule
+  // Save as recurring rule / smart recurring match
   const [saveAsRecurring, setSaveAsRecurring] = useState(false);
   const [recurringFreq, setRecurringFreq] = useState<RecurrenceFrequency>('monthly');
+  const [dismissedLinkRuleId, setDismissedLinkRuleId] = useState<string | null>(null);
+  const [explicitLinkRuleId, setExplicitLinkRuleId] = useState<string | null>(null);
 
   // Picker modals
   const [currencyPickerOpen, setCurrencyPickerOpen] = useState(false);
@@ -763,6 +775,46 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
     setTagDraft('');
   };
 
+  const liveAmountMinor = useMemo(
+    () => parseAmountToMinor(amountInput, currencyCode),
+    [amountInput, currencyCode],
+  );
+
+  const matchedRecurring = useMemo(
+    () =>
+      findMatchingRecurringRule({
+        rules: recurringRules,
+        occurrences: recurringOccurrences,
+        txType,
+        merchant,
+        notes,
+        amountMinor: liveAmountMinor,
+        currencyCode,
+        dateKey,
+      }),
+    [recurringRules, recurringOccurrences, txType, merchant, notes, liveAmountMinor, currencyCode, dateKey],
+  );
+
+  const isLinkingMatchedRecurring = Boolean(
+    matchedRecurring &&
+      dismissedLinkRuleId !== matchedRecurring.rule.id &&
+      (matchedRecurring.isNearDeadline || explicitLinkRuleId === matchedRecurring.rule.id),
+  );
+
+  const newSubSuggestion = useMemo(
+    () =>
+      matchedRecurring
+        ? null
+        : detectNewSubscriptionSuggestion({
+            merchant,
+            notes,
+            categoryId: effectiveCategoryId,
+            txType,
+            existingRules: recurringRules,
+          }),
+    [matchedRecurring, merchant, notes, effectiveCategoryId, txType, recurringRules],
+  );
+
   const handleSave = async (addAnother: boolean, duplicateAccepted = false) => {
     if (closingRef.current || receiptScan.busy || receiptSaving.current) return;
     if (capture && (!captureScope || !captureAuthorized?.() || captureSaving.current || captureSaved.current)) return;
@@ -899,6 +951,9 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
           throw new Error('This category has changed. Choose an active category before saving.');
         }
       }
+      const linkedRuleMatch =
+        isLinkingMatchedRecurring && matchedRecurring ? matchedRecurring : null;
+
       const saved = await addTransaction({
         id: capture?.ledgerId,
         type: txType,
@@ -916,6 +971,8 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         notes: notes.trim() || null,
         tags,
         occurredAt,
+        recurringId: linkedRuleMatch?.rule.id ?? null,
+        recurringOccurrenceDate: linkedRuleMatch?.dueDate ?? null,
         vehicleId: effectiveVehicleId,
         vehicleExpenseKind: effectiveVehicleId ? effectiveVehicleExpenseKind : null,
         fuelLiters: effectiveVehicleId && Number.isFinite(fuelLiters) ? fuelLiters : null,
@@ -924,6 +981,30 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         isFullTank:
           effectiveVehicleId && effectiveVehicleExpenseKind === 'fuel' ? isFullTank : null,
       });
+
+      if (linkedRuleMatch) {
+        await markRecurringOccurrencePaidByTransaction(
+          linkedRuleMatch.rule.id,
+          linkedRuleMatch.dueDate,
+          saved.id,
+        );
+      } else if (saveAsRecurring && txType !== 'adjustment') {
+        await addRecurringRule({
+          title: resolvedMerchant,
+          type: txType,
+          amountMinor: parsedAmountMinor,
+          currencyCode,
+          categoryId: txType === 'expense' || txType === 'income' ? effectiveCategoryId : null,
+          accountId,
+          toAccountId: txType === 'transfer' ? toAccountId : null,
+          frequency: recurringFreq,
+          startDate: dateKey,
+          reminderDaysBefore: 2,
+          isSubscription:
+            effectiveCategoryId === 'cat_subscriptions' || Boolean(newSubSuggestion),
+          notes: notes.trim() || null,
+        });
+      }
 
       if (receiptReview?.feedbackKey && receiptKind === receiptReview.kind &&
           normalizeReceiptName(merchant.trim()) === normalizeReceiptName(receiptReview.draft.merchant ?? '') &&
@@ -942,23 +1023,6 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         haptics.success();
         safeGoBack('/(tabs)');
         return;
-      }
-
-      if (saveAsRecurring && txType !== 'adjustment') {
-        await addRecurringRule({
-          title: resolvedMerchant,
-          type: txType,
-          amountMinor: parsedAmountMinor,
-          currencyCode,
-          categoryId: txType === 'expense' || txType === 'income' ? effectiveCategoryId : null,
-          accountId,
-          toAccountId: txType === 'transfer' ? toAccountId : null,
-          frequency: recurringFreq,
-          startDate: dateKey,
-          reminderDaysBefore: 2,
-          isSubscription: effectiveCategoryId === 'cat_subscriptions',
-          notes: notes.trim() || null,
-        });
       }
 
       haptics.success();
@@ -984,6 +1048,8 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         setShowVehicleExtras(false);
         setVehicleChoiceManual(false);
         setSaveAsRecurring(false);
+        setDismissedLinkRuleId(null);
+        setExplicitLinkRuleId(null);
       } else {
         closeWithAnimation();
       }
@@ -1368,6 +1434,128 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   const backdropAnimStyle = useAnimatedStyle(() => ({
     opacity: backdropOpacity.value,
   }));
+
+  const handleToggleLinkedRecurring = (next: boolean) => {
+    if (!matchedRecurring) return;
+    haptics.selection();
+    if (next) {
+      setDismissedLinkRuleId(null);
+      setExplicitLinkRuleId(matchedRecurring.rule.id);
+      setSaveAsRecurring(false);
+    } else {
+      setDismissedLinkRuleId(matchedRecurring.rule.id);
+      setExplicitLinkRuleId(null);
+    }
+  };
+
+  const handleToggleSuggestedSubscription = () => {
+    if (!newSubSuggestion) return;
+    haptics.selection();
+    const next = !saveAsRecurring;
+    setSaveAsRecurring(next);
+    if (next) {
+      setRecurringFreq(newSubSuggestion.suggestedFrequency);
+      if (txType === 'expense' && categories.some((c) => c.id === 'cat_subscriptions' && !c.deletedAt)) {
+        setCategoryId('cat_subscriptions');
+        setSubcategoryId(null);
+      }
+    }
+  };
+
+  const smartRecurringBannerNode = matchedRecurring ? (
+    <View
+      style={[
+        styles.smartRecurringBanner,
+        {
+          backgroundColor: isLinkingMatchedRecurring ? colors.accentSoft : colors.surfaceSubtle,
+          borderColor: isLinkingMatchedRecurring ? colors.accent : colors.border,
+        },
+      ]}
+    >
+      <SubscriptionBrandBadge
+        title={matchedRecurring.rule.title}
+        isSubscription={matchedRecurring.rule.isSubscription}
+        size={34}
+      />
+      <View style={styles.smartRecurringCopy}>
+        <View style={styles.smartRecurringTitleRow}>
+          <Text
+            style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700', flexShrink: 1 }]}
+            numberOfLines={1}
+          >
+            {matchedRecurring.rule.title}
+          </Text>
+          <Badge
+            label={matchedRecurring.dueLabel}
+            tone={matchedRecurring.daysFromDue > 0 ? 'warning' : 'accent'}
+            size="sm"
+          />
+        </View>
+        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+          {isLinkingMatchedRecurring
+            ? 'Linked — marks this cycle paid on save'
+            : 'Tap switch to mark this recurring cycle paid'}
+        </Text>
+      </View>
+      <AccentSwitch
+        value={isLinkingMatchedRecurring}
+        size="sm"
+        onValueChange={handleToggleLinkedRecurring}
+        accessibilityLabel={`Link payment to ${matchedRecurring.rule.title}`}
+      />
+    </View>
+  ) : newSubSuggestion ? (
+    <Pressable
+      onPress={handleToggleSuggestedSubscription}
+      style={({ pressed }) => [
+        styles.smartRecurringBanner,
+        {
+          backgroundColor: saveAsRecurring
+            ? colors.accentSoft
+            : pressed
+              ? colors.surfacePressed
+              : colors.surfaceSubtle,
+          borderColor: saveAsRecurring ? colors.accent : colors.border,
+        },
+      ]}
+    >
+      <SubscriptionBrandBadge title={newSubSuggestion.brandLabel} isSubscription size={34} />
+      <View style={styles.smartRecurringCopy}>
+        <Text
+          style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
+          numberOfLines={1}
+        >
+          {newSubSuggestion.brandLabel} looks like a subscription
+        </Text>
+        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]} numberOfLines={1}>
+          {saveAsRecurring
+            ? `Will track ${newSubSuggestion.suggestedFrequency} in Recurring`
+            : `Tap to track ${newSubSuggestion.suggestedFrequency} automatically`}
+        </Text>
+      </View>
+      <View
+        style={[
+          styles.smartRecurringPill,
+          {
+            backgroundColor: saveAsRecurring ? colors.accent : colors.surface,
+            borderColor: saveAsRecurring ? colors.accent : colors.borderStrong,
+          },
+        ]}
+      >
+        <Text
+          style={[
+            TYPOGRAPHY.caption,
+            {
+              color: saveAsRecurring ? colors.onAccent : colors.textPrimary,
+              fontWeight: '600',
+            },
+          ]}
+        >
+          {saveAsRecurring ? 'Tracked' : 'Track'}
+        </Text>
+      </View>
+    </Pressable>
+  ) : null;
 
   const recurringBarNode =
     txType !== 'adjustment' ? (
@@ -2081,7 +2269,8 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                     </Pressable>
                   </Animated.View>
 
-                  {recurringBarNode}
+                  {smartRecurringBannerNode}
+                  {!isLinkingMatchedRecurring ? recurringBarNode : null}
                 </View>
               </View>
             </ScrollView>
@@ -2571,7 +2760,14 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 ) : null}
               </View>
 
-              {!capture && txType !== 'adjustment' ? (
+              {smartRecurringBannerNode ? (
+                <>
+                  <Divider />
+                  {smartRecurringBannerNode}
+                </>
+              ) : null}
+
+              {!capture && txType !== 'adjustment' && !isLinkingMatchedRecurring ? (
                 <>
                   <Divider />
 
@@ -3208,8 +3404,15 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
             ) : null}
           </KeyboardAwareScrollView>
 
+          {/* Smart recurring match / subscription recommendation */}
+          {!hideMobileKeypad && smartRecurringBannerNode ? (
+            <View style={{ paddingHorizontal: SPACING.md, marginBottom: SPACING.xs }}>
+              {smartRecurringBannerNode}
+            </View>
+          ) : null}
+
           {/* Clean Single-Row Recurring Strip (opens animated frequency popup when turned on) */}
-          {!hideMobileKeypad ? recurringBarNode : null}
+          {!hideMobileKeypad && !isLinkingMatchedRecurring ? recurringBarNode : null}
 
           {/* Custom Fintech Numeric Keypad (stays mounted behind note scrim; only hides for inline FX input) */}
           {!hideMobileKeypad ? (
@@ -3928,8 +4131,11 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
             </Card>
           ) : null}
 
+          {/* Smart recurring match / subscription recommendation */}
+          {smartRecurringBannerNode}
+
           {/* Optional Save as Recurring */}
-            {!capture && <Card>
+            {!capture && !isLinkingMatchedRecurring && <Card>
               <View style={styles.switchRow}>
                 <View style={styles.cardHeaderInline}>
                   <Repeat size={16} color={colors.textSecondary} />
@@ -5157,5 +5363,30 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     top: 0,
+  },
+  smartRecurringBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+  },
+  smartRecurringCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  smartRecurringTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  smartRecurringPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
   },
 });
