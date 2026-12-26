@@ -259,6 +259,8 @@ export function AppLockGate({ children }: AppLockGateProps) {
   const showBiometricButton = biometricsEnabled && biometricCap.enrolled;
   const isFaceId = biometricCap.label.toLowerCase().includes('face');
   const showApp = isHydrated && (!appLockEnabled || (initialCheckDone && isForeground && !isLocked));
+  const keepAppMounted =
+    showApp || (isHydrated && initialCheckDone && (!isLocked || receiptScanActive));
 
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -267,7 +269,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
         check: () => !useFinanceStore.getState().settings.appLockEnabled ||
           (appStateRef.current === 'active' && voiceUnlockedRef.current),
       }}>
-        {(showApp || (isHydrated && initialCheckDone && receiptScanActive)) && (
+        {keepAppMounted && (
           <View
             style={[styles.root, !showApp && styles.hiddenContent]}
             pointerEvents={showApp ? 'auto' : 'none'}

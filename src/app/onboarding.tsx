@@ -368,22 +368,28 @@ export default function OnboardingScreen() {
     }
   };
 
-  const [restoringAccount, setRestoringAccount] = useState(() => resumeAuth);
+  const shouldAutoRestore = Boolean(!isPreview && isSupabaseConfigured() && (resumeAuth || email));
+  const [restoringAccount, setRestoringAccount] = useState(() => shouldAutoRestore);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const restoringInFlightRef = useRef(false);
+  const checkedCloudEmailRef = useRef<string | null>(null);
 
   const handleSignedInOnboarding = async () => {
+    if (restoringInFlightRef.current) return;
+    restoringInFlightRef.current = true;
+    setRestoringAccount(true);
+    setSubmitting(true);
     Keyboard.dismiss();
     if (Platform.OS === 'ios') {
       await new Promise((resolve) => setTimeout(resolve, 60));
     }
-    setRestoringAccount(true);
-    setSubmitting(true);
     let navigatingHome = false;
     try {
       let cloudSyncedOk = false;
       const nextUser = await getSupabaseUser().catch(() => null);
       const canSyncNow = isCloudSyncAllowedForUser();
       if (nextUser?.id) {
+        checkedCloudEmailRef.current = nextUser.email ?? email ?? null;
         const current = useFinanceStore.getState();
         const hasUnsyncedTx =
           current.transactions.some((t) => !t.deletedAt) || current.syncStatus.pendingCount > 0;
@@ -427,6 +433,7 @@ export default function OnboardingScreen() {
         setStep(3);
       }
     } finally {
+      restoringInFlightRef.current = false;
       if (!navigatingHome) {
         setRestoringAccount(false);
         setSubmitting(false);
@@ -434,13 +441,26 @@ export default function OnboardingScreen() {
     }
   };
 
+  useEffect(() => {
+    if (!email) {
+      checkedCloudEmailRef.current = null;
+    }
+  }, [email]);
+
   const resumedAuthRef = useRef(false);
   useEffect(() => {
-    if (!resumeAuth || resumedAuthRef.current) return;
-    resumedAuthRef.current = true;
-    void handleSignedInOnboarding();
+    if (isPreview || !isSupabaseConfigured()) return;
+    if (resumeAuth && !resumedAuthRef.current) {
+      resumedAuthRef.current = true;
+      void handleSignedInOnboarding();
+      return;
+    }
+    if (email && checkedCloudEmailRef.current !== email && !restoringInFlightRef.current) {
+      checkedCloudEmailRef.current = email;
+      void handleSignedInOnboarding();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resumeAuth]);
+  }, [resumeAuth, email, isPreview]);
 
   // Step 3 — Currency
   const [baseCurrency, setBaseCurrency] = useState<string>('USD');
