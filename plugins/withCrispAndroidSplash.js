@@ -1,5 +1,5 @@
 const { withFinalizedMod } = require('expo/config-plugins');
-const { copyFile, mkdir, rm, writeFile } = require('node:fs/promises');
+const { copyFile, mkdir, rm } = require('node:fs/promises');
 const { join } = require('node:path');
 
 const DENSITY_BUCKETS = [
@@ -11,9 +11,10 @@ const DENSITY_BUCKETS = [
 ];
 
 /**
- * Replaces expo-splash-screen's pre-downscaled density PNGs (which get double-resampled
- * and look soft on 420dpi / non-integer Android screens) with a single full-resolution
- * drawable-nodpi asset wrapped in an Android inset drawable sized for Android 12+ splash.
+ * Replaces expo-splash-screen's raster density PNGs (which get resampled and look
+ * blurry or jagged on 420dpi / non-integer Android screens) with a pure Android
+ * VectorDrawable (288dp viewport, 116dp centered P mark) rendered natively at
+ * full hardware pixel sharpness on every screen density.
  */
 module.exports = function withCrispAndroidSplash(config) {
   return withFinalizedMod(config, [
@@ -22,26 +23,15 @@ module.exports = function withCrispAndroidSplash(config) {
       const { projectRoot, platformProjectRoot } = mod.modRequest;
       const resDir = join(platformProjectRoot, 'app', 'src', 'main', 'res');
       const drawableDir = join(resDir, 'drawable');
-      const nodpiDir = join(resDir, 'drawable-nodpi');
 
       await mkdir(drawableDir, { recursive: true });
-      await mkdir(nodpiDir, { recursive: true });
 
       await copyFile(
-        join(projectRoot, 'assets', 'images', 'splash-icon.png'),
-        join(nodpiDir, 'pochette_splash_hd.png'),
-      );
-
-      await writeFile(
+        join(projectRoot, 'assets', 'pochette_splash_vector.xml'),
         join(drawableDir, 'splashscreen_logo.xml'),
-        [
-          '<inset xmlns:android="http://schemas.android.com/apk/res/android"',
-          '    android:drawable="@drawable/pochette_splash_hd"',
-          '    android:inset="16%" />',
-          '',
-        ].join('\n'),
       );
 
+      await rm(join(resDir, 'drawable-nodpi', 'pochette_splash_hd.png'), { force: true });
       for (const bucket of DENSITY_BUCKETS) {
         await rm(join(resDir, bucket, 'splashscreen_logo.png'), { force: true });
       }
