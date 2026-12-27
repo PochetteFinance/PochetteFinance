@@ -136,6 +136,7 @@ export interface VehicleAnalyticsSummary {
   /** Liters per 100 km calculated strictly from consecutive full-tank entries; null if <2 reliable full-tank logs */
   litersPer100Km: number | null;
   fuelTrend: TimeSeriesPoint[];
+  weeklyFuelTrend: TimeSeriesPoint[];
   transactionCount: number;
 }
 

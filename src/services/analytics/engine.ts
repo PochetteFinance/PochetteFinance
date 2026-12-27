@@ -1233,6 +1233,7 @@ export function computeVehicleAnalytics(
   const currentYear = now.getFullYear();
   const odometerReadings: number[] = [];
   const fuelMonthMap = new Map<string, { label: string; valueMinor: number; dateIso: string }>();
+  const fuelWeekMap = new Map<string, { label: string; valueMinor: number; dateIso: string }>();
 
   // Fuel entries ordered chronologically for strict full-tank efficiency calculation
   const fuelEntries: Transaction[] = [];
@@ -1272,6 +1273,22 @@ export function computeVehicleAnalytics(
           label: txDate.toLocaleDateString('en-US', { month: 'short' }),
           valueMinor: baseAmt,
           dateIso: new Date(txDate.getFullYear(), txDate.getMonth() + 1, 0).toISOString(),
+        });
+      }
+
+      const weekStart = new Date(txDate.getFullYear(), txDate.getMonth(), txDate.getDate());
+      const weekdayOffset = (weekStart.getDay() + 6) % 7; // Monday = 0
+      weekStart.setDate(weekStart.getDate() - weekdayOffset);
+      const weekKey = `${weekStart.getFullYear()}-${String(weekStart.getMonth() + 1).padStart(2, '0')}-${String(weekStart.getDate()).padStart(2, '0')}`;
+      const existingWeek = fuelWeekMap.get(weekKey);
+      if (existingWeek) {
+        existingWeek.valueMinor += baseAmt;
+      } else {
+        const weekEnd = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + 6);
+        fuelWeekMap.set(weekKey, {
+          label: weekStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+          valueMinor: baseAmt,
+          dateIso: weekEnd.toISOString(),
         });
       }
     } else if (kind != null && MAINTENANCE_VEHICLE_KINDS.has(kind)) {
@@ -1350,6 +1367,15 @@ export function computeVehicleAnalytics(
       dateIso: item.dateIso,
     }));
 
+  const weeklyFuelTrend: TimeSeriesPoint[] = Array.from(fuelWeekMap.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, item]) => ({
+      key,
+      label: item.label,
+      valueMinor: item.valueMinor,
+      dateIso: item.dateIso,
+    }));
+
   return {
     vehicleId: vehicle.id,
     currencyCode: baseCurrency,
@@ -1365,6 +1391,7 @@ export function computeVehicleAnalytics(
     costPerKmMinor,
     litersPer100Km,
     fuelTrend,
+    weeklyFuelTrend,
     transactionCount: countedTx,
   };
 }

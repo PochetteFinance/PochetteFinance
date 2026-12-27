@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Check, Search, X } from 'lucide-react-native';
 import { Text, TextInput } from '@/components/Typography';
-import { AppDialog } from './AppDialog';
+import { BottomSheet } from './BottomSheet';
 import { ALL_CURRENCY_LIST, FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
@@ -59,225 +59,231 @@ export function CurrencyPickerDialog({
   };
 
   return (
-    <AppDialog visible={visible} onClose={handleClose} title={title}>
-      <View style={styles.root}>
-        {/* Clean compact search bar */}
-        <View
-          style={[
-            styles.searchBox,
-            { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
-          ]}
-        >
-          <Search size={15} color={colors.textTertiary} strokeWidth={2} />
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search USD, Euro, LBP…"
-            placeholderTextColor={colors.textTertiary}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={[TYPOGRAPHY.callout, styles.searchInput, { color: colors.textPrimary }]}
-          />
-          {query.length > 0 ? (
-            <Pressable
-              onPress={() => setQuery('')}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Clear search"
-            >
-              <X size={15} color={colors.textTertiary} strokeWidth={2} />
-            </Pressable>
-          ) : null}
-        </View>
-
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          {filtered ? (
-            filtered.length === 0 ? (
-              <Text
-                style={[
-                  TYPOGRAPHY.caption,
-                  { color: colors.textTertiary, textAlign: 'center', paddingVertical: SPACING.lg },
-                ]}
+    <BottomSheet
+      visible={visible}
+      onClose={handleClose}
+      title={title}
+      maxHeightPct={0.8}
+      headerContent={
+        <View style={styles.searchHeader}>
+          <View
+            style={[
+              styles.searchBox,
+              { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+            ]}
+          >
+            <Search size={15} color={colors.textTertiary} strokeWidth={2} />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search USD, Euro, LBP…"
+              placeholderTextColor={colors.textTertiary}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={[TYPOGRAPHY.callout, styles.searchInput, { color: colors.textPrimary }]}
+            />
+            {query.length > 0 ? (
+              <Pressable
+                onPress={() => setQuery('')}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
               >
-                No matching currencies
-              </Text>
-            ) : (
-              filtered.map((info, idx) => {
-                const active = activeCode === info.code;
-                const isLast = idx === filtered.length - 1;
-                return (
-                  <React.Fragment key={info.code}>
-                    <Pressable
-                      onPress={() => handlePick(info.code)}
-                      style={({ pressed }) => [
-                        styles.row,
-                        (active || pressed) && {
-                          backgroundColor: active ? colors.surfaceSubtle : colors.surfacePressed,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.symbolCol,
-                          TYPOGRAPHY.callout,
-                          { color: active ? colors.accent : colors.textSecondary, fontWeight: '700' },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {info.symbol}
-                      </Text>
-                      <View style={styles.copyCol}>
-                        <Text
-                          style={[
-                            TYPOGRAPHY.callout,
-                            { color: colors.textPrimary, fontWeight: active ? '600' : '500' },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {info.code}
-                        </Text>
-                        <Text
-                          style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}
-                          numberOfLines={1}
-                        >
-                          {info.name}
-                        </Text>
-                      </View>
-                      {active ? <Check size={16} color={colors.accent} strokeWidth={2.5} /> : null}
-                    </Pressable>
-                    {!isLast ? (
-                      <View style={[styles.divider, { backgroundColor: colors.hairline }]} />
-                    ) : null}
-                  </React.Fragment>
-                );
-              })
-            )
+                <X size={15} color={colors.textTertiary} strokeWidth={2} />
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      }
+      contentStyle={styles.sheetContent}
+    >
+      <View style={styles.scrollContent}>
+        {filtered ? (
+          filtered.length === 0 ? (
+            <Text
+              style={[
+                TYPOGRAPHY.caption,
+                { color: colors.textTertiary, textAlign: 'center', paddingVertical: SPACING.lg },
+              ]}
+            >
+              No matching currencies
+            </Text>
           ) : (
-            <>
-              {/* Popular 3x2 quick grid */}
-              <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
-                POPULAR
-              </Text>
-              <View style={styles.popularGrid}>
-                {featured.map((info) => {
-                  const active = activeCode === info.code;
-                  return (
-                    <Pressable
-                      key={info.code}
-                      onPress={() => handlePick(info.code)}
-                      style={({ pressed }) => [
-                        styles.popularChip,
-                        {
-                          backgroundColor: active
-                            ? colors.accentSoft
-                            : pressed
-                              ? colors.surfacePressed
-                              : colors.surfaceSubtle,
-                          borderColor: active ? colors.accent : colors.border,
-                        },
+            filtered.map((info, idx) => {
+              const active = activeCode === info.code;
+              const isLast = idx === filtered.length - 1;
+              return (
+                <React.Fragment key={info.code}>
+                  <Pressable
+                    onPress={() => handlePick(info.code)}
+                    style={({ pressed }) => [
+                      styles.row,
+                      (active || pressed) && {
+                        backgroundColor: active ? colors.surfaceSubtle : colors.surfacePressed,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.symbolCol,
+                        TYPOGRAPHY.callout,
+                        { color: active ? colors.accent : colors.textSecondary, fontWeight: '700' },
                       ]}
+                      numberOfLines={1}
                     >
+                      {info.symbol}
+                    </Text>
+                    <View style={styles.copyCol}>
                       <Text
                         style={[
                           TYPOGRAPHY.callout,
-                          {
-                            color: active ? colors.accent : colors.textPrimary,
-                            fontWeight: '700',
-                          },
+                          { color: colors.textPrimary, fontWeight: active ? '600' : '500' },
                         ]}
                         numberOfLines={1}
                       >
                         {info.code}
                       </Text>
                       <Text
-                        style={[
-                          TYPOGRAPHY.caption,
-                          { color: active ? colors.accent : colors.textTertiary },
-                        ]}
+                        style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}
                         numberOfLines={1}
                       >
-                        {info.symbol}
+                        {info.name}
                       </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              {/* All other currencies */}
-              <Text
-                style={[
-                  TYPOGRAPHY.eyebrow,
-                  styles.sectionLabel,
-                  { color: colors.textTertiary, marginTop: SPACING.sm },
-                ]}
-              >
-                ALL CURRENCIES
-              </Text>
-              {others.map((info, idx) => {
+                    </View>
+                    {active ? <Check size={16} color={colors.accent} strokeWidth={2.5} /> : null}
+                  </Pressable>
+                  {!isLast ? (
+                    <View style={[styles.divider, { backgroundColor: colors.hairline }]} />
+                  ) : null}
+                </React.Fragment>
+              );
+            })
+          )
+        ) : (
+          <>
+            {/* Popular 3x2 quick grid */}
+            <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
+              POPULAR
+            </Text>
+            <View style={styles.popularGrid}>
+              {featured.map((info) => {
                 const active = activeCode === info.code;
-                const isLast = idx === others.length - 1;
                 return (
-                  <React.Fragment key={info.code}>
-                    <Pressable
-                      onPress={() => handlePick(info.code)}
-                      style={({ pressed }) => [
-                        styles.row,
-                        (active || pressed) && {
-                          backgroundColor: active ? colors.surfaceSubtle : colors.surfacePressed,
+                  <Pressable
+                    key={info.code}
+                    onPress={() => handlePick(info.code)}
+                    style={({ pressed }) => [
+                      styles.popularChip,
+                      {
+                        backgroundColor: active
+                          ? colors.accentSoft
+                          : pressed
+                            ? colors.surfacePressed
+                            : colors.surfaceSubtle,
+                        borderColor: active ? colors.accent : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        TYPOGRAPHY.callout,
+                        {
+                          color: active ? colors.accent : colors.textPrimary,
+                          fontWeight: '700',
                         },
                       ]}
+                      numberOfLines={1}
                     >
+                      {info.code}
+                    </Text>
+                    <Text
+                      style={[
+                        TYPOGRAPHY.caption,
+                        { color: active ? colors.accent : colors.textTertiary },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {info.symbol}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {/* All other currencies */}
+            <Text
+              style={[
+                TYPOGRAPHY.eyebrow,
+                styles.sectionLabel,
+                { color: colors.textTertiary, marginTop: SPACING.sm },
+              ]}
+            >
+              ALL CURRENCIES
+            </Text>
+            {others.map((info, idx) => {
+              const active = activeCode === info.code;
+              const isLast = idx === others.length - 1;
+              return (
+                <React.Fragment key={info.code}>
+                  <Pressable
+                    onPress={() => handlePick(info.code)}
+                    style={({ pressed }) => [
+                      styles.row,
+                      (active || pressed) && {
+                        backgroundColor: active ? colors.surfaceSubtle : colors.surfacePressed,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.symbolCol,
+                        TYPOGRAPHY.callout,
+                        { color: active ? colors.accent : colors.textSecondary, fontWeight: '700' },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {info.symbol}
+                    </Text>
+                    <View style={styles.copyCol}>
                       <Text
                         style={[
-                          styles.symbolCol,
                           TYPOGRAPHY.callout,
-                          { color: active ? colors.accent : colors.textSecondary, fontWeight: '700' },
+                          { color: colors.textPrimary, fontWeight: active ? '600' : '500' },
                         ]}
                         numberOfLines={1}
                       >
-                        {info.symbol}
+                        {info.code}
                       </Text>
-                      <View style={styles.copyCol}>
-                        <Text
-                          style={[
-                            TYPOGRAPHY.callout,
-                            { color: colors.textPrimary, fontWeight: active ? '600' : '500' },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {info.code}
-                        </Text>
-                        <Text
-                          style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}
-                          numberOfLines={1}
-                        >
-                          {info.name}
-                        </Text>
-                      </View>
-                      {active ? <Check size={16} color={colors.accent} strokeWidth={2.5} /> : null}
-                    </Pressable>
-                    {!isLast ? (
-                      <View style={[styles.divider, { backgroundColor: colors.hairline }]} />
-                    ) : null}
-                  </React.Fragment>
-                );
-              })}
-            </>
-          )}
-        </ScrollView>
+                      <Text
+                        style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}
+                        numberOfLines={1}
+                      >
+                        {info.name}
+                      </Text>
+                    </View>
+                    {active ? <Check size={16} color={colors.accent} strokeWidth={2.5} /> : null}
+                  </Pressable>
+                  {!isLast ? (
+                    <View style={[styles.divider, { backgroundColor: colors.hairline }]} />
+                  ) : null}
+                </React.Fragment>
+              );
+            })}
+          </>
+        )}
       </View>
-    </AppDialog>
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    gap: SPACING.sm,
+  searchHeader: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.xs,
+  },
+  sheetContent: {
+    paddingTop: SPACING.xs,
   },
   searchBox: {
     height: 40,
@@ -291,9 +297,6 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     paddingVertical: 0,
-  },
-  scroll: {
-    maxHeight: 310,
   },
   scrollContent: {
     gap: 2,

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Keyboard, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { Text } from '@/components/Typography';
 import Animated, {
@@ -38,6 +38,7 @@ import {
 interface WelcomeProps {
   onSignedIn: (email: string) => void | Promise<void>;
   onBusyChange?: (busy: boolean) => void;
+  onAuthCompleting?: (completing: boolean) => void;
   userEmail?: string | null;
   initialMode?: 'signin' | 'signup';
   previewSignedOut?: boolean;
@@ -176,6 +177,7 @@ function PasswordRequirementRow({
 export function Welcome({
   onSignedIn,
   onBusyChange,
+  onAuthCompleting,
   userEmail,
   initialMode = 'signin',
   previewSignedOut = false,
@@ -276,26 +278,33 @@ export function Welcome({
       if (normalizedRef) {
         await savePendingReferralCode(normalizedRef);
       }
-      const result = await (provider === 'apple' ? signInWithApple() : signInWithGoogle());
+      const oauthOptions = {
+        onOAuthReturned: () => {
+          onAuthCompleting?.(true);
+        },
+      };
+      const result = await (provider === 'apple'
+        ? signInWithApple(oauthOptions)
+        : signInWithGoogle(oauthOptions));
       if (!isMountedRef.current) return;
       if (result.pendingRedirect) {
         return;
       }
       if (result.canceled) {
+        onAuthCompleting?.(false);
         return;
       }
       if (!result.ok) {
+        onAuthCompleting?.(false);
         haptics.error();
         setNotice(result.error || `Unable to continue with ${provider === 'apple' ? 'Apple' : 'Google'}.`);
         return;
       }
+      onAuthCompleting?.(true);
       if (normalizedRef) {
         await claimReferralCodeOnServer(normalizedRef).catch(() => {});
       }
       Keyboard.dismiss();
-      if (Platform.OS === 'ios') {
-        await new Promise((resolve) => setTimeout(resolve, 60));
-      }
       haptics.success();
       await onSignedIn(result.email ?? '');
     } finally {
@@ -367,13 +376,11 @@ export function Welcome({
         setConfirmPassword('');
         setAttemptedSubmit(false);
       } else {
+        onAuthCompleting?.(true);
         if (normalizedRef) {
           await claimReferralCodeOnServer(normalizedRef).catch(() => {});
         }
         Keyboard.dismiss();
-        if (Platform.OS === 'ios') {
-          await new Promise((resolve) => setTimeout(resolve, 60));
-        }
         haptics.success();
         await onSignedIn(result.email ?? email.trim());
       }

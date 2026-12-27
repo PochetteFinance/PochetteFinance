@@ -36,7 +36,7 @@ export default function ConfirmedEmailScreen() {
         );
         if (!current) return;
         if (router.canDismiss()) router.dismissAll();
-        router.replace((alreadyOnboardedForThisAccount ? '/(tabs)' : '/onboarding') as never);
+        router.replace((alreadyOnboardedForThisAccount ? '/(tabs)' : '/onboarding?resumeAuth=1') as never);
       }
       else setFailedUrl(url);
     });

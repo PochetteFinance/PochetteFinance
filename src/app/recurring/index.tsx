@@ -16,9 +16,10 @@ import Animated, {
   Extrapolation,
   FadeIn,
   interpolate,
+  interpolateColor,
   useAnimatedStyle,
   useSharedValue,
-  withRepeat,
+  withSequence,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
@@ -36,7 +37,7 @@ import {
   SkipForward,
   Trash2,
 } from 'lucide-react-native';
-import { MOTION, RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
+import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { HeaderAddButton, ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { RecurrenceFrequency, RecurringRule } from '@/types/domain';
@@ -71,6 +72,7 @@ import { haptics } from '@/utils/haptics';
 import { showAlert } from '@/utils/alert';
 
 const PAGER_SPRING = { damping: 28, stiffness: 280, mass: 0.85, overshootClamping: true };
+const RECURRING_EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
 
 const SERVICE_CATALOG_GROUPS: readonly {
   title: string;
@@ -110,38 +112,6 @@ const FREQUENCY_OPTIONS: readonly { value: RecurrenceFrequency; label: string }[
   { value: 'quarterly', label: 'Quarterly' },
   { value: 'custom_days', label: 'Custom' },
 ];
-
-function MinimalSpinner({ color }: { color: string }) {
-  const rotation = useSharedValue(0);
-
-  useEffect(() => {
-    rotation.set(
-      withRepeat(
-        withTiming(360, { duration: 700, easing: Easing.linear }),
-        -1,
-        false,
-      ),
-    );
-  }, [rotation]);
-
-  const animStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${rotation.value}deg` }],
-  }));
-
-  return (
-    <Animated.View
-      style={[
-        styles.minimalSpinner,
-        {
-          borderColor: 'transparent',
-          borderTopColor: color,
-          borderRightColor: color,
-        },
-        animStyle,
-      ]}
-    />
-  );
-}
 
 function formatFrequencyShort(frequency: RecurrenceFrequency, customDays?: number | null): string {
   switch (frequency) {
@@ -185,26 +155,31 @@ function CollapsibleRuleRow({
   const [naturalHeight, setNaturalHeight] = useState<number | null>(null);
   const heightSV = useSharedValue(0);
   const opacitySV = useSharedValue(1);
-  const scaleSV = useSharedValue(1);
+  const translateXSV = useSharedValue(0);
 
   useEffect(() => {
     if (isCollapsing) {
-      if (reducedMotion) {
-        heightSV.set(0);
-        opacitySV.set(0);
-      } else {
-        opacitySV.set(withTiming(0, { duration: 150, easing: Easing.out(Easing.quad) }));
-        scaleSV.set(withTiming(0.97, { duration: 180, easing: Easing.out(Easing.quad) }));
-        heightSV.set(withTiming(0, { duration: 240, easing: Easing.out(Easing.cubic) }));
+      const exitDuration = reducedMotion ? 120 : 300;
+      opacitySV.set(
+        withTiming(0, {
+          duration: Math.max(90, exitDuration - 70),
+          easing: Easing.out(Easing.cubic),
+        }),
+      );
+      if (!reducedMotion) {
+        translateXSV.set(
+          withTiming(14, { duration: exitDuration - 50, easing: Easing.out(Easing.cubic) }),
+        );
       }
+      heightSV.set(withTiming(0, { duration: exitDuration, easing: RECURRING_EASE_OUT }));
     } else {
       opacitySV.set(1);
-      scaleSV.set(1);
+      translateXSV.set(0);
       if (naturalHeight !== null) {
         heightSV.set(naturalHeight);
       }
     }
-  }, [isCollapsing, reducedMotion, naturalHeight, heightSV, opacitySV, scaleSV]);
+  }, [isCollapsing, reducedMotion, naturalHeight, heightSV, opacitySV, translateXSV]);
 
   const outerStyle = useAnimatedStyle(() => {
     if (naturalHeight === null) return {};
@@ -216,7 +191,7 @@ function CollapsibleRuleRow({
 
   const innerStyle = useAnimatedStyle(() => ({
     opacity: opacitySV.value,
-    transform: [{ scale: scaleSV.value }],
+    transform: [{ translateX: translateXSV.value }],
   }));
 
   return (
@@ -242,83 +217,179 @@ function CollapsibleRuleRow({
   );
 }
 
+function CollapsibleSection({
+  isCollapsing,
+  reducedMotion,
+  children,
+}: {
+  isCollapsing: boolean;
+  reducedMotion: boolean;
+  children: React.ReactNode;
+}) {
+  const [naturalHeight, setNaturalHeight] = useState<number | null>(null);
+  const heightSV = useSharedValue(0);
+  const opacitySV = useSharedValue(1);
+  const translateXSV = useSharedValue(0);
+
+  useEffect(() => {
+    if (isCollapsing) {
+      const exitDuration = reducedMotion ? 120 : 300;
+      opacitySV.set(
+        withTiming(0, {
+          duration: Math.max(90, exitDuration - 70),
+          easing: Easing.out(Easing.cubic),
+        }),
+      );
+      if (!reducedMotion) {
+        translateXSV.set(
+          withTiming(14, { duration: exitDuration - 50, easing: Easing.out(Easing.cubic) }),
+        );
+      }
+      heightSV.set(withTiming(0, { duration: exitDuration, easing: RECURRING_EASE_OUT }));
+    } else {
+      opacitySV.set(1);
+      translateXSV.set(0);
+      if (naturalHeight !== null) {
+        heightSV.set(naturalHeight);
+      }
+    }
+  }, [isCollapsing, reducedMotion, naturalHeight, heightSV, opacitySV, translateXSV]);
+
+  const outerStyle = useAnimatedStyle(() => {
+    if (!isCollapsing || naturalHeight === null) return {};
+    return {
+      height: heightSV.value,
+      overflow: 'hidden' as const,
+    };
+  }, [isCollapsing, naturalHeight]);
+
+  const innerStyle = useAnimatedStyle(() => ({
+    opacity: opacitySV.value,
+    transform: [{ translateX: translateXSV.value }],
+  }));
+
+  return (
+    <Animated.View style={outerStyle}>
+      <Animated.View
+        style={innerStyle}
+        onLayout={(e) => {
+          if (!isCollapsing) {
+            const h = Math.ceil(e.nativeEvent.layout.height);
+            if (h > 0 && h !== naturalHeight) {
+              setNaturalHeight(h);
+              heightSV.set(h);
+            }
+          }
+        }}
+      >
+        {children}
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
 interface ConfirmRuleButtonProps {
   title: string;
   isOverdue: boolean;
-  isBusy: boolean;
+  isConfirmed: boolean;
+  disabled: boolean;
   onPress: () => void;
 }
 
 function ConfirmRuleButton({
   title,
   isOverdue,
-  isBusy,
+  isConfirmed,
+  disabled,
   onPress,
 }: ConfirmRuleButtonProps) {
   const { colors, reducedMotion } = useTheme();
-  const scale = useSharedValue(1);
+  const confirmProgress = useSharedValue(isConfirmed ? 1 : 0);
+  const pillScale = useSharedValue(1);
+  const checkScale = useSharedValue(1);
 
-  const btnAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
+  useEffect(() => {
+    if (isConfirmed) {
+      if (reducedMotion) {
+        confirmProgress.set(1);
+      } else {
+        confirmProgress.set(withTiming(1, { duration: 180, easing: Easing.out(Easing.cubic) }));
+        pillScale.set(
+          withSequence(
+            withTiming(0.95, { duration: 50, easing: Easing.out(Easing.quad) }),
+            withTiming(1.02, { duration: 110, easing: Easing.out(Easing.cubic) }),
+            withTiming(1, { duration: 100, easing: Easing.out(Easing.cubic) }),
+          ),
+        );
+        checkScale.set(
+          withSequence(
+            withTiming(0.65, { duration: 40 }),
+            withTiming(1, { duration: 150, easing: Easing.out(Easing.back(1.5)) }),
+          ),
+        );
+      }
+    } else {
+      confirmProgress.set(0);
+      pillScale.set(1);
+      checkScale.set(1);
+    }
+  }, [isConfirmed, reducedMotion, confirmProgress, pillScale, checkScale]);
+
+  const pillAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: pillScale.value }],
+    backgroundColor: interpolateColor(
+      confirmProgress.value,
+      [0, 1],
+      [colors.accentSoft, colors.accent],
+    ),
+    borderColor: interpolateColor(
+      confirmProgress.value,
+      [0, 1],
+      [colors.accent, colors.accent],
+    ),
   }));
 
-  const fgColor = colors.onAccent;
+  const checkAnimStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: checkScale.value }],
+  }));
 
   return (
-    <Animated.View style={[styles.confirmWrap, btnAnimStyle]}>
+    <Animated.View style={[styles.confirmWrap, styles.confirmBtn, pillAnimStyle]}>
       <Pressable
         onPress={onPress}
         onPressIn={() => {
-          if (!isBusy && !reducedMotion) {
-            scale.set(withSpring(0.97, MOTION.springSnappy));
+          if (!disabled && !isConfirmed && !reducedMotion) {
+            pillScale.set(withTiming(0.96, { duration: 60 }));
           }
         }}
         onPressOut={() => {
-          if (!reducedMotion) {
-            scale.set(withSpring(1, MOTION.springSnappy));
+          if (!disabled && !isConfirmed && !reducedMotion) {
+            pillScale.set(withSpring(1, { damping: 20, stiffness: 300 }));
           }
         }}
-        disabled={isBusy}
+        disabled={disabled || isConfirmed}
         accessibilityRole="button"
-        accessibilityLabel={`Confirm ${title}`}
-        style={({ pressed, hovered }) => [
-          styles.confirmBtn,
-          {
-            backgroundColor: (pressed || hovered) && !isBusy ? colors.accentPressed : colors.accent,
-            borderColor: (pressed || hovered) && !isBusy ? colors.accentPressed : colors.accent,
-            opacity: isBusy ? 0.65 : pressed ? 0.88 : 1,
-          },
-        ]}
+        accessibilityLabel={isConfirmed ? `${title} confirmed` : `Confirm ${title}`}
+        style={styles.confirmBtnInner}
       >
-        {isBusy ? (
-          <MinimalSpinner color={fgColor} />
-        ) : (
-          <>
-            <View
-              style={[
-                styles.confirmIconWrap,
-                {
-                  backgroundColor: colors.isDark
-                    ? 'rgba(0, 0, 0, 0.16)'
-                    : 'rgba(255, 255, 255, 0.22)',
-                },
-              ]}
-            >
-              <Check size={11} color={fgColor} strokeWidth={2.8} />
-            </View>
-            <Text
-              style={[
-                TYPOGRAPHY.subheadline,
-                {
-                  color: fgColor,
-                  fontWeight: '700',
-                },
-              ]}
-            >
-              {isOverdue ? 'Confirm Due' : 'Confirm'}
-            </Text>
-          </>
-        )}
+        <Animated.View style={checkAnimStyle}>
+          <Check
+            size={13}
+            color={isConfirmed ? colors.onAccent : colors.accent}
+            strokeWidth={2.5}
+          />
+        </Animated.View>
+        <Text
+          style={[
+            TYPOGRAPHY.caption,
+            {
+              color: isConfirmed ? colors.onAccent : colors.accent,
+              fontWeight: '600',
+            },
+          ]}
+        >
+          {isConfirmed ? 'Confirmed' : isOverdue ? 'Confirm Due' : 'Confirm'}
+        </Text>
       </Pressable>
     </Animated.View>
   );
@@ -344,6 +415,7 @@ export default function RecurringScreen() {
 
   const [tab, setTab] = useState<'active' | 'paused'>('active');
   const [busyItemKey, setBusyItemKey] = useState<string | null>(null);
+  const [confirmedItemKey, setConfirmedItemKey] = useState<string | null>(null);
   const [collapsingItemKey, setCollapsingItemKey] = useState<string | null>(null);
 
   const [pagerWidth, setPagerWidth] = useState(windowWidth);
@@ -744,31 +816,35 @@ export default function RecurringScreen() {
   };
 
   const handleConfirm = async (item: { key: string; rule: RecurringRule; dueDate: string }) => {
+    if (busyItemKey) return;
     setBusyItemKey(item.key);
+    setConfirmedItemKey(item.key);
     try {
       haptics.success();
-      if (!reducedMotion) {
-        setCollapsingItemKey(item.key);
-        await new Promise((resolve) => setTimeout(resolve, 280));
-      }
+      const exitDelay = reducedMotion ? 180 : 260;
+      const exitDuration = reducedMotion ? 120 : 300;
+      await new Promise((resolve) => setTimeout(resolve, exitDelay));
+      setCollapsingItemKey(item.key);
+      await new Promise((resolve) => setTimeout(resolve, exitDuration + 10));
       await confirmRecurringOccurrence(item.rule.id, item.dueDate);
     } catch (err) {
       haptics.error();
       showAlert('Unable to confirm', err instanceof Error ? err.message : 'Unable to confirm occurrence.');
     } finally {
       setCollapsingItemKey(null);
+      setConfirmedItemKey(null);
       setBusyItemKey(null);
     }
   };
 
   const handleSkip = async (item: { key: string; rule: RecurringRule; dueDate: string }) => {
+    if (busyItemKey) return;
     setBusyItemKey(item.key);
     try {
       haptics.selection();
-      if (!reducedMotion) {
-        setCollapsingItemKey(item.key);
-        await new Promise((resolve) => setTimeout(resolve, 280));
-      }
+      const exitDuration = reducedMotion ? 120 : 300;
+      setCollapsingItemKey(item.key);
+      await new Promise((resolve) => setTimeout(resolve, exitDuration + 10));
       await skipRecurringOccurrence(item.rule.id, item.dueDate);
     } finally {
       setCollapsingItemKey(null);
@@ -975,8 +1051,17 @@ export default function RecurringScreen() {
                                     ),
                                   },
                                 ].filter((section) => section.items.length > 0)
-                            ).map((section) => (
-                              <View key={section.key} style={styles.sectionBlock}>
+                            ).map((section) => {
+                              const isSectionCollapsing =
+                                section.items.length === 1 &&
+                                collapsingItemKey === section.items[0].key;
+                              return (
+                              <CollapsibleSection
+                                key={section.key}
+                                isCollapsing={isSectionCollapsing}
+                                reducedMotion={reducedMotion}
+                              >
+                              <View style={styles.sectionBlock}>
                                 <View style={styles.sectionHeaderRow}>
                                   <Text style={[TYPOGRAPHY.subheadline, { color: section.accent ? colors.warning : colors.textSecondary, fontWeight: '600' }]}>
                                     {section.title}
@@ -991,14 +1076,15 @@ export default function RecurringScreen() {
                                     const { rule, dueDate, isOverdue } = item;
                                     const cat = rule.categoryId ? categoryMap.get(rule.categoryId) : null;
                                     const acc = accountMap.get(rule.accountId);
-                                    const isBusy = busyItemKey === item.key;
+                                    const isConfirmed = confirmedItemKey === item.key;
+                                    const isDisabled = busyItemKey !== null && busyItemKey !== item.key;
                                     const countdown = formatDueCountdown(dueDate, todayKey);
                                     const freqShort = formatFrequencyShort(rule.frequency, rule.customIntervalDays);
 
                                     return (
                                       <CollapsibleRuleRow
                                         key={item.key}
-                                        isCollapsing={collapsingItemKey === item.key}
+                                        isCollapsing={!isSectionCollapsing && collapsingItemKey === item.key}
                                         isLast={index === section.items.length - 1}
                                         reducedMotion={reducedMotion}
                                       >
@@ -1070,7 +1156,8 @@ export default function RecurringScreen() {
                                                 <ConfirmRuleButton
                                                   title={rule.title}
                                                   isOverdue={isOverdue}
-                                                  isBusy={isBusy}
+                                                  isConfirmed={isConfirmed}
+                                                  disabled={isDisabled}
                                                   onPress={() => handleConfirm(item)}
                                                 />
                                               </View>
@@ -1085,7 +1172,9 @@ export default function RecurringScreen() {
                                   })}
                                 </Card>
                               </View>
-                            ))}
+                              </CollapsibleSection>
+                              );
+                            })}
                           </View>
                         )}
                       </ScrollView>
@@ -2090,21 +2179,17 @@ const styles = StyleSheet.create({
   },
   confirmWrap: {},
   confirmBtn: {
-    height: 30,
+    minWidth: 96,
     borderRadius: RADII.pill,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  confirmBtnInner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    paddingHorizontal: 11,
-  },
-  confirmIconWrap: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
   },
   iconPill: {
     width: 38,

@@ -50,7 +50,7 @@ import {
 import { ChartCard, ScrubLineChart } from '@/components/charts';
 import { computeVehicleAnalytics } from '@/services/analytics/engine';
 import { formatMoney, parseAmountToMinor, resolveExchangeRate } from '@/utils/money';
-import { toDateKey } from '@/utils/date';
+import { formatRelativeDayHeader, toDateKey } from '@/utils/date';
 import { FEATURED_CURRENCIES } from '@/utils/currencies';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
@@ -185,6 +185,7 @@ export default function VehiclesScreen() {
 
   // Streamlined Log Fuel / Log Maintenance sheets
   const [logMode, setLogMode] = useState<'fuel' | 'maintenance' | null>(null);
+  const [fuelTrendGranularity, setFuelTrendGranularity] = useState<'weekly' | 'monthly'>('weekly');
   const [logAmount, setLogAmount] = useState('');
   const [logDate, setLogDate] = useState(() => toDateKey(new Date()));
   const [logAccountId, setLogAccountId] = useState(defaultAccountId);
@@ -300,8 +301,38 @@ export default function VehiclesScreen() {
     return transactions
       .filter((t) => !t.deletedAt && t.vehicleId === selectedVehicle.id)
       .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
-      .slice(0, 12);
+      .slice(0, 20);
   }, [selectedVehicle, transactions]);
+
+  const groupedVehicleTransactions = useMemo(() => {
+    const groups = new Map<
+      string,
+      { dateKey: string; title: string; totalBaseMinor: number; items: Transaction[] }
+    >();
+    const orderedKeys: string[] = [];
+    const now = new Date();
+    for (const tx of vehicleTransactions) {
+      const dateKey = toDateKey(tx.occurredAt);
+      let group = groups.get(dateKey);
+      if (!group) {
+        group = {
+          dateKey,
+          title: formatRelativeDayHeader(dateKey, now),
+          totalBaseMinor: 0,
+          items: [],
+        };
+        groups.set(dateKey, group);
+        orderedKeys.push(dateKey);
+      }
+      group.items.push(tx);
+      if (tx.currencyCode === settings.baseCurrency) {
+        group.totalBaseMinor += tx.amountMinor;
+      } else if (tx.convertedBaseAmountMinor != null) {
+        group.totalBaseMinor += tx.convertedBaseAmountMinor;
+      }
+    }
+    return orderedKeys.map((k) => groups.get(k)!);
+  }, [vehicleTransactions, settings.baseCurrency]);
 
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
@@ -738,15 +769,65 @@ export default function VehiclesScreen() {
                   )}
                 </View>
 
-                {/* Monthly Fuel Spend Trend (only shown when fuel data exists) */}
-                {analytics.fuelTrend.length > 0 ? (
+                {/* Fuel Spend Trend — Weekly / Monthly toggle (only shown when fuel data exists) */}
+                {analytics.fuelTrend.length > 0 || analytics.weeklyFuelTrend.length > 0 ? (
                   <ChartCard
-                    title="Monthly Fuel Spend"
-                    subtitle="Drag to inspect monthly fuel cost"
+                    title="Fuel Spend"
+                    subtitle={
+                      fuelTrendGranularity === 'weekly'
+                        ? 'Drag to inspect weekly fuel cost'
+                        : 'Drag to inspect monthly fuel cost'
+                    }
+                    headerRight={
+                      <View
+                        style={[
+                          styles.trendToggle,
+                          { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                        ]}
+                      >
+                        {(['weekly', 'monthly'] as const).map((granularity) => {
+                          const active = fuelTrendGranularity === granularity;
+                          return (
+                            <Pressable
+                              key={granularity}
+                              onPress={() => {
+                                if (!active) {
+                                  haptics.selection();
+                                  setFuelTrendGranularity(granularity);
+                                }
+                              }}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: active }}
+                              style={[
+                                styles.trendToggleBtn,
+                                active && { backgroundColor: colors.accent },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  TYPOGRAPHY.caption,
+                                  {
+                                    color: active ? colors.onAccent : colors.textSecondary,
+                                    fontWeight: active ? '600' : '500',
+                                  },
+                                ]}
+                              >
+                                {granularity === 'weekly' ? 'Weekly' : 'Monthly'}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    }
                     isEmpty={false}
                   >
                     <ScrubLineChart
-                      data={analytics.fuelTrend}
+                      key={fuelTrendGranularity}
+                      data={
+                        fuelTrendGranularity === 'weekly'
+                          ? analytics.weeklyFuelTrend
+                          : analytics.fuelTrend
+                      }
                       currencyCode={base}
                       hideBalances={masked}
                       lineColor={colors.accent}
@@ -808,31 +889,54 @@ export default function VehiclesScreen() {
                   </View>
                 ) : null}
 
-                {/* Recent Vehicle Expenses */}
-                {vehicleTransactions.length > 0 ? (
+                {/* Recent Vehicle Expenses (grouped by date) */}
+                {groupedVehicleTransactions.length > 0 ? (
                   <View style={styles.sectionWrap}>
                     <Text style={[TYPOGRAPHY.eyebrow, styles.sectionEyebrow, { color: colors.textTertiary }]}>
                       RECENT EXPENSES
                     </Text>
-                    <Card padding="none" style={{ overflow: 'hidden' }}>
-                      {vehicleTransactions.map((tx, idx) => (
-                        <TransactionRow
-                          key={tx.id}
-                          transaction={tx}
-                          category={tx.categoryId ? categoryMap.get(tx.categoryId) : null}
-                          account={accountMap.get(tx.accountId)}
-                          toAccount={tx.toAccountId ? accountMap.get(tx.toAccountId) : null}
-                          baseCurrency={base}
-                          masked={masked}
-                          showDivider={idx < vehicleTransactions.length - 1}
-                          onPress={() => openScreen(`/transaction/${tx.id}` as never)}
-                          onLongPress={() => {
-                            haptics.selection();
-                            setTxActionTarget(tx);
-                          }}
-                        />
+                    <View style={styles.txGroupsStack}>
+                      {groupedVehicleTransactions.map((group) => (
+                        <View key={group.dateKey} style={styles.txGroupBlock}>
+                          <View style={styles.txGroupHeader}>
+                            <Text style={[styles.txGroupTitle, { color: colors.textSecondary }]}>
+                              {group.title}
+                            </Text>
+                            <View style={[styles.txGroupRule, { backgroundColor: colors.hairline }]} />
+                            {group.totalBaseMinor > 0 ? (
+                              <Text
+                                style={[
+                                  styles.txGroupSubtotal,
+                                  TABULAR_NUMS,
+                                  { color: colors.textSecondary },
+                                ]}
+                              >
+                                {formatMoney(-group.totalBaseMinor, base, { masked })}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <Card padding="none" style={{ overflow: 'hidden' }}>
+                            {group.items.map((tx, idx) => (
+                              <TransactionRow
+                                key={tx.id}
+                                transaction={tx}
+                                category={tx.categoryId ? categoryMap.get(tx.categoryId) : null}
+                                account={accountMap.get(tx.accountId)}
+                                toAccount={tx.toAccountId ? accountMap.get(tx.toAccountId) : null}
+                                baseCurrency={base}
+                                masked={masked}
+                                showDivider={idx < group.items.length - 1}
+                                onPress={() => openScreen(`/transaction/${tx.id}` as never)}
+                                onLongPress={() => {
+                                  haptics.selection();
+                                  setTxActionTarget(tx);
+                                }}
+                              />
+                            ))}
+                          </Card>
+                        </View>
                       ))}
-                    </Card>
+                    </View>
                   </View>
                 ) : null}
               </>
@@ -1674,5 +1778,46 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     borderRadius: RADII.md,
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  trendToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 2,
+    gap: 2,
+  },
+  trendToggleBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+  },
+  txGroupsStack: {
+    gap: SPACING.md,
+  },
+  txGroupBlock: {
+    gap: SPACING.xs,
+  },
+  txGroupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 2,
+  },
+  txGroupTitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  txGroupRule: {
+    flex: 1,
+    minWidth: 16,
+    height: StyleSheet.hairlineWidth,
+  },
+  txGroupSubtotal: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
   },
 });

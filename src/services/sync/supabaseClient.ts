@@ -351,40 +351,96 @@ export async function updateRecoveredPassword(password: string): Promise<Supabas
   }
 }
 
-export async function handleSupabaseAuthUrl(url: string): Promise<boolean> {
-  const client = getSupabaseClient();
-  // The confirmation and recovery screens own their respective auth requests.
-  if (!client || !url || isSignupConfirmationUrl(url) || isPasswordRecoveryUrl(url)) return false;
+const inFlightAuthUrls = new Map<string, Promise<boolean>>();
+const completedAuthUrls = new Map<string, boolean>();
 
+function extractAuthUrlKey(url: string): string | null {
   try {
     const hashIndex = url.indexOf('#');
     const queryIndex = url.indexOf('?');
     const queryString =
       queryIndex >= 0 ? url.slice(queryIndex + 1, hashIndex >= 0 ? hashIndex : undefined) : '';
     const hashString = hashIndex >= 0 ? url.slice(hashIndex + 1) : '';
-
     const queryParams = new URLSearchParams(queryString);
     const hashParams = new URLSearchParams(hashString);
-
     const code = queryParams.get('code') ?? hashParams.get('code');
-    if (code) {
-      const { error } = await client.auth.exchangeCodeForSession(code);
-      return !error;
-    }
-
+    if (code) return `code:${code}`;
     const accessToken = hashParams.get('access_token') ?? queryParams.get('access_token');
     const refreshToken = hashParams.get('refresh_token') ?? queryParams.get('refresh_token');
-    if (accessToken && refreshToken) {
-      const { error } = await client.auth.setSession({
-        access_token: accessToken,
-        refresh_token: refreshToken,
-      });
-      return !error;
-    }
-
-    return false;
+    if (accessToken && refreshToken) return `token:${accessToken}`;
+    return null;
   } catch {
-    return false;
+    return null;
+  }
+}
+
+export function hasPendingAuthUrlExchange(): boolean {
+  return inFlightAuthUrls.size > 0;
+}
+
+export async function waitForPendingAuthUrlExchange(): Promise<void> {
+  if (inFlightAuthUrls.size === 0) return;
+  await Promise.allSettled(Array.from(inFlightAuthUrls.values()));
+}
+
+export async function handleSupabaseAuthUrl(url: string): Promise<boolean> {
+  const client = getSupabaseClient();
+  // The confirmation and recovery screens own their respective auth requests.
+  if (!client || !url || isSignupConfirmationUrl(url) || isPasswordRecoveryUrl(url)) return false;
+
+  const key = extractAuthUrlKey(url);
+  if (!key) return false;
+
+  const existing = inFlightAuthUrls.get(key);
+  if (existing) return existing;
+  if (completedAuthUrls.has(key)) return completedAuthUrls.get(key) ?? false;
+
+  const promise = (async () => {
+    try {
+      const hashIndex = url.indexOf('#');
+      const queryIndex = url.indexOf('?');
+      const queryString =
+        queryIndex >= 0 ? url.slice(queryIndex + 1, hashIndex >= 0 ? hashIndex : undefined) : '';
+      const hashString = hashIndex >= 0 ? url.slice(hashIndex + 1) : '';
+
+      const queryParams = new URLSearchParams(queryString);
+      const hashParams = new URLSearchParams(hashString);
+
+      const code = queryParams.get('code') ?? hashParams.get('code');
+      if (code) {
+        const { error } = await client.auth.exchangeCodeForSession(code);
+        return !error;
+      }
+
+      const accessToken = hashParams.get('access_token') ?? queryParams.get('access_token');
+      const refreshToken = hashParams.get('refresh_token') ?? queryParams.get('refresh_token');
+      if (accessToken && refreshToken) {
+        const { error } = await client.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken,
+        });
+        return !error;
+      }
+
+      return false;
+    } catch {
+      return false;
+    }
+  })();
+
+  inFlightAuthUrls.set(key, promise);
+  try {
+    const ok = await promise;
+    if (ok) {
+      completedAuthUrls.set(key, true);
+      if (completedAuthUrls.size > 20) {
+        const firstKey = completedAuthUrls.keys().next().value;
+        if (firstKey !== undefined) completedAuthUrls.delete(firstKey);
+      }
+    }
+    return ok;
+  } finally {
+    inFlightAuthUrls.delete(key);
   }
 }
 
@@ -411,7 +467,14 @@ async function oauthCallbackRedirect(): Promise<string> {
   return NATIVE_OAUTH_CALLBACK_URL;
 }
 
-async function signInWithOAuthProvider(provider: 'google' | 'apple'): Promise<SupabaseAuthResult> {
+export interface OAuthSignInOptions {
+  onOAuthReturned?: () => void;
+}
+
+async function signInWithOAuthProvider(
+  provider: 'google' | 'apple',
+  options?: OAuthSignInOptions,
+): Promise<SupabaseAuthResult> {
   const client = getSupabaseClient();
   if (!client) {
     return {
@@ -472,6 +535,8 @@ async function signInWithOAuthProvider(provider: 'google' | 'apple'): Promise<Su
       // Ignore URL parse error and let handleSupabaseAuthUrl inspect it.
     }
 
+    options?.onOAuthReturned?.();
+
     const handled = await handleSupabaseAuthUrl(res.url);
     const user = await getSupabaseUser();
     if (!handled && !user) {
@@ -490,11 +555,11 @@ async function signInWithOAuthProvider(provider: 'google' | 'apple'): Promise<Su
   }
 }
 
-export async function signInWithGoogle(): Promise<SupabaseAuthResult> {
-  return signInWithOAuthProvider('google');
+export async function signInWithGoogle(options?: OAuthSignInOptions): Promise<SupabaseAuthResult> {
+  return signInWithOAuthProvider('google', options);
 }
 
-export async function signInWithApple(): Promise<SupabaseAuthResult> {
+export async function signInWithApple(options?: OAuthSignInOptions): Promise<SupabaseAuthResult> {
   const client = getSupabaseClient();
   if (!client) {
     return {
@@ -555,7 +620,7 @@ export async function signInWithApple(): Promise<SupabaseAuthResult> {
       }
     }
 
-    return await signInWithOAuthProvider('apple');
+    return await signInWithOAuthProvider('apple', options);
   } catch (err) {
     const code = (err as { code?: string } | null)?.code;
     if (code === 'ERR_REQUEST_CANCELED') {

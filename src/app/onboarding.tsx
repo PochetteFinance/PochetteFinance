@@ -73,7 +73,12 @@ import {
   PRIVACY_SECTIONS,
   TERMS_SECTIONS,
 } from '@/constants/legal';
-import { getSupabaseUser, isSupabaseConfigured } from '@/services/sync/supabaseClient';
+import {
+  getSupabaseUser,
+  hasPendingAuthUrlExchange,
+  isSupabaseConfigured,
+  waitForPendingAuthUrlExchange,
+} from '@/services/sync/supabaseClient';
 import {
   authenticateBiometrics,
   getBiometricCapability,
@@ -371,8 +376,11 @@ export default function OnboardingScreen() {
     }
   };
 
-  const shouldAutoRestore = Boolean(!isPreview && isSupabaseConfigured() && (resumeAuth || email));
+  const shouldAutoRestore = Boolean(
+    !isPreview && isSupabaseConfigured() && (resumeAuth || email || hasPendingAuthUrlExchange()),
+  );
   const [restoringAccount, setRestoringAccount] = useState(() => shouldAutoRestore);
+  const [oauthCompleting, setOauthCompleting] = useState(false);
   const [checkedCloudEmail, setCheckedCloudEmail] = useState<string | null>(null);
   if (!email && checkedCloudEmail !== null) {
     setCheckedCloudEmail(null);
@@ -401,26 +409,31 @@ export default function OnboardingScreen() {
     let navigatingHome = false;
     let resolvedEmail: string | null = email ?? null;
     try {
+      await waitForPendingAuthUrlExchange();
       let cloudSyncedOk = false;
       const nextUser = await getSupabaseUser().catch(() => null);
-      const canSyncNow = isCloudSyncAllowedForUser();
-      if (nextUser?.id) {
-        resolvedEmail = nextUser.email ?? email ?? null;
-        checkedCloudEmailRef.current = resolvedEmail;
-        const current = useFinanceStore.getState();
-        const hasUnsyncedTx =
-          current.transactions.some((t) => !t.deletedAt) || current.syncStatus.pendingCount > 0;
-        await current.prepareForAccountSignIn({
-          userId: nextUser.id,
-          userEmail: nextUser.email,
-          wasSignedOut: true,
-          enableCloudSync: canSyncNow,
-          preserveOnboarding: false,
-          // Never force-wipe if the user already has real unsynced transactions;
-          // only wipe empty leftover wallets from incomplete onboarding.
-          forceWipeLocal: !hasUnsyncedTx,
-        });
+      if (!nextUser?.id) {
+        // Session is not established yet (or auth was canceled/failed) — never
+        // advance to the currency step; return to sign-in cleanly.
+        setStep(2);
+        return;
       }
+      const canSyncNow = isCloudSyncAllowedForUser();
+      resolvedEmail = nextUser.email ?? email ?? null;
+      checkedCloudEmailRef.current = resolvedEmail;
+      const current = useFinanceStore.getState();
+      const hasUnsyncedTx =
+        current.transactions.some((t) => !t.deletedAt) || current.syncStatus.pendingCount > 0;
+      await current.prepareForAccountSignIn({
+        userId: nextUser.id,
+        userEmail: nextUser.email,
+        wasSignedOut: true,
+        enableCloudSync: canSyncNow,
+        preserveOnboarding: false,
+        // Never force-wipe if the user already has real unsynced transactions;
+        // only wipe empty leftover wallets from incomplete onboarding.
+        forceWipeLocal: !hasUnsyncedTx,
+      });
       if (canSyncNow) {
         await updateSettings({ cloudSyncEnabled: true });
         await triggerSync({ fullPull: true });
@@ -455,6 +468,7 @@ export default function OnboardingScreen() {
       if (!navigatingHome) {
         setResumeHandled(true);
         setCheckedCloudEmail(resolvedEmail);
+        setOauthCompleting(false);
         setRestoringAccount(false);
         setSubmitting(false);
       }
@@ -470,7 +484,7 @@ export default function OnboardingScreen() {
   const resumedAuthRef = useRef(false);
   useEffect(() => {
     if (isPreview || !isSupabaseConfigured()) return;
-    if (resumeAuth && !resumedAuthRef.current) {
+    if ((resumeAuth || hasPendingAuthUrlExchange()) && !resumedAuthRef.current) {
       resumedAuthRef.current = true;
       void handleSignedInOnboarding();
       return;
@@ -889,6 +903,7 @@ export default function OnboardingScreen() {
                   initialMode={authMode}
                   previewSignedOut={isPreview}
                   onBusyChange={setSubmitting}
+                  onAuthCompleting={setOauthCompleting}
                   onSignedIn={() => {
                     void handleSignedInOnboarding();
                   }}
@@ -1739,6 +1754,32 @@ export default function OnboardingScreen() {
             </View>
           </>
         )}
+
+        {/* Opaque full-screen loader overlay while OAuth code exchange is completing */}
+        {oauthCompleting && !showRestoring ? (
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              styles.restoringWrap,
+              { backgroundColor: colors.background, zIndex: 100 },
+            ]}
+            accessibilityLiveRegion="polite"
+          >
+            <BrandLogo size={46} />
+            <ActivityIndicator size="small" color={colors.accent} style={{ marginTop: SPACING.md }} />
+            <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary, marginTop: SPACING.sm }]}>
+              Signing you in…
+            </Text>
+            <Text
+              style={[
+                TYPOGRAPHY.caption,
+                { color: colors.textSecondary, textAlign: 'center', marginTop: 4, maxWidth: 260 },
+              ]}
+            >
+              Checking your cloud backup and loading your wallets.
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       {/* Searchable currency picker for step 3 */}
