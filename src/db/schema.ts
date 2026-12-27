@@ -1,4 +1,4 @@
-export const CURRENT_SCHEMA_VERSION = 5;
+export const CURRENT_SCHEMA_VERSION = 6;
 
 export interface SchemaMigration {
   version: number;
@@ -330,6 +330,62 @@ export const SCHEMA_MIGRATIONS: readonly SchemaMigration[] = [
     statements: [
       `ALTER TABLE budgets ADD COLUMN category_ids_json TEXT NOT NULL DEFAULT '[]';`,
       `UPDATE budgets SET category_ids_json = json_array(category_id) WHERE category_id IS NOT NULL AND category_ids_json = '[]';`,
+    ],
+  },
+  {
+    version: 6,
+    name: '006_splits_and_ious',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS iou_people (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL,
+        avatar_color TEXT NOT NULL,
+        notes TEXT,
+        is_archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        deleted_at TEXT
+      );`,
+      `CREATE TABLE IF NOT EXISTS iou_items (
+        id TEXT PRIMARY KEY NOT NULL,
+        person_id TEXT NOT NULL REFERENCES iou_people(id) ON DELETE RESTRICT,
+        direction TEXT NOT NULL CHECK (direction IN ('owed_to_me', 'i_owe')),
+        source_transaction_id TEXT REFERENCES transactions(id) ON DELETE SET NULL,
+        original_amount_minor INTEGER NOT NULL CHECK (original_amount_minor > 0),
+        remaining_amount_minor INTEGER NOT NULL CHECK (remaining_amount_minor >= 0),
+        currency_code TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('open', 'partial', 'settled', 'written_off')),
+        occurred_at TEXT NOT NULL,
+        note TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        deleted_at TEXT
+      );`,
+      `CREATE TABLE IF NOT EXISTS iou_settlements (
+        id TEXT PRIMARY KEY NOT NULL,
+        iou_item_id TEXT NOT NULL REFERENCES iou_items(id) ON DELETE CASCADE,
+        settlement_transaction_id TEXT REFERENCES transactions(id) ON DELETE SET NULL,
+        amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+        currency_code TEXT NOT NULL,
+        applied_to_iou_minor INTEGER NOT NULL CHECK (applied_to_iou_minor > 0),
+        exchange_rate REAL CHECK (exchange_rate IS NULL OR exchange_rate > 0),
+        kind TEXT NOT NULL CHECK (kind IN ('payment', 'offset', 'write_off')),
+        occurred_at TEXT NOT NULL,
+        note TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        deleted_at TEXT
+      );`,
+      'CREATE INDEX IF NOT EXISTS idx_iou_people_deleted ON iou_people(deleted_at);',
+      'CREATE INDEX IF NOT EXISTS idx_iou_items_person ON iou_items(person_id);',
+      'CREATE INDEX IF NOT EXISTS idx_iou_items_source_tx ON iou_items(source_transaction_id);',
+      'CREATE INDEX IF NOT EXISTS idx_iou_items_status ON iou_items(status);',
+      'CREATE INDEX IF NOT EXISTS idx_iou_items_deleted ON iou_items(deleted_at);',
+      'CREATE INDEX IF NOT EXISTS idx_iou_settlements_item ON iou_settlements(iou_item_id);',
+      'CREATE INDEX IF NOT EXISTS idx_iou_settlements_deleted ON iou_settlements(deleted_at);',
     ],
   },
 ];

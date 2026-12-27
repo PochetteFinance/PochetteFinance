@@ -77,6 +77,7 @@ import {
   computeVehicleAnalytics,
   getTransactionBaseAmountMinor,
 } from '@/services/analytics/engine';
+import { applyNetShareToTransactions } from '@/services/ious/engine';
 import { formatMoney, formatPercentage } from '@/utils/money';
 import { getPeriodRange } from '@/utils/date';
 
@@ -405,11 +406,17 @@ export default function InsightsScreen() {
   const shouldRenderTab = (idx: number) =>
     visitedIndices.has(idx) || Math.abs(idx - activeTabIdx) <= 1;
 
+  const iouItems = useFinanceStore((s) => s.iouItems);
   const range = useMemo(() => getPeriodRange(preset, offset), [preset, offset]);
 
+  const netShareTransactions = useMemo(
+    () => applyNetShareToTransactions(transactions, iouItems),
+    [transactions, iouItems],
+  );
+
   const periodComparison = useMemo(
-    () => computePeriodComparison(transactions, settings.baseCurrency, range),
-    [range, settings.baseCurrency, transactions],
+    () => computePeriodComparison(netShareTransactions, settings.baseCurrency, range),
+    [range, settings.baseCurrency, netShareTransactions],
   );
 
   const bundle = useMemo(
@@ -424,8 +431,22 @@ export default function InsightsScreen() {
         baseCurrency: settings.baseCurrency,
         range,
         savingsGoals,
+        iouItems,
+        includeIousInNetWorth: settings.includeIousInNetWorth,
       }),
-    [accounts, budgets, categories, exchangeRates, range, recurringRules, savingsGoals, settings.baseCurrency, transactions],
+    [
+      accounts,
+      budgets,
+      categories,
+      exchangeRates,
+      iouItems,
+      range,
+      recurringRules,
+      savingsGoals,
+      settings.baseCurrency,
+      settings.includeIousInNetWorth,
+      transactions,
+    ],
   );
 
   const activeVehicles = useMemo(

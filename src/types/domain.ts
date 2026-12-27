@@ -362,6 +362,64 @@ export interface AppSettings {
   lastUsedAccountId: string | null;
   lastUsedCurrency: string | null;
   recentCategoryIds: string[];
+  includeIousInNetWorth?: boolean;
+}
+
+export type IouDirection = 'owed_to_me' | 'i_owe';
+export type IouStatus = 'open' | 'partial' | 'settled' | 'written_off';
+export type IouSettlementKind = 'payment' | 'offset' | 'write_off';
+
+export interface IouPerson {
+  id: string;
+  name: string;
+  avatarColor: string;
+  notes: string | null;
+  isArchived: boolean;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+  deletedAt: string | null;
+}
+
+export interface IouItem {
+  id: string;
+  personId: string;
+  direction: IouDirection;
+  /** Parent expense transaction when created from a bill split; null for standalone IOUs */
+  sourceTransactionId: string | null;
+  /** Original IOU amount in integer minor units of currencyCode */
+  originalAmountMinor: number;
+  /** Remaining unsettled amount in integer minor units of currencyCode */
+  remainingAmountMinor: number;
+  currencyCode: string;
+  status: IouStatus;
+  occurredAt: string; // ISO-8601
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+  deletedAt: string | null;
+}
+
+export interface IouSettlement {
+  id: string;
+  iouItemId: string;
+  /** Linked adjustment transaction when real cash/wallet moved; null for offset/write_off */
+  settlementTransactionId: string | null;
+  /** Actual payment amount in integer minor units of currencyCode */
+  amountMinor: number;
+  currencyCode: string;
+  /** Equivalent amount deducted from iouItem.remainingAmountMinor (in the IOU's currency) */
+  appliedToIouMinor: number;
+  /** Exchange rate used when currencyCode !== iouItem.currencyCode */
+  exchangeRate: number | null;
+  kind: IouSettlementKind;
+  occurredAt: string; // ISO-8601
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+  deletedAt: string | null;
 }
 
 export type SyncEntityType =
@@ -374,7 +432,10 @@ export type SyncEntityType =
   | 'vehicles'
   | 'recurring_rules'
   | 'recurring_occurrences'
-  | 'exchange_rates';
+  | 'exchange_rates'
+  | 'iou_people'
+  | 'iou_items'
+  | 'iou_settlements';
 
 export interface SyncOutboxItem {
   id: string;

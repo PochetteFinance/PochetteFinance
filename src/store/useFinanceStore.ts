@@ -10,6 +10,9 @@ import type {
   Category,
   ExchangeRate,
   GoalContribution,
+  IouItem,
+  IouPerson,
+  IouSettlement,
   RecurringOccurrence,
   RecurringRule,
   SavingsGoal,
@@ -24,9 +27,12 @@ import type {
   CreateCategoryInput,
   CreateRecurringRuleInput,
   CreateSavingsGoalInput,
+  CreateStandaloneIouInput,
   CreateTransactionInput,
   CreateVehicleInput,
   FinanceStoreState,
+  SettleIouInput,
+  SplitParticipantInput,
 } from '@/types/store';
 import {
   buildDefaultCategories,
@@ -64,11 +70,14 @@ import {
 import { advanceRecurrenceDate, computeInitialNextDueDate, toDateKey } from '@/utils/date';
 import { resolveLinkedAccountBalanceMinor } from '@/utils/goals';
 import { generateId } from '@/utils/id';
+import { convertMinorAmount, resolveExchangeRate } from '@/utils/money';
+import { applyNetShareToTransactions, isIouOpen, pickAvatarColor } from '@/services/ious/engine';
 
 const UNDO_TOAST_DURATION_MS = 6_000;
 const recentDeletedAccounts = new Map<string, Account>();
 const recentDeletedVehicles = new Map<string, Vehicle>();
 const recentDeletedGoals = new Map<string, SavingsGoal>();
+const recentDeletedSplitIous = new Map<string, IouItem[]>();
 const MAX_RECENT_CATEGORIES = 8;
 
 const DEFAULT_ACCOUNT_ICONS: Record<AccountType, string> = {
@@ -133,6 +142,9 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
   recurringOccurrences: [],
   exchangeRates: [],
   monthlyReports: [],
+  iouPeople: [],
+  iouItems: [],
+  iouSettlements: [],
   previewPopupMonthYear: null,
   settings: buildDefaultSettings(),
   undoToast: null,
@@ -171,6 +183,9 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         recurringOccurrences: snapshot.recurringOccurrences,
         exchangeRates: snapshot.exchangeRates,
         monthlyReports: snapshot.monthlyReports,
+        iouPeople: snapshot.iouPeople ?? [],
+        iouItems: snapshot.iouItems ?? [],
+        iouSettlements: snapshot.iouSettlements ?? [],
         settings: snapshot.settings,
         syncStatus: {
           isConfigured: configured,
@@ -348,6 +363,9 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       recurringOccurrences: fresh.recurringOccurrences,
       exchangeRates: fresh.exchangeRates,
       monthlyReports: fresh.monthlyReports,
+      iouPeople: fresh.iouPeople ?? [],
+      iouItems: fresh.iouItems ?? [],
+      iouSettlements: fresh.iouSettlements ?? [],
       previewPopupMonthYear: null,
       settings: fresh.settings,
       undoToast: null,
@@ -543,6 +561,9 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       recurringOccurrences: fresh.recurringOccurrences,
       exchangeRates: fresh.exchangeRates,
       monthlyReports: fresh.monthlyReports,
+      iouPeople: fresh.iouPeople ?? [],
+      iouItems: fresh.iouItems ?? [],
+      iouSettlements: fresh.iouSettlements ?? [],
       previewPopupMonthYear: null,
       settings: fresh.settings,
       undoToast: null,
@@ -635,6 +656,9 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         recurringOccurrences: snapshot.recurringOccurrences,
         exchangeRates: snapshot.exchangeRates,
         monthlyReports: snapshot.monthlyReports,
+        iouPeople: snapshot.iouPeople ?? [],
+        iouItems: snapshot.iouItems ?? [],
+        iouSettlements: snapshot.iouSettlements ?? [],
         settings: snapshot.settings,
         syncStatus: {
           ...s.syncStatus,
@@ -1017,6 +1041,659 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     return transaction;
   },
 
+  addTransactionWithSplits: async (
+    input: CreateTransactionInput,
+    splits: readonly SplitParticipantInput[],
+  ) => {
+    const validSplits = splits.filter((s) => Number.isSafeInteger(s.amountMinor) && s.amountMinor > 0);
+    if (validSplits.length === 0) {
+      const tx = await get().addTransaction(input);
+      return { transaction: tx, iouItems: [] };
+    }
+    if (input.type !== 'expense') {
+      throw new LedgerValidationError('Splits can only be attached to expense transactions.');
+    }
+    const splitSum = validSplits.reduce((sum, s) => sum + s.amountMinor, 0);
+    if (splitSum > input.amountMinor) {
+      throw new LedgerValidationError('Split amounts cannot exceed the total transaction amount.');
+    }
+
+    const state = get();
+    if (input.id && state.transactions.some((transaction) => transaction.id === input.id)) {
+      throw new Error('This transaction was already recorded. Check Activity.');
+    }
+    const nowIso = new Date().toISOString();
+
+    const { transaction, deltas } = buildTransactionRecord({
+      id: input.id,
+      input,
+      accounts: state.accounts,
+      baseCurrency: state.settings.baseCurrency,
+      exchangeRates: state.exchangeRates,
+      existingTransactions: state.transactions,
+      nowIso,
+    });
+
+    const { accounts: nextAccounts, updatedAccountIds } = applyBalanceDeltasToAccounts(
+      state.accounts,
+      deltas,
+      nowIso,
+    );
+    const updatedAccounts = nextAccounts.filter((a) => updatedAccountIds.includes(a.id));
+
+    const createdItems: IouItem[] = validSplits.map((s) => ({
+      id: generateId(),
+      personId: s.personId,
+      direction: 'owed_to_me',
+      sourceTransactionId: transaction.id,
+      originalAmountMinor: s.amountMinor,
+      remainingAmountMinor: s.amountMinor,
+      currencyCode: transaction.currencyCode,
+      status: 'open',
+      occurredAt: transaction.occurredAt,
+      note: s.note?.trim() || transaction.merchant || transaction.notes || null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    }));
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'transactions', entityId: transaction.id, operation: 'upsert', payload: transaction },
+      ...updatedAccounts.map((a) => ({
+        entityType: 'accounts' as const,
+        entityId: a.id,
+        operation: 'upsert' as const,
+        payload: a,
+      })),
+      ...createdItems.map((item) => ({
+        entityType: 'iou_items' as const,
+        entityId: item.id,
+        operation: 'upsert' as const,
+        payload: item,
+      })),
+    ]);
+
+    let updatedVehicle: Vehicle | undefined;
+    let nextVehicles = state.vehicles;
+    if (transaction.vehicleId && transaction.odometerKm != null) {
+      const vehicle = state.vehicles.find((v) => v.id === transaction.vehicleId);
+      if (vehicle && transaction.odometerKm > vehicle.currentOdometerKm) {
+        updatedVehicle = {
+          ...vehicle,
+          currentOdometerKm: transaction.odometerKm,
+          updatedAt: nowIso,
+          version: vehicle.version + 1,
+        };
+        outbox.push(
+          ...makeOutboxIfEnabled(state.settings, [
+            { entityType: 'vehicles', entityId: vehicle.id, operation: 'upsert', payload: updatedVehicle },
+          ]),
+        );
+        nextVehicles = state.vehicles.map((v) => (v.id === vehicle.id ? updatedVehicle! : v));
+      }
+    }
+
+    const nextSettings: AppSettings = {
+      ...state.settings,
+      lastUsedAccountId: transaction.accountId,
+      lastUsedCurrency: transaction.currencyCode,
+      recentCategoryIds: updateRecentCategories(
+        state.settings.recentCategoryIds,
+        transaction.categoryId,
+      ),
+    };
+
+    const db = getDatabase();
+    await db.saveTransactionWithSplits({
+      tx: transaction,
+      updatedAccounts,
+      iouItems: createdItems,
+      outboxItems: outbox,
+      extras: { settings: nextSettings, vehicle: updatedVehicle },
+    });
+
+    set((s) => ({
+      accounts: nextAccounts,
+      vehicles: nextVehicles,
+      transactions: sortTransactionsDesc([transaction, ...s.transactions]),
+      iouItems: [...createdItems, ...s.iouItems].sort(
+        (a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.createdAt.localeCompare(a.createdAt),
+      ),
+      settings: nextSettings,
+      syncStatus: {
+        ...s.syncStatus,
+        pendingCount: s.syncStatus.pendingCount + outbox.length,
+      },
+    }));
+
+    void get().syncMonthlyReports([toMonthYear(transaction.occurredAt)]);
+    return { transaction, iouItems: createdItems };
+  },
+
+  addIouPerson: async (name, notes = null, avatarColor) => {
+    const trimmed = name.trim();
+    if (!trimmed) throw new LedgerValidationError('Person name is required.');
+    const state = get();
+    const nowIso = new Date().toISOString();
+    const person: IouPerson = {
+      id: generateId(),
+      name: trimmed,
+      avatarColor: avatarColor ?? pickAvatarColor(trimmed, state.iouPeople.length),
+      notes: notes?.trim() || null,
+      isArchived: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    };
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'iou_people', entityId: person.id, operation: 'upsert', payload: person },
+    ]);
+    await getDatabase().upsertIouPerson(person, outbox);
+    set((s) => ({
+      iouPeople: [...s.iouPeople, person].sort((a, b) => a.name.localeCompare(b.name)),
+      syncStatus: { ...s.syncStatus, pendingCount: s.syncStatus.pendingCount + outbox.length },
+    }));
+    return person;
+  },
+
+  updateIouPerson: async (id, patch) => {
+    const state = get();
+    const existing = state.iouPeople.find((p) => p.id === id);
+    if (!existing) return;
+    const nowIso = new Date().toISOString();
+    const updated: IouPerson = {
+      ...existing,
+      ...patch,
+      name: patch.name !== undefined ? patch.name.trim() || existing.name : existing.name,
+      updatedAt: nowIso,
+      version: existing.version + 1,
+    };
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'iou_people', entityId: updated.id, operation: 'upsert', payload: updated },
+    ]);
+    await getDatabase().upsertIouPerson(updated, outbox);
+    set((s) => ({
+      iouPeople: s.iouPeople
+        .map((p) => (p.id === id ? updated : p))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      syncStatus: { ...s.syncStatus, pendingCount: s.syncStatus.pendingCount + outbox.length },
+    }));
+  },
+
+  deleteIouPerson: async (id, options) => {
+    const state = get();
+    const existing = state.iouPeople.find((p) => p.id === id);
+    if (!existing) return;
+    const personItems = state.iouItems.filter((i) => i.personId === id && i.deletedAt == null);
+    const hasOpen = personItems.some((i) => isIouOpen(i));
+    if (hasOpen && !options?.force) {
+      throw new LedgerValidationError('Settle or close open IOUs before removing this person.');
+    }
+    const nowIso = new Date().toISOString();
+    const deleted: IouPerson = {
+      ...existing,
+      updatedAt: nowIso,
+      version: existing.version + 1,
+      deletedAt: nowIso,
+    };
+    const deletedItems: IouItem[] = options?.force
+      ? personItems.map((item) => ({
+          ...item,
+          updatedAt: nowIso,
+          version: item.version + 1,
+          deletedAt: nowIso,
+        }))
+      : [];
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'iou_people', entityId: deleted.id, operation: 'delete', payload: deleted },
+      ...deletedItems.map((item) => ({
+        entityType: 'iou_items' as const,
+        entityId: item.id,
+        operation: 'delete' as const,
+        payload: item,
+      })),
+    ]);
+
+    const db = getDatabase();
+    await db.upsertIouPerson(deleted, deletedItems.length === 0 ? outbox : []);
+    if (deletedItems.length > 0) {
+      await db.saveIouSettlementBundle({
+        updatedItems: deletedItems,
+        settlements: [],
+        outboxItems: outbox,
+      });
+    }
+
+    const deletedItemIds = new Set(deletedItems.map((i) => i.id));
+    set((s) => ({
+      iouPeople: s.iouPeople.filter((p) => p.id !== id),
+      iouItems:
+        deletedItemIds.size > 0
+          ? s.iouItems.filter((i) => !deletedItemIds.has(i.id))
+          : s.iouItems,
+      syncStatus: { ...s.syncStatus, pendingCount: s.syncStatus.pendingCount + outbox.length },
+    }));
+
+    if (deletedItems.length > 0) {
+      const affected = Array.from(new Set(deletedItems.map((i) => toMonthYear(i.occurredAt))));
+      void get().syncMonthlyReports(affected);
+    }
+  },
+
+  addStandaloneIou: async (input: CreateStandaloneIouInput) => {
+    const state = get();
+    const amountMinor = assertSafeMinorInteger(input.amountMinor, 'amountMinor');
+    if (amountMinor <= 0) throw new LedgerValidationError('IOU amount must be greater than zero.');
+    const person = state.iouPeople.find((p) => p.id === input.personId);
+    if (!person) throw new LedgerValidationError('Selected person was not found.');
+
+    const nowIso = new Date().toISOString();
+    const occurredAt = input.occurredAt ?? nowIso;
+    const currencyCode = input.currencyCode.toUpperCase();
+
+    let createdTx: Transaction | null = null;
+    let nextAccounts = state.accounts;
+    let updatedAccounts: Account[] = [];
+
+    if (input.accountId) {
+      const account = state.accounts.find((a) => a.id === input.accountId && !a.deletedAt);
+      if (!account) throw new LedgerValidationError('Selected wallet was not found.');
+      if (account.currencyCode.toUpperCase() !== currencyCode) {
+        throw new LedgerValidationError(
+          `Selected wallet currency (${account.currencyCode}) must match IOU currency (${currencyCode}).`,
+        );
+      }
+      const adjSign: 1 | -1 = input.direction === 'owed_to_me' ? -1 : 1;
+      const built = buildTransactionRecord({
+        input: {
+          type: 'adjustment',
+          amountMinor,
+          adjustmentSign: adjSign,
+          currencyCode,
+          accountId: account.id,
+          merchant:
+            input.direction === 'owed_to_me'
+              ? `Lent to ${person.name}`
+              : `Borrowed from ${person.name}`,
+          notes: input.note?.trim() || null,
+          occurredAt,
+          isExcludedFromReports: true,
+        },
+        accounts: state.accounts,
+        baseCurrency: state.settings.baseCurrency,
+        exchangeRates: state.exchangeRates,
+        existingTransactions: state.transactions,
+        nowIso,
+      });
+      createdTx = built.transaction;
+      const applied = applyBalanceDeltasToAccounts(state.accounts, built.deltas, nowIso);
+      nextAccounts = applied.accounts;
+      updatedAccounts = nextAccounts.filter((a) => applied.updatedAccountIds.includes(a.id));
+    }
+
+    const item: IouItem = {
+      id: generateId(),
+      personId: person.id,
+      direction: input.direction,
+      sourceTransactionId: createdTx?.id ?? null,
+      originalAmountMinor: amountMinor,
+      remainingAmountMinor: amountMinor,
+      currencyCode,
+      status: 'open',
+      occurredAt,
+      note:
+        input.note?.trim() ||
+        (input.direction === 'owed_to_me' ? `Lent to ${person.name}` : `Borrowed from ${person.name}`),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    };
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'iou_items', entityId: item.id, operation: 'upsert', payload: item },
+      ...(createdTx
+        ? [{ entityType: 'transactions' as const, entityId: createdTx.id, operation: 'upsert' as const, payload: createdTx }]
+        : []),
+      ...updatedAccounts.map((a) => ({
+        entityType: 'accounts' as const,
+        entityId: a.id,
+        operation: 'upsert' as const,
+        payload: a,
+      })),
+    ]);
+
+    await getDatabase().saveIouSettlementBundle({
+      updatedItems: [item],
+      settlements: [],
+      transaction: createdTx,
+      updatedAccounts,
+      outboxItems: outbox,
+    });
+
+    set((s) => ({
+      accounts: nextAccounts,
+      transactions: createdTx ? sortTransactionsDesc([createdTx, ...s.transactions]) : s.transactions,
+      iouItems: [item, ...s.iouItems].sort(
+        (a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.createdAt.localeCompare(a.createdAt),
+      ),
+      syncStatus: { ...s.syncStatus, pendingCount: s.syncStatus.pendingCount + outbox.length },
+    }));
+
+    return { item, transaction: createdTx };
+  },
+
+  settleIouItem: async (input: SettleIouInput) => {
+    const state = get();
+    const item = state.iouItems.find((i) => i.id === input.iouItemId && !i.deletedAt);
+    if (!item || !isIouOpen(item)) {
+      throw new LedgerValidationError('IOU item is already settled or not found.');
+    }
+    const person = state.iouPeople.find((p) => p.id === item.personId);
+    const amountMinor = assertSafeMinorInteger(input.amountMinor, 'amountMinor');
+    if (amountMinor <= 0) throw new LedgerValidationError('Settlement amount must be greater than zero.');
+
+    const payCurrency = input.paymentCurrencyCode.toUpperCase();
+    const iouCurrency = item.currencyCode.toUpperCase();
+    let appliedMinor: number;
+    let usedRate: number | null = null;
+
+    if (input.appliedToIouMinor != null) {
+      appliedMinor = assertSafeMinorInteger(input.appliedToIouMinor, 'appliedToIouMinor');
+      usedRate = input.exchangeRate ?? null;
+    } else if (payCurrency === iouCurrency) {
+      if (amountMinor > item.remainingAmountMinor) {
+        throw new LedgerValidationError('Repayment amount cannot exceed the remaining balance.');
+      }
+      appliedMinor = amountMinor;
+    } else {
+      const rateVal =
+        input.exchangeRate ??
+        resolveExchangeRate(payCurrency, iouCurrency, state.exchangeRates)?.rate ??
+        null;
+      if (!rateVal || rateVal <= 0) {
+        throw new LedgerValidationError(`Exchange rate from ${payCurrency} to ${iouCurrency} is required.`);
+      }
+      const converted = convertMinorAmount(amountMinor, payCurrency, iouCurrency, rateVal);
+      if (converted == null || converted <= 0) {
+        throw new LedgerValidationError('Could not convert cross-currency settlement amount.');
+      }
+      appliedMinor = converted;
+      usedRate = rateVal;
+    }
+
+    appliedMinor = Math.min(item.remainingAmountMinor, appliedMinor);
+    if (appliedMinor <= 0) {
+      throw new LedgerValidationError('Applied settlement amount must be greater than zero.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const occurredAt = input.occurredAt ?? nowIso;
+
+    let settlementTx: Transaction | null = null;
+    let nextAccounts = state.accounts;
+    let updatedAccounts: Account[] = [];
+
+    if (input.accountId) {
+      const account = state.accounts.find((a) => a.id === input.accountId && !a.deletedAt);
+      if (!account) throw new LedgerValidationError('Selected wallet was not found.');
+      if (account.currencyCode.toUpperCase() !== payCurrency) {
+        throw new LedgerValidationError(
+          `Selected wallet currency (${account.currencyCode}) must match repayment currency (${payCurrency}).`,
+        );
+      }
+      const adjSign: 1 | -1 = item.direction === 'owed_to_me' ? 1 : -1;
+      const built = buildTransactionRecord({
+        input: {
+          type: 'adjustment',
+          amountMinor,
+          adjustmentSign: adjSign,
+          currencyCode: payCurrency,
+          accountId: account.id,
+          merchant:
+            item.direction === 'owed_to_me'
+              ? `Repayment from ${person?.name ?? 'Friend'}`
+              : `Repaid ${person?.name ?? 'Friend'}`,
+          notes: input.note?.trim() || item.note || null,
+          occurredAt,
+          isExcludedFromReports: true,
+        },
+        accounts: state.accounts,
+        baseCurrency: state.settings.baseCurrency,
+        exchangeRates: state.exchangeRates,
+        existingTransactions: state.transactions,
+        nowIso,
+      });
+      settlementTx = built.transaction;
+      const applied = applyBalanceDeltasToAccounts(state.accounts, built.deltas, nowIso);
+      nextAccounts = applied.accounts;
+      updatedAccounts = nextAccounts.filter((a) => applied.updatedAccountIds.includes(a.id));
+    }
+
+    const nextRemaining = Math.max(0, item.remainingAmountMinor - appliedMinor);
+    const updatedItem: IouItem = {
+      ...item,
+      remainingAmountMinor: nextRemaining,
+      status: nextRemaining === 0 ? 'settled' : 'partial',
+      updatedAt: nowIso,
+      version: item.version + 1,
+    };
+
+    const settlement: IouSettlement = {
+      id: generateId(),
+      iouItemId: item.id,
+      settlementTransactionId: settlementTx?.id ?? null,
+      amountMinor,
+      currencyCode: payCurrency,
+      appliedToIouMinor: appliedMinor,
+      exchangeRate: usedRate,
+      kind: 'payment',
+      occurredAt,
+      note: input.note?.trim() || null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    };
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'iou_items', entityId: updatedItem.id, operation: 'upsert', payload: updatedItem },
+      { entityType: 'iou_settlements', entityId: settlement.id, operation: 'upsert', payload: settlement },
+      ...(settlementTx
+        ? [{ entityType: 'transactions' as const, entityId: settlementTx.id, operation: 'upsert' as const, payload: settlementTx }]
+        : []),
+      ...updatedAccounts.map((a) => ({
+        entityType: 'accounts' as const,
+        entityId: a.id,
+        operation: 'upsert' as const,
+        payload: a,
+      })),
+    ]);
+
+    await getDatabase().saveIouSettlementBundle({
+      updatedItems: [updatedItem],
+      settlements: [settlement],
+      transaction: settlementTx,
+      updatedAccounts,
+      outboxItems: outbox,
+    });
+
+    set((s) => ({
+      accounts: nextAccounts,
+      transactions: settlementTx ? sortTransactionsDesc([settlementTx, ...s.transactions]) : s.transactions,
+      iouItems: s.iouItems.map((i) => (i.id === updatedItem.id ? updatedItem : i)),
+      iouSettlements: [settlement, ...s.iouSettlements],
+      syncStatus: { ...s.syncStatus, pendingCount: s.syncStatus.pendingCount + outbox.length },
+    }));
+
+    return { item: updatedItem, settlement, transaction: settlementTx };
+  },
+
+  offsetPersonIous: async (personId, currencyCode, note = null) => {
+    const state = get();
+    const code = currencyCode.toUpperCase();
+    const owedToMe = state.iouItems
+      .filter((i) => i.personId === personId && i.currencyCode.toUpperCase() === code && i.direction === 'owed_to_me' && isIouOpen(i))
+      .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+    const iOwe = state.iouItems
+      .filter((i) => i.personId === personId && i.currencyCode.toUpperCase() === code && i.direction === 'i_owe' && isIouOpen(i))
+      .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+
+    const totalOwedToMe = owedToMe.reduce((s, i) => s + i.remainingAmountMinor, 0);
+    const totalIOwe = iOwe.reduce((s, i) => s + i.remainingAmountMinor, 0);
+    const offsetMinor = Math.min(totalOwedToMe, totalIOwe);
+    if (offsetMinor <= 0) {
+      return { offsetMinor: 0, updatedItems: [] };
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatedMap = new Map<string, IouItem>();
+    const settlements: IouSettlement[] = [];
+
+    const consumeList = (list: IouItem[], budget: number) => {
+      let rem = budget;
+      for (const item of list) {
+        if (rem <= 0) break;
+        const take = Math.min(rem, item.remainingAmountMinor);
+        const nextRem = item.remainingAmountMinor - take;
+        const updated: IouItem = {
+          ...item,
+          remainingAmountMinor: nextRem,
+          status: nextRem === 0 ? 'settled' : 'partial',
+          updatedAt: nowIso,
+          version: item.version + 1,
+        };
+        updatedMap.set(updated.id, updated);
+        settlements.push({
+          id: generateId(),
+          iouItemId: updated.id,
+          settlementTransactionId: null,
+          amountMinor: take,
+          currencyCode: code,
+          appliedToIouMinor: take,
+          exchangeRate: null,
+          kind: 'offset',
+          occurredAt: nowIso,
+          note: note?.trim() || 'Mutual offset',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          version: 1,
+          deletedAt: null,
+        });
+        rem -= take;
+      }
+    };
+
+    consumeList(owedToMe, offsetMinor);
+    consumeList(iOwe, offsetMinor);
+
+    const updatedItems = Array.from(updatedMap.values());
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      ...updatedItems.map((item) => ({
+        entityType: 'iou_items' as const,
+        entityId: item.id,
+        operation: 'upsert' as const,
+        payload: item,
+      })),
+      ...settlements.map((st) => ({
+        entityType: 'iou_settlements' as const,
+        entityId: st.id,
+        operation: 'upsert' as const,
+        payload: st,
+      })),
+    ]);
+
+    await getDatabase().saveIouSettlementBundle({
+      updatedItems,
+      settlements,
+      outboxItems: outbox,
+    });
+
+    set((s) => ({
+      iouItems: s.iouItems.map((i) => updatedMap.get(i.id) ?? i),
+      iouSettlements: [...settlements, ...s.iouSettlements],
+      syncStatus: { ...s.syncStatus, pendingCount: s.syncStatus.pendingCount + outbox.length },
+    }));
+
+    return { offsetMinor, updatedItems };
+  },
+
+  writeOffIouItem: async (iouItemId, note = null) => {
+    const state = get();
+    const item = state.iouItems.find((i) => i.id === iouItemId && !i.deletedAt);
+    if (!item || !isIouOpen(item)) {
+      throw new LedgerValidationError('IOU item is already closed or not found.');
+    }
+    const nowIso = new Date().toISOString();
+    const updatedItem: IouItem = {
+      ...item,
+      status: 'written_off',
+      updatedAt: nowIso,
+      version: item.version + 1,
+    };
+    const settlement: IouSettlement = {
+      id: generateId(),
+      iouItemId: item.id,
+      settlementTransactionId: null,
+      amountMinor: item.remainingAmountMinor,
+      currencyCode: item.currencyCode,
+      appliedToIouMinor: item.remainingAmountMinor,
+      exchangeRate: null,
+      kind: 'write_off',
+      occurredAt: nowIso,
+      note: note?.trim() || 'Written off as personal expense',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      version: 1,
+      deletedAt: null,
+    };
+
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'iou_items', entityId: updatedItem.id, operation: 'upsert', payload: updatedItem },
+      { entityType: 'iou_settlements', entityId: settlement.id, operation: 'upsert', payload: settlement },
+    ]);
+
+    await getDatabase().saveIouSettlementBundle({
+      updatedItems: [updatedItem],
+      settlements: [settlement],
+      outboxItems: outbox,
+    });
+
+    set((s) => ({
+      iouItems: s.iouItems.map((i) => (i.id === updatedItem.id ? updatedItem : i)),
+      iouSettlements: [settlement, ...s.iouSettlements],
+      syncStatus: { ...s.syncStatus, pendingCount: s.syncStatus.pendingCount + outbox.length },
+    }));
+
+    void get().syncMonthlyReports([toMonthYear(item.occurredAt)]);
+    return updatedItem;
+  },
+
+  deleteIouItem: async (iouItemId) => {
+    const state = get();
+    const item = state.iouItems.find((i) => i.id === iouItemId && !i.deletedAt);
+    if (!item) return;
+    const nowIso = new Date().toISOString();
+    const deleted: IouItem = {
+      ...item,
+      updatedAt: nowIso,
+      version: item.version + 1,
+      deletedAt: nowIso,
+    };
+    const outbox = makeOutboxIfEnabled(state.settings, [
+      { entityType: 'iou_items', entityId: deleted.id, operation: 'delete', payload: deleted },
+    ]);
+    await getDatabase().upsertIouItem(deleted, outbox);
+    set((s) => ({
+      iouItems: s.iouItems.filter((i) => i.id !== iouItemId),
+      syncStatus: { ...s.syncStatus, pendingCount: s.syncStatus.pendingCount + outbox.length },
+    }));
+    void get().syncMonthlyReports([toMonthYear(item.occurredAt)]);
+  },
+
   updateTransaction: async (id, patch) => {
     const state = get();
     const existing = state.transactions.find((t) => t.id === id);
@@ -1085,6 +1762,19 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     );
     const updatedAccounts = nextAccounts.filter((a) => updatedAccountIds.includes(a.id));
 
+    const linkedIous = state.iouItems.filter(
+      (i) => i.sourceTransactionId === id && i.deletedAt == null,
+    );
+    const deletedIous: IouItem[] = linkedIous.map((i) => ({
+      ...i,
+      updatedAt: nowIso,
+      version: i.version + 1,
+      deletedAt: nowIso,
+    }));
+    if (linkedIous.length > 0) {
+      recentDeletedSplitIous.set(id, linkedIous);
+    }
+
     const outbox = makeOutboxIfEnabled(state.settings, [
       { entityType: 'transactions', entityId: deleted.id, operation: 'delete', payload: deleted },
       ...updatedAccounts.map((a) => ({
@@ -1093,14 +1783,34 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         operation: 'upsert' as const,
         payload: a,
       })),
+      ...deletedIous.map((item) => ({
+        entityType: 'iou_items' as const,
+        entityId: item.id,
+        operation: 'delete' as const,
+        payload: item,
+      })),
     ]);
 
     const db = getDatabase();
-    await db.saveTransactionWithBalances(deleted, updatedAccounts, outbox);
+    if (deletedIous.length > 0) {
+      await db.saveTransactionWithSplits({
+        tx: deleted,
+        updatedAccounts,
+        iouItems: deletedIous,
+        outboxItems: outbox,
+      });
+    } else {
+      await db.saveTransactionWithBalances(deleted, updatedAccounts, outbox);
+    }
 
+    const deletedIouIds = new Set(deletedIous.map((i) => i.id));
     set((s) => ({
       accounts: nextAccounts,
       transactions: s.transactions.filter((t) => t.id !== id),
+      iouItems:
+        deletedIouIds.size > 0
+          ? s.iouItems.filter((i) => !deletedIouIds.has(i.id))
+          : s.iouItems,
       undoToast: {
         kind: 'transaction',
         transactionId: id,
@@ -1145,6 +1855,16 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     );
     const updatedAccounts = nextAccounts.filter((a) => updatedAccountIds.includes(a.id));
 
+    const linkedIous = state.iouItems.filter(
+      (i) => i.sourceTransactionId != null && idSet.has(i.sourceTransactionId) && i.deletedAt == null,
+    );
+    const deletedIous: IouItem[] = linkedIous.map((i) => ({
+      ...i,
+      updatedAt: nowIso,
+      version: i.version + 1,
+      deletedAt: nowIso,
+    }));
+
     const outbox = makeOutboxIfEnabled(state.settings, [
       ...deletedTxs.map((t) => ({
         entityType: 'transactions' as const,
@@ -1158,14 +1878,31 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         operation: 'upsert' as const,
         payload: a,
       })),
+      ...deletedIous.map((item) => ({
+        entityType: 'iou_items' as const,
+        entityId: item.id,
+        operation: 'delete' as const,
+        payload: item,
+      })),
     ]);
 
     const db = getDatabase();
     await db.saveTransactionsBulkWithBalances(deletedTxs, updatedAccounts, outbox);
+    if (deletedIous.length > 0) {
+      await db.saveIouSettlementBundle({
+        updatedItems: deletedIous,
+        settlements: [],
+      });
+    }
 
+    const deletedIouIds = new Set(deletedIous.map((i) => i.id));
     set((s) => ({
       accounts: nextAccounts,
       transactions: s.transactions.filter((t) => !idSet.has(t.id)),
+      iouItems:
+        deletedIouIds.size > 0
+          ? s.iouItems.filter((i) => !deletedIouIds.has(i.id))
+          : s.iouItems,
       undoToast: {
         kind: 'transaction-bulk',
         transactionIds: deletedTxs.map((t) => t.id),
@@ -1202,6 +1939,15 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     );
     const updatedAccounts = nextAccounts.filter((a) => updatedAccountIds.includes(a.id));
 
+    const restoredSourceIous = recentDeletedSplitIous.get(id) ?? [];
+    const restoredIous: IouItem[] = restoredSourceIous.map((i) => ({
+      ...i,
+      updatedAt: nowIso,
+      version: i.version + 2,
+      deletedAt: null,
+    }));
+    recentDeletedSplitIous.delete(id);
+
     const outbox = makeOutboxIfEnabled(state.settings, [
       { entityType: 'transactions', entityId: restored.id, operation: 'upsert', payload: restored },
       ...updatedAccounts.map((a) => ({
@@ -1210,13 +1956,34 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         operation: 'upsert' as const,
         payload: a,
       })),
+      ...restoredIous.map((item) => ({
+        entityType: 'iou_items' as const,
+        entityId: item.id,
+        operation: 'upsert' as const,
+        payload: item,
+      })),
     ]);
 
-    await db.saveTransactionWithBalances(restored, updatedAccounts, outbox);
+    if (restoredIous.length > 0) {
+      await db.saveTransactionWithSplits({
+        tx: restored,
+        updatedAccounts,
+        iouItems: restoredIous,
+        outboxItems: outbox,
+      });
+    } else {
+      await db.saveTransactionWithBalances(restored, updatedAccounts, outbox);
+    }
 
     set((s) => ({
       accounts: nextAccounts,
       transactions: sortTransactionsDesc([restored, ...s.transactions.filter((t) => t.id !== id)]),
+      iouItems:
+        restoredIous.length > 0
+          ? [...restoredIous, ...s.iouItems.filter((i) => !restoredIous.some((r) => r.id === i.id))].sort(
+              (a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.createdAt.localeCompare(a.createdAt),
+            )
+          : s.iouItems,
       undoToast: s.undoToast?.transactionId === id ? null : s.undoToast,
       syncStatus: {
         ...s.syncStatus,
@@ -2654,8 +3421,9 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
   syncMonthlyReports: async (affectedMonthYears = [], now = new Date()) => {
     const state = get();
+    const netShareTransactions = applyNetShareToTransactions(state.transactions, state.iouItems);
     const nextReports = computeSyncedMonthlyReports({
-      transactions: state.transactions,
+      transactions: netShareTransactions,
       accounts: state.accounts,
       categories: state.categories,
       budgets: state.budgets,

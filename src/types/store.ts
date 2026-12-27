@@ -9,6 +9,10 @@ import type {
   CategoryKind,
   ExchangeRate,
   GoalContribution,
+  IouDirection,
+  IouItem,
+  IouPerson,
+  IouSettlement,
   MonthlyReport,
   RecurrenceFrequency,
   RecurringOccurrence,
@@ -123,6 +127,38 @@ export interface CreateRecurringRuleInput {
   notes?: string | null;
 }
 
+export interface SplitParticipantInput {
+  personId: string;
+  amountMinor: number;
+  note?: string | null;
+}
+
+export interface CreateStandaloneIouInput {
+  personId: string;
+  direction: IouDirection;
+  amountMinor: number;
+  currencyCode: string;
+  /** Optional wallet to debit (owed_to_me / lent cash) or credit (i_owe / borrowed cash) */
+  accountId?: string | null;
+  occurredAt?: string;
+  note?: string | null;
+}
+
+export interface SettleIouInput {
+  iouItemId: string;
+  /** Amount paid/received in minor units of paymentCurrencyCode */
+  amountMinor: number;
+  paymentCurrencyCode: string;
+  /** Optional wallet receiving repayment (owed_to_me) or paying back (i_owe) */
+  accountId?: string | null;
+  /** Explicit exchange rate from paymentCurrencyCode -> iouItem.currencyCode when cross-currency */
+  exchangeRate?: number | null;
+  /** Explicit amount applied to IOU remaining balance (in IOU currency minor units) */
+  appliedToIouMinor?: number | null;
+  occurredAt?: string;
+  note?: string | null;
+}
+
 export interface UndoToastState {
   kind?:
     | 'transaction'
@@ -170,6 +206,9 @@ export interface FinanceStoreState {
   recurringOccurrences: RecurringOccurrence[];
   exchangeRates: ExchangeRate[];
   monthlyReports: MonthlyReport[];
+  iouPeople: IouPerson[];
+  iouItems: IouItem[];
+  iouSettlements: IouSettlement[];
   previewPopupMonthYear: string | null;
   settings: AppSettings;
   undoToast: UndoToastState | null;
@@ -216,6 +255,10 @@ export interface FinanceStoreState {
 
   // Transactions
   addTransaction: (input: CreateTransactionInput) => Promise<Transaction>;
+  addTransactionWithSplits: (
+    input: CreateTransactionInput,
+    splits: readonly SplitParticipantInput[],
+  ) => Promise<{ transaction: Transaction; iouItems: IouItem[] }>;
   updateTransaction: (id: string, patch: Partial<CreateTransactionInput>) => Promise<Transaction>;
   deleteTransaction: (id: string) => Promise<void>;
   deleteTransactionsBulk: (ids: string[]) => Promise<void>;
@@ -262,6 +305,16 @@ export interface FinanceStoreState {
   // Recurring
   addRecurringRule: (input: CreateRecurringRuleInput) => Promise<RecurringRule>;
   updateRecurringRule: (id: string, patch: Partial<RecurringRule>) => Promise<void>;
+
+  // Splits & IOUs
+  addIouPerson: (name: string, notes?: string | null, avatarColor?: string) => Promise<IouPerson>;
+  updateIouPerson: (id: string, patch: Partial<Pick<IouPerson, 'name' | 'notes' | 'avatarColor' | 'isArchived'>>) => Promise<void>;
+  deleteIouPerson: (id: string, options?: { force?: boolean }) => Promise<void>;
+  addStandaloneIou: (input: CreateStandaloneIouInput) => Promise<{ item: IouItem; transaction: Transaction | null }>;
+  settleIouItem: (input: SettleIouInput) => Promise<{ item: IouItem; settlement: IouSettlement; transaction: Transaction | null }>;
+  offsetPersonIous: (personId: string, currencyCode: string, note?: string | null) => Promise<{ offsetMinor: number; updatedItems: IouItem[] }>;
+  writeOffIouItem: (iouItemId: string, note?: string | null) => Promise<IouItem>;
+  deleteIouItem: (iouItemId: string) => Promise<void>;
   deleteRecurringRule: (id: string) => Promise<void>;
   confirmRecurringOccurrence: (ruleId: string, dueDate: string, overrideAmountMinor?: number) => Promise<Transaction>;
   markRecurringOccurrencePaidByTransaction: (

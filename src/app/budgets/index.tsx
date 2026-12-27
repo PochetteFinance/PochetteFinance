@@ -184,6 +184,7 @@ export default function BudgetsScreen() {
     [budgets],
   );
 
+  const iouItems = useFinanceStore((s) => s.iouItems);
   const currentRange = useMemo(() => getPeriodRange('month', 0), []);
 
   const statuses = useMemo(
@@ -194,8 +195,9 @@ export default function BudgetsScreen() {
         exchangeRates,
         baseCurrency: settings.baseCurrency,
         range: currentRange,
+        iouItems,
       }),
-    [budgets, currentRange, exchangeRates, settings.baseCurrency, transactions],
+    [budgets, currentRange, exchangeRates, iouItems, settings.baseCurrency, transactions],
   );
 
   const budgetHealth = [

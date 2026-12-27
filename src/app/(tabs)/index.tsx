@@ -38,6 +38,7 @@ import { AnimatedPageTitle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { RecurringRule } from '@/types/domain';
 import { computeAnalyticsBundle, computeNetWorthHistory } from '@/services/analytics/engine';
+import { computeGlobalIouSummary } from '@/services/ious/engine';
 import { formatMoney, formatPercentage } from '@/utils/money';
 import { getGoalCurrentMinor } from '@/utils/goals';
 import { formatShortDate, getPeriodRange, isRecurringDueSoon } from '@/utils/date';
@@ -388,6 +389,12 @@ export default function HomeDashboardScreen() {
     [periodPreset, periodOffset],
   );
 
+  const iouItems = useFinanceStore((s) => s.iouItems);
+  const globalIouSummary = useMemo(
+    () => computeGlobalIouSummary(iouItems, baseCurrency, exchangeRates),
+    [iouItems, baseCurrency, exchangeRates],
+  );
+
   const bundle = useMemo(
     () =>
       computeAnalyticsBundle({
@@ -400,6 +407,8 @@ export default function HomeDashboardScreen() {
         baseCurrency,
         range,
         savingsGoals,
+        iouItems,
+        includeIousInNetWorth: settings.includeIousInNetWorth,
       }),
     [
       accounts,
@@ -411,6 +420,8 @@ export default function HomeDashboardScreen() {
       baseCurrency,
       range,
       savingsGoals,
+      iouItems,
+      settings.includeIousInNetWorth,
     ],
   );
 
@@ -1051,6 +1062,53 @@ export default function HomeDashboardScreen() {
     visibleRecurringCount * RECURRING_ROW_HEIGHT +
     Math.max(0, visibleRecurringCount - 1) * StyleSheet.hairlineWidth;
 
+  const iousSection =
+    globalIouSummary.totalOpenItems > 0 ? (
+      <View style={isDesktop ? styles.desktopSection : styles.section}>
+        <SectionHeader
+          title="Splits & IOUs"
+          actionLabel="View All"
+          onAction={() => router.push('/ious' as never)}
+        />
+        <Card
+          onPress={() => {
+            haptics.selection();
+            router.push('/ious' as never);
+          }}
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+              Owed to you
+            </Text>
+            <Text
+              style={[
+                TYPOGRAPHY.bodyMedium,
+                { color: colors.accent, fontWeight: '700' },
+              ]}
+            >
+              {masked ? '••••' : formatMoney(globalIouSummary.owedToMeBaseMinor, baseCurrency)}
+            </Text>
+          </View>
+          <View style={{ width: StyleSheet.hairlineWidth, height: 32, backgroundColor: colors.hairline }} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+              You owe
+            </Text>
+            <Text
+              style={[
+                TYPOGRAPHY.bodyMedium,
+                { color: colors.expense, fontWeight: '700' },
+              ]}
+            >
+              {masked ? '••••' : formatMoney(globalIouSummary.iOweBaseMinor, baseCurrency)}
+            </Text>
+          </View>
+          <ChevronRight size={18} color={colors.textTertiary} />
+        </Card>
+      </View>
+    ) : null;
+
   const recurringSection = upcomingRecurring.length > 0 ? (
         <View style={isDesktop ? styles.desktopSection : styles.section}>
           <SectionHeader
@@ -1231,6 +1289,7 @@ export default function HomeDashboardScreen() {
               {budgetSection}
               {topCategoriesSection}
               {insightSection}
+              {iousSection}
               {recurringSection}
               {goalsSection}
             </View>
@@ -1319,6 +1378,7 @@ export default function HomeDashboardScreen() {
           {budgetSection}
           {topCategoriesSection}
           {insightSection}
+          {iousSection}
           {recurringSection}
           {goalsSection}
           {recentActivitySection}

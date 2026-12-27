@@ -411,6 +411,9 @@ function stripOutbox(snapshot: DatabaseSnapshot): BackupDataSection {
     recurringOccurrences: snapshot.recurringOccurrences,
     exchangeRates: snapshot.exchangeRates,
     monthlyReports: snapshot.monthlyReports ?? [],
+    iouPeople: snapshot.iouPeople ?? [],
+    iouItems: snapshot.iouItems ?? [],
+    iouSettlements: snapshot.iouSettlements ?? [],
   };
 }
 
@@ -528,6 +531,15 @@ function validateBackupDataStructure(raw: unknown): {
     exchangeRates: obj.exchangeRates as DatabaseSnapshot['exchangeRates'],
     monthlyReports: Array.isArray(obj.monthlyReports)
       ? (obj.monthlyReports as DatabaseSnapshot['monthlyReports'])
+      : [],
+    iouPeople: Array.isArray(obj.iouPeople)
+      ? (obj.iouPeople as NonNullable<DatabaseSnapshot['iouPeople']>)
+      : [],
+    iouItems: Array.isArray(obj.iouItems)
+      ? (obj.iouItems as NonNullable<DatabaseSnapshot['iouItems']>)
+      : [],
+    iouSettlements: Array.isArray(obj.iouSettlements)
+      ? (obj.iouSettlements as NonNullable<DatabaseSnapshot['iouSettlements']>)
       : [],
   };
 
@@ -910,6 +922,9 @@ export async function restoreBackup(
     recurringRules: stampedRules,
     recurringOccurrences: stampedOccurrences,
     exchangeRates: stampedRates,
+    iouPeople: stampUpdated(incomingSnapshot.iouPeople ?? []),
+    iouItems: stampUpdated(incomingSnapshot.iouItems ?? []),
+    iouSettlements: stampUpdated(incomingSnapshot.iouSettlements ?? []),
     syncOutbox: seedOutbox,
   };
 

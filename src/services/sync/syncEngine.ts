@@ -4,6 +4,9 @@ import type {
   Category,
   ExchangeRate,
   GoalContribution,
+  IouItem,
+  IouPerson,
+  IouSettlement,
   RecurringOccurrence,
   RecurringRule,
   SavingsGoal,
@@ -251,6 +254,61 @@ function toRemoteRow(
         updated_at: gc.updatedAt,
         version: gc.version,
         deleted_at: gc.deletedAt,
+      };
+    }
+    case 'iou_people': {
+      const p = payload as unknown as IouPerson;
+      return {
+        id: p.id,
+        user_id: userId,
+        name: p.name,
+        avatar_color: p.avatarColor,
+        notes: p.notes,
+        is_archived: p.isArchived,
+        created_at: p.createdAt,
+        updated_at: p.updatedAt,
+        version: p.version,
+        deleted_at: p.deletedAt,
+      };
+    }
+    case 'iou_items': {
+      const i = payload as unknown as IouItem;
+      return {
+        id: i.id,
+        user_id: userId,
+        person_id: i.personId,
+        direction: i.direction,
+        source_transaction_id: i.sourceTransactionId,
+        original_amount_minor: i.originalAmountMinor,
+        remaining_amount_minor: i.remainingAmountMinor,
+        currency_code: i.currencyCode,
+        status: i.status,
+        occurred_at: i.occurredAt,
+        note: i.note,
+        created_at: i.createdAt,
+        updated_at: i.updatedAt,
+        version: i.version,
+        deleted_at: i.deletedAt,
+      };
+    }
+    case 'iou_settlements': {
+      const st = payload as unknown as IouSettlement;
+      return {
+        id: st.id,
+        user_id: userId,
+        iou_item_id: st.iouItemId,
+        settlement_transaction_id: st.settlementTransactionId,
+        amount_minor: st.amountMinor,
+        currency_code: st.currencyCode,
+        applied_to_iou_minor: st.appliedToIouMinor,
+        exchange_rate: st.exchangeRate,
+        kind: st.kind,
+        occurred_at: st.occurredAt,
+        note: st.note,
+        created_at: st.createdAt,
+        updated_at: st.updatedAt,
+        version: st.version,
+        deleted_at: st.deletedAt,
       };
     }
     case 'vehicles': {
@@ -524,6 +582,49 @@ function mapRemoteSnapshot(rows: Record<SyncEntityType, Record<string, unknown>[
       version: Number(r.version ?? 1),
       deletedAt: (r.deleted_at as string | null) ?? null,
     })),
+    iouPeople: (rows.iou_people ?? []).map((r) => ({
+      id: String(r.id),
+      name: String(r.name),
+      avatarColor: String(r.avatar_color ?? '#34A87E'),
+      notes: (r.notes as string | null) ?? null,
+      isArchived: Boolean(r.is_archived),
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+      version: Number(r.version ?? 1),
+      deletedAt: (r.deleted_at as string | null) ?? null,
+    })),
+    iouItems: (rows.iou_items ?? []).map((r) => ({
+      id: String(r.id),
+      personId: String(r.person_id),
+      direction: r.direction as IouItem['direction'],
+      sourceTransactionId: (r.source_transaction_id as string | null) ?? null,
+      originalAmountMinor: Number(r.original_amount_minor ?? 0),
+      remainingAmountMinor: Number(r.remaining_amount_minor ?? 0),
+      currencyCode: String(r.currency_code),
+      status: r.status as IouItem['status'],
+      occurredAt: String(r.occurred_at),
+      note: (r.note as string | null) ?? null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+      version: Number(r.version ?? 1),
+      deletedAt: (r.deleted_at as string | null) ?? null,
+    })),
+    iouSettlements: (rows.iou_settlements ?? []).map((r) => ({
+      id: String(r.id),
+      iouItemId: String(r.iou_item_id),
+      settlementTransactionId: (r.settlement_transaction_id as string | null) ?? null,
+      amountMinor: Number(r.amount_minor ?? 0),
+      currencyCode: String(r.currency_code),
+      appliedToIouMinor: Number(r.applied_to_iou_minor ?? 0),
+      exchangeRate: r.exchange_rate != null ? Number(r.exchange_rate) : null,
+      kind: r.kind as IouSettlement['kind'],
+      occurredAt: String(r.occurred_at),
+      note: (r.note as string | null) ?? null,
+      createdAt: String(r.created_at),
+      updatedAt: String(r.updated_at),
+      version: Number(r.version ?? 1),
+      deletedAt: (r.deleted_at as string | null) ?? null,
+    })),
   };
 }
 
@@ -538,9 +639,15 @@ const SYNC_TABLE_ORDER: readonly SyncEntityType[] = [
   'budgets',
   'goal_contributions',
   'recurring_occurrences',
+  'iou_people',
+  'iou_items',
+  'iou_settlements',
 ];
 
 const CHILD_FIRST_DELETE_ORDER: readonly SyncEntityType[] = [
+  'iou_settlements',
+  'iou_items',
+  'iou_people',
   'recurring_occurrences',
   'goal_contributions',
   'transactions',
@@ -552,6 +659,21 @@ const CHILD_FIRST_DELETE_ORDER: readonly SyncEntityType[] = [
   'accounts',
   'categories',
 ];
+
+const OPTIONAL_SYNC_TABLES: ReadonlySet<SyncEntityType> = new Set([
+  'iou_people',
+  'iou_items',
+  'iou_settlements',
+]);
+
+function isMissingTableError(error: { code?: string; message?: string } | null | undefined, table: string): boolean {
+  if (!error) return false;
+  return (
+    isMissingSchemaError(error, table) ||
+    error.code === '42P01' ||
+    error.code === 'PGRST205'
+  );
+}
 
 const INCREMENTAL_PULL_OVERLAP_MS = 5 * 60 * 1000;
 
@@ -981,6 +1103,9 @@ export async function runSyncCycle(params: {
           goal_contributions: local.goalContributions,
           recurring_rules: local.recurringRules,
           recurring_occurrences: local.recurringOccurrences,
+          iou_people: local.iouPeople ?? [],
+          iou_items: local.iouItems ?? [],
+          iou_settlements: local.iouSettlements ?? [],
         };
         for (const table of SYNC_TABLE_ORDER) {
           const rows = tables[table];
@@ -1117,6 +1242,9 @@ export async function runSyncCycle(params: {
     recurring_rules: [],
     recurring_occurrences: [],
     exchange_rates: [],
+    iou_people: [],
+    iou_items: [],
+    iou_settlements: [],
   };
 
   const doFullPull = Boolean(effectiveFullPull || !effectiveLastSyncedAt || remoteResetDetected);
@@ -1153,7 +1281,9 @@ export async function runSyncCycle(params: {
           tableRows = await fetchTable('server_updated_at');
         } catch (err) {
           const pgErr = err as { code?: string; message?: string };
-          if (isMissingSchemaError(pgErr, 'server_updated_at')) {
+          if (OPTIONAL_SYNC_TABLES.has(table) && isMissingTableError(pgErr, table)) {
+            tableRows = [];
+          } else if (isMissingSchemaError(pgErr, 'server_updated_at')) {
             useServerTimestamp = false;
             tableRows = await fetchTable(legacyTsColumn);
           } else {
@@ -1164,8 +1294,12 @@ export async function runSyncCycle(params: {
         try {
           tableRows = await fetchTable(doFullPull ? null : legacyTsColumn);
         } catch (err) {
-          const pgErr = err as { message?: string };
-          throw new Error(table + ': ' + (pgErr.message ?? 'Sync pull failed'));
+          const pgErr = err as { code?: string; message?: string };
+          if (OPTIONAL_SYNC_TABLES.has(table) && isMissingTableError(pgErr, table)) {
+            tableRows = [];
+          } else {
+            throw new Error(table + ': ' + (pgErr.message ?? 'Sync pull failed'));
+          }
         }
       }
 
@@ -1188,6 +1322,9 @@ export async function runSyncCycle(params: {
       recurringRules: partial.recurringRules ?? [],
       recurringOccurrences: partial.recurringOccurrences ?? [],
       exchangeRates: partial.exchangeRates ?? [],
+      iouPeople: partial.iouPeople ?? [],
+      iouItems: partial.iouItems ?? [],
+      iouSettlements: partial.iouSettlements ?? [],
       syncOutbox: [],
       monthlyReports: [],
     };
@@ -1256,6 +1393,9 @@ const REALTIME_TABLES = [
   'budgets',
   'goal_contributions',
   'recurring_occurrences',
+  'iou_people',
+  'iou_items',
+  'iou_settlements',
 ] as const;
 
 /**

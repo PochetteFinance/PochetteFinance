@@ -42,6 +42,7 @@ import {
   Plus,
   Repeat,
   StickyNote,
+  Users,
   X,
 } from 'lucide-react-native';
 import type {
@@ -64,6 +65,11 @@ import { acquireCaptureReview, confirmCapture, releaseCaptureReview, useCaptureI
 import { candidateMatches, formatCaptureAmount, hasCaptureCurrency, possibleCrossSourceDuplicate, suggestFields, type CaptureWalletUse, type ResolvedSuggestion } from '@/capture/detect';
 import { CaptureCurrencyChoice } from '@/capture/CaptureCurrencyChoice';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import {
+  resolveSplitParticipantsForAmount,
+  SplitTransactionSheet,
+  type SplitDraftConfig,
+} from '@/components/ious/SplitTransactionSheet';
 import { getCurrencyInfo } from '@/utils/currencies';
 import {
   convertMinorAmount,
@@ -365,6 +371,12 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   const recurringOccurrences = useFinanceStore((s) => s.recurringOccurrences);
   const settings = useFinanceStore((s) => s.settings);
   const addTransaction = useFinanceStore((s) => s.addTransaction);
+  const addTransactionWithSplits = useFinanceStore((s) => s.addTransactionWithSplits);
+  const [splitConfig, setSplitConfig] = useState<SplitDraftConfig>({
+    mode: 'equal',
+    participants: [],
+  });
+  const [splitSheetOpen, setSplitSheetOpen] = useState(false);
   const setExchangeRate = useFinanceStore((s) => s.setExchangeRate);
   const addRecurringRule = useFinanceStore((s) => s.addRecurringRule);
   const markRecurringOccurrencePaidByTransaction = useFinanceStore(
@@ -954,7 +966,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
       const linkedRuleMatch =
         isLinkingMatchedRecurring && matchedRecurring ? matchedRecurring : null;
 
-      const saved = await addTransaction({
+      const txPayload = {
         id: capture?.ledgerId,
         type: txType,
         amountMinor: parsedAmountMinor,
@@ -980,7 +992,21 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         odometerKm: effectiveVehicleId && Number.isFinite(odometerKm) ? odometerKm : null,
         isFullTank:
           effectiveVehicleId && effectiveVehicleExpenseKind === 'fuel' ? isFullTank : null,
-      });
+      };
+      const resolvedSplits =
+        txType === 'expense' && splitConfig.participants.length > 0
+          ? resolveSplitParticipantsForAmount(splitConfig, parsedAmountMinor).filter(
+              (s) => s.amountMinor > 0,
+            )
+          : [];
+      const splitSum = resolvedSplits.reduce((sum, s) => sum + s.amountMinor, 0);
+      if (splitSum > parsedAmountMinor) {
+        throw new Error('Split amounts exceed the total expense. Tap Split to adjust.');
+      }
+      const saved =
+        resolvedSplits.length > 0
+          ? (await addTransactionWithSplits(txPayload, resolvedSplits)).transaction
+          : await addTransaction(txPayload);
 
       if (linkedRuleMatch) {
         await markRecurringOccurrencePaidByTransaction(
@@ -1802,6 +1828,91 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
               )}
             </View>
           )}
+
+      {txType === 'expense' && (() => {
+        const activeSplits = resolveSplitParticipantsForAmount(
+          splitConfig,
+          parsedAmountMinor ?? 0,
+        );
+        const hasSplit = activeSplits.length > 0;
+        const owedMinor = activeSplits.reduce((s, p) => s + p.amountMinor, 0);
+        const overTotal =
+          hasSplit && (parsedAmountMinor ?? 0) > 0 && owedMinor > (parsedAmountMinor ?? 0);
+        return (
+          <View style={[styles.splitBarWrap, { borderBottomColor: colors.hairline }]}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                haptics.selection();
+                setSplitSheetOpen(true);
+              }}
+              style={[
+                styles.splitBarPill,
+                {
+                  backgroundColor: overTotal
+                    ? colors.expenseSoft
+                    : hasSplit
+                      ? colors.accentSoft
+                      : colors.surfaceSubtle,
+                  borderColor: overTotal
+                    ? colors.expense
+                    : hasSplit
+                      ? colors.accent
+                      : colors.border,
+                },
+              ]}
+            >
+              <Users
+                size={15}
+                color={
+                  overTotal
+                    ? colors.expense
+                    : hasSplit
+                      ? colors.accent
+                      : colors.textSecondary
+                }
+              />
+              <Text
+                style={[
+                  TYPOGRAPHY.caption,
+                  {
+                    color: overTotal
+                      ? colors.expense
+                      : hasSplit
+                        ? colors.accent
+                        : colors.textSecondary,
+                    fontWeight: '600',
+                    flex: 1,
+                  },
+                ]}
+                numberOfLines={1}
+              >
+                {overTotal
+                  ? 'Split exceeds total — tap to adjust'
+                  : hasSplit
+                    ? (parsedAmountMinor ?? 0) > 0
+                      ? `Split with ${activeSplits.length} ${
+                          activeSplits.length === 1 ? 'person' : 'people'
+                        } · Owed ${formatMoney(owedMinor, currencyCode)}`
+                      : `Split with ${activeSplits.length} ${
+                          activeSplits.length === 1 ? 'person' : 'people'
+                        } (${splitConfig.mode === 'full_for_them' ? '100% them' : splitConfig.mode})`
+                    : 'Split bill or paid for a friend?'}
+              </Text>
+              <ChevronRight
+                size={15}
+                color={
+                  overTotal
+                    ? colors.expense
+                    : hasSplit
+                      ? colors.accent
+                      : colors.textTertiary
+                }
+              />
+            </Pressable>
+          </View>
+        );
+      })()}
 
       {isWideLayout ? (
         mode === 'quick' ? (
@@ -4635,6 +4746,14 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
             })}
         </ScrollView>
       </AppDialog>
+      <SplitTransactionSheet
+        visible={splitSheetOpen}
+        onClose={() => setSplitSheetOpen(false)}
+        totalAmountMinor={parsedAmountMinor ?? 0}
+        currencyCode={currencyCode}
+        initialConfig={splitConfig}
+        onApply={setSplitConfig}
+      />
         </ScreenContainer>
         {receiptScan.processing && <ReceiptProcessingOverlay />}
       </Animated.View>
@@ -4643,6 +4762,20 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
 }
 
 const styles = StyleSheet.create({
+  splitBarWrap: {
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  splitBarPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
   receiptTools: {
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,

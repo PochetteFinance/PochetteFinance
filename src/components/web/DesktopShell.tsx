@@ -35,6 +35,7 @@ import {
   Tags,
   Target,
   TrendingUp,
+  Users,
   Wallet,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -42,6 +43,7 @@ import { BrandLogo } from '@/components/BrandLogo';
 import { Text } from '@/components/Typography';
 import { useResponsive, SIDEBAR_WIDTH } from '@/hooks/useResponsive';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { isIouOpen } from '@/services/ious/engine';
 import { useEntitlements } from '@/membership/access';
 import { RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 
@@ -94,6 +96,7 @@ function DesktopShellLayout({ children }: { children: React.ReactNode }) {
   const syncStatus = useFinanceStore((s) => s.syncStatus);
   const triggerSync = useFinanceStore((s) => s.triggerSync);
   const monthlyReports = useFinanceStore((s) => s.monthlyReports);
+  const iouItems = useFinanceStore((s) => s.iouItems);
   const { tier: planTier, hasPlusLifetime, temporaryGrant } = useEntitlements();
 
   const planLabel =
@@ -110,6 +113,10 @@ function DesktopShellLayout({ children }: { children: React.ReactNode }) {
   const unseenReportCount = useMemo(
     () => monthlyReports.filter((r) => !r.isSeen && !r.isEmpty).length,
     [monthlyReports],
+  );
+  const openIouCount = useMemo(
+    () => iouItems.filter((i) => isIouOpen(i)).length,
+    [iouItems],
   );
   const isOnboarding = segments[0] === 'onboarding';
 
@@ -199,6 +206,14 @@ function DesktopShellLayout({ children }: { children: React.ReactNode }) {
       href: '/goals',
       icon: Target,
       match: (p, segs) => p.startsWith('/goals') || segs[0] === 'goals',
+    },
+    {
+      id: 'ious',
+      label: 'Splits & IOUs',
+      href: '/ious',
+      icon: Users,
+      match: (p, segs) => p.startsWith('/ious') || segs[0] === 'ious',
+      badge: openIouCount > 0 && !settings.hideBalances ? `${openIouCount}` : undefined,
     },
     {
       id: 'recurring',

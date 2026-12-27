@@ -5,6 +5,9 @@ import type {
   Category,
   ExchangeRate,
   GoalContribution,
+  IouItem,
+  IouPerson,
+  IouSettlement,
   MonthlyReport,
   RecurringOccurrence,
   RecurringRule,
@@ -35,6 +38,9 @@ export interface DatabaseSnapshot {
   exchangeRates: ExchangeRate[];
   syncOutbox: SyncOutboxItem[];
   monthlyReports: MonthlyReport[];
+  iouPeople?: IouPerson[];
+  iouItems?: IouItem[];
+  iouSettlements?: IouSettlement[];
 }
 
 export interface MergeResult {
@@ -103,6 +109,23 @@ export interface DatabaseRepository {
   upsertMonthlyReports(reports: MonthlyReport[]): Promise<void>;
   markMonthlyReportSeen(monthYear: string, isSeen?: boolean): Promise<void>;
 
+  upsertIouPerson(person: IouPerson, outboxItems?: SyncOutboxItem[]): Promise<void>;
+  upsertIouItem(item: IouItem, outboxItems?: SyncOutboxItem[]): Promise<void>;
+  saveTransactionWithSplits(params: {
+    tx: Transaction;
+    updatedAccounts: Account[];
+    iouItems: IouItem[];
+    outboxItems?: SyncOutboxItem[];
+    extras?: TransactionExtras;
+  }): Promise<void>;
+  saveIouSettlementBundle(params: {
+    updatedItems: IouItem[];
+    settlements: IouSettlement[];
+    transaction?: Transaction | null;
+    updatedAccounts?: Account[];
+    outboxItems?: SyncOutboxItem[];
+  }): Promise<void>;
+
   enqueueOutbox(items: SyncOutboxItem[]): Promise<void>;
   getOutboxItems(): Promise<SyncOutboxItem[]>;
   removeOutboxItems(ids: string[]): Promise<void>;
@@ -162,6 +185,9 @@ export function createEmptySnapshot(
     exchangeRates: [],
     syncOutbox: [],
     monthlyReports: [],
+    iouPeople: [],
+    iouItems: [],
+    iouSettlements: [],
   };
 }
 
@@ -206,6 +232,15 @@ export function filterActiveSnapshot(full: DatabaseSnapshot): DatabaseSnapshot {
     monthlyReports: [...(full.monthlyReports ?? [])].sort((a, b) =>
       b.monthYear.localeCompare(a.monthYear),
     ),
+    iouPeople: (full.iouPeople ?? [])
+      .filter((p) => p.deletedAt == null)
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    iouItems: (full.iouItems ?? [])
+      .filter((i) => i.deletedAt == null)
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.createdAt.localeCompare(a.createdAt)),
+    iouSettlements: (full.iouSettlements ?? [])
+      .filter((st) => st.deletedAt == null)
+      .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.createdAt.localeCompare(a.createdAt)),
   };
 }
 
@@ -401,6 +436,9 @@ function cloneSnapshot(s: DatabaseSnapshot): DatabaseSnapshot {
       },
       transactionsSnapshot: r.transactionsSnapshot.map((t) => ({ ...t })),
     })),
+    iouPeople: (s.iouPeople ?? []).map((x) => ({ ...x })),
+    iouItems: (s.iouItems ?? []).map((x) => ({ ...x })),
+    iouSettlements: (s.iouSettlements ?? []).map((x) => ({ ...x })),
   };
 }
 
@@ -485,6 +523,9 @@ class LocalStoreRepository implements DatabaseRepository {
               exchangeRates: Array.isArray(parsed.exchangeRates) ? parsed.exchangeRates : [],
               syncOutbox: Array.isArray(parsed.syncOutbox) ? parsed.syncOutbox : [],
               monthlyReports: Array.isArray(parsed.monthlyReports) ? parsed.monthlyReports : [],
+              iouPeople: Array.isArray(parsed.iouPeople) ? parsed.iouPeople : [],
+              iouItems: Array.isArray(parsed.iouItems) ? parsed.iouItems : [],
+              iouSettlements: Array.isArray(parsed.iouSettlements) ? parsed.iouSettlements : [],
             };
           }
         }
@@ -778,6 +819,82 @@ class LocalStoreRepository implements DatabaseRepository {
     }
   }
 
+  async upsertIouPerson(person: IouPerson, outboxItems: SyncOutboxItem[] = []): Promise<void> {
+    await this.init();
+    const s = this.ensureState();
+    if (!s.iouPeople) s.iouPeople = [];
+    this.upsertById(s.iouPeople, { ...person });
+    for (const item of outboxItems) this.upsertById(s.syncOutbox, { ...item });
+    this.persist();
+  }
+
+  async upsertIouItem(item: IouItem, outboxItems: SyncOutboxItem[] = []): Promise<void> {
+    await this.init();
+    const s = this.ensureState();
+    if (!s.iouItems) s.iouItems = [];
+    this.upsertById(s.iouItems, { ...item });
+    for (const ob of outboxItems) this.upsertById(s.syncOutbox, { ...ob });
+    this.persist();
+  }
+
+  async saveTransactionWithSplits(params: {
+    tx: Transaction;
+    updatedAccounts: Account[];
+    iouItems: IouItem[];
+    outboxItems?: SyncOutboxItem[];
+    extras?: TransactionExtras;
+  }): Promise<void> {
+    await this.init();
+    const s = this.ensureState();
+    this.upsertById(s.transactions, { ...params.tx, tags: [...params.tx.tags] });
+    for (const acc of params.updatedAccounts) {
+      this.upsertById(s.accounts, { ...acc });
+    }
+    if (!s.iouItems) s.iouItems = [];
+    for (const item of params.iouItems) {
+      this.upsertById(s.iouItems, { ...item });
+    }
+    if (params.extras) {
+      s.settings = buildDefaultSettings(params.extras.settings);
+      if (params.extras.vehicle) {
+        this.upsertById(s.vehicles, { ...params.extras.vehicle });
+      }
+    }
+    for (const ob of params.outboxItems ?? []) {
+      this.upsertById(s.syncOutbox, { ...ob });
+    }
+    this.persist();
+  }
+
+  async saveIouSettlementBundle(params: {
+    updatedItems: IouItem[];
+    settlements: IouSettlement[];
+    transaction?: Transaction | null;
+    updatedAccounts?: Account[];
+    outboxItems?: SyncOutboxItem[];
+  }): Promise<void> {
+    await this.init();
+    const s = this.ensureState();
+    if (!s.iouItems) s.iouItems = [];
+    if (!s.iouSettlements) s.iouSettlements = [];
+    for (const item of params.updatedItems) {
+      this.upsertById(s.iouItems, { ...item });
+    }
+    for (const st of params.settlements) {
+      this.upsertById(s.iouSettlements, { ...st });
+    }
+    if (params.transaction) {
+      this.upsertById(s.transactions, { ...params.transaction, tags: [...params.transaction.tags] });
+    }
+    for (const acc of params.updatedAccounts ?? []) {
+      this.upsertById(s.accounts, { ...acc });
+    }
+    for (const ob of params.outboxItems ?? []) {
+      this.upsertById(s.syncOutbox, { ...ob });
+    }
+    this.persist();
+  }
+
   async enqueueOutbox(items: SyncOutboxItem[]): Promise<void> {
     await this.init();
     const s = this.ensureState();
@@ -879,6 +996,24 @@ class LocalStoreRepository implements DatabaseRepository {
       snapshot.exchangeRates,
       result,
       mergeOpts('exchange_rates'),
+    );
+    s.iouPeople = mergeVersionedList(
+      s.iouPeople ?? [],
+      snapshot.iouPeople ?? [],
+      result,
+      mergeOpts('iou_people'),
+    );
+    s.iouItems = mergeVersionedList(
+      s.iouItems ?? [],
+      snapshot.iouItems ?? [],
+      result,
+      mergeOpts('iou_items'),
+    );
+    s.iouSettlements = mergeVersionedList(
+      s.iouSettlements ?? [],
+      snapshot.iouSettlements ?? [],
+      result,
+      mergeOpts('iou_settlements'),
     );
 
     const occMap = new Map<string, RecurringOccurrence>();
@@ -999,6 +1134,27 @@ class LocalStoreRepository implements DatabaseRepository {
       mergeVersionedList(s.exchangeRates, snapshot.exchangeRates, result),
       snapshot.exchangeRates,
       'exchange_rates',
+      pendingEntityKeys,
+      result,
+    );
+    s.iouPeople = pruneMissingRemoteItems(
+      mergeVersionedList(s.iouPeople ?? [], snapshot.iouPeople ?? [], result),
+      snapshot.iouPeople ?? [],
+      'iou_people',
+      pendingEntityKeys,
+      result,
+    );
+    s.iouItems = pruneMissingRemoteItems(
+      mergeVersionedList(s.iouItems ?? [], snapshot.iouItems ?? [], result),
+      snapshot.iouItems ?? [],
+      'iou_items',
+      pendingEntityKeys,
+      result,
+    );
+    s.iouSettlements = pruneMissingRemoteItems(
+      mergeVersionedList(s.iouSettlements ?? [], snapshot.iouSettlements ?? [], result),
+      snapshot.iouSettlements ?? [],
+      'iou_settlements',
       pendingEntityKeys,
       result,
     );
@@ -1296,6 +1452,52 @@ interface MonthlyReportRow {
   fixed_vs_discretionary_json: string;
   highlights_json: string;
   transactions_snapshot_json: string;
+}
+
+interface IouPersonRow {
+  id: string;
+  name: string;
+  avatar_color: string;
+  notes: string | null;
+  is_archived: number;
+  created_at: string;
+  updated_at: string;
+  version: number;
+  deleted_at: string | null;
+}
+
+interface IouItemRow {
+  id: string;
+  person_id: string;
+  direction: IouItem['direction'];
+  source_transaction_id: string | null;
+  original_amount_minor: number;
+  remaining_amount_minor: number;
+  currency_code: string;
+  status: IouItem['status'];
+  occurred_at: string;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+  deleted_at: string | null;
+}
+
+interface IouSettlementRow {
+  id: string;
+  iou_item_id: string;
+  settlement_transaction_id: string | null;
+  amount_minor: number;
+  currency_code: string;
+  applied_to_iou_minor: number;
+  exchange_rate: number | null;
+  kind: IouSettlement['kind'];
+  occurred_at: string;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+  version: number;
+  deleted_at: string | null;
 }
 
 function safeParseJson<T>(raw: string | null | undefined, fallback: T): T {
@@ -1972,6 +2174,112 @@ export class SqliteRepository implements DatabaseRepository {
     );
   }
 
+  private async runUpsertIouPerson(db: SQLiteDB, p: IouPerson): Promise<void> {
+    await db.runAsync(
+      `INSERT INTO iou_people (
+        id, name, avatar_color, notes, is_archived,
+        created_at, updated_at, version, deleted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name=excluded.name,
+        avatar_color=excluded.avatar_color,
+        notes=excluded.notes,
+        is_archived=excluded.is_archived,
+        updated_at=excluded.updated_at,
+        version=excluded.version,
+        deleted_at=excluded.deleted_at`,
+      [
+        p.id,
+        p.name,
+        p.avatarColor,
+        p.notes,
+        p.isArchived ? 1 : 0,
+        p.createdAt,
+        p.updatedAt,
+        p.version,
+        p.deletedAt,
+      ],
+    );
+  }
+
+  private async runUpsertIouItem(db: SQLiteDB, i: IouItem): Promise<void> {
+    await db.runAsync(
+      `INSERT INTO iou_items (
+        id, person_id, direction, source_transaction_id,
+        original_amount_minor, remaining_amount_minor, currency_code,
+        status, occurred_at, note, created_at, updated_at, version, deleted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        person_id=excluded.person_id,
+        direction=excluded.direction,
+        source_transaction_id=excluded.source_transaction_id,
+        original_amount_minor=excluded.original_amount_minor,
+        remaining_amount_minor=excluded.remaining_amount_minor,
+        currency_code=excluded.currency_code,
+        status=excluded.status,
+        occurred_at=excluded.occurred_at,
+        note=excluded.note,
+        updated_at=excluded.updated_at,
+        version=excluded.version,
+        deleted_at=excluded.deleted_at`,
+      [
+        i.id,
+        i.personId,
+        i.direction,
+        i.sourceTransactionId,
+        i.originalAmountMinor,
+        i.remainingAmountMinor,
+        i.currencyCode,
+        i.status,
+        i.occurredAt,
+        i.note,
+        i.createdAt,
+        i.updatedAt,
+        i.version,
+        i.deletedAt,
+      ],
+    );
+  }
+
+  private async runUpsertIouSettlement(db: SQLiteDB, st: IouSettlement): Promise<void> {
+    await db.runAsync(
+      `INSERT INTO iou_settlements (
+        id, iou_item_id, settlement_transaction_id, amount_minor, currency_code,
+        applied_to_iou_minor, exchange_rate, kind, occurred_at, note,
+        created_at, updated_at, version, deleted_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        iou_item_id=excluded.iou_item_id,
+        settlement_transaction_id=excluded.settlement_transaction_id,
+        amount_minor=excluded.amount_minor,
+        currency_code=excluded.currency_code,
+        applied_to_iou_minor=excluded.applied_to_iou_minor,
+        exchange_rate=excluded.exchange_rate,
+        kind=excluded.kind,
+        occurred_at=excluded.occurred_at,
+        note=excluded.note,
+        updated_at=excluded.updated_at,
+        version=excluded.version,
+        deleted_at=excluded.deleted_at`,
+      [
+        st.id,
+        st.iouItemId,
+        st.settlementTransactionId,
+        st.amountMinor,
+        st.currencyCode,
+        st.appliedToIouMinor,
+        st.exchangeRate,
+        st.kind,
+        st.occurredAt,
+        st.note,
+        st.createdAt,
+        st.updatedAt,
+        st.version,
+        st.deletedAt,
+      ],
+    );
+  }
+
   async loadFullSnapshot(): Promise<DatabaseSnapshot> {
     const db = await this.getDb();
 
@@ -1989,6 +2297,9 @@ export class SqliteRepository implements DatabaseRepository {
       rateRows,
       outboxRows,
       monthlyReportRows,
+      iouPeopleRows,
+      iouItemRows,
+      iouSettlementRows,
     ] = await Promise.all([
       db.getFirstAsync<{ value_json: string }>('SELECT value_json FROM app_settings WHERE key = ?', [
         SETTINGS_ROW_KEY,
@@ -2013,6 +2324,11 @@ export class SqliteRepository implements DatabaseRepository {
       ),
       db.getAllAsync<OutboxRow>('SELECT * FROM sync_outbox ORDER BY created_at ASC'),
       db.getAllAsync<MonthlyReportRow>('SELECT * FROM monthly_reports ORDER BY month_year DESC'),
+      db.getAllAsync<IouPersonRow>('SELECT * FROM iou_people ORDER BY name ASC'),
+      db.getAllAsync<IouItemRow>('SELECT * FROM iou_items ORDER BY occurred_at DESC, created_at DESC'),
+      db.getAllAsync<IouSettlementRow>(
+        'SELECT * FROM iou_settlements ORDER BY occurred_at DESC, created_at DESC',
+      ),
     ]);
 
     let parsedSettings: Partial<AppSettings> = {};
@@ -2148,6 +2464,49 @@ export class SqliteRepository implements DatabaseRepository {
         lastError: o.last_error,
       })),
       monthlyReports: monthlyReportRows.map(mapMonthlyReportRow),
+      iouPeople: iouPeopleRows.map((p) => ({
+        id: p.id,
+        name: p.name,
+        avatarColor: p.avatar_color,
+        notes: p.notes,
+        isArchived: p.is_archived === 1,
+        createdAt: p.created_at,
+        updatedAt: p.updated_at,
+        version: p.version,
+        deletedAt: p.deleted_at,
+      })),
+      iouItems: iouItemRows.map((i) => ({
+        id: i.id,
+        personId: i.person_id,
+        direction: i.direction,
+        sourceTransactionId: i.source_transaction_id,
+        originalAmountMinor: i.original_amount_minor,
+        remainingAmountMinor: i.remaining_amount_minor,
+        currencyCode: i.currency_code,
+        status: i.status,
+        occurredAt: i.occurred_at,
+        note: i.note,
+        createdAt: i.created_at,
+        updatedAt: i.updated_at,
+        version: i.version,
+        deletedAt: i.deleted_at,
+      })),
+      iouSettlements: iouSettlementRows.map((st) => ({
+        id: st.id,
+        iouItemId: st.iou_item_id,
+        settlementTransactionId: st.settlement_transaction_id,
+        amountMinor: st.amount_minor,
+        currencyCode: st.currency_code,
+        appliedToIouMinor: st.applied_to_iou_minor,
+        exchangeRate: st.exchange_rate,
+        kind: st.kind,
+        occurredAt: st.occurred_at,
+        note: st.note,
+        createdAt: st.created_at,
+        updatedAt: st.updated_at,
+        version: st.version,
+        deletedAt: st.deleted_at,
+      })),
     };
   }
 
@@ -2379,6 +2738,76 @@ export class SqliteRepository implements DatabaseRepository {
     await this.runUpsertExchangeRate(db, rate);
   }
 
+  async upsertIouPerson(person: IouPerson, outboxItems: SyncOutboxItem[] = []): Promise<void> {
+    await this.saveRowWithOutbox((db) => this.runUpsertIouPerson(db, person), outboxItems);
+  }
+
+  async upsertIouItem(item: IouItem, outboxItems: SyncOutboxItem[] = []): Promise<void> {
+    await this.saveRowWithOutbox((db) => this.runUpsertIouItem(db, item), outboxItems);
+  }
+
+  async saveTransactionWithSplits(params: {
+    tx: Transaction;
+    updatedAccounts: Account[];
+    iouItems: IouItem[];
+    outboxItems?: SyncOutboxItem[];
+    extras?: TransactionExtras;
+  }): Promise<void> {
+    const db = await this.getDb();
+    await db.withExclusiveTransactionAsync(async (transaction) => {
+      await this.runUpsertTransaction(transaction, params.tx);
+      for (const acc of params.updatedAccounts) {
+        await this.runUpsertAccount(transaction, acc);
+      }
+      for (const item of params.iouItems) {
+        await this.runUpsertIouItem(transaction, item);
+      }
+      if (params.extras) {
+        await transaction.runAsync(
+          'INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)',
+          [
+            SETTINGS_ROW_KEY,
+            JSON.stringify(buildDefaultSettings(params.extras.settings)),
+            new Date().toISOString(),
+          ],
+        );
+        if (params.extras.vehicle) {
+          await this.runUpsertVehicle(transaction, params.extras.vehicle);
+        }
+      }
+      for (const ob of params.outboxItems ?? []) {
+        await this.runUpsertOutbox(transaction, ob);
+      }
+    });
+  }
+
+  async saveIouSettlementBundle(params: {
+    updatedItems: IouItem[];
+    settlements: IouSettlement[];
+    transaction?: Transaction | null;
+    updatedAccounts?: Account[];
+    outboxItems?: SyncOutboxItem[];
+  }): Promise<void> {
+    const db = await this.getDb();
+    await db.withExclusiveTransactionAsync(async (transaction) => {
+      if (params.transaction) {
+        await this.runUpsertTransaction(transaction, params.transaction);
+      }
+      for (const acc of params.updatedAccounts ?? []) {
+        await this.runUpsertAccount(transaction, acc);
+      }
+      for (const item of params.updatedItems) {
+        await this.runUpsertIouItem(transaction, item);
+      }
+      for (const st of params.settlements) {
+        await this.runUpsertIouSettlement(transaction, st);
+      }
+      for (const ob of params.outboxItems ?? []) {
+        await this.runUpsertOutbox(transaction, ob);
+      }
+    });
+  }
+
   async deleteExchangeRate(id: string): Promise<void> {
     const db = await this.getDb();
     const nowIso = new Date().toISOString();
@@ -2472,6 +2901,9 @@ export class SqliteRepository implements DatabaseRepository {
     await db.withTransactionAsync(async () => {
       // Delete in child-before-parent FK order
       await db.execAsync(`
+        DELETE FROM iou_settlements;
+        DELETE FROM iou_items;
+        DELETE FROM iou_people;
         DELETE FROM recurring_occurrences;
         DELETE FROM goal_contributions;
         DELETE FROM transactions;
@@ -2505,6 +2937,9 @@ export class SqliteRepository implements DatabaseRepository {
       }
       for (const ob of snapshot.syncOutbox) await this.runUpsertOutbox(db, ob);
       for (const mr of snapshot.monthlyReports ?? []) await this.runUpsertMonthlyReport(db, mr);
+      for (const p of snapshot.iouPeople ?? []) await this.runUpsertIouPerson(db, p);
+      for (const i of snapshot.iouItems ?? []) await this.runUpsertIouItem(db, i);
+      for (const st of snapshot.iouSettlements ?? []) await this.runUpsertIouSettlement(db, st);
 
       await db.runAsync(
         'INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)',
@@ -2594,6 +3029,24 @@ export class SqliteRepository implements DatabaseRepository {
         snapshot.exchangeRates,
         counters,
         mergeOpts('exchange_rates'),
+      ),
+      iouPeople: mergeVersionedList(
+        current.iouPeople ?? [],
+        snapshot.iouPeople ?? [],
+        counters,
+        mergeOpts('iou_people'),
+      ),
+      iouItems: mergeVersionedList(
+        current.iouItems ?? [],
+        snapshot.iouItems ?? [],
+        counters,
+        mergeOpts('iou_items'),
+      ),
+      iouSettlements: mergeVersionedList(
+        current.iouSettlements ?? [],
+        snapshot.iouSettlements ?? [],
+        counters,
+        mergeOpts('iou_settlements'),
       ),
       recurringOccurrences: (() => {
         const map = new Map<string, RecurringOccurrence>();
@@ -2713,6 +3166,27 @@ export class SqliteRepository implements DatabaseRepository {
       pendingEntityKeys,
       counters,
     );
+    const iouPeople = pruneMissingRemoteItems(
+      mergeVersionedList(current.iouPeople ?? [], snapshot.iouPeople ?? [], counters),
+      snapshot.iouPeople ?? [],
+      'iou_people',
+      pendingEntityKeys,
+      counters,
+    );
+    const iouItems = pruneMissingRemoteItems(
+      mergeVersionedList(current.iouItems ?? [], snapshot.iouItems ?? [], counters),
+      snapshot.iouItems ?? [],
+      'iou_items',
+      pendingEntityKeys,
+      counters,
+    );
+    const iouSettlements = pruneMissingRemoteItems(
+      mergeVersionedList(current.iouSettlements ?? [], snapshot.iouSettlements ?? [], counters),
+      snapshot.iouSettlements ?? [],
+      'iou_settlements',
+      pendingEntityKeys,
+      counters,
+    );
 
     const occMap = new Map<string, RecurringOccurrence>();
     for (const o of current.recurringOccurrences) occMap.set(`${o.recurringId}::${o.dueDate}`, o);
@@ -2747,6 +3221,9 @@ export class SqliteRepository implements DatabaseRepository {
       recurringOccurrences,
       syncOutbox: current.syncOutbox,
       monthlyReports: transactions.every((t) => t.deletedAt != null) ? [] : current.monthlyReports,
+      iouPeople,
+      iouItems,
+      iouSettlements,
     };
 
     if (counters.added || counters.updated || (counters.removed ?? 0) > 0) {

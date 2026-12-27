@@ -21,6 +21,7 @@ import {
   type Category,
   type DateRange,
   type ExchangeRate,
+  type IouItem,
   type RecurringRule,
   type SavingsGoal,
   type Transaction,
@@ -36,6 +37,7 @@ import {
 } from '@/utils/date';
 import { convertMinorAmount, resolveExchangeRate, safeDivide } from '@/utils/money';
 import { generateOfflineInsights } from '@/services/insights/engine';
+import { applyNetShareToTransactions, computeGlobalIouSummary } from '@/services/ious/engine';
 
 const WEEKDAY_SHORT_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
@@ -115,11 +117,23 @@ export interface ComputePeriodSummaryParams {
   exchangeRates: readonly ExchangeRate[];
   baseCurrency: string;
   range: DateRange;
+  iouItems?: readonly IouItem[];
+  includeIousInNetWorth?: boolean;
   now?: Date;
 }
 
 export function computePeriodSummary(params: ComputePeriodSummaryParams): PeriodSummary {
-  const { accounts, transactions, exchangeRates, baseCurrency, range, now = new Date() } = params;
+  const {
+    accounts,
+    transactions: rawTransactions,
+    exchangeRates,
+    baseCurrency,
+    range,
+    iouItems,
+    includeIousInNetWorth = false,
+    now = new Date(),
+  } = params;
+  const transactions = applyNetShareToTransactions(rawTransactions, iouItems);
   const startMs = new Date(range.startIso).getTime();
   const endMs = new Date(range.endIso).getTime();
   const prevRange = getPreviousPeriodRange(range);
@@ -164,6 +178,12 @@ export function computePeriodSummary(params: ComputePeriodSummaryParams): Period
         }
       }
     }
+  }
+
+  if (includeIousInNetWorth && iouItems && iouItems.length > 0) {
+    const iouTotals = computeGlobalIouSummary(iouItems, baseCurrency, exchangeRates);
+    totalAssetsMinor += iouTotals.owedToMeBaseMinor;
+    totalLiabilitiesMinor += iouTotals.iOweBaseMinor;
   }
 
   const netWorthMinor = totalAssetsMinor - totalLiabilitiesMinor;
@@ -345,6 +365,7 @@ export interface ComputeBudgetStatusesParams {
   exchangeRates: readonly ExchangeRate[];
   baseCurrency: string;
   range: DateRange;
+  iouItems?: readonly IouItem[];
   now?: Date;
 }
 
@@ -404,7 +425,16 @@ function getTransactionAmountInBudgetCurrency(
 }
 
 export function computeBudgetStatuses(params: ComputeBudgetStatusesParams): BudgetStatus[] {
-  const { budgets, transactions, exchangeRates, baseCurrency, range, now = new Date() } = params;
+  const {
+    budgets,
+    transactions: rawTransactions,
+    exchangeRates,
+    baseCurrency,
+    range,
+    iouItems,
+    now = new Date(),
+  } = params;
+  const transactions = applyNetShareToTransactions(rawTransactions, iouItems);
   const statuses: BudgetStatus[] = [];
 
   for (const budget of budgets) {
@@ -1521,6 +1551,8 @@ export interface ComputeAnalyticsBundleParams {
   baseCurrency: string;
   range: DateRange;
   savingsGoals?: readonly SavingsGoal[];
+  iouItems?: readonly IouItem[];
+  includeIousInNetWorth?: boolean;
   now?: Date;
 }
 
@@ -1530,22 +1562,28 @@ export function computeAnalyticsBundle(
   const {
     accounts,
     categories,
-    transactions,
+    transactions: rawTransactions,
     budgets,
     recurringRules,
     exchangeRates,
     baseCurrency,
     range,
     savingsGoals = [],
+    iouItems,
+    includeIousInNetWorth = false,
     now = new Date(),
   } = params;
 
+  const transactions = applyNetShareToTransactions(rawTransactions, iouItems);
+
   const summary = computePeriodSummary({
     accounts,
-    transactions,
+    transactions: rawTransactions,
     exchangeRates,
     baseCurrency,
     range,
+    iouItems,
+    includeIousInNetWorth,
     now,
   });
 

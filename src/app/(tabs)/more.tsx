@@ -28,6 +28,7 @@ import {
   Tags,
   Target,
   TrendingUp,
+  Users,
   Wallet,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -38,6 +39,7 @@ import { useFinanceStore } from '@/store/useFinanceStore';
 import { useEntitlements } from '@/membership/access';
 import { useVoicePreferences } from '@/voice/preferences';
 import { useCaptureInbox } from '@/capture/inbox';
+import { isIouOpen } from '@/services/ious/engine';
 import { haptics } from '@/utils/haptics';
 import { CloudPullToRefresh } from '@/components/ui';
 
@@ -57,6 +59,8 @@ export default function MoreHubScreen() {
   const settings = useFinanceStore((s) => s.settings);
   const syncStatus = useFinanceStore((s) => s.syncStatus);
   const monthlyReports = useFinanceStore((s) => s.monthlyReports);
+  const iouItems = useFinanceStore((s) => s.iouItems);
+  const openIouCount = iouItems.filter((i) => isIouOpen(i)).length;
   const { tier: planTier, hasPlusLifetime, temporaryGrant } = useEntitlements();
   const { scope: captureScope } = useVoicePreferences();
   const pendingCaptureCount = useCaptureInbox((state) => {
@@ -81,6 +85,14 @@ export default function MoreHubScreen() {
     { id: 'investments', label: 'Investments', route: '/investments/overview', icon: TrendingUp },
     { id: 'budgets', label: 'Budgets', route: '/budgets', icon: PieChart },
     { id: 'goals', label: 'Savings goals', route: '/goals', icon: Target },
+    {
+      id: 'ious',
+      label: 'Splits & IOUs',
+      detail: openIouCount > 0 && !settings.hideBalances ? `${openIouCount} Open` : undefined,
+      detailAccent: openIouCount > 0 && !settings.hideBalances,
+      route: '/ious',
+      icon: Users,
+    },
     { id: 'recurring', label: 'Recurring payments', route: '/recurring', icon: Repeat },
     { id: 'vehicles', label: 'Vehicles', route: '/vehicles', icon: Car },
     {

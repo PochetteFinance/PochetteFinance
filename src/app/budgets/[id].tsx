@@ -39,6 +39,7 @@ import {
   computeBudgetStatuses,
   getBudgetTransactions,
 } from '@/services/analytics/engine';
+import { applyNetShareToTransactions } from '@/services/ious/engine';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { safeGoBack } from '@/hooks/useResponsive';
 import { formatMoney, minorToMajorNumber, parseAmountToMinor } from '@/utils/money';
@@ -97,6 +98,7 @@ export default function BudgetDetailScreen() {
     [budgets, id],
   );
 
+  const iouItems = useFinanceStore((s) => s.iouItems);
   const currentRange = useMemo(() => getPeriodRange('month', 0), []);
 
   const status = useMemo(() => {
@@ -108,22 +110,28 @@ export default function BudgetDetailScreen() {
         exchangeRates,
         baseCurrency: settings.baseCurrency,
         range: currentRange,
+        iouItems,
       })[0] ?? null
     );
-  }, [budget, currentRange, exchangeRates, settings.baseCurrency, transactions]);
+  }, [budget, currentRange, exchangeRates, iouItems, settings.baseCurrency, transactions]);
+
+  const netShareTransactions = useMemo(
+    () => applyNetShareToTransactions(transactions, iouItems),
+    [transactions, iouItems],
+  );
 
   const detail = useMemo(() => {
     if (!budget || !status) return null;
     return computeBudgetDetailAnalytics({
       budget,
       status,
-      transactions,
+      transactions: netShareTransactions,
       categories,
       exchangeRates,
       baseCurrency: settings.baseCurrency,
       range: currentRange,
     });
-  }, [budget, categories, currentRange, exchangeRates, settings.baseCurrency, status, transactions]);
+  }, [budget, categories, currentRange, exchangeRates, netShareTransactions, settings.baseCurrency, status]);
 
   const budgetTransactions = useMemo(() => {
     if (!budget) return [];

@@ -29,6 +29,7 @@ import {
   Sun,
   Trash2,
   UserX,
+  Wallet,
 } from 'lucide-react-native';
 import { ACCENT_PRESETS, RADII, SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { ResponsiveHeader, useDesktopContentStyle } from '@/components/web/DesktopPage';
@@ -308,6 +309,30 @@ export default function AppSettingsScreen() {
                 updateSettings({ hideBalances: val });
               }}
               accessibilityLabel="Hide Balances by Default"
+            />
+          </View>
+
+          <View style={[styles.rowDivider, { backgroundColor: colors.hairline }]} />
+
+          <View style={styles.row}>
+            <View style={[styles.iconBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+              <Wallet size={18} color={colors.textPrimary} strokeWidth={1.85} />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
+                Include IOUs in Net Worth
+              </Text>
+              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                Count open Splits & IOUs balances in your Net Worth total
+              </Text>
+            </View>
+            <AccentSwitch
+              value={Boolean(settings.includeIousInNetWorth)}
+              onValueChange={(val) => {
+                haptics.selection();
+                updateSettings({ includeIousInNetWorth: val });
+              }}
+              accessibilityLabel="Include IOUs in Net Worth"
             />
           </View>
 

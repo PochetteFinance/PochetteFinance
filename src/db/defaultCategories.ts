@@ -73,4 +73,5 @@ export const DEFAULT_APP_SETTINGS = {
   lastUsedAccountId: null,
   lastUsedCurrency: 'USD',
   recentCategoryIds: [] as string[],
+  includeIousInNetWorth: false,
 };
