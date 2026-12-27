@@ -78,6 +78,7 @@
           "backgroundColor": "#000000"
         }
       ],
+      "./plugins/withCrispAndroidSplash",
       "expo-sqlite",
       "expo-secure-store",
       [
