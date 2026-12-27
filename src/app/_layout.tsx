@@ -229,10 +229,7 @@ function RootNavigator() {
               name="assistant"
               options={{ gestureDirection: 'vertical', cardStyleInterpolator: CardStyleInterpolators.forVerticalIOS }}
             />
-            <AndroidStack.Screen
-              name="reports/[monthYear]"
-              options={{ animation: 'none' }}
-            />
+            <AndroidStack.Screen name="reports/[monthYear]" />
             <AndroidStack.Screen
               name="accounts/[id]"
               options={{
@@ -327,10 +324,7 @@ function RootNavigator() {
               <Stack.Screen name="reports/index" options={{ headerShown: false }} />
               <Stack.Screen
                 name="reports/[monthYear]"
-                options={{
-                  headerShown: false,
-                  animation: 'none',
-                }}
+                options={{ headerShown: false }}
               />
             </Stack>
           </DesktopShell>

@@ -8,7 +8,7 @@ import {
   WifiOff,
 } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
-import { BottomSheet, Button, Card, Divider } from '@/components/ui';
+import { BottomSheet, Button, Card, Divider, SegmentedControl } from '@/components/ui';
 import { ScrubLineChart } from '@/components/charts';
 import { getCoinDisplayName } from '@/services/investments/cryptoCatalog';
 import { CoinLogo } from './CoinLogo';
@@ -317,55 +317,33 @@ export function CoinDetailSheet({
             accessibilityLabel={
               isStarred ? `Remove ${upperSymbol} from watchlist` : `Add ${upperSymbol} to watchlist`
             }
-            style={[
+            style={({ pressed }) => [
               styles.starBtn,
               {
-                backgroundColor: isStarred ? colors.accentSoft : colors.surfaceSubtle,
-                borderColor: isStarred ? colors.accent : colors.border,
+                backgroundColor: colors.surfaceSubtle,
+                borderColor: colors.border,
+                borderWidth: StyleSheet.hairlineWidth,
+                opacity: pressed ? 0.72 : 1,
+                transform: [{ scale: pressed ? 0.94 : 1 }],
               },
             ]}
           >
             <Star
-              size={17}
-              color={isStarred ? colors.accent : colors.textSecondary}
-              fill={isStarred ? colors.accent : 'transparent'}
-              strokeWidth={2}
+              size={16}
+              color={isStarred ? '#F5A524' : colors.textTertiary}
+              fill={isStarred ? '#F5A524' : 'transparent'}
+              strokeWidth={1.75}
             />
           </Pressable>
         </View>
 
-        {/* Chart Section with Minimal Underline Interval Tabs */}
+        {/* Chart Section with Standard Animated Interval Switch */}
         <Card style={styles.sectionCard}>
-          <View style={[styles.intervalBar, { borderBottomColor: colors.border }]}>
-            {INTERVAL_OPTIONS.map((opt) => {
-              const active = interval === opt.value;
-              return (
-                <Pressable
-                  key={opt.value}
-                  onPress={() => {
-                    haptics.selection();
-                    setInterval(opt.value);
-                  }}
-                  style={[
-                    styles.intervalTab,
-                    active && { borderBottomColor: colors.textPrimary, borderBottomWidth: 2 },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      TYPOGRAPHY.caption,
-                      {
-                        color: active ? colors.textPrimary : colors.textTertiary,
-                        fontWeight: active ? '700' : '500',
-                      },
-                    ]}
-                  >
-                    {opt.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <SegmentedControl
+            options={INTERVAL_OPTIONS}
+            value={interval}
+            onChange={setInterval}
+          />
 
           {!isOnline && points.length === 0 ? (
             <View style={styles.stateBox}>

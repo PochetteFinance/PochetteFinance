@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { Text } from '@/components/Typography';
-import { Card, Divider } from '@/components/ui';
+import { Card, Divider, SegmentedControl } from '@/components/ui';
 import {
   formatCryptoQuantity,
   formatExactCurrencyAmount,
@@ -15,9 +16,14 @@ import type {
   BinanceTransferRecord,
   BinanceYieldRecord,
 } from '@/types/investments';
-import { haptics } from '@/utils/haptics';
 
 type ActivityLedgerTab = 'trades' | 'transfers' | 'yield';
+
+const ACTIVITY_TABS: readonly { value: ActivityLedgerTab; label: string }[] = [
+  { value: 'trades', label: 'Trades' },
+  { value: 'transfers', label: 'Transfers' },
+  { value: 'yield', label: 'Yield' },
+];
 
 export interface ActivityCashFlowCardProps {
   scope: 'all' | 'manual' | 'automated';
@@ -50,7 +56,7 @@ export const ActivityCashFlowCard = React.memo(function ActivityCashFlowCard({
   masked,
   isDesktop,
 }: ActivityCashFlowCardProps) {
-  const { colors } = useTheme();
+  const { colors, reducedMotion } = useTheme();
   const [activityTab, setActivityTab] = useState<ActivityLedgerTab>('trades');
 
   const trueProfitColor =
@@ -82,46 +88,12 @@ export const ActivityCashFlowCard = React.memo(function ActivityCashFlowCard({
         <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '700' }]}>
           Activity &amp; Cash Flow
         </Text>
-        <View
-          style={[
-            styles.rangeTabRow,
-            !isDesktop && [styles.mobileSubTabBar, { borderBottomColor: colors.border }],
-          ]}
-        >
-          {(
-            [
-              { key: 'trades', label: 'Trades' },
-              { key: 'transfers', label: 'Transfers' },
-              { key: 'yield', label: 'Yield' },
-            ] as const
-          ).map((t) => {
-            const active = activityTab === t.key;
-            return (
-              <Pressable
-                key={t.key}
-                onPress={() => {
-                  haptics.selection();
-                  setActivityTab(t.key);
-                }}
-                style={[
-                  styles.rangeTab,
-                  active && { borderBottomColor: colors.textPrimary, borderBottomWidth: 2 },
-                ]}
-              >
-                <Text
-                  style={[
-                    TYPOGRAPHY.caption,
-                    {
-                      color: active ? colors.textPrimary : colors.textTertiary,
-                      fontWeight: active ? '700' : '500',
-                    },
-                  ]}
-                >
-                  {t.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <View style={isDesktop ? { width: 256 } : undefined}>
+          <SegmentedControl
+            options={ACTIVITY_TABS}
+            value={activityTab}
+            onChange={setActivityTab}
+          />
         </View>
       </View>
 
@@ -259,6 +231,10 @@ export const ActivityCashFlowCard = React.memo(function ActivityCashFlowCard({
       <Divider />
 
       {/* Ledger Rows */}
+      <Animated.View
+        key={activityTab}
+        entering={reducedMotion ? undefined : FadeIn.duration(180)}
+      >
       {activityTab === 'trades' ? (
         trades.length === 0 ? (
           <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, paddingVertical: SPACING.sm }]}>
@@ -413,6 +389,7 @@ export const ActivityCashFlowCard = React.memo(function ActivityCashFlowCard({
           ))}
         </View>
       )}
+      </Animated.View>
     </Card>
   );
 });

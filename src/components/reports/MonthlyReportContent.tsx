@@ -496,6 +496,189 @@ export function MonthlyReportContent({
               </View>
             </View>
 
+            {/* Month vs. Previous Month Comparison */}
+            {priorReport ? (() => {
+              const currentShort = monthLabel.split(' ')[0] ?? monthLabel;
+              const priorLabel = formatMonthYearLabel(priorReport.monthYear);
+              const priorShort = priorLabel.split(' ')[0] ?? priorLabel;
+              const rows = [
+                {
+                  key: 'income',
+                  label: 'Income',
+                  current: report.totalIncomeMinor,
+                  previous: priorReport.totalIncomeMinor,
+                  delta: incomeMoM,
+                  color: colors.income,
+                  invertColors: false,
+                  signed: false,
+                },
+                {
+                  key: 'expenses',
+                  label: 'Expenses',
+                  current: report.totalExpensesMinor,
+                  previous: priorReport.totalExpensesMinor,
+                  delta: expenseMoM,
+                  color: colors.expense,
+                  invertColors: true,
+                  signed: false,
+                },
+                {
+                  key: 'net',
+                  label: 'Net Savings',
+                  current: report.netSavingsMinor,
+                  previous: priorReport.netSavingsMinor,
+                  delta: netMoM,
+                  color: report.netSavingsMinor >= 0 ? colors.accent : colors.expense,
+                  invertColors: false,
+                  signed: true,
+                },
+              ];
+              const expenseDiff = report.totalExpensesMinor - priorReport.totalExpensesMinor;
+              const summaryLine =
+                expenseDiff < 0
+                  ? `You spent ${fmt(Math.abs(expenseDiff))} less than ${priorShort}.`
+                  : expenseDiff > 0
+                    ? `You spent ${fmt(expenseDiff)} more than ${priorShort}.`
+                    : `Your spending matched ${priorShort}.`;
+
+              return (
+                <>
+                  <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
+                    {currentShort} vs. {priorShort}
+                  </Text>
+                  <View
+                    style={[
+                      styles.sectionCard,
+                      getElevation(1, isDark),
+                      { backgroundColor: colors.surface, borderColor: colors.border, gap: SPACING.md },
+                    ]}
+                  >
+                    <View style={styles.momLegendRow}>
+                      <View style={styles.dotLabelRow}>
+                        <View style={[styles.dot, { backgroundColor: colors.accent }]} />
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+                          {monthLabel}
+                        </Text>
+                      </View>
+                      <View style={styles.dotLabelRow}>
+                        <View style={[styles.dot, { backgroundColor: colors.borderStrong }]} />
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                          {priorLabel}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {rows.map((row, idx) => {
+                      const maxMag = Math.max(Math.abs(row.current), Math.abs(row.previous), 1);
+                      const curPct = Math.max(4, Math.min(100, (Math.abs(row.current) / maxMag) * 100));
+                      const prevPct = Math.max(4, Math.min(100, (Math.abs(row.previous) / maxMag) * 100));
+                      const diff = row.current - row.previous;
+                      const diffGood = row.invertColors ? diff <= 0 : diff >= 0;
+
+                      return (
+                        <View
+                          key={row.key}
+                          style={[
+                            styles.momRowBlock,
+                            idx > 0 && {
+                              borderTopWidth: StyleSheet.hairlineWidth,
+                              borderTopColor: colors.hairline,
+                              paddingTop: SPACING.sm,
+                            },
+                          ]}
+                        >
+                          <View style={styles.momHeaderRow}>
+                            <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}>
+                              {row.label}
+                            </Text>
+                            <View style={styles.momDeltaRight}>
+                              <Text
+                                style={[
+                                  TYPOGRAPHY.caption,
+                                  TABULAR_NUMS,
+                                  {
+                                    color: diff === 0 ? colors.textTertiary : diffGood ? colors.income : colors.expense,
+                                    fontWeight: '600',
+                                  },
+                                ]}
+                              >
+                                {diff === 0 ? 'No change' : fmt(diff, true)}
+                              </Text>
+                              {renderDeltaBadge(row.delta, row.invertColors, '%')}
+                            </View>
+                          </View>
+
+                          <View style={styles.momBarsStack}>
+                            <View style={styles.momBarLine}>
+                              <Text style={[TYPOGRAPHY.caption, styles.momBarMonth, { color: colors.textSecondary }]}>
+                                {currentShort}
+                              </Text>
+                              <View style={[styles.momBarTrack, { backgroundColor: colors.surfaceSubtle }]}>
+                                <View
+                                  style={[
+                                    styles.momBarFill,
+                                    { width: `${curPct}%`, backgroundColor: row.color },
+                                  ]}
+                                />
+                              </View>
+                              <Text
+                                style={[
+                                  TYPOGRAPHY.caption,
+                                  TABULAR_NUMS,
+                                  styles.momBarVal,
+                                  { color: colors.textPrimary, fontWeight: '700' },
+                                ]}
+                              >
+                                {fmt(row.current, row.signed)}
+                              </Text>
+                            </View>
+
+                            <View style={styles.momBarLine}>
+                              <Text style={[TYPOGRAPHY.caption, styles.momBarMonth, { color: colors.textTertiary }]}>
+                                {priorShort}
+                              </Text>
+                              <View style={[styles.momBarTrack, { backgroundColor: colors.surfaceSubtle }]}>
+                                <View
+                                  style={[
+                                    styles.momBarFill,
+                                    { width: `${prevPct}%`, backgroundColor: colors.borderStrong },
+                                  ]}
+                                />
+                              </View>
+                              <Text
+                                style={[
+                                  TYPOGRAPHY.caption,
+                                  TABULAR_NUMS,
+                                  styles.momBarVal,
+                                  { color: colors.textSecondary },
+                                ]}
+                              >
+                                {fmt(row.previous, row.signed)}
+                              </Text>
+                            </View>
+                          </View>
+                        </View>
+                      );
+                    })}
+
+                    <Text
+                      style={[
+                        TYPOGRAPHY.caption,
+                        {
+                          color: colors.textSecondary,
+                          borderTopWidth: StyleSheet.hairlineWidth,
+                          borderTopColor: colors.hairline,
+                          paddingTop: SPACING.xs,
+                        },
+                      ]}
+                    >
+                      {summaryLine}
+                    </Text>
+                  </View>
+                </>
+              );
+            })() : null}
+
             {/* Category Spending Chart + Ranked Table */}
             <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
               Category Breakdown
@@ -1261,5 +1444,50 @@ const styles = StyleSheet.create({
   ledgerCopy: {
     flex: 1,
     gap: 2,
+  },
+  momLegendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.md,
+  },
+  momRowBlock: {
+    gap: 8,
+  },
+  momHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
+  momDeltaRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  momBarsStack: {
+    gap: 6,
+  },
+  momBarLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  momBarMonth: {
+    width: 34,
+  },
+  momBarTrack: {
+    flex: 1,
+    height: 7,
+    borderRadius: RADII.pill,
+    overflow: 'hidden',
+  },
+  momBarFill: {
+    height: '100%',
+    borderRadius: RADII.pill,
+  },
+  momBarVal: {
+    minWidth: 76,
+    textAlign: 'right',
   },
 });
