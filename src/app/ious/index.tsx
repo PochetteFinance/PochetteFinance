@@ -4,7 +4,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -21,7 +20,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react-native';
-import { Text } from '@/components/Typography';
+import { Text, TextInput } from '@/components/Typography';
 import {
   HeaderAddButton,
   ResponsiveHeader,
@@ -37,7 +36,7 @@ import {
   CurrencyPickerDialog,
   EmptyState,
   InputField,
-  SegmentedControl,
+  SwipeTabPager,
 } from '@/components/ui';
 import { getElevation, RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { useFinanceStore } from '@/store/useFinanceStore';
@@ -123,18 +122,18 @@ export default function IousHubScreen() {
     [activePeople, iouItems],
   );
 
-  const filteredSummaries = useMemo(() => {
+  const getSummariesForTab = (tabFilter: FilterTab) => {
     const q = searchQuery.trim().toLowerCase();
     return personSummaries.filter((ps) => {
       if (q && !ps.person.name.toLowerCase().includes(q)) return false;
-      if (filter === 'people') return true;
-      if (filter === 'all') return ps.openItemCount > 0;
-      if (filter === 'owed_to_me') {
+      if (tabFilter === 'people') return true;
+      if (tabFilter === 'all') return ps.openItemCount > 0;
+      if (tabFilter === 'owed_to_me') {
         return ps.balancesByCurrency.some((b) => b.netMinor > 0);
       }
       return ps.balancesByCurrency.some((b) => b.netMinor < 0);
     });
-  }, [personSummaries, filter, searchQuery]);
+  };
 
   const handleQuickCreatePerson = async () => {
     const trimmed = quickPersonName.trim();
@@ -308,8 +307,8 @@ export default function IousHubScreen() {
       edges={['top']}
     >
       <ResponsiveHeader
-        title="Splits & IOUs"
-        right={<HeaderAddButton onPress={openCreateSheet} label="Record IOU" />}
+        title="Shared & Splits"
+        right={<HeaderAddButton onPress={openCreateSheet} label="Add Entry" />}
       />
 
       <CloudPullToRefresh>
@@ -319,16 +318,16 @@ export default function IousHubScreen() {
             contentContainerStyle={[styles.content, desktopStyle]}
             showsVerticalScrollIndicator={false}
           >
-            {/* Hero Net Social Balance Card */}
+            {/* Hero Shared Balance Card */}
             <Card style={[styles.heroCard, getElevation(1, isDark)]}>
               <View style={styles.heroTopRow}>
                 <View style={{ gap: 2 }}>
                   <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
-                    NET SOCIAL BALANCE
+                    SHARED BALANCE
                   </Text>
                   <Text
                     style={[
-                      TYPOGRAPHY.hero,
+                      TYPOGRAPHY.display,
                       TABULAR_NUMS,
                       {
                         color:
@@ -337,7 +336,6 @@ export default function IousHubScreen() {
                             : globalSummary.netBaseMinor < 0
                               ? colors.expense
                               : colors.textPrimary,
-                        fontSize: 30,
                       },
                     ]}
                   >
@@ -401,9 +399,9 @@ export default function IousHubScreen() {
                   </View>
                   <Text
                     style={[
-                      TYPOGRAPHY.subtitle,
+                      TYPOGRAPHY.amountLg,
                       TABULAR_NUMS,
-                      { color: colors.accent, fontWeight: '700' },
+                      { color: colors.accent },
                     ]}
                   >
                     {masked
@@ -426,9 +424,9 @@ export default function IousHubScreen() {
                   </View>
                   <Text
                     style={[
-                      TYPOGRAPHY.subtitle,
+                      TYPOGRAPHY.amountLg,
                       TABULAR_NUMS,
-                      { color: colors.expense, fontWeight: '700' },
+                      { color: colors.expense },
                     ]}
                   >
                     {masked
@@ -469,277 +467,280 @@ export default function IousHubScreen() {
               )}
             </Card>
 
-            {/* Filter & Search Controls */}
-            <View style={styles.controlsBlock}>
-              <SegmentedControl
-                options={FILTER_OPTIONS}
-                value={filter}
-                onChange={(v) => {
-                  haptics.selection();
-                  setFilter(v);
-                }}
-              />
-
-              {activePeople.length >= 4 && (
-                <View
-                  style={[
-                    styles.searchBox,
-                    { backgroundColor: colors.surface, borderColor: colors.border },
-                  ]}
-                >
-                  <Search size={16} color={colors.textTertiary} />
-                  <TextInput
-                    value={searchQuery}
-                    onChangeText={setSearchQuery}
-                    placeholder="Search people..."
-                    placeholderTextColor={colors.textTertiary}
-                    style={[
-                      TYPOGRAPHY.body,
-                      { flex: 1, color: colors.textPrimary, paddingVertical: 0 },
-                      Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null,
-                    ]}
-                  />
-                  {searchQuery.length > 0 && (
-                    <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
-                      <X size={15} color={colors.textTertiary} />
-                    </Pressable>
-                  )}
-                </View>
-              )}
-            </View>
-
-            {/* Inline Add Person Card (visible on People tab) */}
-            {filter === 'people' && (
-              <Card style={[styles.addPersonCard, getElevation(1, isDark)]}>
-                <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
-                  ADD A PERSON
-                </Text>
-                <View style={styles.addPersonInputRow}>
+            {/* Swipeable Filter Tabs: Open | Owed | You Owe | People */}
+            <SwipeTabPager
+              options={FILTER_OPTIONS}
+              value={filter}
+              onChange={setFilter}
+              compactTabs
+              renderBelowTabBar={
+                activePeople.length >= 4 ? (
                   <View
                     style={[
-                      styles.addPersonBox,
-                      { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                      styles.searchBox,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
                     ]}
                   >
-                    <UserPlus size={16} color={colors.textTertiary} />
+                    <Search size={16} color={colors.textTertiary} />
                     <TextInput
-                      value={quickPersonName}
-                      onChangeText={setQuickPersonName}
-                      placeholder="Friend's name (e.g. Alex, Maya)..."
+                      value={searchQuery}
+                      onChangeText={setSearchQuery}
+                      placeholder="Search people..."
                       placeholderTextColor={colors.textTertiary}
-                      returnKeyType="done"
-                      onSubmitEditing={() => void handleQuickCreatePerson()}
                       style={[
                         TYPOGRAPHY.body,
                         { flex: 1, color: colors.textPrimary, paddingVertical: 0 },
                         Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null,
                       ]}
                     />
+                    {searchQuery.length > 0 && (
+                      <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
+                        <X size={15} color={colors.textTertiary} />
+                      </Pressable>
+                    )}
                   </View>
-                  <Pressable
-                    onPress={() => void handleQuickCreatePerson()}
-                    disabled={!quickPersonName.trim() || creatingPerson}
-                    accessibilityRole="button"
-                    accessibilityLabel="Create person"
-                    style={[
-                      styles.createPersonBtn,
-                      {
-                        backgroundColor: quickPersonName.trim()
-                          ? colors.accent
-                          : colors.surfaceSubtle,
-                      },
-                    ]}
-                  >
-                    <Plus
-                      size={16}
-                      color={quickPersonName.trim() ? '#FFFFFF' : colors.textTertiary}
-                      strokeWidth={2.5}
-                    />
-                    <Text
-                      style={[
-                        TYPOGRAPHY.caption,
-                        {
-                          color: quickPersonName.trim() ? '#FFFFFF' : colors.textTertiary,
-                          fontWeight: '700',
-                        },
-                      ]}
-                    >
-                      Add
-                    </Text>
-                  </Pressable>
-                </View>
-
-                <View style={styles.colorDotsRow}>
-                  {IOU_AVATAR_COLORS.map((hex) => {
-                    const selected = quickPersonColor === hex;
-                    return (
-                      <Pressable
-                        key={hex}
-                        onPress={() => {
-                          haptics.selection();
-                          setQuickPersonColor(hex);
-                        }}
-                        accessibilityLabel={`Select color ${hex}`}
-                        style={[
-                          styles.colorDot,
-                          {
-                            backgroundColor: hex,
-                            borderWidth: selected ? 2.5 : 0,
-                            borderColor: colors.textPrimary,
-                            transform: [{ scale: selected ? 1.12 : 1 }],
-                          },
-                        ]}
-                      />
-                    );
-                  })}
-                </View>
-              </Card>
-            )}
-
-            {/* People List */}
-            {filteredSummaries.length === 0 ? (
-              <EmptyState
-                icon="users"
-                title={
-                  searchQuery.trim()
-                    ? `No matches for "${searchQuery.trim()}"`
-                    : filter === 'people'
-                      ? 'No people added yet'
-                      : 'No open splits or IOUs'
-                }
-                description={
-                  filter === 'people'
-                    ? 'Add friends above so you can quickly split bills or record IOUs with them.'
-                    : 'Tap "Split bill or paid for a friend?" when adding any expense, or record a direct cash IOU here.'
-                }
-                actionLabel={filter === 'people' || searchQuery.trim() ? undefined : 'Record IOU'}
-                onAction={filter === 'people' || searchQuery.trim() ? undefined : openCreateSheet}
-              />
-            ) : (
-              <View style={styles.list}>
-                {filteredSummaries.map((ps) => {
-                  const primaryBal = ps.balancesByCurrency[0];
-                  const extraCurrencies = ps.balancesByCurrency.slice(1);
-                  return (
-                    <Pressable
-                      key={ps.person.id}
-                      onPress={() => {
-                        haptics.selection();
-                        openScreen(`/ious/${ps.person.id}` as never);
-                      }}
-                      style={({ pressed }) => [
-                        styles.personCard,
-                        getElevation(1, isDark),
-                        {
-                          backgroundColor: pressed ? colors.surfacePressed : colors.surface,
-                          borderColor: colors.border,
-                        },
-                      ]}
-                    >
-                      <View
-                        style={[styles.avatar, { backgroundColor: ps.person.avatarColor }]}
-                      >
-                        <Text style={styles.avatarText}>{getInitials(ps.person.name)}</Text>
-                      </View>
-                      <View style={styles.personCopy}>
-                        <View style={styles.personNameRow}>
-                          <Text
-                            style={[
-                              TYPOGRAPHY.bodyMedium,
-                              { color: colors.textPrimary, fontWeight: '700' },
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {ps.person.name}
-                          </Text>
-                          {ps.offsettableCurrencies.length > 0 && (
-                            <Badge label="Can offset" tone="accent" />
-                          )}
-                        </View>
-                        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                          {ps.openItemCount === 0
-                            ? ps.totalItemCount === 0
-                              ? 'No IOUs yet'
-                              : 'All settled up'
-                            : `${ps.openItemCount} open ${ps.openItemCount === 1 ? 'item' : 'items'}`}
-                          {extraCurrencies.length > 0 && !masked
-                            ? ` · +${extraCurrencies.length} ${
-                                extraCurrencies.length === 1 ? 'currency' : 'currencies'
-                              }`
-                            : ''}
+                ) : null
+              }
+              renderPage={(tabFilter) => {
+                const tabSummaries = getSummariesForTab(tabFilter);
+                return (
+                  <View style={{ gap: SPACING.md }}>
+                    {/* Inline Add Person Card (visible on People tab) */}
+                    {tabFilter === 'people' && (
+                      <Card style={[styles.addPersonCard, getElevation(1, isDark)]}>
+                        <Text style={[TYPOGRAPHY.eyebrow, { color: colors.textTertiary }]}>
+                          ADD A PERSON
                         </Text>
-                      </View>
-                      <View style={styles.personRight}>
-                        {primaryBal ? (
-                          <>
+                        <View style={styles.addPersonInputRow}>
+                          <View
+                            style={[
+                              styles.addPersonBox,
+                              { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                            ]}
+                          >
+                            <UserPlus size={16} color={colors.textTertiary} />
+                            <TextInput
+                              value={quickPersonName}
+                              onChangeText={setQuickPersonName}
+                              placeholder="Friend's name…"
+                              placeholderTextColor={colors.textTertiary}
+                              returnKeyType="done"
+                              onSubmitEditing={() => void handleQuickCreatePerson()}
+                              style={[
+                                TYPOGRAPHY.body,
+                                { flex: 1, color: colors.textPrimary, paddingVertical: 0 },
+                                Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null,
+                              ]}
+                            />
+                          </View>
+                          <Pressable
+                            onPress={() => void handleQuickCreatePerson()}
+                            disabled={!quickPersonName.trim() || creatingPerson}
+                            accessibilityRole="button"
+                            accessibilityLabel="Create person"
+                            style={[
+                              styles.createPersonBtn,
+                              {
+                                backgroundColor: quickPersonName.trim()
+                                  ? colors.accent
+                                  : colors.surfaceSubtle,
+                              },
+                            ]}
+                          >
+                            <Plus
+                              size={16}
+                              color={quickPersonName.trim() ? '#FFFFFF' : colors.textTertiary}
+                              strokeWidth={2.5}
+                            />
                             <Text
                               style={[
-                                TYPOGRAPHY.bodyMedium,
-                                TABULAR_NUMS,
+                                TYPOGRAPHY.caption,
                                 {
-                                  color:
-                                    primaryBal.netMinor >= 0 ? colors.accent : colors.expense,
+                                  color: quickPersonName.trim() ? '#FFFFFF' : colors.textTertiary,
                                   fontWeight: '700',
                                 },
                               ]}
                             >
-                              {masked
-                                ? '••••'
-                                : `${primaryBal.netMinor >= 0 ? '+' : '-'}${formatMoney(
-                                    Math.abs(primaryBal.netMinor),
-                                    primaryBal.currencyCode,
-                                  )}`}
+                              Add
                             </Text>
-                            <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-                              {primaryBal.netMinor >= 0 ? 'owes you' : 'you owe'}
-                            </Text>
-                          </>
-                        ) : (
-                          <Badge
-                            label={ps.totalItemCount === 0 ? 'Ready' : 'Settled'}
-                            tone="neutral"
-                          />
-                        )}
-                      </View>
-                      {filter === 'people' ? (
-                        <View style={styles.personManageActions}>
-                          <Pressable
-                            onPress={(e) => {
-                              e.stopPropagation();
-                              openEditPersonSheet(ps.person);
-                            }}
-                            accessibilityLabel={`Edit ${ps.person.name}`}
-                            hitSlop={6}
-                            style={[
-                              styles.iconActionBtn,
-                              { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
-                            ]}
-                          >
-                            <Pencil size={14} color={colors.textSecondary} />
-                          </Pressable>
-                          <Pressable
-                            onPress={(e) => {
-                              e.stopPropagation();
-                              handleDeletePerson(ps.person, ps.openItemCount);
-                            }}
-                            accessibilityLabel={`Delete ${ps.person.name}`}
-                            hitSlop={6}
-                            style={[
-                              styles.iconActionBtn,
-                              { backgroundColor: colors.expenseSoft, borderColor: colors.expense },
-                            ]}
-                          >
-                            <Trash2 size={14} color={colors.expense} />
                           </Pressable>
                         </View>
-                      ) : (
-                        <ChevronRight size={17} color={colors.textTertiary} />
-                      )}
-                    </Pressable>
-                  );
-                })}
-              </View>
-            )}
+
+                        <View style={styles.colorDotsRow}>
+                          {IOU_AVATAR_COLORS.map((hex) => {
+                            const selected = quickPersonColor === hex;
+                            return (
+                              <Pressable
+                                key={hex}
+                                onPress={() => {
+                                  haptics.selection();
+                                  setQuickPersonColor(hex);
+                                }}
+                                accessibilityLabel={`Select color ${hex}`}
+                                style={[
+                                  styles.colorDot,
+                                  {
+                                    backgroundColor: hex,
+                                    borderWidth: selected ? 2.5 : 0,
+                                    borderColor: colors.textPrimary,
+                                    transform: [{ scale: selected ? 1.12 : 1 }],
+                                  },
+                                ]}
+                              />
+                            );
+                          })}
+                        </View>
+                      </Card>
+                    )}
+
+                    {/* People List */}
+                    {tabSummaries.length === 0 ? (
+                      <EmptyState
+                        icon="users"
+                        title={
+                          searchQuery.trim()
+                            ? `No matches for "${searchQuery.trim()}"`
+                            : tabFilter === 'people'
+                              ? 'No people added yet'
+                              : 'All settled up'
+                        }
+                        description={
+                          tabFilter === 'people'
+                            ? 'Add friends above so you can quickly split bills or track shared balances.'
+                            : 'Tap Split when logging any expense, or record a shared balance here.'
+                        }
+                        actionLabel={tabFilter === 'people' || searchQuery.trim() ? undefined : 'Add Entry'}
+                        onAction={tabFilter === 'people' || searchQuery.trim() ? undefined : openCreateSheet}
+                      />
+                    ) : (
+                      <View style={styles.list}>
+                        {tabSummaries.map((ps) => {
+                          const primaryBal = ps.balancesByCurrency[0];
+                          const extraCurrencies = ps.balancesByCurrency.slice(1);
+                          return (
+                            <Pressable
+                              key={ps.person.id}
+                              onPress={() => {
+                                haptics.selection();
+                                openScreen(`/ious/${ps.person.id}` as never);
+                              }}
+                              style={({ pressed }) => [
+                                styles.personCard,
+                                getElevation(1, isDark),
+                                {
+                                  backgroundColor: pressed ? colors.surfacePressed : colors.surface,
+                                  borderColor: colors.border,
+                                },
+                              ]}
+                            >
+                              <View
+                                style={[styles.avatar, { backgroundColor: ps.person.avatarColor }]}
+                              >
+                                <Text style={styles.avatarText}>{getInitials(ps.person.name)}</Text>
+                              </View>
+                              <View style={styles.personCopy}>
+                                <View style={styles.personNameRow}>
+                                  <Text
+                                    style={[
+                                      TYPOGRAPHY.bodyMedium,
+                                      { color: colors.textPrimary, fontWeight: '700' },
+                                    ]}
+                                    numberOfLines={1}
+                                  >
+                                    {ps.person.name}
+                                  </Text>
+                                  {ps.offsettableCurrencies.length > 0 && (
+                                    <Badge label="Can offset" tone="accent" />
+                                  )}
+                                </View>
+                                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                                  {ps.openItemCount === 0
+                                    ? ps.totalItemCount === 0
+                                      ? 'No shared balances yet'
+                                      : 'All settled up'
+                                    : `${ps.openItemCount} open ${ps.openItemCount === 1 ? 'item' : 'items'}`}
+                                  {extraCurrencies.length > 0 && !masked
+                                    ? ` · +${extraCurrencies.length} ${
+                                        extraCurrencies.length === 1 ? 'currency' : 'currencies'
+                                      }`
+                                    : ''}
+                                </Text>
+                              </View>
+                              <View style={styles.personRight}>
+                                {primaryBal ? (
+                                  <>
+                                    <Text
+                                      style={[
+                                        TYPOGRAPHY.bodyMedium,
+                                        TABULAR_NUMS,
+                                        {
+                                          color:
+                                            primaryBal.netMinor >= 0 ? colors.accent : colors.expense,
+                                          fontWeight: '700',
+                                        },
+                                      ]}
+                                    >
+                                      {masked
+                                        ? '••••'
+                                        : `${primaryBal.netMinor >= 0 ? '+' : '-'}${formatMoney(
+                                            Math.abs(primaryBal.netMinor),
+                                            primaryBal.currencyCode,
+                                          )}`}
+                                    </Text>
+                                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                                      {primaryBal.netMinor >= 0 ? 'owes you' : 'you owe'}
+                                    </Text>
+                                  </>
+                                ) : (
+                                  <Badge
+                                    label={ps.totalItemCount === 0 ? 'Ready' : 'Settled'}
+                                    tone="neutral"
+                                  />
+                                )}
+                              </View>
+                              {tabFilter === 'people' ? (
+                                <View style={styles.personManageActions}>
+                                  <Pressable
+                                    onPress={(e) => {
+                                      e.stopPropagation();
+                                      openEditPersonSheet(ps.person);
+                                    }}
+                                    accessibilityLabel={`Edit ${ps.person.name}`}
+                                    hitSlop={6}
+                                    style={[
+                                      styles.iconActionBtn,
+                                      { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+                                    ]}
+                                  >
+                                    <Pencil size={14} color={colors.textSecondary} />
+                                  </Pressable>
+                                  <Pressable
+                                    onPress={(e) => {
+                                      e.stopPropagation();
+                                      handleDeletePerson(ps.person, ps.openItemCount);
+                                    }}
+                                    accessibilityLabel={`Delete ${ps.person.name}`}
+                                    hitSlop={6}
+                                    style={[
+                                      styles.iconActionBtn,
+                                      { backgroundColor: colors.expenseSoft, borderColor: colors.expense },
+                                    ]}
+                                  >
+                                    <Trash2 size={14} color={colors.expense} />
+                                  </Pressable>
+                                </View>
+                              ) : (
+                                <ChevronRight size={17} color={colors.textTertiary} />
+                              )}
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+                );
+              }}
+            />
           </ScrollView>
         )}
       </CloudPullToRefresh>
@@ -748,7 +749,7 @@ export default function IousHubScreen() {
       <BottomSheet
         visible={sheetOpen}
         onClose={() => setSheetOpen(false)}
-        title="Record IOU"
+        title="Add Shared Balance"
         subtitle="Track cash lent or borrowed without affecting spending budgets"
         maxHeightPct={0.9}
         stickyFooter
@@ -1153,9 +1154,9 @@ export default function IousHubScreen() {
         message={
           deleteTarget && deleteTarget.openCount > 0
             ? `${deleteTarget.person.name} still has ${deleteTarget.openCount} open ${
-                deleteTarget.openCount === 1 ? 'IOU' : 'IOUs'
-              }. Deleting removes those open IOUs while keeping your wallet balances intact.`
-            : 'Remove this person from your Splits & IOUs list?'
+                deleteTarget.openCount === 1 ? 'balance' : 'balances'
+              }. Deleting removes those open balances while keeping your wallet balances intact.`
+            : 'Remove this person from your Shared & Splits list?'
         }
         confirmLabel="Delete"
         destructive
@@ -1170,7 +1171,7 @@ export default function IousHubScreen() {
                     : 'Settled',
                 sublabel:
                   deleteTarget.openCount > 0
-                    ? 'Open IOUs will also be removed'
+                    ? 'Open balances will also be removed'
                     : 'No open balances',
               }
             : null

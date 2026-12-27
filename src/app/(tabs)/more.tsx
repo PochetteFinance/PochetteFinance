@@ -87,7 +87,7 @@ export default function MoreHubScreen() {
     { id: 'goals', label: 'Savings goals', route: '/goals', icon: Target },
     {
       id: 'ious',
-      label: 'Splits & IOUs',
+      label: 'Shared & Splits',
       detail: openIouCount > 0 && !settings.hideBalances ? `${openIouCount} Open` : undefined,
       detailAccent: openIouCount > 0 && !settings.hideBalances,
       route: '/ious',

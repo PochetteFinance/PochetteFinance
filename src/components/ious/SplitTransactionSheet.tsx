@@ -4,11 +4,10 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from 'react-native';
 import { Check, Plus, Trash2, UserPlus, Users, X } from 'lucide-react-native';
-import { Text } from '@/components/Typography';
+import { Text, TextInput } from '@/components/Typography';
 import { BottomSheet, Button, SegmentedControl } from '@/components/ui';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { useFinanceStore } from '@/store/useFinanceStore';
@@ -226,7 +225,7 @@ export function SplitTransactionSheet({
       subtitle={
         totalAmountMinor > 0
           ? `Total paid: ${formatMoney(totalAmountMinor, currencyCode)}`
-          : 'Pick friends now — shares calculate as soon as you enter an amount'
+          : 'Pick friends now. Shares calculate once you enter an amount.'
       }
       maxHeightPct={0.88}
       stickyFooter
@@ -408,7 +407,7 @@ export function SplitTransactionSheet({
             <TextInput
               value={newPersonName}
               onChangeText={setNewPersonName}
-              placeholder="Add a friend (e.g. Alex, Maya)..."
+              placeholder="Add a friend…"
               placeholderTextColor={colors.textTertiary}
               returnKeyType="done"
               onSubmitEditing={() => void handleQuickAddPerson()}

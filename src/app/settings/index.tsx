@@ -320,10 +320,10 @@ export default function AppSettingsScreen() {
             </View>
             <View style={styles.rowCopy}>
               <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
-                Include IOUs in Net Worth
+                Include Shared Balances in Net Worth
               </Text>
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-                Count open Splits & IOUs balances in your Net Worth total
+                Count open Shared & Splits balances in your Net Worth total
               </Text>
             </View>
             <AccentSwitch
@@ -332,7 +332,7 @@ export default function AppSettingsScreen() {
                 haptics.selection();
                 updateSettings({ includeIousInNetWorth: val });
               }}
-              accessibilityLabel="Include IOUs in Net Worth"
+              accessibilityLabel="Include Shared Balances in Net Worth"
             />
           </View>
 

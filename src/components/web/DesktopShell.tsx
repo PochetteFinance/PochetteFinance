@@ -209,7 +209,7 @@ function DesktopShellLayout({ children }: { children: React.ReactNode }) {
     },
     {
       id: 'ious',
-      label: 'Splits & IOUs',
+      label: 'Shared & Splits',
       href: '/ious',
       icon: Users,
       match: (p, segs) => p.startsWith('/ious') || segs[0] === 'ious',

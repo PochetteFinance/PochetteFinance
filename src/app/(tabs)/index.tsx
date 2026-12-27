@@ -1066,7 +1066,7 @@ export default function HomeDashboardScreen() {
     globalIouSummary.totalOpenItems > 0 ? (
       <View style={isDesktop ? styles.desktopSection : styles.section}>
         <SectionHeader
-          title="Splits & IOUs"
+          title="Shared & Splits"
           actionLabel="View All"
           onAction={() => router.push('/ious' as never)}
         />

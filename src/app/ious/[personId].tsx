@@ -859,9 +859,9 @@ export default function IouPersonDetailScreen() {
         message={
           openItems.length > 0
             ? `${person.name} still has ${openItems.length} open ${
-                openItems.length === 1 ? 'IOU' : 'IOUs'
-              }. Deleting removes those open IOUs while keeping your wallet balances intact.`
-            : `Remove ${person.name} from your Splits & IOUs list?`
+                openItems.length === 1 ? 'balance' : 'balances'
+              }. Deleting removes those open balances while keeping your wallet balances intact.`
+            : `Remove ${person.name} from your Shared & Splits list?`
         }
         confirmLabel="Delete"
         destructive
@@ -874,7 +874,7 @@ export default function IouPersonDetailScreen() {
               : 'All settled',
           sublabel:
             openItems.length > 0
-              ? 'Open IOUs will also be removed'
+              ? 'Open balances will also be removed'
               : 'No open balances',
         }}
         onCancel={() => setDeletePersonConfirmOpen(false)}

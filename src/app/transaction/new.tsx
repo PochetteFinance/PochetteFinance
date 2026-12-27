@@ -21,7 +21,9 @@ import Animated, {
   Easing,
   Extrapolation,
   FadeIn,
+  FadeOut,
   interpolate,
+  LinearTransition,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -739,13 +741,6 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
           }),
     );
   }, [showQuickVehiclePill, reducedMotion, vehiclePillProgress]);
-
-  const mobileVehiclePillAnim = useAnimatedStyle(() => ({
-    height: vehiclePillProgress.value * 34,
-    opacity: vehiclePillProgress.value,
-    transform: [{ translateY: (1 - vehiclePillProgress.value) * -4 }],
-    overflow: 'hidden',
-  }));
 
   const wideVehiclePillAnim = useAnimatedStyle(() => ({
     height: vehiclePillProgress.value * 44,
@@ -1829,7 +1824,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
             </View>
           )}
 
-      {txType === 'expense' && (() => {
+      {txType === 'expense' && mode === 'detailed' && (() => {
         const activeSplits = resolveSplitParticipantsForAmount(
           splitConfig,
           parsedAmountMinor ?? 0,
@@ -1888,7 +1883,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 numberOfLines={1}
               >
                 {overTotal
-                  ? 'Split exceeds total — tap to adjust'
+                  ? 'Split exceeds total, tap to adjust'
                   : hasSplit
                     ? (parsedAmountMinor ?? 0) > 0
                       ? `Split with ${activeSplits.length} ${
@@ -3465,52 +3460,156 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                   </Pressable>
                 </View>
 
-                <Animated.View
-                  pointerEvents={showQuickVehiclePill ? 'auto' : 'none'}
-                  style={mobileVehiclePillAnim}
-                >
-                  <Pressable
-                    disabled={!showQuickVehiclePill}
-                    onPress={() => {
-                      haptics.selection();
-                      setVehiclePickerOpen(true);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      selectedVehicle ? `Vehicle, ${selectedVehicle.name}` : 'Link a vehicle'
-                    }
-                    style={({ pressed }) => [
-                      styles.quickVehiclePill,
-                      {
-                        backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
-                        borderColor: colors.border,
-                      },
-                    ]}
-                  >
-                    <Car
-                      size={12}
-                      color={selectedVehicle ? colors.textSecondary : colors.textTertiary}
-                      strokeWidth={1.9}
-                    />
-                    <Text
-                      style={[
-                        TYPOGRAPHY.caption,
-                        {
-                          color: selectedVehicle ? colors.textPrimary : colors.textTertiary,
-                          fontWeight: '500',
-                        },
-                      ]}
-                      numberOfLines={1}
+                <View style={styles.quickAttachersRow}>
+                  {txType === 'expense' ? (() => {
+                    const activeSplits = resolveSplitParticipantsForAmount(
+                      splitConfig,
+                      parsedAmountMinor ?? 0,
+                    );
+                    const splitCount = activeSplits.length;
+                    const owedMinor = activeSplits.reduce((s, p) => s + p.amountMinor, 0);
+                    const overTotal =
+                      splitCount > 0 && (parsedAmountMinor ?? 0) > 0 && owedMinor > (parsedAmountMinor ?? 0);
+                    return (
+                      <Animated.View
+                        layout={
+                          reducedMotion
+                            ? undefined
+                            : LinearTransition.duration(220).easing(Easing.out(Easing.cubic))
+                        }
+                      >
+                        <Pressable
+                          onPress={() => {
+                            haptics.selection();
+                            setSplitSheetOpen(true);
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            splitCount > 0
+                              ? `Split with ${splitCount} ${splitCount === 1 ? 'person' : 'people'}`
+                              : 'Split expense'
+                          }
+                          style={({ pressed }) => [
+                            styles.quickVehiclePill,
+                            {
+                              marginTop: 0,
+                              backgroundColor: overTotal
+                                ? colors.expenseSoft
+                                : splitCount > 0
+                                  ? colors.accentSoft
+                                  : pressed
+                                    ? colors.surfacePressed
+                                    : colors.surfaceSubtle,
+                              borderColor: overTotal
+                                ? colors.expense
+                                : splitCount > 0
+                                  ? colors.accent
+                                  : colors.border,
+                            },
+                          ]}
+                        >
+                          <Users
+                            size={12}
+                            color={
+                              overTotal
+                                ? colors.expense
+                                : splitCount > 0
+                                  ? colors.accent
+                                  : colors.textSecondary
+                            }
+                            strokeWidth={1.9}
+                          />
+                          <Text
+                            style={[
+                              TYPOGRAPHY.caption,
+                              {
+                                color: overTotal
+                                  ? colors.expense
+                                  : splitCount > 0
+                                    ? colors.accent
+                                    : colors.textPrimary,
+                                fontWeight: splitCount > 0 ? '600' : '500',
+                              },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {overTotal
+                              ? 'Split exceeds'
+                              : splitCount > 0
+                                ? `Split · ${splitCount}`
+                                : 'Split'}
+                          </Text>
+                          <ChevronDown
+                            size={12}
+                            color={
+                              overTotal
+                                ? colors.expense
+                                : splitCount > 0
+                                  ? colors.accent
+                                  : colors.textTertiary
+                            }
+                            strokeWidth={2}
+                          />
+                        </Pressable>
+                      </Animated.View>
+                    );
+                  })() : null}
+
+                  {showQuickVehiclePill ? (
+                    <Animated.View
+                      entering={reducedMotion ? undefined : FadeIn.duration(180)}
+                      exiting={reducedMotion ? undefined : FadeOut.duration(140)}
+                      layout={
+                        reducedMotion
+                          ? undefined
+                          : LinearTransition.duration(220).easing(Easing.out(Easing.cubic))
+                      }
                     >
-                      {selectedVehicle
-                        ? selectedVehicle.name
-                        : activeVehicles.length === 0
-                          ? 'Link a vehicle'
-                          : 'No vehicle'}
-                    </Text>
-                    <ChevronDown size={12} color={colors.textTertiary} strokeWidth={2} />
-                  </Pressable>
-                </Animated.View>
+                      <Pressable
+                        onPress={() => {
+                          haptics.selection();
+                          setVehiclePickerOpen(true);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          selectedVehicle ? `Vehicle, ${selectedVehicle.name}` : 'Link a vehicle'
+                        }
+                        style={({ pressed }) => [
+                          styles.quickVehiclePill,
+                          {
+                            marginTop: 0,
+                            maxWidth: 160,
+                            backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                            borderColor: colors.border,
+                          },
+                        ]}
+                      >
+                        <Car
+                          size={12}
+                          color={selectedVehicle ? colors.textSecondary : colors.textTertiary}
+                          strokeWidth={1.9}
+                        />
+                        <Text
+                          style={[
+                            TYPOGRAPHY.caption,
+                            {
+                              color: selectedVehicle ? colors.textPrimary : colors.textTertiary,
+                              fontWeight: '500',
+                            },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {selectedVehicle
+                            ? selectedVehicle.name
+                            : activeVehicles.length === 0
+                              ? 'Link a vehicle'
+                              : 'No vehicle'}
+                        </Text>
+                        <ChevronDown size={12} color={colors.textTertiary} strokeWidth={2} />
+                      </Pressable>
+                    </Animated.View>
+                  ) : null}
+                </View>
               </View>
             ) : null}
           </KeyboardAwareScrollView>
@@ -4767,6 +4866,14 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  quickAttachersRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 8,
+  },
   splitBarPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -4812,7 +4919,6 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
     borderWidth: StyleSheet.hairlineWidth,
     marginTop: 6,
-    maxWidth: '72%',
   },
   receiptNotice: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm, borderRadius: RADII.lg, padding: SPACING.sm },
   receiptNoticeText: { flex: 1, gap: 3 },
