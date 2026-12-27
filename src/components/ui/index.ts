@@ -19,3 +19,4 @@ export * from './HeroCardStyleSheet';
 export * from './AppDialog';
 export * from './ConfirmDialog';
 export * from './CurrencyPickerDialog';
+export * from './SwipeTabPager';

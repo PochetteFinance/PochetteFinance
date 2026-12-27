@@ -1,13 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, {
-  cancelAnimation,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-} from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import {
   ArrowLeftRight,
   Briefcase,
@@ -27,7 +19,7 @@ import {
   Button,
   CurrencyPickerDialog,
   InputField,
-  SegmentedControl,
+  SwipeTabPager,
 } from '@/components/ui';
 import { CRYPTO_CATALOG, getCoinDisplayName } from '@/services/investments/cryptoCatalog';
 import { CoinLogo } from './CoinLogo';
@@ -49,8 +41,6 @@ import { getCurrencyInfo } from '@/utils/currencies';
 import { haptics } from '@/utils/haptics';
 import { formatMoney, minorToMajorNumber, parseAmountToMinor } from '@/utils/money';
 import { formatCryptoQuantity, formatUsdPrice, parseFlexibleDecimal } from './formatters';
-
-const PAGER_SPRING = { damping: 28, stiffness: 280, mass: 0.85, overshootClamping: true };
 
 const MODE_OPTIONS: readonly { value: ManualInvestmentMode; label: string }[] = [
   { value: 'crypto_holding', label: 'Crypto Holding' },
@@ -109,102 +99,11 @@ export function ManualInvestmentSheet({
   onSave,
   onBuyMore,
 }: ManualInvestmentSheetProps) {
-  const { colors, reducedMotion } = useTheme();
-  const { width: windowWidth } = useWindowDimensions();
+  const { colors } = useTheme();
   const isBuyMore = Boolean(buyMoreItem && buyMoreItem.mode === 'crypto_holding');
 
   const [mode, setMode] = useState<ManualInvestmentMode>('crypto_holding');
   const [error, setError] = useState<string | null>(null);
-  const [pagerWidth, setPagerWidth] = useState(Math.max(280, windowWidth - SPACING.lg * 2));
-  const pagerWidthSV = useSharedValue(Math.max(280, windowWidth - SPACING.lg * 2));
-  const pagerProgress = useSharedValue(0);
-  const dragStartProgress = useSharedValue(0);
-
-  const selectMode = useCallback(
-    (nextMode: ManualInvestmentMode) => {
-      setMode(nextMode);
-      setError(null);
-      const targetIdx = nextMode === 'crypto_holding' ? 0 : 1;
-      if (reducedMotion) {
-        pagerProgress.set(targetIdx);
-      } else {
-        pagerProgress.set(withSpring(targetIdx, PAGER_SPRING));
-      }
-    },
-    [pagerProgress, reducedMotion],
-  );
-
-  useEffect(() => {
-    pagerWidthSV.set(pagerWidth);
-  }, [pagerWidth, pagerWidthSV]);
-
-  useEffect(() => {
-    const targetIdx = mode === 'crypto_holding' ? 0 : 1;
-    if (reducedMotion) {
-      pagerProgress.set(targetIdx);
-    } else {
-      pagerProgress.set(withSpring(targetIdx, PAGER_SPRING));
-    }
-  }, [mode, pagerProgress, reducedMotion]);
-
-  const commitModeFromSwipe = useCallback((idx: number) => {
-    const nextMode: ManualInvestmentMode = idx === 1 ? 'platform_balance' : 'crypto_holding';
-    haptics.selection();
-    setMode(nextMode);
-    setError(null);
-  }, []);
-
-  const modeSwipeGesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .enabled(!editingItem && !isBuyMore)
-        .activeOffsetX([-14, 14])
-        .failOffsetY([-16, 16])
-        .onStart(() => {
-          'worklet';
-          cancelAnimation(pagerProgress);
-          dragStartProgress.set(pagerProgress.value);
-        })
-        .onUpdate((e) => {
-          'worklet';
-          const w = pagerWidthSV.value;
-          if (w <= 0) return;
-          const raw = dragStartProgress.value - e.translationX / w;
-          if (raw < 0) {
-            pagerProgress.set(raw * 0.25);
-          } else if (raw > 1) {
-            pagerProgress.set(1 + (raw - 1) * 0.25);
-          } else {
-            pagerProgress.set(raw);
-          }
-        })
-        .onEnd((e) => {
-          'worklet';
-          const w = pagerWidthSV.value;
-          const projected = pagerProgress.value - (e.velocityX * 0.12) / Math.max(1, w);
-          const targetIdx = projected >= 0.5 ? 1 : 0;
-          if (reducedMotion) {
-            pagerProgress.set(targetIdx);
-          } else {
-            const rawVel = w > 0 ? -e.velocityX / w : 0;
-            const velocity = Math.max(-4, Math.min(4, rawVel));
-            pagerProgress.set(withSpring(targetIdx, { ...PAGER_SPRING, velocity }));
-          }
-          scheduleOnRN(commitModeFromSwipe, targetIdx);
-        })
-        .onFinalize((_, success) => {
-          'worklet';
-          if (success) return;
-          const snapIdx = pagerProgress.value >= 0.5 ? 1 : 0;
-          pagerProgress.set(reducedMotion ? snapIdx : withSpring(snapIdx, PAGER_SPRING));
-          scheduleOnRN(commitModeFromSwipe, snapIdx);
-        }),
-    [commitModeFromSwipe, dragStartProgress, editingItem, isBuyMore, pagerProgress, pagerWidthSV, reducedMotion],
-  );
-
-  const pagerTrackStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: -pagerProgress.value * pagerWidthSV.value }],
-  }));
   const [symbol, setSymbol] = useState('BTC');
   const [quantityText, setQuantityText] = useState('');
   const [avgBuyText, setAvgBuyText] = useState('');
@@ -493,16 +392,6 @@ export function ManualInvestmentSheet({
       }
     >
       <View style={styles.form}>
-        {!editingItem && !isBuyMore ? (
-          <SegmentedControl
-            options={MODE_OPTIONS}
-            value={mode}
-            onChange={(val) => {
-              selectMode(val);
-            }}
-          />
-        ) : null}
-
         {isBuyMore && buyMoreItem ? (
           <>
             <View
@@ -555,22 +444,240 @@ export function ManualInvestmentSheet({
               }
             />
           </>
+        ) : editingItem ? (
+          mode === 'crypto_holding' ? (
+            <View style={styles.paneFields}>
+              <View style={{ gap: 6 }}>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginLeft: 2 }]}>
+                  Coin
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    haptics.selection();
+                    setCoinPickerOpen(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Select coin, currently ${cleanSymbol}`}
+                  style={({ pressed }) => [
+                    styles.coinField,
+                    {
+                      backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <CoinLogo symbol={cleanSymbol || 'BTC'} size={34} />
+                  <View style={styles.coinFieldCopy}>
+                    <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, fontWeight: '600' }]} numberOfLines={1}>
+                      {getCoinDisplayName(cleanSymbol || 'BTC')}
+                    </Text>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
+                      {cleanSymbol || 'Tap to choose'}
+                    </Text>
+                  </View>
+                  <View style={styles.coinFieldRight}>
+                    {liveQuote ? (
+                      <Text style={[TYPOGRAPHY.callout, TABULAR_NUMS, { color: colors.textSecondary, fontWeight: '600' }]}>
+                        {formatUsdPrice(liveQuote.priceUsd)}
+                      </Text>
+                    ) : null}
+                    <ChevronRight size={16} color={colors.textTertiary} strokeWidth={2} />
+                  </View>
+                </Pressable>
+              </View>
+
+              <InputField
+                label="Quantity Held"
+                value={quantityText}
+                onChangeText={setQuantityText}
+                keyboardType="decimal-pad"
+                placeholder="e.g. 0.25"
+                helperText={
+                  liveEstimateUsd !== null
+                    ? `Live value ≈ ${formatUsdPrice(liveEstimateUsd)} (${formatUsdPrice(
+                        liveQuote!.priceUsd,
+                      )} / ${cleanSymbol})`
+                    : liveQuote
+                      ? `Live price: ${formatUsdPrice(liveQuote.priceUsd)}`
+                      : 'Live USD value updates automatically when online'
+                }
+              />
+
+              <InputField
+                label="Entry / Buy Price in USD"
+                value={avgBuyText}
+                onChangeText={setAvgBuyText}
+                keyboardType="decimal-pad"
+                placeholder={liveQuote ? String(liveQuote.priceUsd) : 'e.g. 64000'}
+                helperText="Shown as your Entry reference line on the coin's trend chart"
+                rightElement={
+                  liveQuote ? (
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        setAvgBuyText(String(liveQuote.priceUsd));
+                      }}
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel="Use live price"
+                      style={({ pressed }) => [
+                        styles.useLiveBtn,
+                        {
+                          backgroundColor: colors.accentSoft,
+                          opacity: pressed ? 0.72 : 1,
+                        },
+                      ]}
+                    >
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
+                        Use live
+                      </Text>
+                    </Pressable>
+                  ) : undefined
+                }
+              />
+
+              <InputField
+                label="Platform / Wallet (optional)"
+                value={platform}
+                onChangeText={setPlatform}
+                placeholder="e.g. Ledger, MetaMask, Bybit"
+              />
+            </View>
+          ) : (
+            <View style={styles.paneFields}>
+              <View style={{ gap: 6 }}>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginLeft: 2 }]}>
+                  Asset Class
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    haptics.selection();
+                    setAssetClassPickerOpen(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Select asset class, currently ${ASSET_CLASS_META[assetClass].label}`}
+                  style={({ pressed }) => [
+                    styles.coinField,
+                    {
+                      backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.assetClassIconWrap,
+                      { backgroundColor: `${ASSET_CLASS_META[assetClass].color}18` },
+                    ]}
+                  >
+                    {React.createElement(ASSET_CLASS_ICONS[assetClass], {
+                      size: 17,
+                      color: ASSET_CLASS_META[assetClass].color,
+                      strokeWidth: 2,
+                    })}
+                  </View>
+                  <View style={styles.coinFieldCopy}>
+                    <Text
+                      style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, fontWeight: '600' }]}
+                      numberOfLines={1}
+                    >
+                      {ASSET_CLASS_META[assetClass].label}
+                    </Text>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]} numberOfLines={1}>
+                      {ASSET_CLASS_HINTS[assetClass]}
+                    </Text>
+                  </View>
+                  <ChevronRight size={16} color={colors.textTertiary} strokeWidth={2} />
+                </Pressable>
+              </View>
+
+              <InputField
+                label="Investment / Account Name"
+                value={name}
+                onChangeText={setName}
+                placeholder="e.g. IC Markets Forex, S&P 500 ETF, Gold"
+              />
+
+              <InputField
+                label="Platform / Broker"
+                value={platform}
+                onChangeText={setPlatform}
+                placeholder="e.g. MetaTrader 5, Interactive Brokers, Exness"
+              />
+
+              <View style={{ gap: 6 }}>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginLeft: 2 }]}>
+                  Currency
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    haptics.selection();
+                    setCurrencyPickerOpen(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Select currency, currently ${currencyCode}`}
+                  style={({ pressed }) => [
+                    styles.coinField,
+                    {
+                      backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.assetClassIconWrap,
+                      { backgroundColor: colors.accentSoft },
+                    ]}
+                  >
+                    <Text style={[TYPOGRAPHY.callout, { color: colors.accent, fontWeight: '700' }]}>
+                      {getCurrencyInfo(currencyCode).symbol}
+                    </Text>
+                  </View>
+                  <View style={styles.coinFieldCopy}>
+                    <Text
+                      style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, fontWeight: '600' }]}
+                      numberOfLines={1}
+                    >
+                      {getCurrencyInfo(currencyCode).code}
+                    </Text>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]} numberOfLines={1}>
+                      {getCurrencyInfo(currencyCode).name}
+                    </Text>
+                  </View>
+                  <ChevronRight size={16} color={colors.textTertiary} strokeWidth={2} />
+                </Pressable>
+              </View>
+
+              <InputField
+                label={`Current Value (${currencyCode})`}
+                value={balanceText}
+                onChangeText={setBalanceText}
+                keyboardType="decimal-pad"
+                placeholder="0.00"
+              />
+
+              <InputField
+                label={`Total Invested / Entry Cost (${currencyCode}, optional)`}
+                value={costBasisText}
+                onChangeText={setCostBasisText}
+                keyboardType="decimal-pad"
+                placeholder="0.00"
+                helperText="Optional — unlocks gain/loss % tracking"
+              />
+            </View>
+          )
         ) : (
-          <GestureDetector gesture={modeSwipeGesture}>
-            <View
-              style={{ overflow: 'hidden', width: '100%' }}
-              onLayout={(e) => {
-                const w = Math.round(e.nativeEvent.layout.width);
-                if (w > 0 && w !== pagerWidth) setPagerWidth(w);
-              }}
-            >
-              <Animated.View
-                style={[
-                  { flexDirection: 'row', alignItems: 'flex-start', width: pagerWidth * 2 },
-                  pagerTrackStyle,
-                ]}
-              >
-                <View style={[styles.paneFields, { width: pagerWidth }]}>
+          <SwipeTabPager
+            options={MODE_OPTIONS}
+            value={mode}
+            onChange={(nextMode) => {
+              setMode(nextMode);
+              setError(null);
+            }}
+            renderPage={(paneMode) =>
+              paneMode === 'crypto_holding' ? (
+                <View style={styles.paneFields}>
                   <View style={{ gap: 6 }}>
                     <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginLeft: 2 }]}>
                       Coin
@@ -667,132 +774,132 @@ export function ManualInvestmentSheet({
                     placeholder="e.g. Ledger, MetaMask, Bybit"
                   />
                 </View>
+              ) : (
+                <View style={styles.paneFields}>
+                  <View style={{ gap: 6 }}>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginLeft: 2 }]}>
+                      Asset Class
+                    </Text>
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        setAssetClassPickerOpen(true);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Select asset class, currently ${ASSET_CLASS_META[assetClass].label}`}
+                      style={({ pressed }) => [
+                        styles.coinField,
+                        {
+                          backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.assetClassIconWrap,
+                          { backgroundColor: `${ASSET_CLASS_META[assetClass].color}18` },
+                        ]}
+                      >
+                        {React.createElement(ASSET_CLASS_ICONS[assetClass], {
+                          size: 17,
+                          color: ASSET_CLASS_META[assetClass].color,
+                          strokeWidth: 2,
+                        })}
+                      </View>
+                      <View style={styles.coinFieldCopy}>
+                        <Text
+                          style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, fontWeight: '600' }]}
+                          numberOfLines={1}
+                        >
+                          {ASSET_CLASS_META[assetClass].label}
+                        </Text>
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]} numberOfLines={1}>
+                          {ASSET_CLASS_HINTS[assetClass]}
+                        </Text>
+                      </View>
+                      <ChevronRight size={16} color={colors.textTertiary} strokeWidth={2} />
+                    </Pressable>
+                  </View>
 
-                <View style={[styles.paneFields, { width: pagerWidth }]}>
-            <View style={{ gap: 6 }}>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginLeft: 2 }]}>
-                Asset Class
-              </Text>
-              <Pressable
-                onPress={() => {
-                  haptics.selection();
-                  setAssetClassPickerOpen(true);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={`Select asset class, currently ${ASSET_CLASS_META[assetClass].label}`}
-                style={({ pressed }) => [
-                  styles.coinField,
-                  {
-                    backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.assetClassIconWrap,
-                    { backgroundColor: `${ASSET_CLASS_META[assetClass].color}18` },
-                  ]}
-                >
-                  {React.createElement(ASSET_CLASS_ICONS[assetClass], {
-                    size: 17,
-                    color: ASSET_CLASS_META[assetClass].color,
-                    strokeWidth: 2,
-                  })}
+                  <InputField
+                    label="Investment / Account Name"
+                    value={name}
+                    onChangeText={setName}
+                    placeholder="e.g. IC Markets Forex, S&P 500 ETF, Gold"
+                  />
+
+                  <InputField
+                    label="Platform / Broker"
+                    value={platform}
+                    onChangeText={setPlatform}
+                    placeholder="e.g. MetaTrader 5, Interactive Brokers, Exness"
+                  />
+
+                  <View style={{ gap: 6 }}>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginLeft: 2 }]}>
+                      Currency
+                    </Text>
+                    <Pressable
+                      onPress={() => {
+                        haptics.selection();
+                        setCurrencyPickerOpen(true);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Select currency, currently ${currencyCode}`}
+                      style={({ pressed }) => [
+                        styles.coinField,
+                        {
+                          backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.assetClassIconWrap,
+                          { backgroundColor: colors.accentSoft },
+                        ]}
+                      >
+                        <Text style={[TYPOGRAPHY.callout, { color: colors.accent, fontWeight: '700' }]}>
+                          {getCurrencyInfo(currencyCode).symbol}
+                        </Text>
+                      </View>
+                      <View style={styles.coinFieldCopy}>
+                        <Text
+                          style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, fontWeight: '600' }]}
+                          numberOfLines={1}
+                        >
+                          {getCurrencyInfo(currencyCode).code}
+                        </Text>
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]} numberOfLines={1}>
+                          {getCurrencyInfo(currencyCode).name}
+                        </Text>
+                      </View>
+                      <ChevronRight size={16} color={colors.textTertiary} strokeWidth={2} />
+                    </Pressable>
+                  </View>
+
+                  <InputField
+                    label={`Current Value (${currencyCode})`}
+                    value={balanceText}
+                    onChangeText={setBalanceText}
+                    keyboardType="decimal-pad"
+                    placeholder="0.00"
+                  />
+
+                  <InputField
+                    label={`Total Invested / Entry Cost (${currencyCode}, optional)`}
+                    value={costBasisText}
+                    onChangeText={setCostBasisText}
+                    keyboardType="decimal-pad"
+                    placeholder="0.00"
+                    helperText="Optional — unlocks gain/loss % tracking"
+                  />
                 </View>
-                <View style={styles.coinFieldCopy}>
-                  <Text
-                    style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, fontWeight: '600' }]}
-                    numberOfLines={1}
-                  >
-                    {ASSET_CLASS_META[assetClass].label}
-                  </Text>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]} numberOfLines={1}>
-                    {ASSET_CLASS_HINTS[assetClass]}
-                  </Text>
-                </View>
-                <ChevronRight size={16} color={colors.textTertiary} strokeWidth={2} />
-              </Pressable>
-            </View>
-
-            <InputField
-              label="Investment / Account Name"
-              value={name}
-              onChangeText={setName}
-              placeholder="e.g. IC Markets Forex, S&P 500 ETF, Gold"
-            />
-
-            <InputField
-              label="Platform / Broker"
-              value={platform}
-              onChangeText={setPlatform}
-              placeholder="e.g. MetaTrader 5, Interactive Brokers, Exness"
-            />
-
-            <View style={{ gap: 6 }}>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginLeft: 2 }]}>
-                Currency
-              </Text>
-              <Pressable
-                onPress={() => {
-                  haptics.selection();
-                  setCurrencyPickerOpen(true);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={`Select currency, currently ${currencyCode}`}
-                style={({ pressed }) => [
-                  styles.coinField,
-                  {
-                    backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.assetClassIconWrap,
-                    { backgroundColor: colors.accentSoft },
-                  ]}
-                >
-                  <Text style={[TYPOGRAPHY.callout, { color: colors.accent, fontWeight: '700' }]}>
-                    {getCurrencyInfo(currencyCode).symbol}
-                  </Text>
-                </View>
-                <View style={styles.coinFieldCopy}>
-                  <Text
-                    style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary, fontWeight: '600' }]}
-                    numberOfLines={1}
-                  >
-                    {getCurrencyInfo(currencyCode).code}
-                  </Text>
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]} numberOfLines={1}>
-                    {getCurrencyInfo(currencyCode).name}
-                  </Text>
-                </View>
-                <ChevronRight size={16} color={colors.textTertiary} strokeWidth={2} />
-              </Pressable>
-            </View>
-
-            <InputField
-              label={`Current Value (${currencyCode})`}
-              value={balanceText}
-              onChangeText={setBalanceText}
-              keyboardType="decimal-pad"
-              placeholder="0.00"
-            />
-
-            <InputField
-              label={`Total Invested / Entry Cost (${currencyCode}, optional)`}
-              value={costBasisText}
-              onChangeText={setCostBasisText}
-              keyboardType="decimal-pad"
-              placeholder="0.00"
-              helperText="Optional — unlocks gain/loss % tracking"
-            />
-                </View>
-              </Animated.View>
-            </View>
-          </GestureDetector>
+              )
+            }
+          />
         )}
 
         {/* Optional Cash/Bank deduction (OFF by default so existing holdings don't subtract cash) */}

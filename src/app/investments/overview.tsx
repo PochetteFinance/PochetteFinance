@@ -8,15 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, {
-  cancelAnimation,
-  FadeIn,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-} from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   AlertCircle,
@@ -27,7 +19,7 @@ import {
   WifiOff,
 } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
-import { Button, Card, Divider, SegmentedControl } from '@/components/ui';
+import { Button, Card, Divider, SegmentedControl, SwipeTabPager } from '@/components/ui';
 import { ScrubLineChart } from '@/components/charts';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { ActivityCashFlowCard } from '@/components/investments/ActivityCashFlowCard';
@@ -62,8 +54,6 @@ import { formatMoney, minorFactor, resolveExchangeRate } from '@/utils/money';
 type OverviewScope = 'all' | 'manual' | 'automated';
 type ChartRange = '1W' | '1M' | '1Y';
 type AllocationView = 'asset' | 'class';
-
-const PAGER_SPRING = { damping: 28, stiffness: 280, mass: 0.85, overshootClamping: true };
 
 const SCOPE_OPTIONS: readonly { value: OverviewScope; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -130,84 +120,10 @@ export default function InvestmentsOverviewScreen() {
     setScope(normalizedRouteScope);
   }
 
-  const scopeDragX = useSharedValue(0);
-  const scopeIndexSV = useSharedValue(
-    Math.max(0, SCOPE_OPTIONS.findIndex((o) => o.value === (normalizedRouteScope ?? 'all'))),
-  );
-
-  useEffect(() => {
-    const idx = SCOPE_OPTIONS.findIndex((o) => o.value === scope);
-    if (idx >= 0) scopeIndexSV.set(idx);
-  }, [scope, scopeIndexSV]);
-
-  const selectScope = useCallback(
-    (nextScope: OverviewScope) => {
-      setScope((prev) => {
-        if (prev === nextScope) return prev;
-        const prevIdx = SCOPE_OPTIONS.findIndex((o) => o.value === prev);
-        const nextIdx = SCOPE_OPTIONS.findIndex((o) => o.value === nextScope);
-        if (!reducedMotion) {
-          scopeDragX.set(nextIdx >= prevIdx ? 42 : -42);
-          scopeDragX.set(withSpring(0, PAGER_SPRING));
-        }
-        return nextScope;
-      });
-      if (nextScope === 'automated') setAllocView('asset');
-    },
-    [reducedMotion, scopeDragX],
-  );
-
-  const stepScopeBySwipe = useCallback(
-    (delta: 1 | -1) => {
-      const idx = SCOPE_OPTIONS.findIndex((o) => o.value === scope);
-      const nextIdx = idx + delta;
-      if (nextIdx < 0 || nextIdx >= SCOPE_OPTIONS.length) return;
-      haptics.selection();
-      selectScope(SCOPE_OPTIONS[nextIdx].value);
-    },
-    [scope, selectScope],
-  );
-
-  const scopeSwipePan = useMemo(
-    () =>
-      Gesture.Pan()
-        .enabled(!isDesktop)
-        .activeOffsetX([-14, 14])
-        .failOffsetY([-16, 16])
-        .onStart(() => {
-          'worklet';
-          cancelAnimation(scopeDragX);
-        })
-        .onUpdate((e) => {
-          'worklet';
-          const idx = scopeIndexSV.value;
-          const atLeftEdge = idx === 0 && e.translationX > 0;
-          const atRightEdge = idx === SCOPE_OPTIONS.length - 1 && e.translationX < 0;
-          scopeDragX.set(atLeftEdge || atRightEdge ? e.translationX * 0.25 : e.translationX * 0.65);
-        })
-        .onEnd((e) => {
-          'worklet';
-          const idx = scopeIndexSV.value;
-          if ((e.translationX < -52 || e.velocityX < -420) && idx < SCOPE_OPTIONS.length - 1) {
-            scheduleOnRN(stepScopeBySwipe, 1);
-          } else if ((e.translationX > 52 || e.velocityX > 420) && idx > 0) {
-            scheduleOnRN(stepScopeBySwipe, -1);
-          } else {
-            scopeDragX.set(reducedMotion ? 0 : withSpring(0, PAGER_SPRING));
-          }
-        })
-        .onFinalize((_, success) => {
-          'worklet';
-          if (!success) {
-            scopeDragX.set(reducedMotion ? 0 : withSpring(0, PAGER_SPRING));
-          }
-        }),
-    [isDesktop, reducedMotion, scopeDragX, scopeIndexSV, stepScopeBySwipe],
-  );
-
-  const scopeBodyAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: scopeDragX.value }],
-  }));
+  const selectScope = useCallback((nextScope: OverviewScope) => {
+    setScope(nextScope);
+    if (nextScope === 'automated') setAllocView('asset');
+  }, []);
 
   const [chartRange, setChartRange] = useState<ChartRange>('1M');
   const [selectedCoinSymbol, setSelectedCoinSymbol] = useState<string | null>(null);
@@ -1133,68 +1049,65 @@ export default function InvestmentsOverviewScreen() {
             </Card>
           ) : (
             <>
-              {/* Top Control Bar: Standard SegmentedControl Scope Switch (+ Timeframe Tabs on Desktop) */}
-              <View style={[styles.controlBar, { borderBottomWidth: 0, paddingBottom: 0 }]}>
-                <View style={isDesktop ? { width: 320 } : { flex: 1 }}>
-                  <SegmentedControl
-                    options={SCOPE_OPTIONS}
-                    value={scope}
-                    onChange={selectScope}
-                  />
-                </View>
-                {isDesktop ? rangeTabs : null}
-              </View>
-
-              {!isOnline ? (
-                <View
-                  style={[
-                    styles.statusBanner,
-                    { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
-                  ]}
-                >
-                  <WifiOff size={14} color={colors.textSecondary} strokeWidth={2} />
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, flex: 1 }]}>
-                    Offline — showing saved analytics.
-                  </Text>
-                </View>
-              ) : activeSyncError ? (
-                <View
-                  style={[
-                    styles.statusBanner,
-                    { backgroundColor: colors.surfaceSubtle, borderColor: colors.expense },
-                  ]}
-                >
-                  <AlertCircle size={14} color={colors.expense} strokeWidth={2} />
-                  <Text
-                    style={[TYPOGRAPHY.caption, { color: colors.textSecondary, flex: 1 }]}
-                    numberOfLines={2}
-                  >
-                    {activeSyncError}
-                  </Text>
-                  <Pressable
-                    onPress={() => {
-                      haptics.selection();
-                      void handleRefreshAll();
-                    }}
-                    disabled={isRefreshing}
-                    accessibilityRole="button"
-                    accessibilityLabel="Retry live refresh"
-                  >
-                    <Text
+              {/* Trends-style synchronized SwipeTabPager: All | Manual | Automated */}
+              <SwipeTabPager
+                options={SCOPE_OPTIONS}
+                value={scope}
+                onChange={selectScope}
+                swipeEnabled={!isDesktop}
+                tabBarStyle={isDesktop ? { width: 320, flex: undefined } : undefined}
+                tabBarRight={isDesktop ? rangeTabs : undefined}
+                renderBelowTabBar={
+                  !isOnline ? (
+                    <View
                       style={[
-                        TYPOGRAPHY.caption,
-                        { color: colors.accent, fontWeight: '700' },
+                        styles.statusBanner,
+                        { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
                       ]}
                     >
-                      Retry
-                    </Text>
-                  </Pressable>
-                </View>
-              ) : null}
-
-              {/* Swipeable Scoped Analytics Body */}
-              <GestureDetector gesture={scopeSwipePan}>
-                <Animated.View style={[{ gap: SPACING.md }, scopeBodyAnimStyle]}>
+                      <WifiOff size={14} color={colors.textSecondary} strokeWidth={2} />
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, flex: 1 }]}>
+                        Offline — showing saved analytics.
+                      </Text>
+                    </View>
+                  ) : activeSyncError ? (
+                    <View
+                      style={[
+                        styles.statusBanner,
+                        { backgroundColor: colors.surfaceSubtle, borderColor: colors.expense },
+                      ]}
+                    >
+                      <AlertCircle size={14} color={colors.expense} strokeWidth={2} />
+                      <Text
+                        style={[TYPOGRAPHY.caption, { color: colors.textSecondary, flex: 1 }]}
+                        numberOfLines={2}
+                      >
+                        {activeSyncError}
+                      </Text>
+                      <Pressable
+                        onPress={() => {
+                          haptics.selection();
+                          void handleRefreshAll();
+                        }}
+                        disabled={isRefreshing}
+                        accessibilityRole="button"
+                        accessibilityLabel="Retry live refresh"
+                      >
+                        <Text
+                          style={[
+                            TYPOGRAPHY.caption,
+                            { color: colors.accent, fontWeight: '700' },
+                          ]}
+                        >
+                          Retry
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null
+                }
+                renderPage={(pageScope) =>
+                  pageScope === scope ? (
+                    <View style={{ gap: SPACING.md }}>
               {/* Top KPI Ribbon: 4-col hairline strip on desktop, 2x2 grid on mobile */}
               <Card padding="none">
                 {isDesktop ? (
@@ -1312,8 +1225,12 @@ export default function InvestmentsOverviewScreen() {
                   {ordersAndPnlCard}
                 </View>
               )}
-                </Animated.View>
-              </GestureDetector>
+                    </View>
+                  ) : (
+                    <View style={{ minHeight: 260 }} />
+                  )
+                }
+              />
             </>
           )}
         </ScrollView>

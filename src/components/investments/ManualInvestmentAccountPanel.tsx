@@ -1,13 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, {
-  cancelAnimation,
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-} from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import {
   ArrowDownLeft,
   Pencil,
@@ -26,7 +18,7 @@ import {
   Divider,
   EmptyState,
   InputField,
-  SegmentedControl,
+  SwipeTabPager,
 } from '@/components/ui';
 import { ScrubLineChart } from '@/components/charts';
 import { EMPTY_BINANCE_SNAPSHOT } from '@/db/investmentsDb';
@@ -63,8 +55,6 @@ import {
 
 type ManualSubTab = 'holdings' | 'watchlist';
 
-const PAGER_SPRING = { damping: 28, stiffness: 280, mass: 0.85, overshootClamping: true };
-
 const SUB_TABS: readonly { value: ManualSubTab; label: string }[] = [
   { value: 'holdings', label: 'Holdings' },
   { value: 'watchlist', label: 'Watchlist' },
@@ -85,8 +75,7 @@ export function ManualInvestmentAccountPanel({
   buyActionSignal,
   sellActionSignal,
 }: ManualInvestmentAccountPanelProps) {
-  const { colors, reducedMotion } = useTheme();
-  const { width: windowWidth } = useWindowDimensions();
+  const { colors } = useTheme();
   const isOnline = useOnlineStatus();
 
   const accounts = useFinanceStore((s) => s.accounts);
@@ -112,76 +101,6 @@ export function ManualInvestmentAccountPanel({
   const deleteManualInvestment = useInvestmentStore((s) => s.deleteManualInvestment);
 
   const [subTab, setSubTab] = useState<ManualSubTab>('holdings');
-  const [pagerWidth, setPagerWidth] = useState(Math.max(300, windowWidth - SPACING.md * 2));
-  const pagerWidthSV = useSharedValue(Math.max(300, windowWidth - SPACING.md * 2));
-  const pagerTranslateX = useSharedValue(0);
-  const panStartX = useSharedValue(0);
-
-  const selectSubTab = useCallback(
-    (next: ManualSubTab) => {
-      setSubTab(next);
-      const targetX = next === 'holdings' ? 0 : -pagerWidthSV.value;
-      if (reducedMotion) {
-        pagerTranslateX.set(targetX);
-      } else {
-        pagerTranslateX.set(withSpring(targetX, PAGER_SPRING));
-      }
-    },
-    [pagerTranslateX, pagerWidthSV, reducedMotion],
-  );
-
-  useEffect(() => {
-    pagerWidthSV.set(pagerWidth);
-    const targetX = subTab === 'holdings' ? 0 : -pagerWidth;
-    pagerTranslateX.set(targetX);
-  }, [pagerWidth, pagerWidthSV, pagerTranslateX, subTab]);
-
-  const commitSubTabFromSwipe = useCallback((next: ManualSubTab) => {
-    haptics.selection();
-    setSubTab(next);
-  }, []);
-
-  const swipePan = useMemo(
-    () =>
-      Gesture.Pan()
-        .activeOffsetX([-16, 16])
-        .failOffsetY([-12, 12])
-        .onStart(() => {
-          'worklet';
-          cancelAnimation(pagerTranslateX);
-          panStartX.set(pagerTranslateX.value);
-        })
-        .onUpdate((e) => {
-          'worklet';
-          const w = pagerWidthSV.value;
-          const nextX = panStartX.value + e.translationX;
-          if (nextX > 0) {
-            pagerTranslateX.set(nextX * 0.25);
-          } else if (nextX < -w) {
-            pagerTranslateX.set(-w + (nextX + w) * 0.25);
-          } else {
-            pagerTranslateX.set(nextX);
-          }
-        })
-        .onEnd((e) => {
-          'worklet';
-          const w = pagerWidthSV.value;
-          const projected = pagerTranslateX.value + e.velocityX * 0.12;
-          const goWatchlist = projected < -w * 0.5;
-          const targetX = goWatchlist ? -w : 0;
-          if (reducedMotion) {
-            pagerTranslateX.set(targetX);
-          } else {
-            pagerTranslateX.set(withSpring(targetX, PAGER_SPRING));
-          }
-          scheduleOnRN(commitSubTabFromSwipe, goWatchlist ? 'watchlist' : 'holdings');
-        }),
-    [commitSubTabFromSwipe, pagerTranslateX, pagerWidthSV, panStartX, reducedMotion],
-  );
-
-  const pagerTrackStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: pagerTranslateX.value }],
-  }));
   const [classFilter, setClassFilter] = useState<'all' | InvestmentAssetClass>('all');
   const [selectedCoinSymbol, setSelectedCoinSymbol] = useState<string | null>(null);
   const [manualSheetOpen, setManualSheetOpen] = useState(false);
@@ -338,28 +257,14 @@ export function ManualInvestmentAccountPanel({
         </View>
       ) : null}
 
-      {/* Standard SegmentedControl: Holdings | Watchlist */}
-      <SegmentedControl
+      {/* Trends-style synchronized SwipeTabPager: Holdings | Watchlist */}
+      <SwipeTabPager
         options={SUB_TABS}
         value={subTab}
-        onChange={selectSubTab}
-      />
-
-      <GestureDetector gesture={swipePan}>
-        <View
-          style={{ overflow: 'hidden', width: '100%' }}
-          onLayout={(e) => {
-            const w = Math.round(e.nativeEvent.layout.width);
-            if (w > 0 && w !== pagerWidth) setPagerWidth(w);
-          }}
-        >
-          <Animated.View
-            style={[
-              { flexDirection: 'row', alignItems: 'flex-start', width: pagerWidth * 2 },
-              pagerTrackStyle,
-            ]}
-          >
-            <View style={[styles.stack, { width: pagerWidth }]}>
+        onChange={setSubTab}
+        renderPage={(paneTab) =>
+          paneTab === 'holdings' ? (
+            <View style={styles.stack}>
               {/* Focused Trend Chart Card (KPIs & Allocation live in Overview Analytics) */}
           {summary.hasAnyInvestments ? (
             <Card style={{ gap: SPACING.sm }}>
@@ -634,23 +539,21 @@ export function ManualInvestmentAccountPanel({
             </Card>
           )}
             </View>
-
-            <View style={{ width: pagerWidth }}>
-              <WatchlistTab
-                watchlist={watchlist}
-                quotes={quotes}
-                isOnline={isOnline}
-                isRefreshing={isRefreshingQuotes}
-                lastError={lastQuoteError}
-                onRefresh={() => void refreshQuotes()}
-                onSelectCoin={(sym) => setSelectedCoinSymbol(sym)}
-                onAddCoin={(sym, coinName, pair) => void addToWatchlist(sym, coinName, pair)}
-                onRemoveCoin={(sym) => void removeFromWatchlist(sym)}
-              />
-            </View>
-          </Animated.View>
-        </View>
-      </GestureDetector>
+          ) : (
+            <WatchlistTab
+              watchlist={watchlist}
+              quotes={quotes}
+              isOnline={isOnline}
+              isRefreshing={isRefreshingQuotes}
+              lastError={lastQuoteError}
+              onRefresh={() => void refreshQuotes()}
+              onSelectCoin={(sym) => setSelectedCoinSymbol(sym)}
+              onAddCoin={(sym, coinName, pair) => void addToWatchlist(sym, coinName, pair)}
+              onRemoveCoin={(sym) => void removeFromWatchlist(sym)}
+            />
+          )
+        }
+      />
 
       {/* Coin Detail Sheet with Entry Price line + Buy More / Sell */}
       <CoinDetailSheet
