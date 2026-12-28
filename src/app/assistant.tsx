@@ -51,6 +51,7 @@ import {
 } from '@/services/investments/portfolioEngine';
 import type { AdvisorScenarioSnapshot, AssistantMessage } from '@/types/analytics';
 import {
+  AppDialog,
   BottomSheet,
   Button,
   ScreenContainer,
@@ -469,7 +470,7 @@ function AssistantChat() {
   };
 
   const isCloudLive = cloudActive && signedIn;
-  const isCloudSelected = cloudConfigured && settings.aiConsentGranted;
+  const isCloudSelected = cloudConfigured && settings.aiConsentGranted && signedIn;
 
   const selectAiMode = async (modeChoice: 'offline' | 'cloud') => {
     haptics.selection();
@@ -481,6 +482,12 @@ function AssistantChat() {
       return;
     }
     if (!cloudConfigured) return;
+    if (!signedIn) {
+      setPendingAdvisorEnable(false);
+      setConsentSheetOpen(false);
+      openScreen('/settings/sync' as never);
+      return;
+    }
     await updateSettings({ aiConsentGranted: true, aiLedgerConsentGranted: true });
     setMessages((prev) => prev.filter((m) => m.actionPrompt !== 'enable_cloud_ai'));
     if (pendingAdvisorEnable) {
@@ -490,50 +497,40 @@ function AssistantChat() {
     setConsentSheetOpen(false);
   };
 
-  const modePillButton = (
+  const modeTriggerCenter = (
     <Pressable
       onPress={() => {
         haptics.selection();
         setConsentSheetOpen(true);
       }}
-      hitSlop={8}
+      hitSlop={10}
       accessibilityRole="button"
       accessibilityLabel={`Assistant mode: ${isCloudLive ? 'Cloud AI' : 'On-device'}. Tap to switch.`}
-      style={({ pressed }) => [
-        styles.modePillBtn,
-        {
-          backgroundColor: isCloudLive
-            ? colors.accentSoft
-            : pressed
-              ? colors.surfacePressed
-              : colors.surface,
-          borderColor: isCloudLive ? colors.accent : colors.border,
-          opacity: pressed ? 0.88 : 1,
-        },
-      ]}
+      style={({ pressed }) => [styles.headerCenter, pressed && { opacity: 0.65 }]}
     >
-      <View
-        style={[
-          styles.modePillDot,
-          { backgroundColor: isCloudLive ? colors.accent : colors.textTertiary },
-        ]}
-      />
-      <Text
-        style={[
-          TYPOGRAPHY.caption,
-          {
-            color: isCloudLive ? colors.accent : colors.textPrimary,
-            fontWeight: '600',
-          },
-        ]}
-      >
-        {isCloudLive ? 'Cloud AI' : 'On-device'}
-      </Text>
-      <ChevronDown
-        size={13}
-        color={isCloudLive ? colors.accent : colors.textTertiary}
-        strokeWidth={2.2}
-      />
+      <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Pochette</Text>
+      <View style={styles.headerSubRow}>
+        <Text
+          style={[
+            TYPOGRAPHY.caption,
+            {
+              color: advisorMode || isCloudLive ? colors.accent : colors.textSecondary,
+              fontWeight: '500',
+            },
+          ]}
+        >
+          {advisorMode
+            ? 'Advisor · Online'
+            : isCloudLive
+              ? 'Cloud AI'
+              : 'On-device'}
+        </Text>
+        <ChevronDown
+          size={12}
+          color={advisorMode || isCloudLive ? colors.accent : colors.textTertiary}
+          strokeWidth={2.2}
+        />
+      </View>
     </Pressable>
   );
 
@@ -548,11 +545,31 @@ function AssistantChat() {
               ? 'AI Advisor · Online'
               : isCloudLive
                 ? 'Cloud AI · Synced'
-                : 'Private on-device assistant'
+                : 'On-device'
           }
           hideBackOnDesktop
           maxWidth={860}
-          right={modePillButton}
+          right={(
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                setConsentSheetOpen(true);
+              }}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Switch assistant mode"
+              style={({ pressed }) => [
+                styles.headerBtn,
+                { backgroundColor: colors.surface, borderColor: colors.border, opacity: pressed ? 0.7 : 1 },
+              ]}
+            >
+              {isCloudLive ? (
+                <Cloud size={18} color={colors.accent} strokeWidth={2} />
+              ) : (
+                <Lock size={17} color={colors.textSecondary} strokeWidth={2} />
+              )}
+            </Pressable>
+          )}
         />
       ) : (
         <View style={[styles.navBar, { borderBottomColor: colors.hairline }]}>
@@ -565,15 +582,30 @@ function AssistantChat() {
           >
             <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2} />
           </Pressable>
-          <View style={styles.headerCenter} pointerEvents="none">
-            <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>Pochette</Text>
-            {advisorMode ? (
-              <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
-                Advisor
-              </Text>
-            ) : null}
-          </View>
-          {modePillButton}
+          {modeTriggerCenter}
+          <Pressable
+            onPress={() => {
+              haptics.selection();
+              setConsentSheetOpen(true);
+            }}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Switch assistant mode"
+            style={({ pressed }) => [
+              styles.headerBtn,
+              {
+                backgroundColor: colors.surface,
+                borderColor: isCloudLive ? colors.accent : colors.border,
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            {isCloudLive ? (
+              <Cloud size={17} color={colors.accent} strokeWidth={2} />
+            ) : (
+              <Lock size={16} color={colors.textSecondary} strokeWidth={2} />
+            )}
+          </Pressable>
         </View>
       )}
 
@@ -952,44 +984,29 @@ function AssistantChat() {
         </View>
       </KeyboardClearanceView>
 
-      {/* Assistant Mode & Privacy BottomSheet */}
-      <BottomSheet
+      {/* Assistant Mode & Privacy Dialog */}
+      <AppDialog
         visible={consentSheetOpen}
         onClose={() => {
           setPendingAdvisorEnable(false);
           setConsentSheetOpen(false);
         }}
-        title={pendingAdvisorEnable ? 'Enable Cloud AI for Advisor' : 'Assistant Mode'}
-        subtitle={
+        title={pendingAdvisorEnable ? 'Enable Cloud AI' : 'Assistant Mode'}
+        message={
           pendingAdvisorEnable
-            ? 'Advisor mode requires Cloud AI to analyze your synced finances.'
-            : 'Switch between private on-device answers and online Cloud AI.'
+            ? 'Advisor uses Cloud AI to analyze your synced finances.'
+            : 'Choose where Pochette processes your questions.'
         }
       >
         <View style={styles.consentBody}>
-          {/* Option 1: On-device */}
-          <Pressable
-            onPress={() => void selectAiMode('offline')}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: !isCloudSelected }}
-            style={({ pressed }) => [
-              styles.modeOptionCard,
-              {
-                backgroundColor: !isCloudSelected
-                  ? colors.accentSoft
-                  : pressed
-                    ? colors.surfacePressed
-                    : colors.surface,
-                borderColor: !isCloudSelected ? colors.accent : colors.border,
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.modeOptionIcon,
-                {
-                  backgroundColor: !isCloudSelected ? colors.surface : colors.surfaceSubtle,
-                },
+          <Card padding="none">
+            <Pressable
+              onPress={() => void selectAiMode('offline')}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: !isCloudSelected }}
+              style={({ pressed }) => [
+                styles.modeRowItem,
+                pressed && { backgroundColor: colors.surfacePressed },
               ]}
             >
               <Lock
@@ -997,65 +1014,30 @@ function AssistantChat() {
                 color={!isCloudSelected ? colors.accent : colors.textSecondary}
                 strokeWidth={2}
               />
-            </View>
-            <View style={styles.modeOptionCopy}>
-              <View style={styles.modeOptionTitleRow}>
-                <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '700' }]}>
+              <View style={styles.modeRowCopy}>
+                <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}>
                   On-device
                 </Text>
-                <View
-                  style={[
-                    styles.modeOptionTag,
-                    { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
-                  ]}
-                >
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontSize: 11, fontWeight: '600' }]}>
-                    Offline · Unlimited
-                  </Text>
-                </View>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                  Private, offline, and unlimited
+                </Text>
               </View>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 18 }]}>
-                Instant answers for spending, budgets, shared splits, investments, and cash-flow forecasts. Everything stays on your phone.
-              </Text>
-            </View>
-            <View
-              style={[
-                styles.modeRadio,
-                {
-                  backgroundColor: !isCloudSelected ? colors.accent : 'transparent',
-                  borderColor: !isCloudSelected ? colors.accent : colors.borderStrong,
-                },
-              ]}
-            >
-              {!isCloudSelected ? <Check size={13} color={colors.onAccent} strokeWidth={2.8} /> : null}
-            </View>
-          </Pressable>
+              {!isCloudSelected ? (
+                <Check size={18} color={colors.accent} strokeWidth={2.4} />
+              ) : null}
+            </Pressable>
 
-          {/* Option 2: Cloud AI */}
-          <Pressable
-            disabled={!cloudConfigured}
-            onPress={() => void selectAiMode('cloud')}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: isCloudSelected, disabled: !cloudConfigured }}
-            style={({ pressed }) => [
-              styles.modeOptionCard,
-              {
-                backgroundColor: isCloudSelected
-                  ? colors.accentSoft
-                  : pressed
-                    ? colors.surfacePressed
-                    : colors.surface,
-                borderColor: isCloudSelected ? colors.accent : colors.border,
-                opacity: cloudConfigured ? 1 : 0.55,
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.modeOptionIcon,
-                {
-                  backgroundColor: isCloudSelected ? colors.surface : colors.surfaceSubtle,
-                },
+            <Divider inset={46} />
+
+            <Pressable
+              disabled={!cloudConfigured}
+              onPress={() => void selectAiMode('cloud')}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: isCloudSelected, disabled: !cloudConfigured }}
+              style={({ pressed }) => [
+                styles.modeRowItem,
+                pressed && { backgroundColor: colors.surfacePressed },
+                !cloudConfigured && { opacity: 0.45 },
               ]}
             >
               <Cloud
@@ -1063,74 +1045,33 @@ function AssistantChat() {
                 color={isCloudSelected ? colors.accent : colors.textSecondary}
                 strokeWidth={2}
               />
-            </View>
-            <View style={styles.modeOptionCopy}>
-              <View style={styles.modeOptionTitleRow}>
-                <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '700' }]}>
+              <View style={styles.modeRowCopy}>
+                <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}>
                   Cloud AI
                 </Text>
-                <View
-                  style={[
-                    styles.modeOptionTag,
-                    { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
-                  ]}
-                >
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontSize: 11, fontWeight: '600' }]}>
-                    {!cloudConfigured
-                      ? 'Unavailable'
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                  {!cloudConfigured
+                    ? 'Not configured'
+                    : !signedIn
+                      ? 'Sign in required'
                       : dailyQuota
-                        ? `${dailyQuota.remaining}/${dailyQuota.limit} left`
-                        : `Up to ${AI_DAILY_LIMIT}/day`}
-                  </Text>
-                </View>
+                        ? `Online · ${dailyQuota.remaining}/${dailyQuota.limit} left today`
+                        : `Online · up to ${AI_DAILY_LIMIT}/day`}
+                </Text>
               </View>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, lineHeight: 18 }]}>
-                Natural conversations and deep Advisor planning using your synced finances. Private notes and credentials are never shared.
-              </Text>
-              {cloudConfigured && !signedIn ? (
-                <Pressable
-                  onPress={() => {
-                    haptics.selection();
-                    setPendingAdvisorEnable(false);
-                    setConsentSheetOpen(false);
-                    openScreen('/settings/sync' as never);
-                  }}
-                  style={styles.modeSignInRow}
-                >
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '700' }]}>
-                    Sign in to sync with Cloud AI
-                  </Text>
-                  <ArrowUpRight size={13} color={colors.accent} />
-                </Pressable>
+              {isCloudSelected ? (
+                <Check size={18} color={colors.accent} strokeWidth={2.4} />
+              ) : cloudConfigured && !signedIn ? (
+                <ArrowUpRight size={16} color={colors.textTertiary} strokeWidth={2} />
               ) : null}
-            </View>
-            <View
-              style={[
-                styles.modeRadio,
-                {
-                  backgroundColor: isCloudSelected ? colors.accent : 'transparent',
-                  borderColor: isCloudSelected ? colors.accent : colors.borderStrong,
-                },
-              ]}
-            >
-              {isCloudSelected ? <Check size={13} color={colors.onAccent} strokeWidth={2.8} /> : null}
-            </View>
-          </Pressable>
+            </Pressable>
+          </Card>
 
-          {/* Privacy Guarantee Strip */}
-          <View
-            style={[
-              styles.privacyStrip,
-              { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
-            ]}
-          >
-            <ShieldCheck size={15} color={colors.textSecondary} strokeWidth={2} />
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, flex: 1, lineHeight: 17 }]}>
-              Read-only access. Pochette can never edit or delete your records, and dictated questions always stay on your device.
-            </Text>
-          </View>
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, textAlign: 'center', lineHeight: 17 }]}>
+            Read-only. Private notes stay on your device.
+          </Text>
         </View>
-      </BottomSheet>
+      </AppDialog>
 
       {/* Supporting Transactions Drawer */}
       <BottomSheet
@@ -1183,25 +1124,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerCenter: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modePillBtn: {
+  headerSubRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    height: 36,
-    paddingHorizontal: 11,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  modePillDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
+    gap: 3,
   },
   chatContent: { padding: SPACING.md, paddingBottom: SPACING.lg, gap: SPACING.md },
   intro: { flexGrow: 1, justifyContent: 'center' },
@@ -1285,64 +1214,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  consentBody: { gap: SPACING.sm, paddingBottom: SPACING.sm },
-  modeOptionCard: {
+  consentBody: { gap: SPACING.md, paddingBottom: SPACING.xs },
+  modeRowItem: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 12,
-    padding: 14,
-    borderRadius: RADII.lg,
-    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
   },
-  modeOptionIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 1,
-  },
-  modeOptionCopy: {
+  modeRowCopy: {
     flex: 1,
-    gap: 4,
-  },
-  modeOptionTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  modeOptionTag: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  modeSignInRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 4,
-    alignSelf: 'flex-start',
-  },
-  modeRadio: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-  },
-  privacyStrip: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 9,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: RADII.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    marginTop: 2,
+    gap: 2,
   },
   followUpsWrap: {
     flexDirection: 'row',

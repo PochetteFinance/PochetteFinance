@@ -103,6 +103,7 @@ import {
   NumericKeypad,
   ScreenContainer,
   SegmentedControl,
+  TimeWheelField,
 } from '@/components/ui';
 
 const DATE_SHORTCUTS = [
@@ -2808,14 +2809,10 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                     showShortcuts
                   />
                 </View>
-                <InputField
+                <TimeWheelField
                   label="Time"
                   value={timeStr}
-                  onChangeText={setTimeStr}
-                  placeholder="14:30"
-                  returnKeyType="next"
-                  submitBehavior="submit"
-                  onSubmitEditing={() => detailNotesRef.current?.focus()}
+                  onChange={setTimeStr}
                   containerStyle={styles.wideTimeCol}
                 />
               </View>
@@ -4165,14 +4162,10 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                     showShortcuts={isWideLayout}
                   />
                 </View>
-                <InputField
-                  label="Time (HH:MM)"
+                <TimeWheelField
+                  label="Time"
                   value={timeStr}
-                  onChangeText={setTimeStr}
-                  placeholder="14:30"
-                  returnKeyType="next"
-                  submitBehavior="submit"
-                  onSubmitEditing={() => detailNotesRef.current?.focus()}
+                  onChange={setTimeStr}
                   containerStyle={isWideLayout ? styles.wideTimeCol : undefined}
                 />
               </View>

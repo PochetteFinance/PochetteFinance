@@ -3,13 +3,18 @@ import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
+  Extrapolation,
+  FadeIn,
+  FadeOut,
+  interpolate,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { Calendar, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react-native';
+import { Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
+import { WheelColumn, WheelContainer, type WheelOption } from '@/components/ui/WheelPicker';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { toDateKey } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
@@ -68,8 +73,11 @@ export interface CalendarDateFieldProps {
   showShortcuts?: boolean;
 }
 
+const TRIGGER_HEIGHT = 42;
+
 /**
- * Tappable date field that opens a clean inline interactive monthly calendar grid.
+ * Tappable date field that morphs smoothly into an inline interactive monthly
+ * calendar grid (with a side-by-side Month/Year wheel roller).
  */
 export function CalendarDateField({
   label = 'Date',
@@ -103,43 +111,66 @@ export function CalendarDateField({
 
   useEffect(() => {
     if (open) {
-      expandProgress.value = withTiming(1, {
-        duration: reducedMotion ? 100 : 250,
-        easing: Easing.out(Easing.cubic),
-      });
+      expandProgress.set(
+        withTiming(1, {
+          duration: reducedMotion ? 100 : 260,
+          easing: Easing.out(Easing.cubic),
+        }),
+      );
     } else if (rendered) {
       if (reducedMotion) {
-        expandProgress.value = 0;
+        expandProgress.set(0);
       } else {
-        expandProgress.value = withTiming(
-          0,
-          {
-            duration: 210,
-            easing: Easing.out(Easing.cubic),
-          },
-          (finished) => {
-            if (finished) scheduleOnRN(finishClose);
-          },
+        expandProgress.set(
+          withTiming(
+            0,
+            {
+              duration: 220,
+              easing: Easing.out(Easing.cubic),
+            },
+            (finished) => {
+              if (finished) scheduleOnRN(finishClose);
+            },
+          ),
         );
       }
     }
   }, [open, rendered, reducedMotion, expandProgress, finishClose]);
 
   useEffect(() => {
-    targetHeightSV.value = withTiming(measuredHeight, {
-      duration: reducedMotion ? 80 : 180,
-      easing: Easing.out(Easing.cubic),
-    });
+    targetHeightSV.set(
+      withTiming(measuredHeight, {
+        duration: reducedMotion ? 80 : 180,
+        easing: Easing.out(Easing.cubic),
+      }),
+    );
   }, [measuredHeight, reducedMotion, targetHeightSV]);
 
-  const accordionStyle = useAnimatedStyle(() => ({
-    height: expandProgress.value * targetHeightSV.value,
-    opacity: expandProgress.value,
-    marginTop: expandProgress.value * 4,
+  const morphBoxStyle = useAnimatedStyle(() => ({
+    height: interpolate(
+      expandProgress.value,
+      [0, 1],
+      [TRIGGER_HEIGHT, Math.max(TRIGGER_HEIGHT, targetHeightSV.value)],
+      Extrapolation.CLAMP,
+    ),
   }));
 
-  const chevronStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${expandProgress.value * 180}deg` }],
+  const triggerFadeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(expandProgress.value, [0, 0.35], [1, 0], Extrapolation.CLAMP),
+    transform: [
+      {
+        translateY: interpolate(expandProgress.value, [0, 0.4], [0, -4], Extrapolation.CLAMP),
+      },
+    ],
+  }));
+
+  const calendarFadeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(expandProgress.value, [0.2, 0.9], [0, 1], Extrapolation.CLAMP),
+    transform: [
+      {
+        translateY: interpolate(expandProgress.value, [0, 1], [6, 0], Extrapolation.CLAMP),
+      },
+    ],
   }));
 
   const hasValue = /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -149,26 +180,49 @@ export function CalendarDateField({
   );
   const [viewYear, setViewYear] = useState(selectedDate.getFullYear());
   const [viewMonth, setViewMonth] = useState(selectedDate.getMonth());
-  const [pickerMode, setPickerMode] = useState<'days' | 'months' | 'years'>('days');
-  const [yearPageStart, setYearPageStart] = useState(() => selectedDate.getFullYear() - 5);
+  const [pickerMode, setPickerMode] = useState<'days' | 'monthYear'>('days');
 
-  const today = new Date();
+  const [today] = useState(() => new Date());
   const todayKey = toDateKey(today);
   const currentYear = today.getFullYear();
   const currentMonth = today.getMonth();
   const minYear = minDate && /^\d{4}-\d{2}-\d{2}$/.test(minDate) ? Number(minDate.slice(0, 4)) : null;
   const minMonth = minDate && /^\d{4}-\d{2}-\d{2}$/.test(minDate) ? Number(minDate.slice(5, 7)) - 1 : null;
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yesterdayKey = toDateKey(yesterday);
+  const yesterdayKey = useMemo(() => {
+    const y = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    return toDateKey(y);
+  }, [today]);
   const isAllowed = (key: string) => (!maxToday || key <= todayKey) && (!minDate || key >= minDate);
-  const isYearDisabled = (year: number) =>
-    (maxToday && year > currentYear) || (minYear !== null && year < minYear);
   const isMonthDisabled = (year: number, month: number) =>
     (maxToday && (year > currentYear || (year === currentYear && month > currentMonth))) ||
     (minYear !== null &&
       minMonth !== null &&
       (year < minYear || (year === minYear && month < minMonth)));
+
+  const monthWheelOptions: WheelOption<number>[] = MONTHS.map((name, idx) => ({
+    value: idx,
+    label: name,
+    disabled: isMonthDisabled(viewYear, idx),
+  }));
+
+  const yearWheelOptions = useMemo<WheelOption<number>[]>(() => {
+    const startYr = Math.min(viewYear, minYear ?? 1970);
+    const endYr = Math.max(viewYear, maxToday ? currentYear : 2100);
+    const list: WheelOption<number>[] = [];
+    for (let yr = startYr; yr <= endYr; yr += 1) {
+      list.push({ value: yr, label: String(yr) });
+    }
+    return list;
+  }, [currentYear, maxToday, minYear, viewYear]);
+
+  const handleWheelYearChange = (nextYear: number) => {
+    setViewYear(nextYear);
+    if (maxToday && nextYear === currentYear && viewMonth > currentMonth) {
+      setViewMonth(currentMonth);
+    } else if (minYear !== null && minMonth !== null && nextYear === minYear && viewMonth < minMonth) {
+      setViewMonth(minMonth);
+    }
+  };
 
   const weeks = useMemo(() => {
     const firstOfMonth = new Date(viewYear, viewMonth, 1);
@@ -230,7 +284,6 @@ export function CalendarDateField({
       const d = parseDateKey(baseKey);
       setViewYear(d.getFullYear());
       setViewMonth(d.getMonth());
-      setYearPageStart(d.getFullYear() - 5);
       setPickerMode('days');
     } else {
       setPickerMode('days');
@@ -246,39 +299,9 @@ export function CalendarDateField({
     setOpen(false);
   };
 
-  const openMonthPicker = () => {
+  const toggleMonthYearRoller = () => {
     haptics.selection();
-    setPickerMode((prev) => (prev === 'months' ? 'days' : 'months'));
-  };
-
-  const openYearPicker = () => {
-    haptics.selection();
-    setYearPageStart(viewYear - 5);
-    setPickerMode((prev) => (prev === 'years' ? 'days' : 'years'));
-  };
-
-  const handleHeaderPrev = () => {
-    if (pickerMode === 'years') {
-      haptics.selection();
-      setYearPageStart((start) => start - 12);
-    } else if (pickerMode === 'months') {
-      haptics.selection();
-      setViewYear((y) => y - 1);
-    } else {
-      shiftMonth(-1);
-    }
-  };
-
-  const handleHeaderNext = () => {
-    if (pickerMode === 'years') {
-      haptics.selection();
-      setYearPageStart((start) => start + 12);
-    } else if (pickerMode === 'months') {
-      haptics.selection();
-      setViewYear((y) => y + 1);
-    } else {
-      shiftMonth(1);
-    }
+    setPickerMode((prev) => (prev === 'monthYear' ? 'days' : 'monthYear'));
   };
 
   const jumpQuick = (daysAgo: number) => {
@@ -305,234 +328,102 @@ export function CalendarDateField({
       }
       style={[
         styles.calendarCard,
-        embedded
-          ? styles.calendarEmbedded
-          : [
-              styles.calendarMeasureBox,
-              { backgroundColor: colors.surfaceSubtle, borderColor: colors.borderStrong },
-            ],
+        embedded ? styles.calendarEmbedded : styles.calendarInlineContent,
       ]}
     >
-      {/* Header: Prev / Tappable Month & Year / Next */}
+      {/* Header: Prev / Unified Month & Year Roller Trigger / Next (or Check) */}
       <View style={styles.calHeader}>
-        <Pressable
-          onPress={handleHeaderPrev}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel={
-            pickerMode === 'years'
-              ? 'Previous years'
-              : pickerMode === 'months'
-                ? 'Previous year'
-                : 'Previous month'
-          }
-          style={[styles.calNavBtn, { backgroundColor: colors.surface }]}
-        >
-          <ChevronLeft size={16} color={colors.textPrimary} strokeWidth={2} />
-        </Pressable>
-
         {pickerMode === 'days' ? (
-          <View style={styles.headerTitleRow}>
-            <Pressable
-              onPress={openMonthPicker}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel={`Change month, currently ${MONTHS[viewMonth]}`}
-              style={({ pressed }) => [
-                styles.headerPill,
-                { backgroundColor: pressed ? colors.surfacePressed : colors.surface },
-              ]}
-            >
-              <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '700' }]}>
-                {MONTHS[viewMonth]}
-              </Text>
-              <ChevronDown size={12} color={colors.textTertiary} strokeWidth={2.4} />
-            </Pressable>
-            <Pressable
-              onPress={openYearPicker}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel={`Change year, currently ${viewYear}`}
-              style={({ pressed }) => [
-                styles.headerPill,
-                { backgroundColor: pressed ? colors.surfacePressed : colors.surface },
-              ]}
-            >
-              <Text
-                style={[
-                  TYPOGRAPHY.callout,
-                  TABULAR_NUMS,
-                  { color: colors.textPrimary, fontWeight: '700' },
-                ]}
-              >
-                {viewYear}
-              </Text>
-              <ChevronDown size={12} color={colors.textTertiary} strokeWidth={2.4} />
-            </Pressable>
-          </View>
-        ) : pickerMode === 'months' ? (
           <Pressable
-            onPress={openYearPicker}
-            hitSlop={6}
+            onPress={() => shiftMonth(-1)}
+            hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel={`Change year, currently ${viewYear}`}
-            style={({ pressed }) => [
-              styles.headerPill,
-              { backgroundColor: pressed ? colors.surfacePressed : colors.surface },
-            ]}
+            accessibilityLabel="Previous month"
+            style={[styles.calNavBtn, { backgroundColor: colors.surface }]}
           >
-            <Text
-              style={[
-                TYPOGRAPHY.callout,
-                TABULAR_NUMS,
-                { color: colors.textPrimary, fontWeight: '700' },
-              ]}
-            >
-              {viewYear}
-            </Text>
-            <ChevronDown size={12} color={colors.textTertiary} strokeWidth={2.4} />
+            <ChevronLeft size={16} color={colors.textPrimary} strokeWidth={2} />
           </Pressable>
         ) : (
-          <Pressable
-            onPress={() => {
-              haptics.selection();
-              setPickerMode('days');
-            }}
-            hitSlop={6}
-            accessibilityRole="button"
-            accessibilityLabel="Back to calendar days"
-            style={({ pressed }) => [
-              styles.headerPill,
-              { backgroundColor: pressed ? colors.surfacePressed : colors.surface },
-            ]}
-          >
-            <Text
-              style={[
-                TYPOGRAPHY.callout,
-                TABULAR_NUMS,
-                { color: colors.textPrimary, fontWeight: '700' },
-              ]}
-            >
-              {yearPageStart} – {yearPageStart + 11}
-            </Text>
-          </Pressable>
+          <View style={styles.calNavSpacer} />
         )}
 
         <Pressable
-          onPress={handleHeaderNext}
+          onPress={toggleMonthYearRoller}
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel={
-            pickerMode === 'years'
-              ? 'Next years'
-              : pickerMode === 'months'
-                ? 'Next year'
-                : 'Next month'
+            pickerMode === 'monthYear'
+              ? 'Back to calendar days'
+              : `Choose month and year, currently ${MONTHS[viewMonth]} ${viewYear}`
           }
-          style={[styles.calNavBtn, { backgroundColor: colors.surface }]}
+          style={({ pressed }) => [
+            styles.headerTitleBtn,
+            pressed && { opacity: 0.65 },
+          ]}
         >
-          <ChevronRight size={16} color={colors.textPrimary} strokeWidth={2} />
+          <Text
+            style={[
+              TYPOGRAPHY.callout,
+              TABULAR_NUMS,
+              {
+                color: pickerMode === 'monthYear' ? colors.accent : colors.textPrimary,
+                fontWeight: '700',
+              },
+            ]}
+          >
+            {MONTHS[viewMonth]} {viewYear}
+          </Text>
         </Pressable>
+
+        {pickerMode === 'days' ? (
+          <Pressable
+            onPress={() => shiftMonth(1)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Next month"
+            style={[styles.calNavBtn, { backgroundColor: colors.surface }]}
+          >
+            <ChevronRight size={16} color={colors.textPrimary} strokeWidth={2} />
+          </Pressable>
+        ) : (
+          <Pressable
+            onPress={toggleMonthYearRoller}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Confirm month and year"
+            style={({ pressed }) => [
+              styles.calNavBtn,
+              { backgroundColor: colors.accent, opacity: pressed ? 0.8 : 1 },
+            ]}
+          >
+            <Check size={15} color={colors.onAccent} strokeWidth={2.6} />
+          </Pressable>
+        )}
       </View>
 
-      {pickerMode === 'months' ? (
-        <View style={styles.pickerGrid}>
-          {MONTHS.map((name, idx) => {
-            const isSelected = idx === viewMonth;
-            const isCurrent = viewYear === currentYear && idx === currentMonth;
-            const disabled = isMonthDisabled(viewYear, idx);
-            return (
-              <Pressable
-                key={name}
-                disabled={disabled}
-                onPress={() => {
-                  haptics.selection();
-                  setViewMonth(idx);
-                  setPickerMode('days');
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={name}
-                accessibilityState={{ selected: isSelected, disabled }}
-                style={[
-                  styles.pickerCell,
-                  {
-                    backgroundColor: isSelected ? colors.accent : colors.surface,
-                    borderColor: !isSelected && isCurrent ? colors.accent : colors.border,
-                    opacity: disabled ? 0.35 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    TYPOGRAPHY.callout,
-                    {
-                      color: isSelected
-                        ? colors.onAccent
-                        : disabled
-                          ? colors.textTertiary
-                          : colors.textPrimary,
-                      fontWeight: isSelected || isCurrent ? '700' : '500',
-                    },
-                  ]}
-                >
-                  {name.slice(0, 3)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : pickerMode === 'years' ? (
-        <View style={styles.pickerGrid}>
-          {Array.from({ length: 12 }, (_, i) => yearPageStart + i).map((yr) => {
-            const isSelected = yr === viewYear;
-            const isCurrent = yr === currentYear;
-            const disabled = isYearDisabled(yr);
-            return (
-              <Pressable
-                key={yr}
-                disabled={disabled}
-                onPress={() => {
-                  haptics.selection();
-                  setViewYear(yr);
-                  if (maxToday && yr === currentYear && viewMonth > currentMonth) {
-                    setViewMonth(currentMonth);
-                  } else if (minYear !== null && minMonth !== null && yr === minYear && viewMonth < minMonth) {
-                    setViewMonth(minMonth);
-                  }
-                  setPickerMode('months');
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={String(yr)}
-                accessibilityState={{ selected: isSelected, disabled }}
-                style={[
-                  styles.pickerCell,
-                  {
-                    backgroundColor: isSelected ? colors.accent : colors.surface,
-                    borderColor: !isSelected && isCurrent ? colors.accent : colors.border,
-                    opacity: disabled ? 0.35 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    TYPOGRAPHY.callout,
-                    TABULAR_NUMS,
-                    {
-                      color: isSelected
-                        ? colors.onAccent
-                        : disabled
-                          ? colors.textTertiary
-                          : colors.textPrimary,
-                      fontWeight: isSelected || isCurrent ? '700' : '500',
-                    },
-                  ]}
-                >
-                  {yr}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+      {pickerMode === 'monthYear' ? (
+        <Animated.View
+          entering={reducedMotion ? undefined : FadeIn.duration(160)}
+          style={styles.rollerWrap}
+        >
+          <WheelContainer>
+            <WheelColumn
+              options={monthWheelOptions}
+              value={viewMonth}
+              onChange={setViewMonth}
+              flex={1.35}
+              accessibilityLabel="Month"
+            />
+            <WheelColumn
+              options={yearWheelOptions}
+              value={viewYear}
+              onChange={handleWheelYearChange}
+              tabular
+              flex={1}
+              accessibilityLabel="Year"
+            />
+          </WheelContainer>
+        </Animated.View>
       ) : (
         <>
       {/* Weekday Headers */}
@@ -630,64 +521,94 @@ export function CalendarDateField({
 
   return (
     <View style={styles.root}>
-      {label ? (
-        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
-          {label}
-        </Text>
+      {label || open ? (
+        <View style={styles.labelRow}>
+          {label ? (
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+              {label}
+            </Text>
+          ) : (
+            <View />
+          )}
+          {open ? (
+            <Animated.View
+              entering={reducedMotion ? undefined : FadeIn.duration(140)}
+              exiting={reducedMotion ? undefined : FadeOut.duration(120)}
+            >
+              <Pressable
+                onPress={handleToggle}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Close calendar"
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
+                  Close
+                </Text>
+              </Pressable>
+            </Animated.View>
+          ) : null}
+        </View>
       ) : null}
 
-      <Pressable
-        onPress={handleToggle}
-        accessibilityRole="button"
-        accessibilityLabel={`${label || 'Date'}, ${hasValue ? formatFriendlyDate(value) : placeholder}`}
+      <Animated.View
         style={[
-          styles.trigger,
+          styles.morphContainer,
           {
             backgroundColor: colors.surfaceSubtle,
             borderColor: open ? colors.accent : colors.border,
           },
+          morphBoxStyle,
         ]}
       >
-        <Calendar size={16} color={open ? colors.accent : colors.textSecondary} strokeWidth={1.9} />
-        <Text
-          style={[
-            TYPOGRAPHY.bodyMedium,
-            { color: hasValue ? colors.textPrimary : colors.textTertiary, flex: 1 },
-          ]}
-          numberOfLines={1}
+        <Animated.View
+          style={[styles.triggerOverlay, triggerFadeStyle]}
+          pointerEvents={open ? 'none' : 'auto'}
         >
-          {hasValue ? formatFriendlyDate(value) : placeholder}
-        </Text>
-        {clearable && hasValue ? (
           <Pressable
-            onPress={(e) => {
-              e.stopPropagation?.();
-              haptics.selection();
-              onChange('');
-              setOpen(false);
-            }}
-            hitSlop={8}
+            onPress={handleToggle}
             accessibilityRole="button"
-            accessibilityLabel="Clear date"
-            style={styles.clearBtn}
+            accessibilityLabel={`${label || 'Date'}, ${hasValue ? formatFriendlyDate(value) : placeholder}`}
+            style={styles.trigger}
           >
-            <X size={15} color={colors.textTertiary} strokeWidth={2} />
+            <Calendar size={16} color={colors.textSecondary} strokeWidth={1.9} />
+            <Text
+              style={[
+                TYPOGRAPHY.bodyMedium,
+                { color: hasValue ? colors.textPrimary : colors.textTertiary, flex: 1 },
+              ]}
+              numberOfLines={1}
+            >
+              {hasValue ? formatFriendlyDate(value) : placeholder}
+            </Text>
+            {clearable && hasValue ? (
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation?.();
+                  haptics.selection();
+                  onChange('');
+                  setOpen(false);
+                }}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Clear date"
+                style={styles.clearBtn}
+              >
+                <X size={15} color={colors.textTertiary} strokeWidth={2} />
+              </Pressable>
+            ) : null}
+            <ChevronDown size={16} color={colors.textTertiary} strokeWidth={2} />
           </Pressable>
-        ) : null}
-        <Animated.View style={chevronStyle}>
-          <ChevronDown
-            size={16}
-            color={colors.textTertiary}
-            strokeWidth={2}
-          />
         </Animated.View>
-      </Pressable>
 
-      {rendered ? (
-        <Animated.View style={[styles.accordionClip, accordionStyle]}>
-          {calendarCard}
-        </Animated.View>
-      ) : null}
+        {rendered ? (
+          <Animated.View
+            style={[styles.calendarOverlay, calendarFadeStyle]}
+            pointerEvents={open ? 'auto' : 'none'}
+          >
+            {calendarCard}
+          </Animated.View>
+        ) : null}
+      </Animated.View>
     </View>
   );
 }
@@ -696,10 +617,27 @@ const styles = StyleSheet.create({
   root: {
     gap: 5,
   },
-  trigger: {
-    minHeight: 42,
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  morphContainer: {
     borderRadius: RADII.md,
     borderWidth: 1,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  triggerOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: TRIGGER_HEIGHT,
+    justifyContent: 'center',
+  },
+  trigger: {
+    height: TRIGGER_HEIGHT,
     paddingHorizontal: 13,
     flexDirection: 'row',
     alignItems: 'center',
@@ -708,14 +646,15 @@ const styles = StyleSheet.create({
   clearBtn: {
     padding: 2,
   },
-  accordionClip: {
-    overflow: 'hidden',
-  },
-  calendarMeasureBox: {
+  calendarOverlay: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
+  },
+  calendarInlineContent: {
+    borderWidth: 0,
+    borderRadius: 0,
   },
   calendarCard: {
     borderRadius: RADII.md,
@@ -742,33 +681,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  calNavSpacer: {
+    width: 30,
+    height: 30,
   },
-  headerPill: {
+  headerTitleBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADII.pill,
+    paddingVertical: 4,
   },
-  pickerGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    rowGap: 8,
-    paddingVertical: 6,
-  },
-  pickerCell: {
-    width: '31%',
-    height: 44,
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  rollerWrap: {
+    paddingVertical: 2,
   },
   weekRow: {
     flexDirection: 'row',
