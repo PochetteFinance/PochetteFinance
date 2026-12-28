@@ -910,9 +910,16 @@ export function SegmentedControl<T extends string>({
   const regularTabStyle = useAnimatedStyle(() => {
     if (!hasTrailingProgress || !trailingOptionProgress) return {};
     const innerW = containerWidthSV.value - inset * 2;
-    if (innerW <= 0) return { flex: 1 };
+    if (innerW <= 0) {
+      return { flexGrow: 1, flexShrink: 1, flexBasis: 0 };
+    }
     const p = Math.max(0, Math.min(1, trailingOptionProgress.value));
-    return { flex: 0, width: innerW / (baseCount + p) };
+    return {
+      flexGrow: 0,
+      flexShrink: 0,
+      flexBasis: 'auto',
+      width: innerW / (baseCount + p),
+    };
   }, [hasTrailingProgress, trailingOptionProgress, baseCount]);
 
   const trailingTabStyle = useAnimatedStyle(() => {
@@ -921,7 +928,9 @@ export function SegmentedControl<T extends string>({
     const p = Math.max(0, Math.min(1, trailingOptionProgress.value));
     const w = innerW > 0 ? (innerW * p) / (baseCount + p) : 0;
     return {
-      flex: 0,
+      flexGrow: 0,
+      flexShrink: 0,
+      flexBasis: 'auto',
       width: w,
       paddingHorizontal: p > 0.15 ? 6 : 0,
       opacity: interpolate(p, [0.22, 0.85], [0, 1], Extrapolation.CLAMP),
@@ -1022,7 +1031,7 @@ export function SegmentedControl<T extends string>({
               key={opt.value}
               pointerEvents={isTrailing && trailingOptionDisabled ? 'none' : 'auto'}
               style={[
-                styles.segmentedTab,
+                styles.segmentedTabAnimated,
                 isTrailing ? trailingTabStyle : regularTabStyle,
               ]}
             >
@@ -1261,6 +1270,13 @@ const styles = StyleSheet.create({
   },
   segmentedTab: {
     flex: 1,
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+    zIndex: 1,
+  },
+  segmentedTabAnimated: {
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',

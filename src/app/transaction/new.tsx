@@ -120,12 +120,6 @@ const MODE_OPTIONS: readonly { value: EntryMode; label: string }[] = [
   { value: 'detailed', label: 'Detailed' },
 ];
 
-const QUICK_TYPE_OPTIONS: readonly { value: TransactionType; label: string }[] = [
-  { value: 'expense', label: 'Expense' },
-  { value: 'income', label: 'Income' },
-  { value: 'transfer', label: 'Transfer' },
-];
-
 const DETAILED_TYPE_OPTIONS: readonly { value: TransactionType; label: string }[] = [
   { value: 'expense', label: 'Expense' },
   { value: 'income', label: 'Income' },
@@ -1107,7 +1101,6 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   }, [mobilePagerWidth, mobilePagerWidthSV]);
 
   useEffect(() => {
-    if (isWideLayout) return;
     const target = mode === 'detailed' ? 1 : 0;
     if (gestureCommittedIdxSV.value === target) {
       gestureCommittedIdxSV.set(-1);
@@ -1119,7 +1112,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
     } else {
       modePagerProgress.set(withSpring(target, ENTRY_PAGER_SPRING));
     }
-  }, [gestureCommittedIdxSV, isWideLayout, mode, modePagerProgress, reducedMotion]);
+  }, [gestureCommittedIdxSV, mode, modePagerProgress, reducedMotion]);
 
   const switchEntryMode = useCallback((next: EntryMode) => {
     setMode((prev) => {
@@ -1719,16 +1712,13 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 )}
               </View>
 
-              <View
-                style={[
-                  styles.wideHeaderTypeWrap,
-                  { width: mode === 'detailed' ? 300 : 244 },
-                ]}
-              >
+              <View style={[styles.wideHeaderTypeWrap, { width: 296 }]}>
                 <SegmentedControl
-                  options={mode === 'quick' ? QUICK_TYPE_OPTIONS : DETAILED_TYPE_OPTIONS}
+                  options={DETAILED_TYPE_OPTIONS}
                   value={txType}
                   onChange={setTxType}
+                  trailingOptionProgress={modePagerProgress}
+                  trailingOptionDisabled={mode === 'quick'}
                   size="sm"
                 />
               </View>
