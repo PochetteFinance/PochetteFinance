@@ -829,7 +829,7 @@ export default function RecurringScreen() {
       await confirmRecurringOccurrence(item.rule.id, item.dueDate);
     } catch (err) {
       haptics.error();
-      showAlert('Unable to confirm', err instanceof Error ? err.message : 'Unable to confirm occurrence.');
+      showAlert('Unable to confirm', err instanceof Error ? err.message : 'Unable to confirm payment.');
     } finally {
       setCollapsingItemKey(null);
       setConfirmedItemKey(null);
@@ -879,7 +879,7 @@ export default function RecurringScreen() {
         title="Recurring & Subscriptions"
         backFallback="/(tabs)"
         hideBackOnDesktop
-        right={<HeaderAddButton label="Add Rule" onPress={openCreate} />}
+        right={<HeaderAddButton label="Add Bill" onPress={openCreate} />}
       />
 
       {/* Editorial Monthly Commitment Hero + Segmented Tab Bar */}
@@ -1013,13 +1013,13 @@ export default function RecurringScreen() {
                           <Card>
                             <EmptyState
                               icon="repeat"
-                              title={paneTab === 'paused' ? 'No Paused Rules' : 'No Recurring Items Yet'}
+                              title={paneTab === 'paused' ? 'No Paused Payments' : 'No Recurring Payments Yet'}
                               description={
                                 paneTab === 'paused'
                                   ? 'Paused subscriptions and bills appear here.'
                                   : 'Track monthly bills, subscriptions, rent, or salary and confirm payments in one tap without duplicates.'
                               }
-                              actionLabel={paneTab === 'active' ? 'Add Recurring Rule' : undefined}
+                              actionLabel={paneTab === 'active' ? 'Add Recurring Payment' : undefined}
                               onAction={paneTab === 'active' ? openCreate : undefined}
                             />
                           </Card>
@@ -1191,7 +1191,7 @@ export default function RecurringScreen() {
       <BottomSheet
         visible={sheetOpen}
         onClose={() => setSheetOpen(false)}
-        title={editing ? 'Edit recurring rule' : 'New recurring rule'}
+        title={editing ? 'Edit recurring payment' : 'New recurring payment'}
         subtitle={
           editing
             ? 'Adjust amount, schedule, or account'
@@ -1200,7 +1200,7 @@ export default function RecurringScreen() {
         footer={
           <View style={styles.footerStack}>
             <Button
-              title={editing ? 'Save changes' : 'Create rule'}
+              title={editing ? 'Save changes' : 'Save payment'}
               onPress={handleSave}
               loading={saving}
               fullWidth
@@ -1208,7 +1208,7 @@ export default function RecurringScreen() {
             {editing ? (
               <View style={[styles.dangerFooterWrap, { borderTopColor: colors.hairline }]}>
                 <Button
-                  title="Delete rule"
+                  title="Delete payment"
                   variant="danger"
                   size="sm"
                   leftElement={<Trash2 size={14} color={colors.expense} />}
@@ -1826,7 +1826,7 @@ export default function RecurringScreen() {
       <BottomSheet
         visible={actionTarget !== null}
         onClose={() => setActionTarget(null)}
-        title={actionTarget?.rule.title ?? 'Recurring rule'}
+        title={actionTarget?.rule.title ?? 'Recurring payment'}
         subtitle={
           actionTarget
             ? `${formatFrequencyShort(actionTarget.rule.frequency, actionTarget.rule.customIntervalDays)}, ${formatShortDate(actionTarget.dueDate)}, ${formatMoney(actionTarget.rule.amountMinor, actionTarget.rule.currencyCode, { masked: settings.hideBalances })}`
@@ -1877,7 +1877,7 @@ export default function RecurringScreen() {
                   </View>
                   <View style={styles.ruleCopy}>
                     <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
-                      Skip this occurrence
+                      Skip this payment
                     </Text>
                     <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
                       Move to the next due date without recording a transaction
@@ -1935,7 +1935,7 @@ export default function RecurringScreen() {
               </View>
               <View style={styles.ruleCopy}>
                 <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
-                  {actionTarget.rule.isPaused ? 'Resume rule' : 'Pause rule'}
+                  {actionTarget.rule.isPaused ? 'Resume payment' : 'Pause payment'}
                 </Text>
                 <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
                   {actionTarget.rule.isPaused ? 'Restore reminders and upcoming tracking' : 'Temporarily stop reminders without deleting'}
@@ -1976,7 +1976,7 @@ export default function RecurringScreen() {
       <BottomSheet
         visible={rescheduleTarget !== null}
         onClose={() => setRescheduleTarget(null)}
-        title="Reschedule Occurrence"
+        title="Reschedule Payment"
         subtitle={rescheduleTarget ? `Current due date: ${rescheduleTarget.dueDate}` : undefined}
         footer={
           <Button

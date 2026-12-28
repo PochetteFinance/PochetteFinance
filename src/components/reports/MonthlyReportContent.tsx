@@ -235,7 +235,7 @@ export function MonthlyReportContent({
   const renderDeltaBadge = (
     delta: number | null,
     invertColors = false,
-    suffix = '% MoM',
+    suffix = '% vs last mo',
   ) => {
     if (delta == null) return null;
     const isPositive = delta >= 0;
@@ -454,7 +454,7 @@ export function MonthlyReportContent({
               </View>
 
               <View style={[styles.kpiCard, getElevation(1, isDark), { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Daily Burn Rate</Text>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Avg. Daily Spend</Text>
                 <Text style={[TYPOGRAPHY.title2, TABULAR_NUMS, { color: colors.textPrimary, marginTop: 4 }]} numberOfLines={1}>
                   {fmt(report.dailyBurnRateMinor)}
                 </Text>
@@ -755,7 +755,7 @@ export function MonthlyReportContent({
                                 ]}
                               >
                                 {cat.deltaPct > 0 ? '+' : ''}
-                                {cat.deltaPct.toFixed(0)}% MoM
+                                {cat.deltaPct.toFixed(0)}% vs last mo
                               </Text>
                             )}
                           </View>
@@ -816,7 +816,7 @@ export function MonthlyReportContent({
               Daily Spending Trend
             </Text>
             <ChartCard
-              title="Day-by-Day Outflow"
+              title="Daily Spending"
               subtitle={`Touch or drag across ${monthLabel} to inspect daily spend`}
             >
               <ScrubLineChart
@@ -828,9 +828,9 @@ export function MonthlyReportContent({
               />
             </ChartCard>
 
-            {/* Fixed vs. Discretionary Split */}
+            {/* Fixed vs. Flexible Split */}
             <Text style={[TYPOGRAPHY.eyebrow, styles.sectionLabel, { color: colors.textTertiary }]}>
-              Fixed vs. Discretionary
+              Fixed vs. Flexible
             </Text>
             <View style={[styles.sectionCard, getElevation(1, isDark), { backgroundColor: colors.surface, borderColor: colors.border }]}>
               <View style={[styles.splitBarTrack, { backgroundColor: colors.surfaceSubtle }]}>
@@ -874,7 +874,7 @@ export function MonthlyReportContent({
                   <View style={styles.dotLabelRow}>
                     <View style={[styles.dot, { backgroundColor: colors.warning }]} />
                     <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                      Discretionary ({report.fixedVsDiscretionary.discretionaryPct.toFixed(1)}%)
+                      Flexible ({report.fixedVsDiscretionary.discretionaryPct.toFixed(1)}%)
                     </Text>
                   </View>
                   <Text style={[TYPOGRAPHY.headline, TABULAR_NUMS, { color: colors.textPrimary, marginTop: 2 }]}>

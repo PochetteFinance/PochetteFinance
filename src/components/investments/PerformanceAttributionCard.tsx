@@ -42,7 +42,7 @@ export const PerformanceAttributionCard = React.memo(function PerformanceAttribu
     <Card style={[styles.panelCard, isDesktop && { flex: 1 }]}>
       <View style={styles.cardHeaderRow}>
         <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '700' }]}>
-          Performance Attribution
+          Asset Performance
         </Text>
         <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
           {headerBadge}

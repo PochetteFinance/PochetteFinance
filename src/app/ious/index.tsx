@@ -650,7 +650,7 @@ export default function IousHubScreen() {
                                     {ps.person.name}
                                   </Text>
                                   {ps.offsettableCurrencies.length > 0 && (
-                                    <Badge label="Can offset" tone="accent" />
+                                    <Badge label="Can cancel out" tone="accent" />
                                   )}
                                 </View>
                                 <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>

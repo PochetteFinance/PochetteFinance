@@ -613,7 +613,7 @@ export default function HomeDashboardScreen() {
             <Text style={[TYPOGRAPHY.caption, { color: heroIsDark ? '#F2B84B' : '#854B06', flex: 1 }]}>
               {summary.unconvertedAccountIds.length > 0
                 ? `${summary.unconvertedAccountIds.length} foreign account(s) need an exchange rate`
-                : `${summary.unconvertedTransactionCount} transaction(s) missing FX conversion`}
+                : `${summary.unconvertedTransactionCount} transaction(s) missing exchange rate`}
             </Text>
             <ChevronRight size={14} color={heroIsDark ? '#F2B84B' : '#925408'} />
           </Pressable>
@@ -667,7 +667,7 @@ export default function HomeDashboardScreen() {
           <Card>
             <EmptyState
               icon="wallet"
-              title="Add your first wallet"
+              title="Add your first account"
               description="Track cash, bank accounts, savings, and credit cards in one place."
               actionLabel="Add Account"
               onAction={() => router.push('/accounts')}

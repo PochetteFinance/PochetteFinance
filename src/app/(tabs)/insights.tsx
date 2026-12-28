@@ -1021,7 +1021,7 @@ export default function InsightsScreen() {
                       <View style={isWideLayout ? styles.desktopCol : undefined}>
                         <ChartCard
                           title="Savings over time"
-                          subtitle="Surplus vs deficit per period — tap any bar to inspect"
+                          subtitle="Saved vs. overspent per period. Tap any bar to inspect."
                           isEmpty={bundle.incomeVsExpense.every((p) => p.incomeMinor === 0 && p.expenseMinor === 0)}
                           emptyTitle="No savings history yet"
                           emptyMessage="Log income and expenses to see how much you save each period."

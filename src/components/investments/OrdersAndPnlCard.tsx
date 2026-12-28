@@ -54,7 +54,7 @@ export const OrdersAndPnlCard = React.memo(function OrdersAndPnlCard({
       {/* Gross vs Net P&L Breakdown */}
       <View style={{ gap: 8 }}>
         <View style={styles.kvRow}>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Unrealized P&amp;L</Text>
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Open P&amp;L</Text>
           <Text
             style={[
               TYPOGRAPHY.amountSm,
@@ -77,7 +77,7 @@ export const OrdersAndPnlCard = React.memo(function OrdersAndPnlCard({
           </Text>
         </View>
         <View style={styles.kvRow}>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Realized P&amp;L</Text>
+          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Closed P&amp;L</Text>
           <Text
             style={[
               TYPOGRAPHY.amountSm,

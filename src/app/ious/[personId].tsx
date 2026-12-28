@@ -272,7 +272,7 @@ export default function IouPersonDetailScreen() {
       setOffsetCurrencyTarget(null);
       if (res.offsetMinor > 0) {
         haptics.success();
-        showToast(`Offset ${formatMoney(res.offsetMinor, code)}`);
+        showToast(`Canceled out ${formatMoney(res.offsetMinor, code)}`);
       }
     } finally {
       setDialogBusy(false);
@@ -293,7 +293,7 @@ export default function IouPersonDetailScreen() {
       setWriteOffTarget(null);
       showToast('Balance written off');
     } catch (err) {
-      showAlert('Could Not Write Off', err instanceof Error ? err.message : 'Please try again.');
+      showAlert('Could Not Forgive Balance', err instanceof Error ? err.message : 'Please try again.');
     } finally {
       setDialogBusy(false);
     }
@@ -429,7 +429,7 @@ export default function IouPersonDetailScreen() {
               >
                 <ArrowLeftRight size={14} color={colors.textPrimary} />
                 <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700' }]}>
-                  Offset {code}
+                  Cancel Out {code}
                 </Text>
               </Pressable>
             ))}
@@ -521,7 +521,7 @@ export default function IouPersonDetailScreen() {
                         ]}
                       >
                         <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                          Write off
+                          Forgive
                         </Text>
                       </Pressable>
                     )}
@@ -534,7 +534,7 @@ export default function IouPersonDetailScreen() {
                           key={st.id}
                           style={[TYPOGRAPHY.caption, { color: colors.textTertiary, fontSize: 11 }]}
                         >
-                          • {st.kind === 'offset' ? 'Offset' : st.kind === 'write_off' ? 'Written off' : 'Paid'}{' '}
+                          • {st.kind === 'offset' ? 'Canceled out' : st.kind === 'write_off' ? 'Forgiven' : 'Paid'}{' '}
                           {formatMoney(st.amountMinor, st.currencyCode)} ({formatShortDate(st.occurredAt)})
                           {st.note ? ` · ${st.note}` : ''}
                         </Text>
@@ -558,7 +558,7 @@ export default function IouPersonDetailScreen() {
                 <View style={styles.itemTop}>
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>
-                      {item.note || 'IOU'}
+                      {item.note || 'Shared balance'}
                     </Text>
                     <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
                       {formatShortDate(item.occurredAt)}
@@ -588,7 +588,7 @@ export default function IouPersonDetailScreen() {
                         key={st.id}
                         style={[TYPOGRAPHY.caption, { color: colors.textTertiary, fontSize: 11 }]}
                       >
-                        • {st.kind === 'offset' ? 'Offset' : st.kind === 'write_off' ? 'Written off' : 'Paid'}{' '}
+                        • {st.kind === 'offset' ? 'Canceled out' : st.kind === 'write_off' ? 'Forgiven' : 'Paid'}{' '}
                         {formatMoney(st.amountMinor, st.currencyCode)} ({formatShortDate(st.occurredAt)})
                         {st.note ? ` · ${st.note}` : ''}
                       </Text>
@@ -626,7 +626,7 @@ export default function IouPersonDetailScreen() {
                   { color: colors.accent, fontWeight: '600', textAlign: 'center' },
                 ]}
               >
-                Applies {formatMoney(previewAppliedMinor, settlingItem.currencyCode)} toward IOU · Zero fake income
+                Applies {formatMoney(previewAppliedMinor, settlingItem.currencyCode)} toward balance · Does not count as income
               </Text>
             )}
             <Button
@@ -797,20 +797,20 @@ export default function IouPersonDetailScreen() {
       {/* Write Off ConfirmDialog */}
       <ConfirmDialog
         visible={writeOffTarget != null}
-        title="Write off balance?"
+        title="Forgive remaining balance?"
         message={
           writeOffTarget?.sourceTransactionId &&
           txTypeById.get(writeOffTarget.sourceTransactionId) === 'expense'
             ? `${person.name} will no longer owe this amount, and the unpaid balance will be absorbed into your own expense & budget totals.`
             : `${person.name} will no longer owe this remaining balance. Your wallet balances remain unchanged.`
         }
-        confirmLabel="Write Off"
+        confirmLabel="Forgive Balance"
         destructive
         loading={dialogBusy}
         preview={
           writeOffTarget
             ? {
-                label: writeOffTarget.note || 'Split / IOU',
+                label: writeOffTarget.note || 'Shared balance',
                 value: masked
                   ? '••••'
                   : formatMoney(writeOffTarget.remainingAmountMinor, writeOffTarget.currencyCode),
@@ -829,9 +829,9 @@ export default function IouPersonDetailScreen() {
       {/* Offset Mutual Balances ConfirmDialog */}
       <ConfirmDialog
         visible={offsetCurrencyTarget != null}
-        title={offsetCurrencyTarget ? `Offset ${offsetCurrencyTarget} balances?` : 'Offset balances?'}
+        title={offsetCurrencyTarget ? `Cancel out ${offsetCurrencyTarget} balances?` : 'Cancel out balances?'}
         message={`Cancel out overlapping ${offsetCurrencyTarget ?? ''} amounts between what ${person.name} owes you and what you owe ${person.name}. No wallet balances will change.`}
-        confirmLabel="Offset Now"
+        confirmLabel="Cancel Out"
         loading={dialogBusy}
         preview={
           offsetCurrencyTarget

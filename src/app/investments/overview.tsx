@@ -627,7 +627,7 @@ export default function InvestmentsOverviewScreen() {
       const winners = tracked.filter((i) => (i.gainBaseMinor ?? 0) >= 0).length;
       return [
         {
-          label: 'Total Equity',
+          label: 'Total Value',
           value: formatExactCurrencyAmount(manualTotalExact, baseCurrency, { masked }),
           sub: `${investments.length} position${investments.length === 1 ? '' : 's'}`,
           color: colors.textPrimary,
@@ -639,7 +639,7 @@ export default function InvestmentsOverviewScreen() {
           color: periodColor,
         },
         {
-          label: 'Unrealized P/L',
+          label: 'Open P&L',
           value: hasManualGain
             ? formatMoney(manualSummary.totalGainBaseMinor!, baseCurrency, {
                 masked,
@@ -767,7 +767,7 @@ export default function InvestmentsOverviewScreen() {
     <Card style={[styles.panelCard, isDesktop && { flex: 1 }]}>
       <View style={styles.cardHeaderRow}>
         <Text style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '700' }]}>
-          Equity Curve
+          Portfolio Trend
         </Text>
         {!isDesktop ? rangeTabs : (
           <Text style={[TYPOGRAPHY.caption, TABULAR_NUMS, { color: colors.textTertiary }]}>
@@ -794,7 +794,7 @@ export default function InvestmentsOverviewScreen() {
       ) : (
         <View style={styles.emptyHint}>
           <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, textAlign: 'center' }]}>
-            Needs at least 2 daily snapshots to plot equity curve.
+            Needs at least 2 daily snapshots to plot portfolio trend.
           </Text>
         </View>
       )}
@@ -1030,7 +1030,7 @@ export default function InvestmentsOverviewScreen() {
                 ]}
               >
                 Add manual crypto, stocks, or broker balances, or connect a read-only Binance API
-                key from your Accounts tab to see equity curves, allocation, and P&amp;L analytics.
+                key from your Accounts tab to see portfolio trends, allocation, and P&amp;L analytics.
               </Text>
               <View style={styles.emptyCtaRow}>
                 <Button

@@ -1229,7 +1229,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     const personItems = state.iouItems.filter((i) => i.personId === id && i.deletedAt == null);
     const hasOpen = personItems.some((i) => isIouOpen(i));
     if (hasOpen && !options?.force) {
-      throw new LedgerValidationError('Settle or close open IOUs before removing this person.');
+      throw new LedgerValidationError('Settle or close open shared balances before removing this person.');
     }
     const nowIso = new Date().toISOString();
     const deleted: IouPerson = {
