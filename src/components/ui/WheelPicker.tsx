@@ -16,10 +16,9 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { ChevronDown, Clock } from 'lucide-react-native';
+import { Check, ChevronDown, Clock } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
-import { AppDialog } from '@/components/ui/AppDialog';
-import { Button } from '@/components/ui/Primitives';
+import { MORPH_FIELD_COLLAPSED_HEIGHT, MorphingField } from '@/components/ui/MorphingField';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 
@@ -356,8 +355,8 @@ export interface TimeWheelFieldProps {
 }
 
 /**
- * Tappable time field matching `CalendarDateField` that opens a centered
- * `AppDialog` with a 2-column iPhone-style Hour : Minute wheel roller.
+ * Tappable time field matching `CalendarDateField` that morphs smoothly in-place
+ * into a 2-column iPhone-style Hour : Minute wheel roller using `MorphingField`.
  */
 export function TimeWheelField({
   label = 'Time',
@@ -372,6 +371,7 @@ export function TimeWheelField({
   const [draftMinute, setDraftMinute] = useState(parsed.minute);
 
   const displayStr = `${String(parsed.hour).padStart(2, '0')}:${String(parsed.minute).padStart(2, '0')}`;
+  const draftStr = `${String(draftHour).padStart(2, '0')}:${String(draftMinute).padStart(2, '0')}`;
 
   const handleOpen = () => {
     haptics.selection();
@@ -381,11 +381,9 @@ export function TimeWheelField({
     setOpen(true);
   };
 
-  const handleDone = () => {
+  const handleConfirm = () => {
     haptics.selection();
-    onChange(
-      `${String(draftHour).padStart(2, '0')}:${String(draftMinute).padStart(2, '0')}`,
-    );
+    onChange(draftStr);
     setOpen(false);
   };
 
@@ -401,55 +399,82 @@ export function TimeWheelField({
   };
 
   return (
-    <View style={[styles.timeRoot, containerStyle]}>
-      {label ? (
-        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
-          {label}
-        </Text>
-      ) : null}
-
-      <Pressable
-        onPress={handleOpen}
-        accessibilityRole="button"
-        accessibilityLabel={`${label}, ${displayStr}`}
-        style={[
-          styles.timeTrigger,
-          {
-            backgroundColor: colors.surfaceSubtle,
-            borderColor: open ? colors.accent : colors.border,
-          },
-        ]}
-      >
-        <Clock size={16} color={open ? colors.accent : colors.textSecondary} strokeWidth={1.9} />
-        <Text
-          style={[
-            TYPOGRAPHY.bodyMedium,
-            TABULAR_NUMS,
-            { color: colors.textPrimary, flex: 1 },
-          ]}
-          numberOfLines={1}
+    <MorphingField
+      label={label}
+      open={open}
+      onClose={handleConfirm}
+      closeLabel="Done"
+      estimatedExpandedHeight={254}
+      containerStyle={containerStyle}
+      trigger={
+        <Pressable
+          onPress={handleOpen}
+          accessibilityRole="button"
+          accessibilityLabel={`${label}, ${displayStr}`}
+          style={styles.timeTrigger}
         >
-          {displayStr}
-        </Text>
-        <ChevronDown size={16} color={colors.textTertiary} strokeWidth={2} />
-      </Pressable>
+          <Clock size={16} color={colors.textSecondary} strokeWidth={1.9} />
+          <Text
+            style={[
+              TYPOGRAPHY.bodyMedium,
+              TABULAR_NUMS,
+              { color: colors.textPrimary, flex: 1 },
+            ]}
+            numberOfLines={1}
+          >
+            {displayStr}
+          </Text>
+          <ChevronDown size={16} color={colors.textTertiary} strokeWidth={2} />
+        </Pressable>
+      }
+    >
+      <View style={styles.timeExpanded}>
+        <View style={styles.timeHeader}>
+          <Pressable
+            onPress={handleNow}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Set time to now"
+            style={({ pressed }) => [
+              styles.nowChip,
+              {
+                backgroundColor: colors.accentSoft,
+                borderColor: colors.accent,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
+              Now
+            </Text>
+          </Pressable>
 
-      <AppDialog
-        visible={open}
-        onClose={() => setOpen(false)}
-        title="Select Time"
-        footer={
-          <View style={styles.timeFooter}>
-            <Button title="Now" variant="secondary" size="sm" onPress={handleNow} style={{ flex: 1 }} />
-            <Button title="Done" variant="primary" size="sm" onPress={handleDone} style={{ flex: 1.4 }} />
-          </View>
-        }
-      >
+          <Text style={[TYPOGRAPHY.callout, TABULAR_NUMS, { color: colors.textPrimary, fontWeight: '700' }]}>
+            {draftStr}
+          </Text>
+
+          <Pressable
+            onPress={handleConfirm}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Confirm time"
+            style={({ pressed }) => [
+              styles.confirmBtn,
+              { backgroundColor: colors.accent, opacity: pressed ? 0.8 : 1 },
+            ]}
+          >
+            <Check size={15} color={colors.onAccent} strokeWidth={2.6} />
+          </Pressable>
+        </View>
+
         <WheelContainer>
           <WheelColumn
             options={HOURS}
             value={draftHour}
-            onChange={setDraftHour}
+            onChange={(h) => {
+              setDraftHour(h);
+              onChange(`${String(h).padStart(2, '0')}:${String(draftMinute).padStart(2, '0')}`);
+            }}
             tabular
             accessibilityLabel="Hour"
           />
@@ -459,13 +484,16 @@ export function TimeWheelField({
           <WheelColumn
             options={MINUTES}
             value={draftMinute}
-            onChange={setDraftMinute}
+            onChange={(m) => {
+              setDraftMinute(m);
+              onChange(`${String(draftHour).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+            }}
             tabular
             accessibilityLabel="Minute"
           />
         </WheelContainer>
-      </AppDialog>
-    </View>
+      </View>
+    </MorphingField>
   );
 }
 
@@ -518,21 +546,34 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginTop: -2,
   },
-  timeRoot: {
-    gap: 5,
-  },
   timeTrigger: {
-    minHeight: 42,
-    borderRadius: RADII.md,
-    borderWidth: 1,
+    height: MORPH_FIELD_COLLAPSED_HEIGHT,
     paddingHorizontal: 13,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
-  timeFooter: {
+  timeExpanded: {
+    padding: SPACING.sm,
+    gap: 6,
+  },
+  timeHeader: {
     flexDirection: 'row',
-    gap: SPACING.sm,
-    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
+  nowChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADII.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  confirmBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -20,4 +20,5 @@ export * from './AppDialog';
 export * from './ConfirmDialog';
 export * from './CurrencyPickerDialog';
 export * from './SwipeTabPager';
+export * from './MorphingField';
 export * from './WheelPicker';

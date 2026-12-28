@@ -1,19 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, {
-  Easing,
-  Extrapolation,
-  FadeIn,
-  FadeOut,
-  interpolate,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
+import { MORPH_FIELD_COLLAPSED_HEIGHT, MorphingField } from '@/components/ui/MorphingField';
 import { WheelColumn, WheelContainer, type WheelOption } from '@/components/ui/WheelPicker';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { toDateKey } from '@/utils/date';
@@ -73,8 +65,6 @@ export interface CalendarDateFieldProps {
   showShortcuts?: boolean;
 }
 
-const TRIGGER_HEIGHT = 42;
-
 /**
  * Tappable date field that morphs smoothly into an inline interactive monthly
  * calendar grid (with a side-by-side Month/Year wheel roller).
@@ -93,85 +83,6 @@ export function CalendarDateField({
 }: CalendarDateFieldProps) {
   const { colors, reducedMotion } = useTheme();
   const [open, setOpen] = useState(defaultOpen);
-  const [rendered, setRendered] = useState(defaultOpen);
-  const [measuredHeight, setMeasuredHeight] = useState(showShortcuts ? 306 : 264);
-
-  const expandProgress = useSharedValue(defaultOpen ? 1 : 0);
-  const targetHeightSV = useSharedValue(showShortcuts ? 306 : 264);
-
-  const finishClose = useCallback(() => {
-    setRendered(false);
-  }, []);
-
-  if (open && !rendered) {
-    setRendered(true);
-  } else if (!open && rendered && reducedMotion) {
-    setRendered(false);
-  }
-
-  useEffect(() => {
-    if (open) {
-      expandProgress.set(
-        withTiming(1, {
-          duration: reducedMotion ? 100 : 260,
-          easing: Easing.out(Easing.cubic),
-        }),
-      );
-    } else if (rendered) {
-      if (reducedMotion) {
-        expandProgress.set(0);
-      } else {
-        expandProgress.set(
-          withTiming(
-            0,
-            {
-              duration: 220,
-              easing: Easing.out(Easing.cubic),
-            },
-            (finished) => {
-              if (finished) scheduleOnRN(finishClose);
-            },
-          ),
-        );
-      }
-    }
-  }, [open, rendered, reducedMotion, expandProgress, finishClose]);
-
-  useEffect(() => {
-    targetHeightSV.set(
-      withTiming(measuredHeight, {
-        duration: reducedMotion ? 80 : 180,
-        easing: Easing.out(Easing.cubic),
-      }),
-    );
-  }, [measuredHeight, reducedMotion, targetHeightSV]);
-
-  const morphBoxStyle = useAnimatedStyle(() => ({
-    height: interpolate(
-      expandProgress.value,
-      [0, 1],
-      [TRIGGER_HEIGHT, Math.max(TRIGGER_HEIGHT, targetHeightSV.value)],
-      Extrapolation.CLAMP,
-    ),
-  }));
-
-  const triggerFadeStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(expandProgress.value, [0, 0.35], [1, 0], Extrapolation.CLAMP),
-    transform: [
-      {
-        translateY: interpolate(expandProgress.value, [0, 0.4], [0, -4], Extrapolation.CLAMP),
-      },
-    ],
-  }));
-
-  const calendarFadeStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(expandProgress.value, [0.2, 0.9], [0, 1], Extrapolation.CLAMP),
-    transform: [
-      {
-        translateY: interpolate(expandProgress.value, [0, 1], [6, 0], Extrapolation.CLAMP),
-      },
-    ],
-  }));
 
   const hasValue = /^\d{4}-\d{2}-\d{2}$/.test(value);
   const selectedDate = useMemo(
@@ -316,16 +227,6 @@ export function CalendarDateField({
 
   const calendarCard = (
     <View
-      onLayout={
-        embedded
-          ? undefined
-          : (e) => {
-              const h = Math.ceil(e.nativeEvent.layout.height);
-              if (h > 0 && Math.abs(h - measuredHeight) > 2) {
-                setMeasuredHeight(h);
-              }
-            }
-      }
       style={[
         styles.calendarCard,
         embedded ? styles.calendarEmbedded : styles.calendarInlineContent,
@@ -520,124 +421,56 @@ export function CalendarDateField({
   }
 
   return (
-    <View style={styles.root}>
-      {label || open ? (
-        <View style={styles.labelRow}>
-          {label ? (
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
-              {label}
-            </Text>
-          ) : (
-            <View />
-          )}
-          {open ? (
-            <Animated.View
-              entering={reducedMotion ? undefined : FadeIn.duration(140)}
-              exiting={reducedMotion ? undefined : FadeOut.duration(120)}
-            >
-              <Pressable
-                onPress={handleToggle}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Close calendar"
-              >
-                <Text style={[TYPOGRAPHY.caption, { color: colors.accent, fontWeight: '600' }]}>
-                  Close
-                </Text>
-              </Pressable>
-            </Animated.View>
-          ) : null}
-        </View>
-      ) : null}
-
-      <Animated.View
-        style={[
-          styles.morphContainer,
-          {
-            backgroundColor: colors.surfaceSubtle,
-            borderColor: open ? colors.accent : colors.border,
-          },
-          morphBoxStyle,
-        ]}
-      >
-        <Animated.View
-          style={[styles.triggerOverlay, triggerFadeStyle]}
-          pointerEvents={open ? 'none' : 'auto'}
+    <MorphingField
+      label={label}
+      open={open}
+      onClose={handleToggle}
+      estimatedExpandedHeight={showShortcuts ? 306 : 264}
+      trigger={
+        <Pressable
+          onPress={handleToggle}
+          accessibilityRole="button"
+          accessibilityLabel={`${label || 'Date'}, ${hasValue ? formatFriendlyDate(value) : placeholder}`}
+          style={styles.trigger}
         >
-          <Pressable
-            onPress={handleToggle}
-            accessibilityRole="button"
-            accessibilityLabel={`${label || 'Date'}, ${hasValue ? formatFriendlyDate(value) : placeholder}`}
-            style={styles.trigger}
+          <Calendar size={16} color={colors.textSecondary} strokeWidth={1.9} />
+          <Text
+            style={[
+              TYPOGRAPHY.bodyMedium,
+              { color: hasValue ? colors.textPrimary : colors.textTertiary, flex: 1 },
+            ]}
+            numberOfLines={1}
           >
-            <Calendar size={16} color={colors.textSecondary} strokeWidth={1.9} />
-            <Text
-              style={[
-                TYPOGRAPHY.bodyMedium,
-                { color: hasValue ? colors.textPrimary : colors.textTertiary, flex: 1 },
-              ]}
-              numberOfLines={1}
+            {hasValue ? formatFriendlyDate(value) : placeholder}
+          </Text>
+          {clearable && hasValue ? (
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation?.();
+                haptics.selection();
+                onChange('');
+                setOpen(false);
+              }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Clear date"
+              style={styles.clearBtn}
             >
-              {hasValue ? formatFriendlyDate(value) : placeholder}
-            </Text>
-            {clearable && hasValue ? (
-              <Pressable
-                onPress={(e) => {
-                  e.stopPropagation?.();
-                  haptics.selection();
-                  onChange('');
-                  setOpen(false);
-                }}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Clear date"
-                style={styles.clearBtn}
-              >
-                <X size={15} color={colors.textTertiary} strokeWidth={2} />
-              </Pressable>
-            ) : null}
-            <ChevronDown size={16} color={colors.textTertiary} strokeWidth={2} />
-          </Pressable>
-        </Animated.View>
-
-        {rendered ? (
-          <Animated.View
-            style={[styles.calendarOverlay, calendarFadeStyle]}
-            pointerEvents={open ? 'auto' : 'none'}
-          >
-            {calendarCard}
-          </Animated.View>
-        ) : null}
-      </Animated.View>
-    </View>
+              <X size={15} color={colors.textTertiary} strokeWidth={2} />
+            </Pressable>
+          ) : null}
+          <ChevronDown size={16} color={colors.textTertiary} strokeWidth={2} />
+        </Pressable>
+      }
+    >
+      {calendarCard}
+    </MorphingField>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    gap: 5,
-  },
-  labelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  morphContainer: {
-    borderRadius: RADII.md,
-    borderWidth: 1,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  triggerOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: TRIGGER_HEIGHT,
-    justifyContent: 'center',
-  },
   trigger: {
-    height: TRIGGER_HEIGHT,
+    height: MORPH_FIELD_COLLAPSED_HEIGHT,
     paddingHorizontal: 13,
     flexDirection: 'row',
     alignItems: 'center',
@@ -645,12 +478,6 @@ const styles = StyleSheet.create({
   },
   clearBtn: {
     padding: 2,
-  },
-  calendarOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
   },
   calendarInlineContent: {
     borderWidth: 0,
