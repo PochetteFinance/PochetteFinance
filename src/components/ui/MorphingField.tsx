@@ -22,8 +22,8 @@ import { Text } from '@/components/Typography';
 import { RADII, TYPOGRAPHY, useTheme } from '@/theme';
 
 export const MORPH_FIELD_COLLAPSED_HEIGHT = 42;
-const MORPH_OPEN_EASING = Easing.bezier(0.22, 1, 0.36, 1);
-const MORPH_CLOSE_EASING = Easing.bezier(0.32, 0, 0.67, 0);
+const MORPH_OPEN_EASING = Easing.bezier(0.25, 0.9, 0.3, 1);
+const MORPH_CLOSE_EASING = Easing.bezier(0.4, 0, 0.2, 1);
 
 export interface MorphingFieldProps {
   /** Optional field label displayed above the morphing container */
@@ -87,7 +87,7 @@ export function MorphingField({
     if (open) {
       progress.set(
         withTiming(1, {
-          duration: reducedMotion ? 100 : 300,
+          duration: reducedMotion ? 100 : 440,
           easing: MORPH_OPEN_EASING,
         }),
       );
@@ -99,7 +99,7 @@ export function MorphingField({
           withTiming(
             0,
             {
-              duration: 240,
+              duration: 380,
               easing: MORPH_CLOSE_EASING,
             },
             (finished) => {
@@ -117,7 +117,7 @@ export function MorphingField({
     } else {
       targetHeightSV.set(
         withTiming(measuredHeight, {
-          duration: 210,
+          duration: 320,
           easing: MORPH_OPEN_EASING,
         }),
       );
@@ -133,7 +133,7 @@ export function MorphingField({
         [collapsedHeight, Math.max(collapsedHeight, targetHeightSV.value)],
         Extrapolation.CLAMP,
       ),
-      borderRadius: interpolate(p, [0, 1], [RADII.md, RADII.lg], Extrapolation.CLAMP),
+      borderRadius: interpolate(p, [0, 1], [RADII.md, 18], Extrapolation.CLAMP),
       borderColor: interpolateColor(p, [0, 1], [colors.border, colors.accent]),
       backgroundColor: interpolateColor(p, [0, 1], [colors.surfaceSubtle, colors.surface]),
     };
@@ -142,10 +142,10 @@ export function MorphingField({
   const triggerAnimStyle = useAnimatedStyle(() => {
     const p = progress.value;
     return {
-      opacity: interpolate(p, [0, 0.42], [1, 0], Extrapolation.CLAMP),
+      opacity: interpolate(p, [0, 0.48], [1, 0], Extrapolation.CLAMP),
       transform: [
-        { scale: interpolate(p, [0, 0.45], [1, 0.96], Extrapolation.CLAMP) },
-        { translateY: interpolate(p, [0, 0.45], [0, -5], Extrapolation.CLAMP) },
+        { scale: interpolate(p, [0, 0.5], [1, 0.94], Extrapolation.CLAMP) },
+        { translateY: interpolate(p, [0, 0.5], [0, -6], Extrapolation.CLAMP) },
       ],
     };
   });
@@ -153,10 +153,10 @@ export function MorphingField({
   const contentAnimStyle = useAnimatedStyle(() => {
     const p = progress.value;
     return {
-      opacity: interpolate(p, [0.12, 0.72], [0, 1], Extrapolation.CLAMP),
+      opacity: interpolate(p, [0.18, 0.88], [0, 1], Extrapolation.CLAMP),
       transform: [
-        { scale: interpolate(p, [0, 1], [0.97, 1], Extrapolation.CLAMP) },
-        { translateY: interpolate(p, [0, 1], [8, 0], Extrapolation.CLAMP) },
+        { scale: interpolate(p, [0, 1], [0.94, 1], Extrapolation.CLAMP) },
+        { translateY: interpolate(p, [0, 1], [14, 0], Extrapolation.CLAMP) },
       ],
     };
   });
@@ -207,8 +207,11 @@ export function MorphingField({
             onLayout={(e) => {
               const h = Math.ceil(e.nativeEvent.layout.height);
               if (h > 0 && Math.abs(h - measuredHeight) > 1) {
-                setMeasuredHeight(h);
+                if (!hasMeasuredRef.current) {
+                  targetHeightSV.set(h);
+                }
                 hasMeasuredRef.current = true;
+                setMeasuredHeight(h);
               }
             }}
           >
