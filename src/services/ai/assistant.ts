@@ -22,6 +22,8 @@ import type {
   Budget,
   Category,
   GoalContribution,
+  IouItem,
+  IouPerson,
   RecurringOccurrence,
   ExchangeRate,
   RecurringRule,
@@ -29,7 +31,7 @@ import type {
   Transaction,
   Vehicle,
 } from '@/types/domain';
-import { getPeriodRange, getPreviousPeriodRange } from '@/utils/date';
+import { formatShortDate, getPeriodRange, getPreviousPeriodRange } from '@/utils/date';
 import {
   convertMinorAmount,
   formatMoney,
@@ -42,6 +44,42 @@ import {
   getTransactionBaseAmountMinor,
 } from '@/services/analytics/engine';
 import { normalizeRecurringToMonthlyMinor } from '@/services/insights/engine';
+import {
+  applyNetShareToTransactions,
+  computeGlobalIouSummary,
+  computePersonSummaries,
+  isIouOpen,
+} from '@/services/ious/engine';
+import {
+  extractPeriodFromQuery,
+  findMatchingAccount,
+  findMatchingCategory,
+  findMatchingMerchant,
+  findMatchingPerson,
+  normalizeOfflineQuery,
+  resolveFollowUpQuestion,
+} from '@/services/ai/offlineNlu';
+
+export interface InvestmentAssistantHolding {
+  name: string;
+  symbol: string | null;
+  assetClass: string;
+  quantity: number | null;
+  valueBaseMinor: number;
+  gainBaseMinor: number | null;
+  gainPct: number | null;
+  source: 'manual' | 'binance';
+}
+
+export interface InvestmentAssistantSummary {
+  totalBaseMinor: number;
+  binanceBaseMinor: number;
+  manualBaseMinor: number;
+  totalGainBaseMinor: number | null;
+  totalGainPct: number | null;
+  holdings: InvestmentAssistantHolding[];
+  allocation: { label: string; valueBaseMinor: number; sharePct: number }[];
+}
 
 export interface AssistantContext {
   accounts: readonly Account[];
@@ -55,6 +93,10 @@ export interface AssistantContext {
   baseCurrency: string;
   goalContributions?: readonly GoalContribution[];
   recurringOccurrences?: readonly RecurringOccurrence[];
+  iouPeople?: readonly IouPerson[];
+  iouItems?: readonly IouItem[];
+  includeIousInNetWorth?: boolean;
+  investmentSummary?: InvestmentAssistantSummary | null;
   now?: Date;
 }
 
@@ -177,6 +219,7 @@ export function buildSafeFinancialSummaryPayload(
 ): SafeFinancialSummaryPayload {
   const now = ctx.now ?? new Date();
   const monthRange = getPeriodRange('month', 0, undefined, undefined, now);
+  const netTransactions = applyNetShareToTransactions(ctx.transactions, ctx.iouItems);
   const bundle = computeAnalyticsBundle({
     accounts: ctx.accounts,
     categories: ctx.categories,
@@ -187,6 +230,8 @@ export function buildSafeFinancialSummaryPayload(
     baseCurrency: ctx.baseCurrency,
     range: monthRange,
     savingsGoals: ctx.savingsGoals,
+    iouItems: ctx.iouItems,
+    includeIousInNetWorth: ctx.includeIousInNetWorth,
     now,
   });
 
@@ -245,7 +290,7 @@ export function buildSafeFinancialSummaryPayload(
     .map((v) => {
       const va = computeVehicleAnalytics(
         v,
-        ctx.transactions,
+        netTransactions,
         ctx.baseCurrency,
         ctx.exchangeRates,
         now,
@@ -345,6 +390,31 @@ function getExpensesInRange(
   return list.sort((a, b) => b.amountMinor - a.amountMinor);
 }
 
+function getIncomeInRange(
+  transactions: readonly Transaction[],
+  startIso: string,
+  endIso: string,
+  baseCurrency: string,
+): { tx: Transaction; amountMinor: number }[] {
+  const startMs = new Date(startIso).getTime();
+  const endMs = new Date(endIso).getTime();
+  const list: { tx: Transaction; amountMinor: number }[] = [];
+  for (const tx of transactions) {
+    if (tx.deletedAt != null || tx.isExcludedFromReports || tx.type !== 'income') continue;
+    const ts = new Date(tx.occurredAt).getTime();
+    if (ts < startMs || ts > endMs) continue;
+    const amt = getTransactionBaseAmountMinor(tx, baseCurrency);
+    if (amt !== null) {
+      list.push({ tx, amountMinor: amt });
+    }
+  }
+  return list.sort((a, b) => b.amountMinor - a.amountMinor);
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function createMessageId(): string {
   const randomUuid = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto?.randomUUID;
   if (typeof randomUuid === 'function') {
@@ -357,7 +427,10 @@ function buildOfflineMessage(
   content: string,
   supportingTransactionIds: readonly string[],
   now: Date,
-  disclaimer?: string,
+  options?: {
+    disclaimer?: string;
+    followUps?: readonly AdvisorFollowUpChip[];
+  },
 ): AssistantMessage {
   return {
     id: createMessageId(),
@@ -366,13 +439,18 @@ function buildOfflineMessage(
     source: 'offline_engine',
     createdAt: now.toISOString(),
     supportingTransactionIds: dedupeIds(supportingTransactionIds),
-    disclaimer,
+    disclaimer: options?.disclaimer,
+    followUps:
+      options?.followUps && options.followUps.length > 0
+        ? [...options.followUps]
+        : undefined,
   };
 }
 
 export interface OfflineAnswerOptions {
   advisorMode?: boolean;
   previousScenario?: AdvisorScenarioSnapshot | null;
+  history?: readonly AdvisorChatTurn[];
 }
 
 /**
@@ -385,13 +463,16 @@ export function answerFinancialQuestionOffline(
   options: OfflineAnswerOptions = {},
 ): AssistantMessage {
   const now = ctx.now ?? new Date();
-  const q = question.trim().toLowerCase();
+  const rawLower = question.trim().toLowerCase();
+  const normalizedQ = normalizeOfflineQuery(question);
+  const q = resolveFollowUpQuestion(normalizedQ, options.history);
   const cur = ctx.baseCurrency;
+  const extractedPeriod = extractPeriodFromQuery(q, now);
 
   // 1. Refuse write / mutation actions honestly (always takes precedence)
   if (
     /\b(add|create|delete|remove|edit|update|transfer|pay)\b.*\b(transaction|expense|income|account|budget|goal)\b/i.test(
-      q,
+      normalizedQ,
     )
   ) {
     return buildOfflineMessage(
@@ -402,33 +483,286 @@ export function answerFinancialQuestionOffline(
   }
 
   // 1b. Route forward-looking advisor / affordability / forecast queries to the 100% offline Advisor
-  const advisorReply = answerWithOfflineAdvisor(question, ctx, {
-    forceAdvisorMode: options.advisorMode ?? false,
-    previousScenario: options.previousScenario ?? null,
-  });
+  const advisorReply =
+    answerWithOfflineAdvisor(question, ctx, {
+      forceAdvisorMode: options.advisorMode ?? false,
+      previousScenario: options.previousScenario ?? null,
+    }) ??
+    (normalizedQ !== rawLower
+      ? answerWithOfflineAdvisor(normalizedQ, ctx, {
+          forceAdvisorMode: options.advisorMode ?? false,
+          previousScenario: options.previousScenario ?? null,
+        })
+      : null);
   if (advisorReply) {
     return advisorReply;
   }
 
+  const netTransactions = applyNetShareToTransactions(ctx.transactions, ctx.iouItems);
   const thisMonthRange = getPeriodRange('month', 0, undefined, undefined, now);
   const lastMonthRange = getPreviousPeriodRange(thisMonthRange);
 
-  const thisMonthBundle = computeAnalyticsBundle({
-    accounts: ctx.accounts,
-    categories: ctx.categories,
-    transactions: ctx.transactions,
-    budgets: ctx.budgets,
-    recurringRules: ctx.recurringRules,
-    exchangeRates: ctx.exchangeRates,
-    baseCurrency: cur,
-    range: thisMonthRange,
-    savingsGoals: ctx.savingsGoals,
-    now,
-  });
+  const computeBundleForRange = (range: import('@/types/domain').DateRange) =>
+    computeAnalyticsBundle({
+      accounts: ctx.accounts,
+      categories: ctx.categories,
+      transactions: ctx.transactions,
+      budgets: ctx.budgets,
+      recurringRules: ctx.recurringRules,
+      exchangeRates: ctx.exchangeRates,
+      baseCurrency: cur,
+      range,
+      savingsGoals: ctx.savingsGoals,
+      iouItems: ctx.iouItems,
+      includeIousInNetWorth: ctx.includeIousInNetWorth,
+      now,
+    });
 
-  // 2. Vehicle / Car spending
-  if (/\b(car|vehicle|fuel|gas|petrol|maintenance|odometer|auto|civic|mileage)\b/.test(q)) {
-    const activeVehicles = ctx.vehicles.filter((v) => v.deletedAt == null && !v.isArchived);
+  const thisMonthBundle = computeBundleForRange(thisMonthRange);
+
+  // 2. Shared & Splits / People balances
+  const matchedPerson = findMatchingPerson(q, ctx.iouPeople);
+  const isSharedQuery =
+    /\b(who owes|owes me|i owe|owe money|shared balance|shared balances|shared expense|shared expenses|splits|split bills?|friends owe|settle up|unsettled|ious?)\b/.test(
+      q,
+    );
+  if (matchedPerson || isSharedQuery) {
+    const people = ctx.iouPeople ?? [];
+    const items = ctx.iouItems ?? [];
+    const personSummaries = computePersonSummaries(people, items);
+
+    if (matchedPerson) {
+      const summary = personSummaries.find((p) => p.person.id === matchedPerson.id);
+      const openItems = items
+        .filter((i) => i.personId === matchedPerson.id && isIouOpen(i))
+        .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+      const supportingIds = openItems
+        .map((i) => i.sourceTransactionId)
+        .filter((id): id is string => Boolean(id));
+
+      if (!summary || openItems.length === 0) {
+        return buildOfflineMessage(
+          `You are all settled up with ${matchedPerson.name} — there are no open shared balances right now.`,
+          [],
+          now,
+          {
+            followUps: [
+              { label: 'All shared balances', prompt: 'Who owes me money?' },
+              { label: 'This month spending', prompt: 'How much did I spend this month?' },
+            ],
+          },
+        );
+      }
+
+      const balanceLines = summary.balancesByCurrency.map((b) => {
+        if (b.netMinor > 0) {
+          return `${matchedPerson.name} owes you ${formatMoney(b.netMinor, b.currencyCode)}`;
+        }
+        if (b.netMinor < 0) {
+          return `You owe ${matchedPerson.name} ${formatMoney(Math.abs(b.netMinor), b.currencyCode)}`;
+        }
+        return `Net ${b.currencyCode} balance is settled (${formatMoney(0, b.currencyCode)})`;
+      });
+
+      const itemLines = openItems.slice(0, 4).map((item) => {
+        const who = item.direction === 'owed_to_me' ? 'owes you' : 'you owe';
+        const label = item.note?.trim() || 'Shared expense';
+        return `• ${formatMoney(item.remainingAmountMinor, item.currencyCode)} (${who}) — ${label} on ${formatShortDate(item.occurredAt)}`;
+      });
+
+      return buildOfflineMessage(
+        `${balanceLines.join(' · ')} across ${openItems.length} open item${openItems.length === 1 ? '' : 's'}:\n${itemLines.join('\n')}`,
+        supportingIds,
+        now,
+        {
+          followUps: [
+            { label: 'All shared balances', prompt: 'Who owes me money?' },
+            { label: 'Financial snapshot', prompt: 'Summarize my financial situation' },
+          ],
+        },
+      );
+    }
+
+    const globalIou = computeGlobalIouSummary(items, cur, ctx.exchangeRates);
+    const activePeople = personSummaries.filter((p) => p.openItemCount > 0);
+    if (globalIou.totalOpenItems === 0) {
+      return buildOfflineMessage(
+        'All your shared expenses and splits are settled up — nobody owes you and you do not owe anyone right now.',
+        [],
+        now,
+        {
+          followUps: [
+            { label: 'This month spending', prompt: 'How much did I spend this month?' },
+            { label: 'Financial snapshot', prompt: 'Summarize my financial situation' },
+          ],
+        },
+      );
+    }
+
+    const openSupportingIds = items
+      .filter((i) => isIouOpen(i) && Boolean(i.sourceTransactionId))
+      .map((i) => i.sourceTransactionId!);
+
+    const headerLines = [
+      `Shared & Splits Summary (${globalIou.totalOpenItems} open item${globalIou.totalOpenItems === 1 ? '' : 's'} across ${globalIou.activePeopleCount} ${globalIou.activePeopleCount === 1 ? 'person' : 'people'}):`,
+      `• Owed to you: ${formatMoney(globalIou.owedToMeBaseMinor, cur)}`,
+      `• You owe: ${formatMoney(globalIou.iOweBaseMinor, cur)}`,
+      `• Net shared balance: ${formatMoney(globalIou.netBaseMinor, cur, { showSign: true })}`,
+    ];
+
+    if (activePeople.length > 0) {
+      const peopleLines = activePeople.slice(0, 5).map((p) => {
+        const parts = p.balancesByCurrency.map((b) =>
+          b.netMinor > 0
+            ? `owes you ${formatMoney(b.netMinor, b.currencyCode)}`
+            : b.netMinor < 0
+              ? `you owe ${formatMoney(Math.abs(b.netMinor), b.currencyCode)}`
+              : `even (${b.currencyCode})`,
+        );
+        return `• ${p.person.name}: ${parts.join(', ')}`;
+      });
+      headerLines.push('\nBy person:\n' + peopleLines.join('\n'));
+    }
+
+    const followUps: AdvisorFollowUpChip[] = [];
+    if (activePeople[0]) {
+      followUps.push({
+        label: `Details for ${activePeople[0].person.name}`,
+        prompt: `What is my shared balance with ${activePeople[0].person.name}?`,
+      });
+    }
+    followUps.push({ label: 'Financial snapshot', prompt: 'Summarize my financial situation' });
+
+    return buildOfflineMessage(headerLines.join('\n'), openSupportingIds, now, { followUps });
+  }
+
+  // 3. Investments & Portfolio
+  const invSummary = ctx.investmentSummary ?? null;
+  const matchedHolding =
+    invSummary?.holdings.find((h) => {
+      const sym = h.symbol?.trim().toLowerCase();
+      const name = h.name.trim().toLowerCase();
+      if (sym && sym.length >= 2 && new RegExp(`\\b${escapeRegExp(sym)}\\b`, 'i').test(q)) {
+        return true;
+      }
+      if (name.length >= 3 && new RegExp(`\\b${escapeRegExp(name)}\\b`, 'i').test(q)) {
+        return true;
+      }
+      return false;
+    }) ?? null;
+
+  const isInvestmentQuery =
+    Boolean(matchedHolding) ||
+    /\b(investment|investments|portfolio|crypto|cryptocurrency|bitcoin|btc|ethereum|eth|solana|sol|stocks?|etf|etfs|commodities|gold|holdings?|binance|asset allocation)\b/.test(
+      q,
+    );
+
+  if (isInvestmentQuery) {
+    if (!invSummary || (invSummary.holdings.length === 0 && invSummary.totalBaseMinor === 0)) {
+      return buildOfflineMessage(
+        'You do not have any investments tracked yet. Open the Investments screen to add holdings or connect your portfolio.',
+        [],
+        now,
+        {
+          followUps: [
+            { label: 'Financial snapshot', prompt: 'Summarize my financial situation' },
+            { label: 'Monthly savings', prompt: 'How much am I saving every month?' },
+          ],
+        },
+      );
+    }
+
+    if (matchedHolding) {
+      const sharePct =
+        invSummary.totalBaseMinor > 0
+          ? (matchedHolding.valueBaseMinor / invSummary.totalBaseMinor) * 100
+          : 0;
+      const qtyText =
+        matchedHolding.quantity != null && matchedHolding.quantity > 0
+          ? ` (${Number(matchedHolding.quantity.toFixed(6))} ${matchedHolding.symbol ?? 'units'})`
+          : '';
+      const gainText =
+        matchedHolding.gainBaseMinor !== null
+          ? `\n• Open P&L: ${formatMoney(matchedHolding.gainBaseMinor, cur, { showSign: true })}${matchedHolding.gainPct !== null ? ` (${formatPercentage(matchedHolding.gainPct, 1, true)})` : ''}`
+          : '';
+      const title = matchedHolding.symbol
+        ? `${matchedHolding.name} (${matchedHolding.symbol})`
+        : matchedHolding.name;
+
+      return buildOfflineMessage(
+        `${title}${qtyText}:\n• Current value: ${formatMoney(matchedHolding.valueBaseMinor, cur)} (${formatPercentage(sharePct, 1)} of your portfolio)${gainText}`,
+        [],
+        now,
+        {
+          followUps: [
+            { label: 'Full portfolio', prompt: 'How is my investment portfolio doing?' },
+            { label: 'Financial snapshot', prompt: 'Summarize my financial situation' },
+          ],
+        },
+      );
+    }
+
+    const lines = [
+      `Investment Portfolio Summary:`,
+      `• Total value: ${formatMoney(invSummary.totalBaseMinor, cur)}`,
+    ];
+
+    if (invSummary.binanceBaseMinor > 0 && invSummary.manualBaseMinor > 0) {
+      lines.push(
+        `• Breakdown: ${formatMoney(invSummary.manualBaseMinor, cur)} manual holdings + ${formatMoney(invSummary.binanceBaseMinor, cur)} Binance`,
+      );
+    }
+
+    if (invSummary.totalGainBaseMinor !== null) {
+      lines.push(
+        `• Open P&L: ${formatMoney(invSummary.totalGainBaseMinor, cur, { showSign: true })}${invSummary.totalGainPct !== null ? ` (${formatPercentage(invSummary.totalGainPct, 1, true)})` : ''}`,
+      );
+    }
+
+    if (invSummary.allocation.length > 0) {
+      lines.push(
+        `• Allocation: ${invSummary.allocation
+          .slice(0, 4)
+          .map((a) => `${a.label} ${formatPercentage(a.sharePct, 0)}`)
+          .join(', ')}`,
+      );
+    }
+
+    const topHoldings = [...invSummary.holdings]
+      .sort((a, b) => b.valueBaseMinor - a.valueBaseMinor)
+      .slice(0, 4);
+    if (topHoldings.length > 0) {
+      lines.push(
+        '\nTop holdings:\n' +
+          topHoldings
+            .map((h, idx) => {
+              const label = h.symbol ? `${h.name} (${h.symbol})` : h.name;
+              const pnl =
+                h.gainPct !== null ? `, ${formatPercentage(h.gainPct, 1, true)}` : '';
+              return `${idx + 1}. ${label}: ${formatMoney(h.valueBaseMinor, cur)}${pnl}`;
+            })
+            .join('\n'),
+      );
+    }
+
+    return buildOfflineMessage(lines.join('\n'), [], now, {
+      followUps: [
+        { label: 'Financial snapshot', prompt: 'Summarize my financial situation' },
+        { label: 'Monthly savings', prompt: 'How much am I saving every month?' },
+      ],
+    });
+  }
+
+  // 4. Vehicle / Car spending
+  const activeVehicles = ctx.vehicles.filter((v) => v.deletedAt == null && !v.isArchived);
+  const matchesVehicleName = activeVehicles.some((v) => {
+    const tokens = [v.name, v.make, v.model].filter((t): t is string => Boolean(t && t.trim().length >= 3));
+    return tokens.some((t) => new RegExp(`\\b${escapeRegExp(t.trim())}\\b`, 'i').test(q));
+  });
+  if (
+    matchesVehicleName ||
+    /\b(car|vehicle|vehicles|fuel|gas|petrol|maintenance|odometer|auto|civic|mileage)\b/.test(q)
+  ) {
     if (activeVehicles.length === 0) {
       return buildOfflineMessage(
         'You have not added any vehicles yet. Open the Vehicles module from the More tab to track fuel, maintenance, insurance, and ownership costs.',
@@ -444,12 +778,12 @@ export function answerFinancialQuestionOffline(
     for (const v of activeVehicles) {
       const va = computeVehicleAnalytics(
         v,
-        ctx.transactions,
+        netTransactions,
         cur,
         ctx.exchangeRates,
         now,
       );
-      const vTxs = ctx.transactions.filter(
+      const vTxs = netTransactions.filter(
         (tx) => tx.deletedAt == null && tx.type === 'expense' && tx.vehicleId === v.id,
       );
       for (const tx of vTxs) supportingIds.push(tx.id);
@@ -469,26 +803,20 @@ export function answerFinancialQuestionOffline(
       lines.push(parts.join(' '));
     }
 
-    return buildOfflineMessage(lines.join('\n\n'), supportingIds, now);
+    return buildOfflineMessage(lines.join('\n\n'), supportingIds, now, {
+      followUps: [
+        { label: 'This month spending', prompt: 'How much did I spend this month?' },
+        { label: 'Biggest expenses', prompt: 'What were my biggest expenses this month?' },
+      ],
+    });
   }
 
-  // 3. Why did my expenses increase?
+  // 5. Why did my expenses increase?
   if (
     (/\bwhy\b/.test(q) && /\b(expense|spend|spending|cost|bill|more|high|higher|increase|rose|jump|spike)\b/.test(q)) ||
     /\b(increase|spike|higher)\b.*\b(expense|spend|spending)\b/.test(q)
   ) {
-    const lastMonthBundle = computeAnalyticsBundle({
-      accounts: ctx.accounts,
-      categories: ctx.categories,
-      transactions: ctx.transactions,
-      budgets: ctx.budgets,
-      recurringRules: ctx.recurringRules,
-      exchangeRates: ctx.exchangeRates,
-      baseCurrency: cur,
-      range: lastMonthRange,
-      savingsGoals: ctx.savingsGoals,
-      now,
-    });
+    const lastMonthBundle = computeBundleForRange(lastMonthRange);
 
     const currExp = thisMonthBundle.summary.expenseMinor;
     const prevExp = lastMonthBundle.summary.expenseMinor;
@@ -510,6 +838,12 @@ export function answerFinancialQuestionOffline(
     for (const c of increasingCats.slice(0, 3)) {
       supportingIds.push(...c.transactionIds);
     }
+
+    const followUps: AdvisorFollowUpChip[] = [
+      { label: 'Compare months', prompt: "Compare this month's expenses with last month" },
+      { label: 'Biggest expenses', prompt: 'What were my biggest expenses this month?' },
+      { label: 'Reduce spending', prompt: 'Can I reduce my monthly spending?' },
+    ];
 
     if (diff <= 0) {
       const decreaseMinor = Math.abs(diff);
@@ -534,6 +868,7 @@ export function answerFinancialQuestionOffline(
             }`,
             supportingIds,
             now,
+            { followUps },
           );
         }
       }
@@ -546,6 +881,7 @@ export function answerFinancialQuestionOffline(
         }`,
         supportingIds,
         now,
+        { followUps },
       );
     }
 
@@ -556,7 +892,7 @@ export function answerFinancialQuestionOffline(
     });
 
     const topExpenses = getExpensesInRange(
-      ctx.transactions,
+      netTransactions,
       thisMonthRange.startIso,
       thisMonthRange.endIso,
       cur,
@@ -580,23 +916,12 @@ export function answerFinancialQuestionOffline(
       );
     }
 
-    return buildOfflineMessage(lines.join('\n\n'), supportingIds, now);
+    return buildOfflineMessage(lines.join('\n\n'), supportingIds, now, { followUps });
   }
 
-  // 4. Compare this month with last month
-  if (/\b(compare|comparison|versus|vs|last month)\b/.test(q)) {
-    const lastMonthBundle = computeAnalyticsBundle({
-      accounts: ctx.accounts,
-      categories: ctx.categories,
-      transactions: ctx.transactions,
-      budgets: ctx.budgets,
-      recurringRules: ctx.recurringRules,
-      exchangeRates: ctx.exchangeRates,
-      baseCurrency: cur,
-      range: lastMonthRange,
-      savingsGoals: ctx.savingsGoals,
-      now,
-    });
+  // 6. Compare this month with last month
+  if (/\b(compare|comparison|versus|vs|difference between)\b/.test(q)) {
+    const lastMonthBundle = computeBundleForRange(lastMonthRange);
 
     const curS = thisMonthBundle.summary;
     const prevS = lastMonthBundle.summary;
@@ -604,13 +929,13 @@ export function answerFinancialQuestionOffline(
     const incDiff = curS.incomeMinor - prevS.incomeMinor;
 
     const currTxs = getExpensesInRange(
-      ctx.transactions,
+      netTransactions,
       thisMonthRange.startIso,
       thisMonthRange.endIso,
       cur,
     );
     const prevTxs = getExpensesInRange(
-      ctx.transactions,
+      netTransactions,
       lastMonthRange.startIso,
       lastMonthRange.endIso,
       cur,
@@ -641,15 +966,20 @@ export function answerFinancialQuestionOffline(
       );
     }
 
-    return buildOfflineMessage(lines.join('\n'), supportingIds, now);
+    return buildOfflineMessage(lines.join('\n'), supportingIds, now, {
+      followUps: [
+        { label: 'Why expenses changed', prompt: 'Why did my expenses increase?' },
+        { label: 'Top categories', prompt: 'Where is most of my money going?' },
+      ],
+    });
   }
 
-  // 5. Subscriptions & Recurring bills
+  // 7. Subscriptions & Recurring bills
   if (/\b(subscription|subscriptions|recurring|membership|memberships|bills)\b/.test(q)) {
     const activeRules = ctx.recurringRules.filter(
       (r) => r.deletedAt == null && !r.isPaused && r.type === 'expense',
     );
-    const recurringTxs = ctx.transactions.filter(
+    const recurringTxs = netTransactions.filter(
       (tx) =>
         tx.deletedAt == null &&
         !tx.isExcludedFromReports &&
@@ -660,7 +990,7 @@ export function answerFinancialQuestionOffline(
 
     if (activeRules.length === 0) {
       return buildOfflineMessage(
-        'You have no active recurring expense rules or subscriptions tracked yet. Add them in More → Recurring to monitor monthly and yearly commitments.',
+        'You have no active recurring bills or subscriptions tracked yet. Add them in More → Recurring to monitor monthly and yearly commitments.',
         supportingIds,
         now,
       );
@@ -697,12 +1027,190 @@ export function answerFinancialQuestionOffline(
     const heading =
       subsOnly.length > 0 && q.includes('subscription')
         ? `Your ${subsOnly.length} active subscription${subsOnly.length === 1 ? '' : 's'} total ~${formatMoney(totalMonthly, cur)}/month (${formatMoney(totalYearly, cur)}/year):`
-        : `Your ${activeRules.length} active recurring expense${activeRules.length === 1 ? '' : 's'} total ~${formatMoney(totalMonthly, cur)}/month (${formatMoney(totalYearly, cur)}/year):`;
+        : `Your ${activeRules.length} active recurring bill${activeRules.length === 1 ? '' : 's'} total ~${formatMoney(totalMonthly, cur)}/month (${formatMoney(totalYearly, cur)}/year):`;
 
-    return buildOfflineMessage(`${heading}\n${rows.join('\n')}`, supportingIds, now);
+    return buildOfflineMessage(`${heading}\n${rows.join('\n')}`, supportingIds, now, {
+      followUps: [
+        { label: 'Reduce spending', prompt: 'Can I reduce my monthly spending?' },
+        { label: 'Monthly savings', prompt: 'How much am I saving every month?' },
+      ],
+    });
   }
 
-  // 6. Savings goal timeline ("How long will it take to reach my savings goal?")
+  // 8. Budgets status & remaining allowance
+  if (/\b(budget|budgets)\b/.test(q) && !/\b(reduce|cut|lower|tips|advice)\b/.test(q)) {
+    const statuses = thisMonthBundle.budgetStatuses;
+    if (statuses.length === 0) {
+      return buildOfflineMessage(
+        'You have no active budgets set up yet. Create a monthly or category budget in the Budgets tab to track remaining limits.',
+        [],
+        now,
+        {
+          followUps: [
+            { label: 'Top categories', prompt: 'Where is most of my money going?' },
+            { label: 'This month spending', prompt: 'How much did I spend this month?' },
+          ],
+        },
+      );
+    }
+
+    const matchedCatForBudget = findMatchingCategory(q, ctx.categories);
+    const activeBudgetsMap = new Map(
+      ctx.budgets.filter((b) => b.deletedAt == null && b.isActive).map((b) => [b.id, b]),
+    );
+    const specificBudget = statuses.find((st) => {
+      if (new RegExp(`\\b${escapeRegExp(st.name.trim())}\\b`, 'i').test(q)) return true;
+      if (matchedCatForBudget) {
+        const raw = activeBudgetsMap.get(st.budgetId);
+        if (raw?.categoryIds.includes(matchedCatForBudget.id)) return true;
+      }
+      return false;
+    });
+
+    if (specificBudget) {
+      const raw = activeBudgetsMap.get(specificBudget.budgetId);
+      const catIdSet = new Set(raw?.categoryIds ?? []);
+      const matchingTxs = getExpensesInRange(
+        netTransactions,
+        thisMonthRange.startIso,
+        thisMonthRange.endIso,
+        cur,
+      ).filter((e) => catIdSet.size === 0 || (e.tx.categoryId != null && catIdSet.has(e.tx.categoryId)));
+
+      const overMinor = specificBudget.spentMinor - specificBudget.effectiveLimitMinor;
+      const dailyLeft =
+        specificBudget.remainingMinor > 0
+          ? Math.floor(specificBudget.remainingMinor / Math.max(1, specificBudget.daysRemaining))
+          : 0;
+      const statusText =
+        overMinor > 0
+          ? `Over limit by ${formatMoney(overMinor, specificBudget.currencyCode)}`
+          : `${formatMoney(specificBudget.remainingMinor, specificBudget.currencyCode)} left (${formatMoney(dailyLeft, specificBudget.currencyCode)}/day for ${specificBudget.daysRemaining}d)`;
+
+      return buildOfflineMessage(
+        `${specificBudget.name}: ${formatMoney(specificBudget.spentMinor, specificBudget.currencyCode)} spent of ${formatMoney(specificBudget.effectiveLimitMinor, specificBudget.currencyCode)} (${formatPercentage(specificBudget.utilizationPct, 0)}).\n• Status: ${statusText}.`,
+        matchingTxs.map((e) => e.tx.id),
+        now,
+        {
+          followUps: [
+            { label: 'All budgets', prompt: 'How are my budgets doing?' },
+            { label: 'Reduce spending', prompt: 'Can I reduce my monthly spending?' },
+          ],
+        },
+      );
+    }
+
+    const sorted = [...statuses].sort((a, b) => b.utilizationPct - a.utilizationPct);
+    const exceeded = sorted.filter((b) => b.health === 'exceeded').length;
+    const approaching = sorted.filter((b) => b.health === 'approaching').length;
+    const rows = sorted.slice(0, 6).map((b) => {
+      const stateLabel =
+        b.health === 'exceeded'
+          ? `Over by ${formatMoney(b.spentMinor - b.effectiveLimitMinor, b.currencyCode)}`
+          : `${formatMoney(b.remainingMinor, b.currencyCode)} left (${b.daysRemaining}d)`;
+      return `• ${b.name}: ${formatMoney(b.spentMinor, b.currencyCode)} / ${formatMoney(b.effectiveLimitMinor, b.currencyCode)} (${formatPercentage(b.utilizationPct, 0)}) — ${stateLabel}`;
+    });
+
+    const summaryLine =
+      exceeded > 0
+        ? `${exceeded} over limit${approaching > 0 ? `, ${approaching} approaching limit` : ''}`
+        : approaching > 0
+          ? `${approaching} approaching limit`
+          : 'all on track';
+
+    return buildOfflineMessage(
+      `Budget Status (${statuses.length} active, ${summaryLine}):\n${rows.join('\n')}`,
+      thisMonthBundle.categoryBreakdown.flatMap((c) => c.transactionIds),
+      now,
+      {
+        followUps: [
+          { label: 'Reduce spending', prompt: 'Can I reduce my monthly spending?' },
+          { label: 'Top categories', prompt: 'Where is most of my money going?' },
+        ],
+      },
+    );
+  }
+
+  // 9. Account / Wallet balances
+  const matchedAccount = findMatchingAccount(q, ctx.accounts);
+  const isAccountBalanceQuery =
+    Boolean(matchedAccount) ||
+    (/\b(account|accounts|wallet|wallets|checking|bank balance|credit card|balances?)\b/.test(q) &&
+      !/\b(net worth|summarize|overview|snapshot|shared|split|owe)\b/.test(q));
+
+  if (isAccountBalanceQuery) {
+    const activeAccounts = ctx.accounts.filter((a) => a.deletedAt == null && !a.isArchived);
+    if (activeAccounts.length === 0) {
+      return buildOfflineMessage(
+        'You have no active accounts yet. Add an account in the Accounts tab to track balances and cash flow.',
+        [],
+        now,
+      );
+    }
+
+    if (matchedAccount) {
+      const rate = resolveExchangeRate(matchedAccount.currencyCode, cur, ctx.exchangeRates);
+      const baseMinor =
+        matchedAccount.currencyCode.toUpperCase() === cur.toUpperCase()
+          ? matchedAccount.currentBalanceMinor
+          : convertMinorAmount(
+              matchedAccount.currentBalanceMinor,
+              matchedAccount.currencyCode,
+              cur,
+              rate?.rate,
+            );
+      const baseSuffix =
+        baseMinor !== null && matchedAccount.currencyCode.toUpperCase() !== cur.toUpperCase()
+          ? ` (~${formatMoney(baseMinor, cur)})`
+          : '';
+      const monthTxs = netTransactions.filter((tx) => {
+        if (tx.deletedAt != null) return false;
+        if (tx.accountId !== matchedAccount.id && tx.toAccountId !== matchedAccount.id) return false;
+        const ts = new Date(tx.occurredAt).getTime();
+        return (
+          ts >= new Date(thisMonthRange.startIso).getTime() &&
+          ts <= new Date(thisMonthRange.endIso).getTime()
+        );
+      });
+      const creditNote =
+        matchedAccount.type === 'credit_card' &&
+        matchedAccount.creditLimitMinor &&
+        matchedAccount.creditLimitMinor > 0 &&
+        matchedAccount.currentBalanceMinor < 0
+          ? `\n• Credit utilization: ${formatPercentage((Math.abs(matchedAccount.currentBalanceMinor) / matchedAccount.creditLimitMinor) * 100, 1)} of ${formatMoney(matchedAccount.creditLimitMinor, matchedAccount.currencyCode)} limit.`
+          : '';
+
+      return buildOfflineMessage(
+        `${matchedAccount.name} (${matchedAccount.type.replace('_', ' ')}): ${formatMoney(matchedAccount.currentBalanceMinor, matchedAccount.currencyCode)}${baseSuffix}.${creditNote}\n• Activity in ${thisMonthRange.label}: ${monthTxs.length} transaction${monthTxs.length === 1 ? '' : 's'}.`,
+        monthTxs.map((t) => t.id),
+        now,
+        {
+          followUps: [
+            { label: 'All account balances', prompt: 'What are my account balances?' },
+            { label: 'Financial snapshot', prompt: 'Summarize my financial situation' },
+          ],
+        },
+      );
+    }
+
+    const lines = [
+      `Account Balances (${activeAccounts.length} active):`,
+      ...activeAccounts.slice(0, 8).map(
+        (acc) =>
+          `• ${acc.name}: ${formatMoney(acc.currentBalanceMinor, acc.currencyCode)}`,
+      ),
+      `\nAvailable balance: ${formatMoney(thisMonthBundle.summary.availableBalanceMinor, cur)} · Net worth: ${formatMoney(thisMonthBundle.summary.netWorthMinor, cur)}`,
+    ];
+
+    return buildOfflineMessage(lines.join('\n'), [], now, {
+      followUps: [
+        { label: 'Financial snapshot', prompt: 'Summarize my financial situation' },
+        { label: 'This month spending', prompt: 'How much did I spend this month?' },
+      ],
+    });
+  }
+
+  // 10. Savings goal timeline ("How long will it take to reach my savings goal?")
   if (/\b(goal|goals|target|how long|reach my)\b/.test(q)) {
     const activeGoals = ctx.savingsGoals.filter(
       (g) => g.deletedAt == null && !g.isArchived,
@@ -729,6 +1237,8 @@ export function answerFinancialQuestionOffline(
         exchangeRates: ctx.exchangeRates,
         baseCurrency: cur,
         range: mRange,
+        iouItems: ctx.iouItems,
+        includeIousInNetWorth: ctx.includeIousInNetWorth,
         now,
       });
       if (mBundle.summary.incomeMinor > 0 || mBundle.summary.expenseMinor > 0) {
@@ -793,10 +1303,15 @@ export function answerFinancialQuestionOffline(
       );
     }
 
-    return buildOfflineMessage(lines.join('\n'), [], now);
+    return buildOfflineMessage(lines.join('\n'), [], now, {
+      followUps: [
+        { label: 'Monthly savings', prompt: 'How much am I saving every month?' },
+        { label: 'Reduce spending', prompt: 'Can I reduce my monthly spending?' },
+      ],
+    });
   }
 
-  // 7. How much am I saving every month?
+  // 11. How much am I saving every month?
   if (/\b(saving|savings|save every month|savings rate)\b/.test(q) && !/\b(reduce|cut|tips)\b/.test(q)) {
     const monthlyResults: { label: string; netMinor: number; ratePct: number | null }[] = [];
     for (let offset = 0; offset >= -2; offset--) {
@@ -810,6 +1325,8 @@ export function answerFinancialQuestionOffline(
         exchangeRates: ctx.exchangeRates,
         baseCurrency: cur,
         range: mRange,
+        iouItems: ctx.iouItems,
+        includeIousInNetWorth: ctx.includeIousInNetWorth,
         now,
       });
       if (mBundle.summary.incomeMinor > 0 || mBundle.summary.expenseMinor > 0) {
@@ -833,7 +1350,7 @@ export function answerFinancialQuestionOffline(
       monthlyResults.reduce((sum, m) => sum + m.netMinor, 0) / monthlyResults.length,
     );
     const curS = thisMonthBundle.summary;
-    const monthIds = ctx.transactions
+    const monthIds = netTransactions
       .filter((tx) => {
         if (tx.deletedAt != null || tx.isExcludedFromReports) return false;
         if (tx.type !== 'income' && tx.type !== 'expense') return false;
@@ -855,10 +1372,15 @@ export function answerFinancialQuestionOffline(
       );
     }
 
-    return buildOfflineMessage(lines.join('\n\n'), monthIds, now);
+    return buildOfflineMessage(lines.join('\n\n'), monthIds, now, {
+      followUps: [
+        { label: 'Savings goal ETA', prompt: 'How long will it take to reach my savings goal?' },
+        { label: 'Reduce spending', prompt: 'Can I reduce my monthly spending?' },
+      ],
+    });
   }
 
-  // 8. Can I reduce my monthly spending?
+  // 12. Can I reduce my monthly spending?
   if (/\b(reduce|cut|lower|save more|trim|optimize|tips|advice)\b/.test(q)) {
     const { categoryBreakdown, budgetStatuses, summary } = thisMonthBundle;
     if (summary.expenseMinor === 0) {
@@ -909,15 +1431,328 @@ export function answerFinancialQuestionOffline(
       `Based on your ${thisMonthRange.label} numbers (${formatMoney(summary.expenseMinor, cur)} total spend), here are the clearest areas to reduce spending:\n${suggestions.join('\n')}`,
       supportingIds,
       now,
+      {
+        followUps: [
+          { label: 'Review subscriptions', prompt: 'Which subscriptions cost me the most?' },
+          { label: 'Check budgets', prompt: 'How are my budgets doing?' },
+        ],
+      },
     );
   }
 
-  // 9. Where is most of my money going? / Top categories / Merchants
+  // 13. Biggest / largest individual expenses
+  if (
+    /\b(biggest|largest|highest|most expensive|priciest|top)\b/.test(q) &&
+    /\b(expense|expenses|purchase|purchases|charge|charges|transaction|transactions|spend|spent|item|items)\b/.test(
+      q,
+    ) &&
+    !/\b(categor|merchant|subscription)\b/.test(q)
+  ) {
+    const targetRange = extractedPeriod.range;
+    const periodTxs = getExpensesInRange(
+      netTransactions,
+      targetRange.startIso,
+      targetRange.endIso,
+      cur,
+    );
+    if (periodTxs.length === 0) {
+      return buildOfflineMessage(
+        `No expenses were recorded for ${targetRange.label}.`,
+        [],
+        now,
+      );
+    }
+    const categoryNameById = new Map(ctx.categories.map((c) => [c.id, c.name]));
+    const topFive = periodTxs.slice(0, 5);
+    const totalMinor = periodTxs.reduce((s, e) => s + e.amountMinor, 0);
+    const lines = topFive.map((e, idx) => {
+      const cat = e.tx.categoryId ? categoryNameById.get(e.tx.categoryId) : null;
+      const label = e.tx.merchant?.trim() || cat || 'Expense';
+      const catSuffix = e.tx.merchant?.trim() && cat ? ` (${cat})` : '';
+      return `${idx + 1}. ${label}${catSuffix} — ${formatMoney(e.amountMinor, cur)} on ${formatShortDate(e.tx.occurredAt)}`;
+    });
+
+    return buildOfflineMessage(
+      `Your largest expenses in ${targetRange.label} (out of ${formatMoney(totalMinor, cur)} total):\n${lines.join('\n')}`,
+      topFive.map((e) => e.tx.id),
+      now,
+      {
+        followUps: [
+          { label: 'Last month', prompt: 'What about last month?' },
+          { label: 'Top categories', prompt: 'Where is most of my money going?' },
+        ],
+      },
+    );
+  }
+
+  // 14. Weekday vs Weekend spending habits
+  if (/\b(weekday|weekdays|weekend|weekends|which day|what day|day of the week|days do i spend)\b/.test(q)) {
+    const default90Start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 89, 0, 0, 0, 0);
+    const targetRange = extractedPeriod.explicit
+      ? extractedPeriod.range
+      : {
+          preset: 'custom' as const,
+          startIso: default90Start.toISOString(),
+          endIso: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).toISOString(),
+          label: 'Last 90 days',
+        };
+    const periodTxs = getExpensesInRange(
+      netTransactions,
+      targetRange.startIso,
+      targetRange.endIso,
+      cur,
+    );
+    if (periodTxs.length === 0) {
+      return buildOfflineMessage(
+        `No expenses were found for ${targetRange.label} to analyze your day-of-week spending habits.`,
+        [],
+        now,
+      );
+    }
+
+    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const totalsByDay = new Array<number>(7).fill(0);
+    const countsByDay = new Array<number>(7).fill(0);
+    for (const item of periodTxs) {
+      const dow = new Date(item.tx.occurredAt).getDay();
+      totalsByDay[dow] += item.amountMinor;
+      countsByDay[dow] += 1;
+    }
+
+    const rankedDays = dayNames
+      .map((name, idx) => ({ name, idx, total: totalsByDay[idx], count: countsByDay[idx] }))
+      .sort((a, b) => b.total - a.total);
+    const peak = rankedDays[0];
+    const weekendTotal = totalsByDay[0] + totalsByDay[6];
+    const weekdayTotal = totalsByDay[1] + totalsByDay[2] + totalsByDay[3] + totalsByDay[4] + totalsByDay[5];
+    const grandTotal = weekendTotal + weekdayTotal;
+    const weekendShare = grandTotal > 0 ? (weekendTotal / grandTotal) * 100 : 0;
+
+    return buildOfflineMessage(
+      `Day-of-week spending habits (${targetRange.label}):\n• Highest spending day: ${peak.name} at ${formatMoney(peak.total, cur)} across ${peak.count} expense${peak.count === 1 ? '' : 's'}.\n• Weekdays (Mon–Fri): ${formatMoney(weekdayTotal, cur)} (${formatPercentage(100 - weekendShare, 0)}) · Weekends (Sat–Sun): ${formatMoney(weekendTotal, cur)} (${formatPercentage(weekendShare, 0)}).`,
+      periodTxs.slice(0, 20).map((e) => e.tx.id),
+      now,
+      {
+        followUps: [
+          { label: 'Top categories', prompt: 'Where is most of my money going?' },
+          { label: 'Biggest expenses', prompt: 'What were my biggest expenses this month?' },
+        ],
+      },
+    );
+  }
+
+  // 15. Income / Earnings summary
+  if (
+    /\b(income|earn|earned|earning|earnings|salary|paycheck|revenue)\b/.test(q) &&
+    !/\b(saving|savings|compare|snapshot|summary|overview)\b/.test(q)
+  ) {
+    const targetRange = extractedPeriod.range;
+    const bundle = computeBundleForRange(targetRange);
+    const incomeTxs = getIncomeInRange(
+      netTransactions,
+      targetRange.startIso,
+      targetRange.endIso,
+      cur,
+    );
+
+    if (bundle.summary.incomeMinor === 0) {
+      return buildOfflineMessage(
+        `You have no recorded income for ${targetRange.label}.`,
+        [],
+        now,
+        {
+          followUps: [
+            { label: 'Last month income', prompt: 'What about last month?' },
+            { label: 'This year income', prompt: 'What about this year?' },
+          ],
+        },
+      );
+    }
+
+    const bySource = new Map<string, number>();
+    const categoryNameById = new Map(ctx.categories.map((c) => [c.id, c.name]));
+    for (const item of incomeTxs) {
+      const cat = item.tx.categoryId ? categoryNameById.get(item.tx.categoryId) : null;
+      const key = item.tx.merchant?.trim() || cat || 'Income';
+      bySource.set(key, (bySource.get(key) ?? 0) + item.amountMinor);
+    }
+    const topSources = Array.from(bySource.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4);
+
+    const deltaText =
+      bundle.summary.incomeDeltaPct !== null
+        ? ` (${formatPercentage(bundle.summary.incomeDeltaPct, 1, true)} vs the previous period)`
+        : '';
+
+    const sourceLines = topSources.map(
+      ([label, amt]) => `• ${label}: ${formatMoney(amt, cur)}`,
+    );
+
+    return buildOfflineMessage(
+      `You earned ${formatMoney(bundle.summary.incomeMinor, cur)} in ${targetRange.label} across ${incomeTxs.length} entr${incomeTxs.length === 1 ? 'y' : 'ies'}${deltaText}:\n${sourceLines.join('\n')}`,
+      incomeTxs.map((e) => e.tx.id),
+      now,
+      {
+        followUps: [
+          { label: 'Last month', prompt: 'What about last month?' },
+          { label: 'Monthly savings', prompt: 'How much am I saving every month?' },
+        ],
+      },
+    );
+  }
+
+  // 16. Specific Merchant lookup
+  const isBroadBreakdownQuery =
+    /\b(where|most of my money|top categor|breakdown|going|all categor|summarize|overview|snapshot)\b/.test(q);
+  const matchedMerchant = !isBroadBreakdownQuery
+    ? findMatchingMerchant(q, netTransactions)
+    : null;
+
+  if (matchedMerchant) {
+    let targetRange = extractedPeriod.range;
+    let merchantTxs = getExpensesInRange(
+      netTransactions,
+      targetRange.startIso,
+      targetRange.endIso,
+      cur,
+    ).filter((e) => e.tx.merchant?.trim().toLowerCase() === matchedMerchant.toLowerCase());
+
+    // If the user didn't specify a period and there are no charges this month, check all-time automatically
+    if (merchantTxs.length === 0 && !extractedPeriod.explicit) {
+      targetRange = {
+        preset: 'custom',
+        startIso: new Date(2000, 0, 1, 0, 0, 0, 0).toISOString(),
+        endIso: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).toISOString(),
+        label: 'All time',
+      };
+      merchantTxs = getExpensesInRange(
+        netTransactions,
+        targetRange.startIso,
+        targetRange.endIso,
+        cur,
+      ).filter((e) => e.tx.merchant?.trim().toLowerCase() === matchedMerchant.toLowerCase());
+    }
+
+    if (merchantTxs.length === 0) {
+      return buildOfflineMessage(
+        `You had no expenses at ${matchedMerchant} in ${targetRange.label}.`,
+        [],
+        now,
+        {
+          followUps: [
+            { label: `All time at ${matchedMerchant}`, prompt: `How much did I spend at ${matchedMerchant} all time?` },
+            { label: 'Top categories', prompt: 'Where is most of my money going?' },
+          ],
+        },
+      );
+    }
+
+    const totalMinor = merchantTxs.reduce((s, e) => s + e.amountMinor, 0);
+    const avgMinor = Math.round(totalMinor / merchantTxs.length);
+    const latest = [...merchantTxs].sort((a, b) =>
+      b.tx.occurredAt.localeCompare(a.tx.occurredAt),
+    )[0];
+
+    return buildOfflineMessage(
+      `At ${matchedMerchant} (${targetRange.label}), you spent ${formatMoney(totalMinor, cur)} across ${merchantTxs.length} visit${merchantTxs.length === 1 ? '' : 's'} (avg ${formatMoney(avgMinor, cur)}/visit; most recent on ${formatShortDate(latest.tx.occurredAt)}).`,
+      merchantTxs.map((e) => e.tx.id),
+      now,
+      {
+        followUps: [
+          { label: 'Last month', prompt: 'What about last month?' },
+          { label: `All time at ${matchedMerchant}`, prompt: `How much did I spend at ${matchedMerchant} all time?` },
+        ],
+      },
+    );
+  }
+
+  // 17. Specific Category lookup
+  const matchedCategory = !isBroadBreakdownQuery
+    ? findMatchingCategory(q, ctx.categories)
+    : null;
+
+  if (matchedCategory) {
+    const targetRange = extractedPeriod.range;
+    const bundle = computeBundleForRange(targetRange);
+    const item = bundle.categoryBreakdown.find((c) => c.categoryId === matchedCategory.id);
+
+    if (!item || item.amountMinor === 0) {
+      return buildOfflineMessage(
+        `You had no expenses in ${matchedCategory.name} for ${targetRange.label}.`,
+        [],
+        now,
+        {
+          followUps: [
+            { label: 'Last month', prompt: 'What about last month?' },
+            { label: 'This year', prompt: 'What about this year?' },
+          ],
+        },
+      );
+    }
+
+    const deltaText =
+      item.deltaPct !== null
+        ? ` (${formatPercentage(item.deltaPct, 1, true)} vs ${formatMoney(item.previousAmountMinor, cur)} in the previous period)`
+        : '';
+
+    const catTxs = getExpensesInRange(
+      netTransactions,
+      targetRange.startIso,
+      targetRange.endIso,
+      cur,
+    ).filter((e) => e.tx.categoryId === matchedCategory.id);
+
+    const merchantTotals = new Map<string, number>();
+    for (const e of catTxs) {
+      const m = e.tx.merchant?.trim();
+      if (m) merchantTotals.set(m, (merchantTotals.get(m) ?? 0) + e.amountMinor);
+    }
+    const topMerchants = Array.from(merchantTotals.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3);
+
+    const lines = [
+      `You spent ${formatMoney(item.amountMinor, cur)} on ${matchedCategory.name} in ${targetRange.label} — ${formatPercentage(item.sharePct, 1)} of your spending across ${item.transactionCount} expense${item.transactionCount === 1 ? '' : 's'}${deltaText}.`,
+    ];
+
+    if (topMerchants.length > 0) {
+      lines.push(
+        `Top places: ${topMerchants.map(([m, amt]) => `${m} (${formatMoney(amt, cur)})`).join(', ')}.`,
+      );
+    }
+
+    const coveringBudget = ctx.budgets.find(
+      (b) => b.deletedAt == null && b.isActive && b.categoryIds.includes(matchedCategory.id),
+    );
+    if (coveringBudget && targetRange.label === thisMonthRange.label) {
+      const bStatus = thisMonthBundle.budgetStatuses.find((s) => s.budgetId === coveringBudget.id);
+      if (bStatus) {
+        lines.push(
+          bStatus.health === 'exceeded'
+            ? `${bStatus.name} is over limit by ${formatMoney(bStatus.spentMinor - bStatus.effectiveLimitMinor, bStatus.currencyCode)}.`
+            : `${bStatus.name} has ${formatMoney(bStatus.remainingMinor, bStatus.currencyCode)} left (${formatPercentage(bStatus.utilizationPct, 0)} used).`,
+        );
+      }
+    }
+
+    return buildOfflineMessage(lines.join('\n'), item.transactionIds, now, {
+      followUps: [
+        { label: 'Last month', prompt: 'What about last month?' },
+        { label: 'This year', prompt: 'What about this year?' },
+        { label: 'All categories', prompt: 'Where is most of my money going?' },
+      ],
+    });
+  }
+
+  // 18. Where is most of my money going? / Top categories / Merchants
   if (/\b(where|most of my money|top categor|breakdown|going|merchant|merchants|spend most)\b/.test(q)) {
-    const { categoryBreakdown, merchants, summary } = thisMonthBundle;
+    const targetRange = extractedPeriod.range;
+    const bundle = extractedPeriod.explicit ? computeBundleForRange(targetRange) : thisMonthBundle;
+    const { categoryBreakdown, merchants, summary } = bundle;
     if (categoryBreakdown.length === 0) {
       return buildOfflineMessage(
-        `No categorized expenses were found for ${thisMonthRange.label}.`,
+        `No categorized expenses were found for ${targetRange.label}.`,
         [],
         now,
       );
@@ -939,39 +1774,32 @@ export function answerFinancialQuestionOffline(
             .join(', ')}.`
         : '';
 
+    const followUps: AdvisorFollowUpChip[] = [
+      { label: 'Last month', prompt: 'What about last month?' },
+      { label: 'Biggest expenses', prompt: 'What were my biggest expenses this month?' },
+    ];
+    if (topCats[0]) {
+      followUps.unshift({
+        label: `${topCats[0].categoryName} details`,
+        prompt: `How much did I spend on ${topCats[0].categoryName}?`,
+      });
+    }
+
     return buildOfflineMessage(
-      `Out of ${formatMoney(summary.expenseMinor, cur)} spent in ${thisMonthRange.label}, most of your money went to:\n${catLines.join('\n')}${merchantLine}`,
+      `Out of ${formatMoney(summary.expenseMinor, cur)} spent in ${targetRange.label}, most of your money went to:\n${catLines.join('\n')}${merchantLine}`,
       supportingIds,
       now,
+      { followUps },
     );
   }
 
-  // 10. How much did I spend (this week / this month / last month / this year)?
-  if (/\b(how much|spend|spent|expenses|total spend)\b/.test(q)) {
-    let targetRange = thisMonthRange;
-    if (/\b(this week|week)\b/.test(q)) {
-      targetRange = getPeriodRange('week', 0, undefined, undefined, now);
-    } else if (/\b(this year|year|ytd)\b/.test(q)) {
-      targetRange = getPeriodRange('year', 0, undefined, undefined, now);
-    } else if (/\b(last month)\b/.test(q)) {
-      targetRange = lastMonthRange;
-    }
-
-    const bundle = computeAnalyticsBundle({
-      accounts: ctx.accounts,
-      categories: ctx.categories,
-      transactions: ctx.transactions,
-      budgets: ctx.budgets,
-      recurringRules: ctx.recurringRules,
-      exchangeRates: ctx.exchangeRates,
-      baseCurrency: cur,
-      range: targetRange,
-      savingsGoals: ctx.savingsGoals,
-      now,
-    });
+  // 19. How much did I spend (today / yesterday / this week / last week / month / explicit month / quarter / year / all time)?
+  if (/\b(how much|spend|spent|spending|expenses|total spend)\b/.test(q) || extractedPeriod.explicit) {
+    const targetRange = extractedPeriod.range;
+    const bundle = computeBundleForRange(targetRange);
 
     const periodTxs = getExpensesInRange(
-      ctx.transactions,
+      netTransactions,
       targetRange.startIso,
       targetRange.endIso,
       cur,
@@ -983,6 +1811,12 @@ export function answerFinancialQuestionOffline(
         `You have no recorded expenses for ${targetRange.label}.`,
         [],
         now,
+        {
+          followUps: [
+            { label: 'Last month', prompt: 'What about last month?' },
+            { label: 'This year', prompt: 'What about this year?' },
+          ],
+        },
       );
     }
 
@@ -1003,13 +1837,20 @@ export function answerFinancialQuestionOffline(
       `You spent ${formatMoney(bundle.summary.expenseMinor, cur)} in ${targetRange.label} across ${periodTxs.length} expense${periodTxs.length === 1 ? '' : 's'} (averaging ${formatMoney(bundle.summary.averageDailyExpenseMinor, cur)}/day).${deltaText}${topCatText}${unconvertedText}`,
       supportingIds,
       now,
+      {
+        followUps: [
+          { label: 'Last month', prompt: 'What about last month?' },
+          { label: 'Top categories', prompt: 'Where is most of my money going?' },
+          { label: 'Biggest expenses', prompt: 'What were my biggest expenses this month?' },
+        ],
+      },
     );
   }
 
-  // 11. Default / Financial Summary / Net Worth / Overview
+  // 20. Default / Financial Summary / Net Worth / Overview
   const { summary, categoryBreakdown, budgetStatuses, insights } = thisMonthBundle;
   const monthExpenseIds = getExpensesInRange(
-    ctx.transactions,
+    netTransactions,
     thisMonthRange.startIso,
     thisMonthRange.endIso,
     cur,
@@ -1043,11 +1884,32 @@ export function answerFinancialQuestionOffline(
     );
   }
 
+  if (ctx.iouItems && ctx.iouItems.length > 0) {
+    const iouTotals = computeGlobalIouSummary(ctx.iouItems, cur, ctx.exchangeRates);
+    if (iouTotals.totalOpenItems > 0) {
+      lines.push(
+        `• Shared Balances: ${formatMoney(iouTotals.owedToMeBaseMinor, cur)} owed to you · ${formatMoney(iouTotals.iOweBaseMinor, cur)} you owe`,
+      );
+    }
+  }
+
+  if (invSummary && invSummary.totalBaseMinor > 0) {
+    lines.push(
+      `• Investments: ${formatMoney(invSummary.totalBaseMinor, cur)}${invSummary.totalGainPct !== null ? ` (${formatPercentage(invSummary.totalGainPct, 1, true)} open P&L)` : ''}`,
+    );
+  }
+
   if (insights.length > 0) {
     lines.push(`Key takeaway: ${insights[0].title} — ${insights[0].body}`);
   }
 
-  return buildOfflineMessage(lines.join('\n'), monthExpenseIds, now);
+  return buildOfflineMessage(lines.join('\n'), monthExpenseIds, now, {
+    followUps: [
+      { label: 'Top categories', prompt: 'Where is most of my money going?' },
+      { label: 'Check budgets', prompt: 'How are my budgets doing?' },
+      { label: 'Compare months', prompt: "Compare this month's expenses with last month" },
+    ],
+  });
 }
 
 function buildLedgerContext(ctx: AssistantContext) {
@@ -1358,6 +2220,7 @@ export async function askFinancialAssistant(
   const offlineReply = answerFinancialQuestionOffline(question, ctx, {
     advisorMode: false,
     previousScenario,
+    history,
   });
 
   const endpoint = resolveProxyEndpoint(customEndpoint);

@@ -39,6 +39,12 @@ import { RADII, SPACING, TYPOGRAPHY, useTheme, getElevation } from '@/theme';
 import { useResponsive, safeGoBack } from '@/hooks/useResponsive';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { useInvestmentStore } from '@/store/useInvestmentStore';
+import {
+  ASSET_CLASS_META,
+  computePortfolioSummary,
+  usdToBaseMinor,
+} from '@/services/investments/portfolioEngine';
 import type { AdvisorScenarioSnapshot, AssistantMessage } from '@/types/analytics';
 import {
   BottomSheet,
@@ -54,6 +60,8 @@ import {
   isCloudAiConfigured,
   SUGGESTED_ADVISOR_PROMPTS,
   SUGGESTED_ASSISTANT_PROMPTS,
+  type InvestmentAssistantHolding,
+  type InvestmentAssistantSummary,
 } from '@/services/ai/assistant';
 import {
   AI_DAILY_LIMIT,
@@ -159,13 +167,28 @@ function AssistantChat() {
   const savingsGoals = useFinanceStore((s) => s.savingsGoals);
   const vehicles = useFinanceStore((s) => s.vehicles);
   const exchangeRates = useFinanceStore((s) => s.exchangeRates);
-  const goalContributions = useFinanceStore(s => s.goalContributions);
-  const recurringOccurrences = useFinanceStore(s => s.recurringOccurrences);
-  const syncStatus = useFinanceStore(s => s.syncStatus);
-  const triggerSync = useFinanceStore(s => s.triggerSync);
+  const goalContributions = useFinanceStore((s) => s.goalContributions);
+  const recurringOccurrences = useFinanceStore((s) => s.recurringOccurrences);
+  const iouPeople = useFinanceStore((s) => s.iouPeople);
+  const iouItems = useFinanceStore((s) => s.iouItems);
+  const syncStatus = useFinanceStore((s) => s.syncStatus);
+  const triggerSync = useFinanceStore((s) => s.triggerSync);
   const signedIn = Boolean(syncStatus.userEmail);
   const settings = useFinanceStore((s) => s.settings);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
+
+  const invHydrated = useInvestmentStore((s) => s.isHydrated);
+  const hydrateInvestments = useInvestmentStore((s) => s.hydrate);
+  const manualInvestments = useInvestmentStore((s) => s.investments);
+  const investmentQuotes = useInvestmentStore((s) => s.quotes);
+  const binanceSnapshot = useInvestmentStore((s) => s.binance);
+  const investmentSnapshots = useInvestmentStore((s) => s.snapshots);
+
+  useEffect(() => {
+    if (!invHydrated) {
+      void hydrateInvestments();
+    }
+  }, [invHydrated, hydrateInvestments]);
 
   const cloudConfigured = isCloudAiConfigured(settings.aiProviderEndpoint);
   const [dictated, setDictated] = useState(false);
@@ -226,6 +249,75 @@ function AssistantChat() {
   const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
+  const investmentSummary = useMemo<InvestmentAssistantSummary | null>(() => {
+    const portfolio = computePortfolioSummary({
+      investments: manualInvestments,
+      quotes: investmentQuotes,
+      binance: binanceSnapshot,
+      snapshots: investmentSnapshots,
+      baseCurrency: settings.baseCurrency,
+      exchangeRates,
+    });
+    if (!portfolio.hasAnyInvestments) return null;
+
+    const holdings: InvestmentAssistantHolding[] = portfolio.valuedManualItems.map((v) => ({
+      name: v.item.name,
+      symbol: v.item.symbol,
+      assetClass: ASSET_CLASS_META[v.item.assetClass]?.label ?? v.item.assetClass,
+      quantity: v.item.quantity,
+      valueBaseMinor: v.valueBaseMinor,
+      gainBaseMinor: v.gainBaseMinor,
+      gainPct: v.gainPct,
+      source: 'manual',
+    }));
+
+    if (binanceSnapshot.connected && binanceSnapshot.holdings.length > 0) {
+      const byAsset = new Map<string, { totalQty: number; valueUsd: number }>();
+      for (const h of binanceSnapshot.holdings) {
+        if (h.valueUsd <= 0.01) continue;
+        const sym = h.asset.toUpperCase();
+        const prev = byAsset.get(sym) ?? { totalQty: 0, valueUsd: 0 };
+        prev.totalQty += h.total;
+        prev.valueUsd += h.valueUsd;
+        byAsset.set(sym, prev);
+      }
+      for (const [sym, agg] of byAsset.entries()) {
+        const conv = usdToBaseMinor(agg.valueUsd, settings.baseCurrency, exchangeRates);
+        holdings.push({
+          name: sym,
+          symbol: sym,
+          assetClass: 'Crypto',
+          quantity: agg.totalQty,
+          valueBaseMinor: conv.minor,
+          gainBaseMinor: null,
+          gainPct: null,
+          source: 'binance',
+        });
+      }
+    }
+
+    return {
+      totalBaseMinor: portfolio.totalBaseMinor,
+      binanceBaseMinor: portfolio.binanceBaseMinor,
+      manualBaseMinor: portfolio.manualBaseMinor,
+      totalGainBaseMinor: portfolio.totalGainBaseMinor,
+      totalGainPct: portfolio.totalGainPct,
+      holdings,
+      allocation: portfolio.allocation.map((a) => ({
+        label: a.label,
+        valueBaseMinor: a.valueBaseMinor,
+        sharePct: a.sharePct,
+      })),
+    };
+  }, [
+    manualInvestments,
+    investmentQuotes,
+    binanceSnapshot,
+    investmentSnapshots,
+    settings.baseCurrency,
+    exchangeRates,
+  ]);
+
   const assistantCtx = useMemo(
     () => ({
       accounts,
@@ -238,6 +330,10 @@ function AssistantChat() {
       savingsGoals,
       vehicles,
       exchangeRates,
+      iouPeople,
+      iouItems,
+      includeIousInNetWorth: settings.includeIousInNetWorth,
+      investmentSummary,
       baseCurrency: settings.baseCurrency,
     }),
     [
@@ -251,6 +347,10 @@ function AssistantChat() {
       savingsGoals,
       vehicles,
       exchangeRates,
+      iouPeople,
+      iouItems,
+      settings.includeIousInNetWorth,
+      investmentSummary,
       settings.baseCurrency,
     ],
   );
@@ -340,6 +440,7 @@ function AssistantChat() {
         ? answerFinancialQuestionOffline(question, assistantCtx, {
             advisorMode: false,
             previousScenario: lastAdvisorScenario,
+            history,
           })
         : await askFinancialAssistant({
             question,
@@ -738,7 +839,7 @@ function AssistantChat() {
               accentPreset={accentPreset}
               isFocused={isScreenFocused}
               reducedMotion={reducedMotion}
-              borderRadius={29}
+              borderRadius={28}
             />
             {messages.length > 0 && (
               <Pressable accessibilityRole="button" accessibilityLabel="New chat" disabled={thinking || voice.listening}
@@ -752,7 +853,7 @@ function AssistantChat() {
               onChangeText={setInput}
               placeholder={advisorMode ? 'Ask Advisor' : 'Ask Pochette'}
               multiline
-              numberOfLines={1}
+              scrollEnabled
               submitBehavior="submit"
               placeholderTextColor={advisorMode ? colors.textSecondary : colors.textTertiary}
               style={[styles.textInput, TYPOGRAPHY.body, { color: colors.textPrimary }]}
@@ -974,20 +1075,24 @@ const styles = StyleSheet.create({
   },
   inputBox: {
     flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 29,
+    alignItems: 'flex-end',
+    borderRadius: 28,
     borderWidth: 1,
     paddingLeft: SPACING.md,
-    paddingRight: 6,
+    paddingRight: 7,
+    paddingVertical: 7,
     minHeight: 58,
     gap: 8,
   },
   textInput: {
     flex: 1,
     minWidth: 0,
-    maxHeight: 105,
+    minHeight: 42,
+    maxHeight: 120,
+    lineHeight: 22,
     textAlignVertical: 'center',
-    paddingVertical: 10,
+    paddingTop: 10,
+    paddingBottom: 10,
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none', resize: 'none', fieldSizing: 'content' } as object) : {}),
   },
   sendBtn: {

@@ -12,6 +12,8 @@ import type {
   Account,
   Budget,
   Category,
+  IouItem,
+  IouPerson,
   RecurringRule,
   SavingsGoal,
   Transaction,
@@ -476,5 +478,183 @@ describe('AI Financial Assistant & Safe Proxy', () => {
     fetchMock.mockRejectedValueOnce(new Error('Offline'));
     const failRes = await fetchOnlineExchangeRates('USD');
     expect(failRes.ok).toBe(false);
+  });
+
+  test('offline engine handles typo tolerance, specific category/merchant, budgets, accounts, income, biggest expenses, weekday habits, and explicit months', () => {
+    // Typo tolerance
+    const typoFood = answerFinancialQuestionOffline('How much spnding on food?', CTX);
+    expect(typoFood.content).toContain('Food & Dining');
+    expect(typoFood.content).toContain('$350.00');
+    expect(typoFood.followUps?.length).toBeGreaterThan(0);
+
+    const typoSubs = answerFinancialQuestionOffline('Which subscritpions cost the most?', CTX);
+    expect(typoSubs.content).toContain('Netflix');
+    expect(typoSubs.content).toContain('$15.99');
+
+    // Category synonym ("restaurants" -> Food & Dining)
+    const synFood = answerFinancialQuestionOffline('How much did I spend on restaurants?', CTX);
+    expect(synFood.content).toContain('Food & Dining');
+    expect(synFood.content).toContain('$350.00');
+
+    // Specific merchant lookup
+    const merchant = answerFinancialQuestionOffline('How much did I spend at Em Sherif?', CTX);
+    expect(merchant.content).toContain('Em Sherif');
+    expect(merchant.content).toContain('$350.00');
+    expect(merchant.supportingTransactionIds).toEqual(['tx_food_jun']);
+
+    // Budgets
+    const budgets = answerFinancialQuestionOffline('How are my budgets doing?', CTX);
+    expect(budgets.content).toContain('Food Budget');
+    expect(budgets.content).toContain('$350.00');
+
+    const foodBudget = answerFinancialQuestionOffline('How is my Food Budget?', CTX);
+    expect(foodBudget.content).toContain('Food Budget');
+    expect(foodBudget.content).toContain('Over limit');
+
+    // Account balances
+    const accounts = answerFinancialQuestionOffline('What are my account balances?', CTX);
+    expect(accounts.content).toContain('Bank Checking');
+    expect(accounts.content).toContain('$6,500.00');
+
+    const specificAcc = answerFinancialQuestionOffline('How much is in Bank Checking?', CTX);
+    expect(specificAcc.content).toContain('Bank Checking');
+    expect(specificAcc.content).toContain('$6,500.00');
+
+    // Income
+    const income = answerFinancialQuestionOffline('How much did I earn this month?', CTX);
+    expect(income.content).toContain('$3,000.00');
+    expect(income.content).toContain('Employer');
+    expect(income.supportingTransactionIds).toEqual(['tx_salary_jun']);
+
+    // Biggest expenses
+    const biggest = answerFinancialQuestionOffline('What were my biggest expenses this month?', CTX);
+    expect(biggest.content).toContain('Em Sherif');
+    expect(biggest.content).toContain('$350.00');
+    expect(biggest.supportingTransactionIds?.[0]).toBe('tx_food_jun');
+
+    // Weekday spending habits
+    const weekday = answerFinancialQuestionOffline('Which day of the week do I spend the most?', CTX);
+    expect(weekday.content).toContain('Highest spending day');
+    expect(weekday.content).toContain('Weekdays');
+
+    // Explicit month ("in May")
+    const maySpend = answerFinancialQuestionOffline('How much did I spend in May?', CTX);
+    expect(maySpend.content).toContain('$100.00');
+    expect(maySpend.supportingTransactionIds).toEqual(['tx_food_may']);
+  });
+
+  test('offline engine carries conversational follow-up context across turns', () => {
+    const history = [
+      { role: 'user' as const, content: 'How much did I spend on Food & Dining?' },
+      { role: 'assistant' as const, content: 'You spent $350.00 on Food & Dining in June 2026.' },
+    ];
+    const followUp = answerFinancialQuestionOffline('What about last month?', CTX, { history });
+    expect(followUp.content).toContain('Food & Dining');
+    expect(followUp.content).toContain('$100.00');
+    expect(followUp.supportingTransactionIds).toEqual(['tx_food_may']);
+  });
+
+  test('offline engine answers Shared & Splits queries and enforces net-share accounting parity', () => {
+    const people: IouPerson[] = [
+      {
+        id: 'person_sam',
+        name: 'Sam',
+        avatarColor: '#34A87E',
+        notes: null,
+        isArchived: false,
+        createdAt: '2026-06-01T00:00:00.000Z',
+        updatedAt: '2026-06-10T00:00:00.000Z',
+        version: 1,
+        deletedAt: null,
+      },
+    ];
+    const iouItems: IouItem[] = [
+      {
+        id: 'iou_dinner_split',
+        personId: 'person_sam',
+        direction: 'owed_to_me',
+        originalAmountMinor: 15_000,
+        remainingAmountMinor: 15_000,
+        currencyCode: 'USD',
+        sourceTransactionId: 'tx_food_jun',
+        note: 'Em Sherif dinner split',
+        occurredAt: '2026-06-10T18:00:00.000Z',
+        status: 'open',
+        createdAt: '2026-06-10T18:00:00.000Z',
+        updatedAt: '2026-06-10T18:00:00.000Z',
+        version: 1,
+        deletedAt: null,
+      },
+    ];
+    const splitCtx: AssistantContext = {
+      ...CTX,
+      iouPeople: people,
+      iouItems,
+      includeIousInNetWorth: true,
+    };
+
+    // Global shared balances
+    const whoOwes = answerFinancialQuestionOffline('Who owes me money?', splitCtx);
+    expect(whoOwes.content).toContain('Owed to you: $150.00');
+    expect(whoOwes.content).toContain('Sam');
+    expect(whoOwes.supportingTransactionIds).toContain('tx_food_jun');
+
+    // Person-specific shared balance
+    const samBalance = answerFinancialQuestionOffline('How much does Sam owe me?', splitCtx);
+    expect(samBalance.content).toContain('Sam owes you $150.00');
+    expect(samBalance.content).toContain('Em Sherif dinner split');
+
+    // Net-share accounting parity: $350 dinner - $150 Sam's share = $200 personal food + $50 fuel = $250 total!
+    const netSpend = answerFinancialQuestionOffline('How much did I spend this month?', splitCtx);
+    expect(netSpend.content).toContain('$250.00');
+
+    const netFood = answerFinancialQuestionOffline('How much did I spend on food?', splitCtx);
+    expect(netFood.content).toContain('$200.00');
+  });
+
+  test('offline engine answers Investment Portfolio and specific holding queries', () => {
+    const invCtx: AssistantContext = {
+      ...CTX,
+      investmentSummary: {
+        totalBaseMinor: 1_250_000,
+        binanceBaseMinor: 250_000,
+        manualBaseMinor: 1_000_000,
+        totalGainBaseMinor: 150_000,
+        totalGainPct: 13.6,
+        holdings: [
+          {
+            name: 'Bitcoin',
+            symbol: 'BTC',
+            assetClass: 'Crypto',
+            quantity: 0.12,
+            valueBaseMinor: 1_000_000,
+            gainBaseMinor: 150_000,
+            gainPct: 17.6,
+            source: 'manual',
+          },
+          {
+            name: 'Ethereum',
+            symbol: 'ETH',
+            assetClass: 'Crypto',
+            quantity: 0.8,
+            valueBaseMinor: 250_000,
+            gainBaseMinor: null,
+            gainPct: null,
+            source: 'binance',
+          },
+        ],
+        allocation: [{ label: 'Crypto', valueBaseMinor: 1_250_000, sharePct: 100 }],
+      },
+    };
+
+    const portfolio = answerFinancialQuestionOffline('How is my investment portfolio doing?', invCtx);
+    expect(portfolio.content).toContain('$12,500.00');
+    expect(portfolio.content).toContain('Bitcoin (BTC)');
+    expect(portfolio.content).toContain('+$1,500.00');
+
+    const btc = answerFinancialQuestionOffline('How much BTC do I have?', invCtx);
+    expect(btc.content).toContain('Bitcoin (BTC)');
+    expect(btc.content).toContain('0.12 BTC');
+    expect(btc.content).toContain('$10,000.00');
   });
 });

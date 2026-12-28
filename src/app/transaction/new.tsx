@@ -1099,6 +1099,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   const mobilePagerWidthSV = useSharedValue(windowWidth);
   const modePagerProgress = useSharedValue(mode === 'detailed' ? 1 : 0);
   const modeDragStartProgress = useSharedValue(mode === 'detailed' ? 1 : 0);
+  const gestureCommittedIdxSV = useSharedValue(-1);
 
   useEffect(() => {
     mobilePagerWidthSV.set(mobilePagerWidth);
@@ -1107,12 +1108,17 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   useEffect(() => {
     if (isWideLayout) return;
     const target = mode === 'detailed' ? 1 : 0;
+    if (gestureCommittedIdxSV.value === target) {
+      gestureCommittedIdxSV.set(-1);
+      return;
+    }
+    gestureCommittedIdxSV.set(-1);
     if (reducedMotion) {
       modePagerProgress.set(target);
     } else {
       modePagerProgress.set(withSpring(target, ENTRY_PAGER_SPRING));
     }
-  }, [isWideLayout, mode, modePagerProgress, reducedMotion]);
+  }, [gestureCommittedIdxSV, isWideLayout, mode, modePagerProgress, reducedMotion]);
 
   const switchEntryMode = useCallback((next: EntryMode) => {
     setMode((prev) => {
@@ -1151,6 +1157,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
           const left = w > 0 && (e.translationX < -w * 0.2 || (e.translationX < -20 && e.velocityX < -320));
           const right = w > 0 && (e.translationX > w * 0.2 || (e.translationX > 20 && e.velocityX > 320));
           const targetIdx = Math.max(0, Math.min(1, baseIdx + (left ? 1 : right ? -1 : 0)));
+          gestureCommittedIdxSV.set(targetIdx);
           if (reducedMotion) {
             modePagerProgress.set(targetIdx);
           } else {
@@ -1164,10 +1171,12 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
           'worklet';
           if (success) return;
           const snapIdx = Math.max(0, Math.min(1, Math.round(modePagerProgress.value)));
+          gestureCommittedIdxSV.set(snapIdx);
           modePagerProgress.set(reducedMotion ? snapIdx : withSpring(snapIdx, ENTRY_PAGER_SPRING));
           scheduleOnRN(switchEntryMode, snapIdx === 1 ? 'detailed' : 'quick');
         }),
     [
+      gestureCommittedIdxSV,
       isWideLayout,
       mobilePagerWidthSV,
       modeDragStartProgress,
@@ -1668,7 +1677,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         ]}
       >
         <ScreenContainer
-          keyboardAvoiding={mode !== 'quick' || Platform.OS !== 'android'}
+          keyboardAvoiding={Platform.OS !== 'android'}
           padded={false}
           edges={isWideLayout ? [] : ['top', 'left', 'right']}
           maxWidth={isWideLayout ? 880 : undefined}
@@ -1769,6 +1778,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                           setTxType('expense');
                         }
                       }}
+                      scrollProgress={modePagerProgress}
                       size="sm"
                     />
                   </View>
@@ -1778,12 +1788,14 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                   ) : <View style={{ width: 38 }} />}
                 </View>
 
-                {/* Transaction Type Switcher */}
+                {/* Transaction Type Switcher — Adjust smoothly slides & fades in live with Quick <-> Detailed */}
                 <View style={styles.typeBar}>
                   <SegmentedControl
-                    options={mode === 'quick' ? QUICK_TYPE_OPTIONS : DETAILED_TYPE_OPTIONS}
+                    options={DETAILED_TYPE_OPTIONS}
                     value={txType}
                     onChange={setTxType}
+                    trailingOptionProgress={modePagerProgress}
+                    trailingOptionDisabled={mode === 'quick'}
                     size="sm"
                   />
                 </View>
@@ -1823,91 +1835,6 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
               )}
             </View>
           )}
-
-      {txType === 'expense' && mode === 'detailed' && (() => {
-        const activeSplits = resolveSplitParticipantsForAmount(
-          splitConfig,
-          parsedAmountMinor ?? 0,
-        );
-        const hasSplit = activeSplits.length > 0;
-        const owedMinor = activeSplits.reduce((s, p) => s + p.amountMinor, 0);
-        const overTotal =
-          hasSplit && (parsedAmountMinor ?? 0) > 0 && owedMinor > (parsedAmountMinor ?? 0);
-        return (
-          <View style={[styles.splitBarWrap, { borderBottomColor: colors.hairline }]}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                haptics.selection();
-                setSplitSheetOpen(true);
-              }}
-              style={[
-                styles.splitBarPill,
-                {
-                  backgroundColor: overTotal
-                    ? colors.expenseSoft
-                    : hasSplit
-                      ? colors.accentSoft
-                      : colors.surfaceSubtle,
-                  borderColor: overTotal
-                    ? colors.expense
-                    : hasSplit
-                      ? colors.accent
-                      : colors.border,
-                },
-              ]}
-            >
-              <Users
-                size={15}
-                color={
-                  overTotal
-                    ? colors.expense
-                    : hasSplit
-                      ? colors.accent
-                      : colors.textSecondary
-                }
-              />
-              <Text
-                style={[
-                  TYPOGRAPHY.caption,
-                  {
-                    color: overTotal
-                      ? colors.expense
-                      : hasSplit
-                        ? colors.accent
-                        : colors.textSecondary,
-                    fontWeight: '600',
-                    flex: 1,
-                  },
-                ]}
-                numberOfLines={1}
-              >
-                {overTotal
-                  ? 'Split exceeds total, tap to adjust'
-                  : hasSplit
-                    ? (parsedAmountMinor ?? 0) > 0
-                      ? `Split with ${activeSplits.length} ${
-                          activeSplits.length === 1 ? 'person' : 'people'
-                        } · Owed ${formatMoney(owedMinor, currencyCode)}`
-                      : `Split with ${activeSplits.length} ${
-                          activeSplits.length === 1 ? 'person' : 'people'
-                        } (${splitConfig.mode === 'full_for_them' ? '100% them' : splitConfig.mode})`
-                    : 'Split bill or paid for a friend?'}
-              </Text>
-              <ChevronRight
-                size={15}
-                color={
-                  overTotal
-                    ? colors.expense
-                    : hasSplit
-                      ? colors.accent
-                      : colors.textTertiary
-                }
-              />
-            </Pressable>
-          </View>
-        );
-      })()}
 
       {isWideLayout ? (
         mode === 'quick' ? (
@@ -2439,6 +2366,88 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
             >
+              {txType === 'expense' ? (() => {
+                const activeSplits = resolveSplitParticipantsForAmount(
+                  splitConfig,
+                  parsedAmountMinor ?? 0,
+                );
+                const hasSplit = activeSplits.length > 0;
+                const owedMinor = activeSplits.reduce((s, p) => s + p.amountMinor, 0);
+                const overTotal =
+                  hasSplit && (parsedAmountMinor ?? 0) > 0 && owedMinor > (parsedAmountMinor ?? 0);
+                return (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      haptics.selection();
+                      setSplitSheetOpen(true);
+                    }}
+                    style={[
+                      styles.splitBarPill,
+                      {
+                        backgroundColor: overTotal
+                          ? colors.expenseSoft
+                          : hasSplit
+                            ? colors.accentSoft
+                            : colors.surfaceSubtle,
+                        borderColor: overTotal
+                          ? colors.expense
+                          : hasSplit
+                            ? colors.accent
+                            : colors.border,
+                      },
+                    ]}
+                  >
+                    <Users
+                      size={15}
+                      color={
+                        overTotal
+                          ? colors.expense
+                          : hasSplit
+                            ? colors.accent
+                            : colors.textSecondary
+                      }
+                    />
+                    <Text
+                      style={[
+                        TYPOGRAPHY.caption,
+                        {
+                          color: overTotal
+                            ? colors.expense
+                            : hasSplit
+                              ? colors.accent
+                              : colors.textSecondary,
+                          fontWeight: '600',
+                          flex: 1,
+                        },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {overTotal
+                        ? 'Split exceeds total, tap to adjust'
+                        : hasSplit
+                          ? (parsedAmountMinor ?? 0) > 0
+                            ? `Split with ${activeSplits.length} ${
+                                activeSplits.length === 1 ? 'person' : 'people'
+                              } · Owed ${formatMoney(owedMinor, currencyCode)}`
+                            : `Split with ${activeSplits.length} ${
+                                activeSplits.length === 1 ? 'person' : 'people'
+                              } (${splitConfig.mode === 'full_for_them' ? '100% them' : splitConfig.mode})`
+                          : 'Split bill or paid for a friend?'}
+                    </Text>
+                    <ChevronRight
+                      size={15}
+                      color={
+                        overTotal
+                          ? colors.expense
+                          : hasSplit
+                            ? colors.accent
+                            : colors.textTertiary
+                      }
+                    />
+                  </Pressable>
+                );
+              })() : null}
               {/* Amount + Currency */}
               <View style={styles.detailAmountRow}>
                 <InputField
@@ -3688,6 +3697,90 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         >
           <View style={isWideLayout ? styles.detailedWideColumns : styles.detailedSingleCol}>
           <View style={isWideLayout ? styles.detailedWideCol : styles.detailedSingleCol}>
+          {/* Split Banner inside Detailed pane so swiping Quick -> Detailed never jumps or flickers */}
+          {txType === 'expense' ? (() => {
+            const activeSplits = resolveSplitParticipantsForAmount(
+              splitConfig,
+              parsedAmountMinor ?? 0,
+            );
+            const hasSplit = activeSplits.length > 0;
+            const owedMinor = activeSplits.reduce((s, p) => s + p.amountMinor, 0);
+            const overTotal =
+              hasSplit && (parsedAmountMinor ?? 0) > 0 && owedMinor > (parsedAmountMinor ?? 0);
+            return (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  haptics.selection();
+                  setSplitSheetOpen(true);
+                }}
+                style={[
+                  styles.splitBarPill,
+                  {
+                    backgroundColor: overTotal
+                      ? colors.expenseSoft
+                      : hasSplit
+                        ? colors.accentSoft
+                        : colors.surfaceSubtle,
+                    borderColor: overTotal
+                      ? colors.expense
+                      : hasSplit
+                        ? colors.accent
+                        : colors.border,
+                  },
+                ]}
+              >
+                <Users
+                  size={15}
+                  color={
+                    overTotal
+                      ? colors.expense
+                      : hasSplit
+                        ? colors.accent
+                        : colors.textSecondary
+                  }
+                />
+                <Text
+                  style={[
+                    TYPOGRAPHY.caption,
+                    {
+                      color: overTotal
+                        ? colors.expense
+                        : hasSplit
+                          ? colors.accent
+                          : colors.textSecondary,
+                      fontWeight: '600',
+                      flex: 1,
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {overTotal
+                    ? 'Split exceeds total, tap to adjust'
+                    : hasSplit
+                      ? (parsedAmountMinor ?? 0) > 0
+                        ? `Split with ${activeSplits.length} ${
+                            activeSplits.length === 1 ? 'person' : 'people'
+                          } · Owed ${formatMoney(owedMinor, currencyCode)}`
+                        : `Split with ${activeSplits.length} ${
+                            activeSplits.length === 1 ? 'person' : 'people'
+                          } (${splitConfig.mode === 'full_for_them' ? '100% them' : splitConfig.mode})`
+                      : 'Split bill or paid for a friend?'}
+                </Text>
+                <ChevronRight
+                  size={15}
+                  color={
+                    overTotal
+                      ? colors.expense
+                      : hasSplit
+                        ? colors.accent
+                        : colors.textTertiary
+                  }
+                />
+              </Pressable>
+            );
+          })() : null}
+
           {/* 1. HERO AMOUNT CARD */}
           <View style={styles.detailSectionGroup}>
           <Card elevated={!isWideLayout} style={{ gap: SPACING.md }}>

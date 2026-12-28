@@ -1,6 +1,6 @@
 import { SelectionLabel } from './SelectionLabel';
 import { dockClearance } from './dockGeometry';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -17,6 +17,9 @@ import {
 import { KeyboardAwareScrollView } from '@/components/KeyboardAwareScrollView';
 import { Text, TextInput } from '@/components/Typography';
 import Animated, {
+  Extrapolation,
+  interpolate,
+  type SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -805,6 +808,12 @@ export interface SegmentedControlProps<T extends string> {
   size?: 'sm' | 'md';
   onDarkSurface?: boolean;
   onLightSurface?: boolean;
+  /** Optional 0..(options.length-1) live pager progress to drive the indicator 1:1 with a swipe gesture */
+  scrollProgress?: SharedValue<number>;
+  /** Optional 0..1 live progress to expand/reveal the trailing option smoothly during a swipe or mode toggle */
+  trailingOptionProgress?: SharedValue<number>;
+  /** Disables interaction on the trailing option while it is collapsed */
+  trailingOptionDisabled?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -817,36 +826,108 @@ export function SegmentedControl<T extends string>({
   size = 'md',
   onDarkSurface = false,
   onLightSurface = false,
+  scrollProgress,
+  trailingOptionProgress,
+  trailingOptionDisabled = false,
   style,
 }: SegmentedControlProps<T>) {
   const { colors, isDark, reducedMotion } = useTheme();
   const [containerWidth, setContainerWidth] = useState(0);
+  const containerWidthSV = useSharedValue(0);
   const selectedIndex = options.findIndex((option) => option.value === value);
   const translateX = useSharedValue(0);
+  const pillWidth = useSharedValue(0);
+  const selectedIndexSV = useSharedValue(Math.max(0, selectedIndex));
+  const hasMeasuredRef = useRef(false);
 
   const inset = 3;
+  const optionsCount = options.length;
+  const hasTrailingProgress = Boolean(trailingOptionProgress && optionsCount >= 2);
+  const hasScrollProgress = Boolean(scrollProgress && !hasTrailingProgress);
+  const baseCount = Math.max(1, optionsCount - 1);
   const segmentWidth =
-    containerWidth > inset * 2 && options.length > 0
-      ? (containerWidth - inset * 2) / options.length
+    containerWidth > inset * 2 && optionsCount > 0
+      ? (containerWidth - inset * 2) / optionsCount
       : 0;
+
+  useEffect(() => {
+    if (selectedIndex < 0) return;
+    if (!hasMeasuredRef.current || reducedMotion) {
+      selectedIndexSV.set(selectedIndex);
+    } else {
+      selectedIndexSV.set(withSpring(selectedIndex, MOTION.springSnappy));
+    }
+  }, [selectedIndex, reducedMotion, selectedIndexSV]);
 
   useEffect(() => {
     if (segmentWidth <= 0 || selectedIndex < 0) return;
     const target = selectedIndex * segmentWidth;
-    if (reducedMotion) {
-      translateX.value = target;
+    if (!hasMeasuredRef.current || reducedMotion) {
+      hasMeasuredRef.current = true;
+      translateX.set(target);
+      pillWidth.set(segmentWidth);
     } else {
-      translateX.value = withSpring(target, MOTION.springSnappy);
+      translateX.set(withSpring(target, MOTION.springSnappy));
+      pillWidth.set(withSpring(segmentWidth, MOTION.springSnappy));
     }
-  }, [selectedIndex, segmentWidth, reducedMotion, translateX]);
+  }, [selectedIndex, segmentWidth, reducedMotion, translateX, pillWidth]);
 
   const handleLayout = useCallback((e: LayoutChangeEvent) => {
-    setContainerWidth(e.nativeEvent.layout.width);
-  }, []);
+    const w = e.nativeEvent.layout.width;
+    containerWidthSV.set(w);
+    setContainerWidth(w);
+  }, [containerWidthSV]);
 
-  const pillStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.value }],
-  }));
+  const pillStyle = useAnimatedStyle(() => {
+    const innerW = containerWidthSV.value - inset * 2;
+    if (innerW <= 0) {
+      return { width: 0, transform: [{ translateX: 0 }] };
+    }
+    if (hasTrailingProgress && trailingOptionProgress) {
+      const p = Math.max(0, Math.min(1, trailingOptionProgress.value));
+      const slotW = innerW / (baseCount + p);
+      const idx = selectedIndexSV.value;
+      const w = idx > baseCount - 0.5 ? slotW * p : slotW;
+      return {
+        width: Math.max(0, w),
+        transform: [{ translateX: idx * slotW }],
+      };
+    }
+    if (hasScrollProgress && scrollProgress && optionsCount > 0) {
+      const slotW = innerW / optionsCount;
+      const p = Math.max(0, Math.min(optionsCount - 1, scrollProgress.value));
+      return {
+        width: slotW,
+        transform: [{ translateX: p * slotW }],
+      };
+    }
+    return {
+      width: pillWidth.value,
+      transform: [{ translateX: translateX.value }],
+    };
+  }, [hasTrailingProgress, hasScrollProgress, trailingOptionProgress, scrollProgress, baseCount, optionsCount]);
+
+  const regularTabStyle = useAnimatedStyle(() => {
+    if (!hasTrailingProgress || !trailingOptionProgress) return {};
+    const innerW = containerWidthSV.value - inset * 2;
+    if (innerW <= 0) return { flex: 1 };
+    const p = Math.max(0, Math.min(1, trailingOptionProgress.value));
+    return { flex: 0, width: innerW / (baseCount + p) };
+  }, [hasTrailingProgress, trailingOptionProgress, baseCount]);
+
+  const trailingTabStyle = useAnimatedStyle(() => {
+    if (!hasTrailingProgress || !trailingOptionProgress) return {};
+    const innerW = containerWidthSV.value - inset * 2;
+    const p = Math.max(0, Math.min(1, trailingOptionProgress.value));
+    const w = innerW > 0 ? (innerW * p) / (baseCount + p) : 0;
+    return {
+      flex: 0,
+      width: w,
+      paddingHorizontal: p > 0.15 ? 6 : 0,
+      opacity: interpolate(p, [0.22, 0.85], [0, 1], Extrapolation.CLAMP),
+      overflow: 'hidden',
+    };
+  }, [hasTrailingProgress, trailingOptionProgress, baseCount]);
 
   const height = size === 'sm' ? 34 : 40;
 
@@ -880,7 +961,6 @@ export function SegmentedControl<T extends string>({
           style={[
             styles.segmentedIndicator,
             {
-              width: segmentWidth,
               borderRadius: pill ? 999 : RADII.sm,
               top: inset,
               bottom: inset,
@@ -904,12 +984,71 @@ export function SegmentedControl<T extends string>({
         />
       ) : null}
 
-      {options.map((opt) => {
+      {options.map((opt, idx) => {
         const active = opt.value === value;
+        const isTrailing = hasTrailingProgress && idx === optionsCount - 1;
+        const tabDisabled = disabled || (isTrailing && trailingOptionDisabled);
+        const labelNode = (
+          <SelectionLabel
+            selected={active}
+            style={[
+              size === 'sm' ? TYPOGRAPHY.caption : TYPOGRAPHY.callout,
+              {
+                color: onDarkSurface
+                  ? 'rgba(255, 255, 255, 0.64)'
+                  : onLightSurface
+                    ? 'rgba(18, 20, 25, 0.64)'
+                    : colors.textSecondary,
+                fontWeight: '500',
+              },
+            ]}
+            selectedStyle={{
+              color: onDarkSurface
+                ? '#FFFFFF'
+                : onLightSurface
+                  ? '#121419'
+                  : colors.textPrimary,
+              fontWeight: '600',
+            }}
+            numberOfLines={1}
+          >
+            {opt.label}
+          </SelectionLabel>
+        );
+
+        if (hasTrailingProgress) {
+          return (
+            <Animated.View
+              key={opt.value}
+              pointerEvents={isTrailing && trailingOptionDisabled ? 'none' : 'auto'}
+              style={[
+                styles.segmentedTab,
+                isTrailing ? trailingTabStyle : regularTabStyle,
+              ]}
+            >
+              <Pressable
+                disabled={tabDisabled}
+                onPress={() => {
+                  if (!active) {
+                    haptics.selection();
+                    onChange(opt.value);
+                  }
+                }}
+                accessibilityRole="tab"
+                accessibilityLabel={opt.label}
+                accessibilityState={{ selected: active, disabled: tabDisabled }}
+                style={styles.segmentedTabFill}
+              >
+                {labelNode}
+              </Pressable>
+            </Animated.View>
+          );
+        }
+
         return (
           <Pressable
             key={opt.value}
-            disabled={disabled}
+            disabled={tabDisabled}
             onPress={() => {
               if (!active) {
                 haptics.selection();
@@ -918,34 +1057,10 @@ export function SegmentedControl<T extends string>({
             }}
             accessibilityRole="tab"
             accessibilityLabel={opt.label}
-            accessibilityState={{ selected: active, disabled }}
+            accessibilityState={{ selected: active, disabled: tabDisabled }}
             style={styles.segmentedTab}
           >
-            <SelectionLabel
-              selected={active}
-              style={[
-                size === 'sm' ? TYPOGRAPHY.caption : TYPOGRAPHY.callout,
-                {
-                  color: onDarkSurface
-                    ? 'rgba(255, 255, 255, 0.64)'
-                    : onLightSurface
-                      ? 'rgba(18, 20, 25, 0.64)'
-                      : colors.textSecondary,
-                  fontWeight: '500',
-                },
-              ]}
-              selectedStyle={{
-                color: onDarkSurface
-                  ? '#FFFFFF'
-                  : onLightSurface
-                    ? '#121419'
-                    : colors.textPrimary,
-                fontWeight: '600',
-              }}
-              numberOfLines={1}
-            >
-              {opt.label}
-            </SelectionLabel>
+            {labelNode}
           </Pressable>
         );
       })}
@@ -1151,6 +1266,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 6,
     zIndex: 1,
+  },
+  segmentedTabFill: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   inputFieldRoot: {
     minWidth: 0,

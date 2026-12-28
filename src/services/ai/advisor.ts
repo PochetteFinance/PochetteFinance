@@ -15,6 +15,8 @@ import type {
   AccountType,
   Category,
   ExchangeRate,
+  IouItem,
+  IouPerson,
   RecurringOccurrence,
   RecurringRule,
   SavingsGoal,
@@ -39,6 +41,7 @@ import {
   getTransactionBaseAmountMinor,
 } from '@/services/analytics/engine';
 import { normalizeRecurringToMonthlyMinor } from '@/services/insights/engine';
+import { applyNetShareToTransactions } from '@/services/ious/engine';
 
 export interface AdvisorContext {
   accounts: readonly Account[];
@@ -52,6 +55,9 @@ export interface AdvisorContext {
   baseCurrency: string;
   goalContributions?: readonly import('@/types/domain').GoalContribution[];
   recurringOccurrences?: readonly RecurringOccurrence[];
+  iouPeople?: readonly IouPerson[];
+  iouItems?: readonly IouItem[];
+  includeIousInNetWorth?: boolean;
   now?: Date;
 }
 
@@ -652,6 +658,8 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
   const cur = ctx.baseCurrency;
   const monthRange = getPeriodRange('month', 0, undefined, undefined, now);
 
+  const netTransactions = applyNetShareToTransactions(ctx.transactions, ctx.iouItems);
+
   const thisMonthBundle = computeAnalyticsBundle({
     accounts: ctx.accounts,
     categories: ctx.categories,
@@ -662,6 +670,8 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
     baseCurrency: cur,
     range: monthRange,
     savingsGoals: ctx.savingsGoals,
+    iouItems: ctx.iouItems,
+    includeIousInNetWorth: ctx.includeIousInNetWorth,
     now,
   });
 
@@ -772,7 +782,7 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
   }
 
   const currentMonthCashflow = summarizeCashflowInRange(
-    ctx.transactions,
+    netTransactions,
     monthRange.startIso,
     monthRange.endIso,
     cur,
@@ -790,7 +800,7 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
 
   for (let offset = -1; offset >= -2; offset -= 1) {
     const r = getPeriodRange('month', offset, undefined, undefined, now);
-    const cf = summarizeCashflowInRange(ctx.transactions, r.startIso, r.endIso, cur);
+    const cf = summarizeCashflowInRange(netTransactions, r.startIso, r.endIso, cur);
 
     if (offset === -1) {
       lastMonthExpenseMinor = cf.expenseMinor;
@@ -1073,7 +1083,7 @@ export function computeAdvisorBaseline(ctx: AdvisorContext): AdvisorBaseline {
     }));
 
   const anomalies = detectVariableSpendingAnomalies(
-    ctx.transactions,
+    netTransactions,
     ctx.categories,
     monthRange.startIso,
     monthRange.endIso,
@@ -4386,9 +4396,10 @@ function evaluateVehicleCostsScenario(
   const targetVehicles = intent.vehicleNameQuery
     ? activeVehicles.filter((v) => v.name.toLowerCase() === intent.vehicleNameQuery!.toLowerCase())
     : activeVehicles;
+  const netTransactions = applyNetShareToTransactions(ctx.transactions, ctx.iouItems);
   const summaries = targetVehicles.map((v) => ({
     vehicle: v,
-    stats: computeVehicleAnalytics(v, ctx.transactions, cur, ctx.exchangeRates, now),
+    stats: computeVehicleAnalytics(v, netTransactions, cur, ctx.exchangeRates, now),
   }));
 
   const totalYearlyMinor = summaries.reduce((sum, s) => sum + s.stats.yearlyTotalMinor, 0);
