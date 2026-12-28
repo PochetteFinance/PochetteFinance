@@ -26,6 +26,7 @@ import {
   Moon,
   RotateCcw,
   Shield,
+  Star,
   Sun,
   Trash2,
   UserX,
@@ -445,6 +446,28 @@ export default function AppSettingsScreen() {
               <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Privacy Policy</Text>
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
                 Local-first data ownership & zero tracking
+              </Text>
+            </View>
+            <ChevronRight size={18} color={colors.textTertiary} />
+          </Pressable>
+
+          <View style={[styles.rowDivider, { backgroundColor: colors.hairline }]} />
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              haptics.selection();
+              openScreen('/settings/review' as never);
+            }}
+            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfacePressed }]}
+          >
+            <View style={[styles.iconBox, { backgroundColor: colors.surfaceSubtle, borderColor: colors.border }]}>
+              <Star size={18} color={colors.textPrimary} strokeWidth={1.85} />
+            </View>
+            <View style={styles.rowCopy}>
+              <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.textPrimary }]}>Rate & Review</Text>
+              <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
+                Share feedback, ideas, or upload a screenshot
               </Text>
             </View>
             <ChevronRight size={18} color={colors.textTertiary} />

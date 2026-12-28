@@ -31,6 +31,7 @@ import {
   Settings,
   Shield,
   Sparkles,
+  Star,
   Sun,
   Tags,
   Target,
@@ -297,6 +298,13 @@ function DesktopShellLayout({ children }: { children: React.ReactNode }) {
       href: '/settings/referrals',
       icon: Gift,
       match: (p) => p === '/settings/referrals',
+    },
+    {
+      id: 'review',
+      label: 'Rate & Review',
+      href: '/settings/review',
+      icon: Star,
+      match: (p) => p === '/settings/review',
     },
     {
       id: 'support',

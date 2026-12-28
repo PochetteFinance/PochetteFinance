@@ -24,6 +24,7 @@ import {
   Repeat,
   Settings,
   Sparkles,
+  Star,
   Zap,
   Tags,
   Target,
@@ -137,6 +138,7 @@ export default function MoreHubScreen() {
     },
     { id: 'settings', label: 'App settings', route: '/settings', icon: Settings },
     { id: 'referrals', label: 'Invite friends', route: '/settings/referrals', icon: Gift },
+    { id: 'review', label: 'Rate & review', route: '/settings/review', icon: Star },
     { id: 'support', label: 'Support', route: '/settings/support', icon: LifeBuoy },
   ];
 
