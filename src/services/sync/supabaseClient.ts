@@ -38,6 +38,18 @@ export function isSupabaseConfigured(): boolean {
 let cachedClient: SupabaseClient | null = null;
 let cachedConfigKey = '';
 
+function getPlatformOS(): string {
+  if (typeof require === 'function') {
+    try {
+      const rn = require('react-native') as { Platform?: { OS?: string } };
+      if (rn?.Platform?.OS) return rn.Platform.OS;
+    } catch {
+      // Fallback below
+    }
+  }
+  return 'web';
+}
+
 function isReactNativeRuntime(): boolean {
   if (typeof navigator !== 'undefined' && navigator.product === 'ReactNative') return true;
   if (typeof require === 'function') {
@@ -190,8 +202,8 @@ async function webAuthRedirect(path: string): Promise<string> {
 }
 
 async function signupConfirmationRedirect() {
-  const { Platform } = await import('react-native');
-  if (Platform.OS === 'web') return webAuthRedirect(SIGNUP_CONFIRMATION_PATH);
+  const os = getPlatformOS();
+  if (os === 'web') return webAuthRedirect(SIGNUP_CONFIRMATION_PATH);
   if (await isExpoGoRuntime()) {
     const { createURL } = await import('expo-linking');
     return createURL('/' + SIGNUP_CONFIRMATION_PATH);
@@ -301,8 +313,8 @@ export async function requestPasswordReset(email: string): Promise<SupabaseAuthR
   if (!client) return { ok: false, error: 'Password recovery is unavailable on this build.' };
 
   try {
-    const { Platform } = await import('react-native');
-    const redirectTo = Platform.OS === 'web' ? await webAuthRedirect(PASSWORD_RESET_PATH)
+    const os = getPlatformOS();
+    const redirectTo = os === 'web' ? await webAuthRedirect(PASSWORD_RESET_PATH)
       : (await isExpoGoRuntime()) ? (await import('expo-linking')).createURL('/' + PASSWORD_RESET_PATH)
         : `pochette://${PASSWORD_RESET_PATH}`;
     const { error } = await client.auth.resetPasswordForEmail(email.trim(), { redirectTo });
@@ -458,8 +470,8 @@ function formatOAuthError(provider: 'google' | 'apple', rawMessage?: string | nu
 }
 
 async function oauthCallbackRedirect(): Promise<string> {
-  const { Platform } = await import('react-native');
-  if (Platform.OS === 'web') return webAuthRedirect(OAUTH_CALLBACK_PATH);
+  const os = getPlatformOS();
+  if (os === 'web') return webAuthRedirect(OAUTH_CALLBACK_PATH);
   if (await isExpoGoRuntime()) {
     const { createURL } = await import('expo-linking');
     return createURL('/' + OAUTH_CALLBACK_PATH);
@@ -484,10 +496,10 @@ async function signInWithOAuthProvider(
   }
 
   try {
-    const { Platform } = await import('react-native');
+    const os = getPlatformOS();
     const redirectTo = await oauthCallbackRedirect();
 
-    if (Platform.OS === 'web') {
+    if (os === 'web') {
       const { error } = await client.auth.signInWithOAuth({
         provider,
         options: {
@@ -569,8 +581,8 @@ export async function signInWithApple(options?: OAuthSignInOptions): Promise<Sup
   }
 
   try {
-    const { Platform } = await import('react-native');
-    if (Platform.OS === 'ios') {
+    const os = getPlatformOS();
+    if (os === 'ios') {
       const AppleAuthentication = await import('expo-apple-authentication');
       const available = await AppleAuthentication.isAvailableAsync().catch(() => false);
       if (available) {

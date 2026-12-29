@@ -29,6 +29,7 @@ import {
 } from '@/membership/referrals';
 import { RADII, SPACING, TYPOGRAPHY, useTheme, getElevation } from '@/theme';
 import { haptics } from '@/utils/haptics';
+import { captureError } from '@/services/monitoring/sentry';
 import {
   evaluatePassword,
   isValidEmail,
@@ -307,6 +308,13 @@ export function Welcome({
       Keyboard.dismiss();
       haptics.success();
       await onSignedIn(result.email ?? '');
+    } catch (err) {
+      captureError(err, { flow: 'welcome_social', provider });
+      if (isMountedRef.current) {
+        onAuthCompleting?.(false);
+        haptics.error();
+        setNotice(err instanceof Error ? err.message : 'Unable to finish sign-in. Please try again.');
+      }
     } finally {
       if (isMountedRef.current) {
         setBusy(false);
@@ -383,6 +391,13 @@ export function Welcome({
         Keyboard.dismiss();
         haptics.success();
         await onSignedIn(result.email ?? email.trim());
+      }
+    } catch (err) {
+      captureError(err, { flow: 'welcome_email' });
+      if (isMountedRef.current) {
+        onAuthCompleting?.(false);
+        haptics.error();
+        setNotice(err instanceof Error ? err.message : 'Unable to finish sign-in. Please try again.');
       }
     } finally {
       if (isMountedRef.current) {
