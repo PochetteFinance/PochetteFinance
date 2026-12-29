@@ -6,6 +6,7 @@ import { dockClearance } from '@/components/ui/dockGeometry';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BackHandler,
   Platform,
   Pressable,
   ScrollView,
@@ -323,6 +324,18 @@ export default function ActivityScreen() {
     setSelectionMode(false);
     setSelectedIds(new Set());
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'android' || !selectionMode) return;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        haptics.selection();
+        exitSelectionMode();
+        return true;
+      });
+      return () => sub.remove();
+    }, [exitSelectionMode, selectionMode]),
+  );
 
   const handleBulkDelete = useCallback(() => {
     if (selectedIds.size === 0) return;
