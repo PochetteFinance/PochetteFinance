@@ -498,7 +498,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   const [customRateInput, setCustomRateInput] = useState('');
   const [editingQuickRate, setEditingQuickRate] = useState(false);
   const hideKeypad = keyboardHeight > 0 && (Platform.OS !== 'android' || editingQuickRate);
-  const hideMobileKeypad = editingQuickRate && keyboardHeight > 0;
+  const hideMobileKeypad = hideKeypad;
   const [saveCustomRate, setSaveCustomRate] = useState(true);
 
   // Vehicle / Fuel fields
@@ -1605,7 +1605,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         </View>
         <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]} numberOfLines={1}>
           {isLinkingMatchedRecurring
-            ? 'Linked — marks this cycle paid on save'
+            ? 'Linked (marks this cycle paid on save)'
             : 'Tap switch to mark this recurring cycle paid'}
         </Text>
       </View>
@@ -3418,6 +3418,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 pointerEvents={mode === 'quick' ? 'auto' : 'none'}
               >
           <KeyboardAwareScrollView
+            style={styles.flex}
             contentContainerStyle={[
               styles.quickTopStage,
               windowHeight < 640 && styles.quickTopStageCompact,
