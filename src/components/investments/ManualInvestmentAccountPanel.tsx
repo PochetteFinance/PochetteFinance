@@ -252,7 +252,7 @@ export function ManualInvestmentAccountPanel({
         >
           <WifiOff size={16} color={colors.warning} strokeWidth={2.1} />
           <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, flex: 1, lineHeight: 18 }]}>
-            You&apos;re offline. Live coin prices and trend charts require an internet connection — showing your saved data.
+            You&apos;re offline. Live coin prices and trend charts require an internet connection; showing your saved data.
           </Text>
         </View>
       ) : null}

@@ -219,7 +219,7 @@ export function BinanceTab({
             <Text style={{ color: colors.textPrimary, fontWeight: '600' }}>Stored On-Device Only: </Text>
             {Platform.OS === 'web'
               ? 'On Web, your keys live in temporary browser session storage only (cleared when you close the tab) and pass through a stateless proxy that never saves or logs them. For hardware-encrypted storage, connect from the mobile app.'
-              : 'On iOS & Android, your API key and secret are stored exclusively in encrypted hardware keychain storage (SecureStore) on this device—never uploaded to our servers or database.'}
+              : 'On iOS & Android, your API key and secret are stored exclusively in encrypted hardware keychain storage (SecureStore) on this device, never uploaded to our servers or database.'}
           </Text>
         </View>
         {!compact ? (
@@ -227,7 +227,7 @@ export function BinanceTab({
             <KeyRound size={15} color={colors.textSecondary} style={{ marginTop: 2 }} />
             <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, flex: 1, lineHeight: 18 }]}>
               <Text style={{ color: colors.textPrimary, fontWeight: '600' }}>Minimal Data Only: </Text>
-              Pochette only reads your Spot, Funding, and Simple Earn balances plus your 30-day balance snapshot—nothing else—and you can wipe keys anytime in one tap.
+              Pochette only reads your Spot, Funding, and Simple Earn balances plus your 30-day balance snapshot (nothing else), and you can wipe keys anytime in one tap.
             </Text>
           </View>
         ) : null}
@@ -268,7 +268,7 @@ export function BinanceTab({
               <View style={styles.sessionNoticeRow}>
                 <WifiOff size={14} color={colors.textSecondary} />
                 <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, flex: 1 }]}>
-                  Offline — showing last synced balances.
+                  Offline, showing last synced balances.
                 </Text>
               </View>
             ) : null}

@@ -241,7 +241,7 @@ export const LAUNCH_OFFERS: Readonly<Record<OfferCampaignId, LaunchOfferDefiniti
     renewalPriceUsd: null,
     billingPeriodLabel: 'one-time purchase',
     customerFacingCopy:
-      'Plus Lifetime for $29.99 one-time (standard $39.99), limited to the first 1,000 eligible purchases. Permanent Plus features only — never includes Pro or ongoing AI.',
+      'Plus Lifetime for $29.99 one-time (standard $39.99), limited to the first 1,000 eligible purchases. Permanent Plus features only. Never includes Pro or ongoing AI.',
     customerFacing: true,
     stackableWithPromoCodes: false,
   },
@@ -540,7 +540,7 @@ export function formatPlusLifetimeTerms(params: {
   const launchRef = LAUNCH_OFFERS.plus_lifetime_launch.introPriceUsd.formatted;
 
   if (!billingConfigured) {
-    return `One-time purchase (${standardRef} USD standard; ${launchRef} USD launch reference for the first ${PLUS_LIFETIME_LAUNCH_CAP.toLocaleString('en-US')} eligible purchases). Grants permanent Plus features only — never grants Pro or ongoing AI services. Final local checkout price will be provided by ${storeName} once billing is connected.`;
+    return `One-time purchase (${standardRef} USD standard; ${launchRef} USD launch reference for the first ${PLUS_LIFETIME_LAUNCH_CAP.toLocaleString('en-US')} eligible purchases). Grants permanent Plus features only; never grants Pro or ongoing AI services. Final local checkout price will be provided by ${storeName} once billing is connected.`;
   }
 
   const price = launchOfferActive

@@ -71,7 +71,7 @@ export function AutomatedInvestmentAccountPanel({
         >
           <WifiOff size={16} color={colors.warning} strokeWidth={2.1} />
           <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, flex: 1, lineHeight: 18 }]}>
-            You&apos;re offline. Live API sync requires an internet connection — showing your last synced balances.
+            You&apos;re offline. Live API sync requires an internet connection; showing your last synced balances.
           </Text>
         </View>
       ) : null}

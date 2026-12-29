@@ -76,7 +76,7 @@ const SLIDES: readonly {
   {
     id: 'capture',
     title: 'Payments detected automatically',
-    body: 'Smart Capture reads payment alerts from the apps you approve and queues them for one-tap review—without duplicates.',
+    body: 'Smart Capture reads payment alerts from the apps you approve and queues them for one-tap review, without duplicates.',
   },
   {
     id: 'ai',

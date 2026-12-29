@@ -62,7 +62,7 @@ export interface AdvisorContext {
 }
 
 export const SUGGESTED_ADVISOR_PROMPTS: readonly string[] = [
-  'I want to plan a trip to Italy — can I afford it?',
+  'I want to plan a trip to Italy. Can I afford it?',
   'Can I buy a $1,200 laptop if I sell my old one for $400?',
   'Will I make it to the end of the month?',
   'Forecast my next 3 months',
@@ -638,12 +638,12 @@ function buildAssumptionNote(baseline: AdvisorBaseline): string | undefined {
     );
   }
   if (baseline.usedOtherFallback) {
-    notes.push('No checking/cash account found — using other liquid balances.');
+    notes.push('No checking/cash account found; using other liquid balances.');
   }
   if (baseline.expectedMonthlyIncomeMinor === 0) {
     notes.push('No monthly income recorded yet, so multi-month projections assume $0 new income.');
   } else if (baseline.elapsedDays <= 3) {
-    notes.push('Early in the month — daily pace blends your prior 2 months for accuracy.');
+    notes.push('Early in the month, so daily pace blends your prior 2 months for accuracy.');
   }
   return notes.length > 0 ? notes[0] : undefined;
 }
@@ -2119,7 +2119,7 @@ function evaluateBudgetPillar(
           ? `No dedicated ${categoryName} budget set`
           : 'No overall monthly budget configured',
         detail: hasOtherBudgets
-          ? `You have ${baseline.budgetStatuses.length} category budget${baseline.budgetStatuses.length === 1 ? '' : 's'} active — tap one below to test against it.`
+          ? `You have ${baseline.budgetStatuses.length} category budget${baseline.budgetStatuses.length === 1 ? '' : 's'} active. Tap one below to test against it.`
           : 'Add a monthly budget in More → Budgets for automated limit guardrails.',
       },
       exceedsOverall: false,
@@ -2469,7 +2469,7 @@ function evaluatePurchaseScenario(
       ? 'Hold off for now'
       : verdict === 'caution'
         ? 'Proceed with caution'
-        : 'Go ahead — fits your plan';
+        : 'Go ahead, fits your plan';
 
   let verdictSubtitle: string;
   if (verdict === 'high_risk') {
@@ -2759,7 +2759,7 @@ function evaluateRecurringScenario(
   const label = intent.itemLabel ?? 'This recurring commitment';
   const verdictTitle =
     verdict === 'high_risk'
-      ? 'Hold off — drains monthly surplus'
+      ? 'Hold off, drains monthly surplus'
       : verdict === 'caution'
         ? 'Fits, with noticeable ongoing drag'
         : 'Sustainable monthly commitment';
@@ -3068,7 +3068,7 @@ function evaluateForecastScenario(
         ? `Cash shortfall projected around ${formatDateKeyShort(baseline.runway.firstNegativeDateKey)}`
         : `Cash shortfall projected in ${firstShortfall!.monthLabel}`
       : verdict === 'caution'
-        ? 'Tight runway ahead — watch daily pace'
+        ? 'Tight runway ahead, watch daily pace'
         : 'Healthy trajectory ahead';
 
   const triggerText = baseline.runway.triggerBill
@@ -3552,7 +3552,7 @@ function evaluateDiagnosticScenario(
     verdict === 'high_risk'
       ? 'Key pressure points found'
       : verdict === 'caution'
-        ? 'Spending is tight — clear leaks to trim'
+        ? 'Spending is tight, clear leaks to trim'
         : 'Cash flow looks disciplined';
 
   const leadParts: string[] = [];
@@ -4144,7 +4144,7 @@ function evaluateGoalPlanScenario(
   }
   if (baseline.activeGoals.length > 1 && cutNeededForAllGoalsMinor > cutNeededForGoalMinor) {
     recommendations.push(
-      `Prioritize ${targetGoal.name} first — funding all ${baseline.activeGoals.length} goals simultaneously needs ~${formatMoney(totalAllGoalsMonthlyMinor, cur)}/mo (a ${formatMoney(cutNeededForAllGoalsMinor, cur)}/mo gap).`,
+      `Prioritize ${targetGoal.name} first. Funding all ${baseline.activeGoals.length} goals simultaneously needs ~${formatMoney(totalAllGoalsMonthlyMinor, cur)}/mo (a ${formatMoney(cutNeededForAllGoalsMinor, cur)}/mo gap).`,
     );
   }
   if (recommendations.length === 0) {
@@ -4284,7 +4284,7 @@ function evaluateDebtPayoffScenario(
   const report: AdvisorReport = {
     verdict,
     verdictTitle: runsOut
-      ? 'Wait or pay partial — full payoff overdrafts checking'
+      ? 'Wait or pay partial; full payoff overdrafts checking'
       : tightBuffer
         ? 'Payable now, but leaves a thin cash cushion'
         : `Pay off ${formatMoney(payoffBaseMinor, cur)} now`,
@@ -4341,7 +4341,7 @@ function evaluateDebtPayoffScenario(
             : `Pay at least the statement minimum to avoid late fees, wait until next payday for the full ${formatMoney(payoffBaseMinor, cur)} payoff, or trim daily spend first.`,
           ...(baseline.protectedSavingsMinor >= payoffBaseMinor
             ? [
-                `If the card carries high APR (18%+), using ${formatMoney(payoffBaseMinor, cur)} from your ${formatMoney(baseline.protectedSavingsMinor, cur)} savings avoids both overdrafts and interest—then refill savings next month.`,
+                `If the card carries high APR (18%+), using ${formatMoney(payoffBaseMinor, cur)} from your ${formatMoney(baseline.protectedSavingsMinor, cur)} savings avoids both overdrafts and interest, then refill savings next month.`,
               ]
             : []),
         ]
@@ -4643,7 +4643,7 @@ function evaluateFinancialHealthScenario(
   }
   if (recommendations.length === 0) {
     recommendations.push(
-      `Your reserves and cashflow look solid — keep automating savings toward your active goals.`,
+      `Your reserves and cashflow look solid. Keep automating savings toward your active goals.`,
     );
   }
 

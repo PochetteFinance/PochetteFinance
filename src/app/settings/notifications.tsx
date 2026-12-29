@@ -181,7 +181,7 @@ export default function NotificationsSettingsScreen() {
               <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 2 }]}>
                 {Platform.OS === 'web'
                   ? 'Scheduled local reminders run on iOS and Android. Preferences below are still saved.'
-                  : 'All reminders are scheduled locally on your device — no push tracking servers.'}
+                  : 'All reminders are scheduled locally on your device, with no push tracking servers.'}
               </Text>
             </View>
           </View>

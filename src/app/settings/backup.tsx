@@ -118,7 +118,7 @@ export default function BackupSettingsScreen() {
         setStatusBanner({
           ok: true,
           text: backupPassword.trim()
-            ? `Encrypted backup saved (${res.filename}). Store your password safely — it cannot be recovered.`
+            ? `Encrypted backup saved (${res.filename}). Store your password safely; it cannot be recovered.`
             : `Unencrypted backup saved (${res.filename}). Store it securely.`,
         });
       } else {

@@ -349,7 +349,7 @@ export function CoinDetailSheet({
             <View style={styles.stateBox}>
               <WifiOff size={20} color={colors.textTertiary} />
               <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, textAlign: 'center' }]}>
-                Offline — live charts require an internet connection.
+                Offline. Live charts require an internet connection.
               </Text>
             </View>
           ) : loading && points.length === 0 ? (

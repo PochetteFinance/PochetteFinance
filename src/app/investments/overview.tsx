@@ -1067,7 +1067,7 @@ export default function InvestmentsOverviewScreen() {
                     >
                       <WifiOff size={14} color={colors.textSecondary} strokeWidth={2} />
                       <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, flex: 1 }]}>
-                        Offline — showing saved analytics.
+                        Offline, showing saved analytics.
                       </Text>
                     </View>
                   ) : activeSyncError ? (

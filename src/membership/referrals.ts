@@ -207,11 +207,11 @@ export function referralStatusLabel(status: ReferralDisplayStatus): string {
  * how it interacts with a paid subscription started during the reward window.
  */
 export const REFERRAL_TERMS_SUMMARY = {
-  setupReward: `Invite a friend to Pochette. When they join with your link and set up their first wallet, you both get ${REFERRAL_SETUP_REWARD_DAYS} days of Pochette Plus — no payment method required.`,
+  setupReward: `Invite a friend to Pochette. When they join with your link and set up their first wallet, you both get ${REFERRAL_SETUP_REWARD_DAYS} days of Pochette Plus, with no payment method required.`,
   temporaryExpiry: `The ${REFERRAL_SETUP_REWARD_DAYS}-day Plus reward is a temporary entitlement. When it expires, your account returns to Free unless you have an active subscription. Your wallets and data are never deleted.`,
   subscriptionInteraction:
     'If you subscribe to Plus or Pro during your 14-day reward, your paid store subscription begins through the App Store or Google Play without double-charging you, and your remaining temporary grant is never misrepresented as an extended store billing period.',
-  paidConversionReward: `If your invited friend later completes an eligible paid Plus or Pro purchase (once store billing is live), you earn 1 month of your current paid plan — up to ${REFERRAL_PAID_REWARD_ANNUAL_CAP} paid rewards per rolling 12 months.`,
+  paidConversionReward: `If your invited friend later completes an eligible paid Plus or Pro purchase (once store billing is live), you earn 1 month of your current paid plan, up to ${REFERRAL_PAID_REWARD_ANNUAL_CAP} paid rewards per rolling 12 months.`,
 } as const;
 
 async function callMonetizationFunction<T>(

@@ -45,6 +45,8 @@ import { useFinanceStore } from '@/store/useFinanceStore';
 import { ALL_CURRENCY_LIST, FEATURED_CURRENCIES, getCurrencyInfo } from '@/utils/currencies';
 import { parseAmountToMinor } from '@/utils/money';
 import { haptics } from '@/utils/haptics';
+import { showAlert } from '@/utils/alert';
+import { captureError } from '@/services/monitoring/sentry';
 import { AppIcon } from '@/utils/icons';
 import { BrandLogo } from '@/components/BrandLogo';
 import { OnboardingIntro } from '@/components/OnboardingIntro';
@@ -463,6 +465,11 @@ export default function OnboardingScreen() {
         setCheckedCloudEmail(resolvedEmail);
         setStep(3);
       }
+    } catch (err) {
+      captureError(err, { flow: 'onboarding_signin' });
+      const msg = err instanceof Error ? err.message : String(err);
+      setStep(2);
+      showAlert('Sign-in error', msg || 'Could not finish setting up your account. Please try again.');
     } finally {
       restoringInFlightRef.current = false;
       if (!navigatingHome) {
@@ -615,7 +622,7 @@ export default function OnboardingScreen() {
       setBiometricsEnabled(true);
       setSecurityHint({
         ok: true,
-        text: `${bioCap.label} verified — Pochette will lock automatically when you leave the app.`,
+        text: `${bioCap.label} verified. Pochette will lock automatically when you leave the app.`,
       });
     } else if (res.error && res.error !== 'Cancelled') {
       haptics.error();
@@ -646,7 +653,7 @@ export default function OnboardingScreen() {
       haptics.success();
       setSecurityHint({
         ok: true,
-        text: '6-digit App PIN saved — Pochette will require it to unlock.',
+        text: '6-digit App PIN saved. Pochette will require it to unlock.',
       });
     } catch {
       haptics.error();
@@ -1083,7 +1090,7 @@ export default function OnboardingScreen() {
                   <Text
                     style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary, marginTop: 6 }]}
                   >
-                    Choose a card design and starting balance—you can add more accounts anytime.
+                    Choose a card design and starting balance. You can add more accounts anytime.
                   </Text>
 
                   {/* Live 3D Wallet Card Preview */}

@@ -39,7 +39,7 @@ export function FirstExpensePrompt({
     >
       <View style={styles.body}>
         <Text style={[TYPOGRAPHY.subheadline, { color: colors.textSecondary }]}>
-          Pick a quick starter or enter anything — takes 5 seconds.
+          Pick a quick starter or enter anything; takes 5 seconds.
         </Text>
 
         <View style={styles.chipsRow}>

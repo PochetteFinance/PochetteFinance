@@ -17,7 +17,7 @@ const GUIDE_CARDS = [
   {
     icon: Coins,
     title: 'Multi-Currency & Historical Rates',
-    body: 'Transactions lock in the exchange rate active when they occurred so past reports never rewrite themselves if a rate changes later. Current Net Worth always values live account balances using your latest exchange rates. Pochette never invents or hardcodes exchange rates — if a rate is missing, it tells you honestly.',
+    body: 'Transactions lock in the exchange rate active when they occurred so past reports never rewrite themselves if a rate changes later. Current Net Worth always values live account balances using your latest exchange rates. Pochette never invents or hardcodes exchange rates; if a rate is missing, it tells you honestly.',
   },
   {
     icon: Car,

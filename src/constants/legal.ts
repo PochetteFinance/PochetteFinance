@@ -16,7 +16,7 @@ export const TERMS_SECTIONS: readonly LegalSection[] = [
     body: 'Pochette is published by Synoric Labs. By accessing or using Pochette on mobile or web, you agree to these Terms & Conditions and our Privacy Policy. If you do not agree, do not use the application.',
   },
   {
-    title: '2. Personal Finance Tool — Not Financial Advice',
+    title: '2. Personal Finance Tool (Not Financial Advice)',
     body: 'Pochette is a personal bookkeeping, budgeting, and expense-tracking utility. Dashboards, net worth totals, monthly reports, budgets, forecasts, and AI outputs are provided strictly for personal informational purposes and do not constitute financial, investment, tax, or legal advice.',
   },
   {

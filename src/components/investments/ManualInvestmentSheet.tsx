@@ -663,7 +663,7 @@ export function ManualInvestmentSheet({
                 onChangeText={setCostBasisText}
                 keyboardType="decimal-pad"
                 placeholder="0.00"
-                helperText="Optional — unlocks gain/loss % tracking"
+                helperText="Optional (unlocks gain/loss % tracking)"
               />
             </View>
           )
@@ -894,7 +894,7 @@ export function ManualInvestmentSheet({
                     onChangeText={setCostBasisText}
                     keyboardType="decimal-pad"
                     placeholder="0.00"
-                    helperText="Optional — unlocks gain/loss % tracking"
+                    helperText="Optional (unlocks gain/loss % tracking)"
                   />
                 </View>
               )
@@ -1097,7 +1097,7 @@ export function ManualInvestmentSheet({
                     { color: colors.textTertiary, textAlign: 'center', paddingVertical: SPACING.lg },
                   ]}
                 >
-                  No matching coins — enter a 2–12 character ticker
+                  No matching coins. Enter a 2–12 character ticker
                 </Text>
               ) : null}
             </>

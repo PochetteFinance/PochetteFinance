@@ -416,7 +416,7 @@ export default function Membership() {
         : 'One-time permanent Plus access. Pro is separate. USD reference.'
       : plan === 'pro' && canViewProAddon
         ? billingConfigured
-          ? `Renews automatically in ${store}. Cancel anytime — your permanent Plus Lifetime remains.`
+          ? `Renews automatically in ${store}. Cancel anytime; your permanent Plus Lifetime remains.`
           : 'Plus Lifetime owner add-on. Canceling keeps Lifetime. USD reference.'
         : !billingConfigured && paidPlan
           ? paidPlan === 'plus' && billingInterval === 'month' && plusMonthlyOffer.introApplied
