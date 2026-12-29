@@ -43,6 +43,8 @@ export interface PeriodComparisonChartProps {
   currencyCode: string;
   hideBalances?: boolean;
   initialMetric?: PeriodComparisonMetric;
+  metric?: PeriodComparisonMetric;
+  onMetricChange?: (metric: PeriodComparisonMetric) => void;
   height?: number;
 }
 
@@ -165,20 +167,43 @@ export function PeriodComparisonChart({
   currencyCode,
   hideBalances = false,
   initialMetric = 'cash_flow',
+  metric: controlledMetric,
+  onMetricChange,
   height = 196,
 }: PeriodComparisonChartProps) {
   const { colors, isDark, reducedMotion } = useTheme();
   const tabSwipeGesture = useTabSwipeGesture();
   const gradientId = useId().replace(/:/g, '');
 
-  const [metric, setMetric] = useState<PeriodComparisonMetric>(initialMetric);
+  const [internalMetric, setInternalMetric] = useState<PeriodComparisonMetric>(initialMetric);
+  const metric = controlledMetric ?? internalMetric;
   const [segmentTrackWidth, setSegmentTrackWidth] = useState(0);
   const [chartWidth, setChartWidth] = useState(0);
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [selectedPoint, setSelectedPoint] = useState<{
+    metric: PeriodComparisonMetric;
+    index: number;
+  } | null>(null);
+  const activeIndex = selectedPoint && selectedPoint.metric === metric ? selectedPoint.index : null;
 
   const activeIdxSV = useSharedValue(-1);
   const scrubXSV = useSharedValue(0);
   const scrubVisibleSV = useSharedValue(0);
+
+  const setMetric = useCallback(
+    (next: PeriodComparisonMetric) => {
+      if (controlledMetric === undefined) {
+        setInternalMetric(next);
+      }
+      onMetricChange?.(next);
+    },
+    [controlledMetric, onMetricChange],
+  );
+
+  // Reset scrub shared values if metric changes externally
+  useEffect(() => {
+    activeIdxSV.set(-1);
+    scrubVisibleSV.set(0);
+  }, [activeIdxSV, metric, scrubVisibleSV]);
 
   const metricIndex = METRIC_OPTIONS.findIndex((o) => o.value === metric);
   const pillIndexSV = useSharedValue(metricIndex);
@@ -355,14 +380,18 @@ export function PeriodComparisonChart({
     if (w > 0 && w !== chartWidth) setChartWidth(w);
   };
 
-  const selectIndexFromJS = useCallback((idx: number | null) => {
-    setActiveIndex((prev) => {
-      if (idx !== null && idx !== prev) {
-        haptics.selection();
-      }
-      return idx;
-    });
-  }, []);
+  const selectIndexFromJS = useCallback(
+    (idx: number | null) => {
+      setSelectedPoint((prev) => {
+        const prevIdx = prev && prev.metric === metric ? prev.index : null;
+        if (idx !== null && idx !== prevIdx) {
+          haptics.selection();
+        }
+        return idx === null ? null : { metric, index: idx };
+      });
+    },
+    [metric],
+  );
 
   const scrubGesture = useMemo(() => {
     const count = data.points.length;
@@ -596,7 +625,7 @@ export function PeriodComparisonChart({
                 if (metric !== opt.value) {
                   haptics.selection();
                   setMetric(opt.value);
-                  setActiveIndex(null);
+                  setSelectedPoint(null);
                   activeIdxSV.set(-1);
                   scrubVisibleSV.set(0);
                 }

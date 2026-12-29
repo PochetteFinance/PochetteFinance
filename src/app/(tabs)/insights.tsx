@@ -1,5 +1,5 @@
 import { openScreen } from '@/utils/openScreen';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -47,7 +47,12 @@ import { AnimatedPageTitle } from '@/components/web/DesktopPage';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
 import { useFinanceStore } from '@/store/useFinanceStore';
-import type { CategoryBreakdownItem, MerchantBreakdownItem } from '@/types/analytics';
+import type {
+  CategoryBreakdownItem,
+  HeatmapDay,
+  MerchantBreakdownItem,
+  PeriodComparisonMetric,
+} from '@/types/analytics';
 import {
   BottomSheet,
   Card,
@@ -79,7 +84,7 @@ import {
 } from '@/services/analytics/engine';
 import { applyNetShareToTransactions } from '@/services/ious/engine';
 import { formatMoney, formatPercentage } from '@/utils/money';
-import { getPeriodRange } from '@/utils/date';
+import { formatFullDate, getPeriodRange, toDateKey } from '@/utils/date';
 
 type InsightsTab = 'overview' | 'trends' | 'breakdown' | 'insights';
 const INSIGHTS_TABS: readonly InsightsTab[] = ['overview', 'trends', 'breakdown', 'insights'];
@@ -89,6 +94,7 @@ const TAB_LABELS: Record<InsightsTab, string> = {
   breakdown: 'Breakdown',
   insights: 'Findings',
 };
+const COMPARISON_METRICS: readonly PeriodComparisonMetric[] = ['cash_flow', 'expenses', 'income'];
 const TAB_TRACK_INSET = 4;
 const PAGER_SPRING = { damping: 28, stiffness: 280, mass: 0.85, overshootClamping: true };
 
@@ -182,7 +188,7 @@ function AnimatedPagerPage({
 }
 
 interface DrilldownState {
-  kind: 'category' | 'merchant' | 'insight';
+  kind: 'category' | 'merchant' | 'insight' | 'day';
   categoryId?: string;
   headerTitle: string;
   title: string;
@@ -198,7 +204,7 @@ interface DrilldownState {
 }
 
 export default function InsightsScreen() {
-  const { section } = useLocalSearchParams<{ section?: string }>();
+  const { section, chart } = useLocalSearchParams<{ section?: string; chart?: string }>();
   const { bottom } = useSafeAreaInsets();
   const { isDesktop, isWideLayout, pageMaxWidth } = useResponsive();
   const pageContentStyle = [
@@ -232,6 +238,10 @@ export default function InsightsScreen() {
   const [visitedIndices, setVisitedIndices] = useState<Set<number>>(() => new Set([0, 1]));
   const [pageWidth, setPageWidth] = useState(windowWidth);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [comparisonMetric, setComparisonMetric] = useState<PeriodComparisonMetric>('cash_flow');
+  const overviewScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const overviewStackYRef = useRef(0);
+  const comparisonChartYRef = useRef(0);
   const [drilldown, setDrilldown] = useState<DrilldownState | null>(null);
   const [drilldownTab, setDrilldownTab] = useState<'subcategories' | 'transactions'>('subcategories');
   const [drilldownSubFilterId, setDrilldownSubFilterId] = useState<string | null>(null);
@@ -295,16 +305,51 @@ export default function InsightsScreen() {
     [activeTab, followsSwipe, progress, reducedMotion],
   );
 
+  const scrollToComparisonChart = useCallback(() => {
+    const y = Math.max(0, overviewStackYRef.current + comparisonChartYRef.current - SPACING.sm);
+    overviewScrollRef.current?.scrollTo({ y, animated: !reducedMotion });
+  }, [reducedMotion]);
+
+  const jumpToComparisonMetric = useCallback(
+    (metric: PeriodComparisonMetric) => {
+      haptics.selection();
+      setComparisonMetric(metric);
+      requestAnimationFrame(() => {
+        scrollToComparisonChart();
+      });
+    },
+    [scrollToComparisonChart],
+  );
+
   useFocusEffect(useCallback(() => {
-    if (!section) return;
-    const target = section === 'findings' ? 'insights' : INSIGHTS_TABS.find(tab => tab === section);
-    if (!target) return;
+    const requestedChart = COMPARISON_METRICS.find((m) => m === chart);
+    const targetSection = requestedChart
+      ? 'overview'
+      : section === 'findings'
+        ? 'insights'
+        : INSIGHTS_TABS.find((tab) => tab === section);
+    if (!targetSection && !requestedChart) return;
+    let scrollTimer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
-      switchTab(target);
-      router.setParams({ section: undefined });
+      if (targetSection) {
+        switchTab(targetSection);
+      }
+      if (requestedChart) {
+        setComparisonMetric(requestedChart);
+        scrollTimer = setTimeout(() => {
+          scrollToComparisonChart();
+        }, 120);
+      }
+      router.setParams({
+        ...(section ? { section: undefined } : {}),
+        ...(chart ? { chart: undefined } : {}),
+      });
     });
-    return () => cancelAnimationFrame(frame);
-  }, [router, section, switchTab]));
+    return () => {
+      cancelAnimationFrame(frame);
+      if (scrollTimer) clearTimeout(scrollTimer);
+    };
+  }, [chart, router, scrollToComparisonChart, section, switchTab]));
 
   const tabIndicatorStyle = useAnimatedStyle(() => {
     const innerW = tabBarWidth.value - TAB_TRACK_INSET * 2;
@@ -588,6 +633,33 @@ export default function InsightsScreen() {
     });
   };
 
+  const openDayDrilldown = useCallback(
+    (day: HeatmapDay) => {
+      const matchingIds = netShareTransactions
+        .filter(
+          (tx) =>
+            tx.deletedAt == null &&
+            !tx.isExcludedFromReports &&
+            tx.type === 'expense' &&
+            toDateKey(new Date(tx.occurredAt)) === day.dateKey &&
+            getTransactionBaseAmountMinor(tx, settings.baseCurrency) !== null,
+        )
+        .map((tx) => tx.id);
+
+      setDrilldown({
+        kind: 'day',
+        headerTitle: 'Daily Spending',
+        title: formatFullDate(`${day.dateKey}T12:00:00`),
+        icon: 'calendar',
+        accentColor: colors.accent,
+        amountMinor: day.expenseMinor,
+        transactionCount: matchingIds.length,
+        transactionIds: matchingIds,
+      });
+    },
+    [colors.accent, netShareTransactions, settings.baseCurrency],
+  );
+
   const base = settings.baseCurrency;
   const masked = settings.hideBalances;
 
@@ -814,12 +886,18 @@ export default function InsightsScreen() {
                 <CloudPullToRefresh>
                   {({ scrollProps }) => (
                     <ScrollView
+                      ref={overviewScrollRef}
                       contentContainerStyle={pageContentStyle}
                       showsVerticalScrollIndicator={false}
                       nestedScrollEnabled
                       {...scrollProps}
                     >
-                  <View style={styles.sectionStack}>
+                  <View
+                    style={styles.sectionStack}
+                    onLayout={(e) => {
+                      overviewStackYRef.current = e.nativeEvent.layout.y;
+                    }}
+                  >
                     {isWideLayout ? (
                       <View style={styles.desktopMetricsRow}>
                         <MetricPill
@@ -831,6 +909,7 @@ export default function InsightsScreen() {
                               ? `${formatPercentage(bundle.summary.incomeDeltaPct, 0, true)} vs prior`
                               : null
                           }
+                          onPress={() => jumpToComparisonMetric('income')}
                         />
                         <MetricPill
                           label="Expenses"
@@ -841,11 +920,13 @@ export default function InsightsScreen() {
                               ? `${formatPercentage(bundle.summary.expenseDeltaPct, 0, true)} vs prior`
                               : null
                           }
+                          onPress={() => jumpToComparisonMetric('expenses')}
                         />
                         <MetricPill
                           label="Net Savings"
                           value={formatMoney(bundle.summary.netSavingsMinor, base, { compact: true, showSign: true, masked })}
                           tone={bundle.summary.netSavingsMinor >= 0 ? 'accent' : 'expense'}
+                          onPress={() => jumpToComparisonMetric('cash_flow')}
                         />
                         <MetricPill
                           label="Savings Rate"
@@ -855,6 +936,7 @@ export default function InsightsScreen() {
                               : '—'
                           }
                           delta={`Avg ${formatMoney(bundle.summary.averageDailyExpenseMinor, base, { compact: true, masked })}/day`}
+                          onPress={() => jumpToComparisonMetric('cash_flow')}
                         />
                       </View>
                     ) : (
@@ -869,6 +951,7 @@ export default function InsightsScreen() {
                                 ? `${formatPercentage(bundle.summary.incomeDeltaPct, 0, true)} vs prior`
                                 : null
                             }
+                            onPress={() => jumpToComparisonMetric('income')}
                           />
                           <MetricPill
                             label="Expenses"
@@ -879,6 +962,7 @@ export default function InsightsScreen() {
                                 ? `${formatPercentage(bundle.summary.expenseDeltaPct, 0, true)} vs prior`
                                 : null
                             }
+                            onPress={() => jumpToComparisonMetric('expenses')}
                           />
                         </View>
                         <View style={styles.metricsRow}>
@@ -886,6 +970,7 @@ export default function InsightsScreen() {
                             label="Net Savings"
                             value={formatMoney(bundle.summary.netSavingsMinor, base, { compact: true, showSign: true, masked })}
                             tone={bundle.summary.netSavingsMinor >= 0 ? 'accent' : 'expense'}
+                            onPress={() => jumpToComparisonMetric('cash_flow')}
                           />
                           <MetricPill
                             label="Savings Rate"
@@ -895,6 +980,7 @@ export default function InsightsScreen() {
                                 : '—'
                             }
                             delta={`Avg ${formatMoney(bundle.summary.averageDailyExpenseMinor, base, { compact: true, masked })}/day`}
+                            onPress={() => jumpToComparisonMetric('cash_flow')}
                           />
                         </View>
                       </>
@@ -940,19 +1026,27 @@ export default function InsightsScreen() {
                       </View>
                     </View>
 
-                    <ChartCard
-                      title="Period to Period Comparison"
-                      subtitle="How am I doing versus the previous period, and the same period from last year?"
-                      isEmpty={!periodComparison.hasAnyData}
-                      emptyTitle="No comparison data yet"
-                      emptyMessage="Log income or expenses to compare this period against the previous period and last year."
+                    <View
+                      onLayout={(e) => {
+                        comparisonChartYRef.current = e.nativeEvent.layout.y;
+                      }}
                     >
-                      <PeriodComparisonChart
-                        data={periodComparison}
-                        currencyCode={base}
-                        hideBalances={masked}
-                      />
-                    </ChartCard>
+                      <ChartCard
+                        title="Period to Period Comparison"
+                        subtitle="How am I doing versus the previous period, and the same period from last year?"
+                        isEmpty={!periodComparison.hasAnyData}
+                        emptyTitle="No comparison data yet"
+                        emptyMessage="Log income or expenses to compare this period against the previous period and last year."
+                      >
+                        <PeriodComparisonChart
+                          data={periodComparison}
+                          currencyCode={base}
+                          hideBalances={masked}
+                          metric={comparisonMetric}
+                          onMetricChange={setComparisonMetric}
+                        />
+                      </ChartCard>
+                    </View>
 
                     {vehicleFleetSummary ? (
                       <Card
@@ -1038,13 +1132,14 @@ export default function InsightsScreen() {
 
                     <ChartCard
                       title="Spending calendar"
-                      subtitle="Tap any day to see exact spend and transaction count"
+                      subtitle="Tap a day, then tap its transaction count to inspect entries"
                       isEmpty={bundle.heatmap.length === 0}
                     >
                       <SpendingHeatmap
                         days={bundle.heatmap}
                         currencyCode={base}
                         hideBalances={masked}
+                        onPressDayDetail={openDayDrilldown}
                       />
                     </ChartCard>
                   </View>

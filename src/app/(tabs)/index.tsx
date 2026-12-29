@@ -773,7 +773,12 @@ export default function HomeDashboardScreen() {
             ? `${formatPercentage(summary.incomeDeltaPct, 0, true)} vs prior`
             : null
         }
-        onPress={() => router.navigate('/(tabs)/insights')}
+        onPress={() =>
+          router.navigate({
+            pathname: '/(tabs)/insights',
+            params: { section: 'overview', chart: 'income' },
+          })
+        }
       />
     ),
     expenses: (
@@ -786,7 +791,12 @@ export default function HomeDashboardScreen() {
             ? `${formatPercentage(summary.expenseDeltaPct, 0, true)} vs prior`
             : null
         }
-        onPress={() => router.navigate('/(tabs)/insights')}
+        onPress={() =>
+          router.navigate({
+            pathname: '/(tabs)/insights',
+            params: { section: 'overview', chart: 'expenses' },
+          })
+        }
       />
     ),
     netSavings: (
@@ -798,7 +808,12 @@ export default function HomeDashboardScreen() {
           compact: true,
         })}
         tone={summary.netSavingsMinor >= 0 ? 'accent' : 'expense'}
-        onPress={() => router.navigate('/(tabs)/insights')}
+        onPress={() =>
+          router.navigate({
+            pathname: '/(tabs)/insights',
+            params: { section: 'overview', chart: 'cash_flow' },
+          })
+        }
       />
     ),
     savingsRate: (
@@ -816,7 +831,12 @@ export default function HomeDashboardScreen() {
             ? 'income'
             : 'default'
         }
-        onPress={() => router.navigate('/(tabs)/insights')}
+        onPress={() =>
+          router.navigate({
+            pathname: '/(tabs)/insights',
+            params: { section: 'overview', chart: 'cash_flow' },
+          })
+        }
       />
     ),
   };
@@ -828,7 +848,7 @@ export default function HomeDashboardScreen() {
             actionLabel="All Budgets"
             onAction={() => router.push('/budgets')}
           />
-          <Card onPress={() => router.push('/budgets')}>
+          <Card onPress={() => router.push(`/budgets/${primaryBudget.budgetId}` as never)}>
             <View style={styles.budgetTop}>
               <View style={{ flex: 1 }}>
                 <Text style={[TYPOGRAPHY.headline, { color: colors.textPrimary }]}>

@@ -2,6 +2,7 @@ import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { interpolate, useAnimatedStyle } from 'react-native-reanimated';
+import { ChevronRight } from 'lucide-react-native';
 import { Text } from '@/components/Typography';
 import type { HeatmapDay } from '@/types/analytics';
 import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
@@ -35,6 +36,7 @@ export interface SpendingHeatmapProps {
   currencyCode: string;
   hideBalances?: boolean;
   onSelectDay?: (day: HeatmapDay) => void;
+  onPressDayDetail?: (day: HeatmapDay) => void;
 }
 
 const WEEKDAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
@@ -65,6 +67,7 @@ export function SpendingHeatmap({
   currencyCode,
   hideBalances = false,
   onSelectDay,
+  onPressDayDetail,
 }: SpendingHeatmapProps) {
   const { colors, isDark } = useTheme();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -195,24 +198,66 @@ export function SpendingHeatmap({
 
       {/* Footer detail + scale legend */}
       <View style={styles.footer}>
-        {activeDay ? (
-          <View
-            style={[
-              styles.detailPill,
-              { backgroundColor: colors.surfaceSubtle, borderColor: colors.hairline },
-            ]}
-          >
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-              {formatFullDate(`${activeDay.dateKey}T12:00:00`)}
-            </Text>
-            <Text style={[TYPOGRAPHY.amountSm, TABULAR_NUMS, { color: colors.textPrimary }]}>
-              {formatMoney(activeDay.expenseMinor, currencyCode, { masked: hideBalances })}
-            </Text>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary }]}>
-              {activeDay.transactionCount} {activeDay.transactionCount === 1 ? 'tx' : 'txs'}
-            </Text>
-          </View>
-        ) : null}
+        {activeDay ? (() => {
+          const canOpenDetail = Boolean(onPressDayDetail && activeDay.transactionCount > 0);
+          const dateLabel = formatFullDate(`${activeDay.dateKey}T12:00:00`);
+          const txLabel = `${activeDay.transactionCount} ${activeDay.transactionCount === 1 ? 'tx' : 'txs'}`;
+          const content = (
+            <>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                {dateLabel}
+              </Text>
+              <Text style={[TYPOGRAPHY.amountSm, TABULAR_NUMS, { color: colors.textPrimary }]}>
+                {formatMoney(activeDay.expenseMinor, currencyCode, { masked: hideBalances })}
+              </Text>
+              <View style={styles.txActionRow}>
+                <Text
+                  style={[
+                    TYPOGRAPHY.caption,
+                    {
+                      color: canOpenDetail ? colors.accent : colors.textTertiary,
+                      fontWeight: canOpenDetail ? '600' : '400',
+                    },
+                  ]}
+                >
+                  {txLabel}
+                </Text>
+                {canOpenDetail ? (
+                  <ChevronRight size={13} color={colors.accent} strokeWidth={2.3} />
+                ) : null}
+              </View>
+            </>
+          );
+
+          return canOpenDetail ? (
+            <Pressable
+              onPress={() => {
+                haptics.selection();
+                onPressDayDetail?.(activeDay);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`View ${activeDay.transactionCount} ${activeDay.transactionCount === 1 ? 'transaction' : 'transactions'} on ${dateLabel}`}
+              style={({ pressed }) => [
+                styles.detailPill,
+                {
+                  backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                  borderColor: colors.hairline,
+                },
+              ]}
+            >
+              {content}
+            </Pressable>
+          ) : (
+            <View
+              style={[
+                styles.detailPill,
+                { backgroundColor: colors.surfaceSubtle, borderColor: colors.hairline },
+              ]}
+            >
+              {content}
+            </View>
+          );
+        })() : null}
 
         <View style={styles.scaleRow}>
           <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, fontSize: 11 }]}>
@@ -272,6 +317,11 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: RADII.sm,
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  txActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
   scaleRow: {
     flexDirection: 'row',
