@@ -1,4 +1,4 @@
-import ExpoModulesCore
+public import ExpoModulesCore
 import Foundation
 
 // Only the latest invocation is retained, in the app process and for two minutes.

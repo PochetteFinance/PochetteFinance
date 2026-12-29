@@ -62,6 +62,19 @@
         "simulator": true
       }
     },
+    "production": {
+      "autoIncrement": true,
+      "channel": "production",
+      "env": {
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
+      },
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "ios": {
+        "simulator": false
+      }
+    },
     "production-android": {
       "channel": "production",
       "android": {
@@ -69,13 +82,22 @@
       }
     },
     "production-ios": {
+      "autoIncrement": true,
       "channel": "production",
+      "env": {
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
+      },
       "ios": {
         "simulator": false
       }
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "ascAppId": "6853596347",
+        "appleTeamId": "H69QL8LFW5"
+      }
+    }
   }
 }

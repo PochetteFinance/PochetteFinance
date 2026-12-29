@@ -10,7 +10,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.pochette.finance",
-      "buildNumber": "1",
+      "buildNumber": "5",
       "usesAppleSignIn": true,
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": [
@@ -237,6 +237,9 @@
     },
     "runtimeVersion": {
       "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/c1fd6eb5-fbe7-4a4f-965e-dc5e664eaf70"
     },
     "extra": {
       "router": {

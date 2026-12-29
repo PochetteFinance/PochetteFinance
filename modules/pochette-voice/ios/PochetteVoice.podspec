@@ -29,9 +29,9 @@ Pod::Spec.new do |s|
     KITTEN_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kitten-nano-en-v0_1-fp16.tar.bz2"
     LEXICON_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt"
 
-    # 1. sherpa-onnx static XCFramework
-    if [ ! -d "${VENDOR_DIR}/sherpa-onnx.xcframework" ]; then
-      rm -rf "${VENDOR_DIR}/sherpa-tmp"
+    # 1. sherpa-onnx static XCFramework (inner framework is named SherpaOnnxC.framework)
+    if [ ! -d "${VENDOR_DIR}/SherpaOnnxC.xcframework" ]; then
+      rm -rf "${VENDOR_DIR}/sherpa-tmp" "${VENDOR_DIR}/sherpa-onnx.xcframework"
       mkdir -p "${VENDOR_DIR}/sherpa-tmp"
       curl -fSL "${SHERPA_URL}" -o "${VENDOR_DIR}/sherpa.zip"
       unzip -q "${VENDOR_DIR}/sherpa.zip" -d "${VENDOR_DIR}/sherpa-tmp"
@@ -39,7 +39,7 @@ Pod::Spec.new do |s|
       if [ -z "${FOUND_SHERPA}" ]; then
         FOUND_SHERPA="$(find "${VENDOR_DIR}/sherpa-tmp" -maxdepth 3 -name '*.xcframework' -type d | head -n 1)"
       fi
-      mv "${FOUND_SHERPA}" "${VENDOR_DIR}/sherpa-onnx.xcframework"
+      mv "${FOUND_SHERPA}" "${VENDOR_DIR}/SherpaOnnxC.xcframework"
       rm -rf "${VENDOR_DIR}/sherpa-tmp" "${VENDOR_DIR}/sherpa.zip"
     fi
 
@@ -78,7 +78,7 @@ Pod::Spec.new do |s|
     fi
   CMD
 
-  s.vendored_frameworks = '.vendor/sherpa-onnx.xcframework', '.vendor/onnxruntime.xcframework'
+  s.vendored_frameworks = '.vendor/SherpaOnnxC.xcframework', '.vendor/onnxruntime.xcframework'
   s.resource_bundles = {
     'PochetteKittenVoice' => ['.vendor/KittenAssets/*'],
   }
