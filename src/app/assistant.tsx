@@ -700,7 +700,7 @@ function AssistantChat() {
                           disabled={thinking || voice.listening}
                           badgeLabel={
                             msg.source === 'cloud_advisor'
-                              ? 'Cloud Advisor · Gemini'
+                              ? 'Cloud Advisor'
                               : 'On-device analysis'
                           }
                           onSelectFollowUp={(prompt) => void sendQuestion(prompt)}
@@ -978,7 +978,7 @@ function AssistantChat() {
               (voice.listening
                 ? 'Listening… Tap stop to review.'
                 : advisorMode
-                  ? 'Online Advisor · Powered by Gemini.'
+                  ? 'Online Advisor uses your synced finances'
                   : 'Dictated questions stay on this device.')}
           </Text>
         </View>

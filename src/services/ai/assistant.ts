@@ -587,7 +587,7 @@ export function answerFinancialQuestionOffline(
     const activePeople = personSummaries.filter((p) => p.openItemCount > 0);
     if (globalIou.totalOpenItems === 0) {
       return buildOfflineMessage(
-        'All your shared expenses and splits are settled up — nobody owes you and you do not owe anyone right now.',
+        'All your shared expenses and splits are settled up. Nobody owes you and you do not owe anyone right now.',
         [],
         now,
         {
@@ -2035,7 +2035,7 @@ export async function askOnlineAdvisor(params: {
 
   if (!consentGranted) {
     return buildAdvisorErrorMessage(
-      'Advisor mode uses Gemini with your synced finances to reason through complex plans. Enable Cloud AI in AI Privacy settings to continue.',
+      'Advisor mode uses Cloud AI with your synced finances to reason through complex plans. Enable Cloud AI in AI Privacy settings to continue.',
       now,
       {
         disclaimer: 'Advisor is online-only and requires Cloud AI consent.',
@@ -2169,7 +2169,7 @@ export async function askOnlineAdvisor(params: {
       disclaimer:
         typeof data.disclaimer === 'string' && data.disclaimer.trim().length > 0
           ? data.disclaimer.trim()
-          : 'Analyzed live from your synced finances using Gemini.',
+          : 'Analyzed live from your synced finances.',
     };
   } catch {
     return buildAdvisorErrorMessage(
