@@ -6,6 +6,7 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } 
 import {
   BackHandler,
   AccessibilityInfo,
+  Keyboard,
   Linking,
   Dimensions,
   Platform,
@@ -106,6 +107,8 @@ import {
   SegmentedControl,
   TimeWheelField,
 } from '@/components/ui';
+
+const IS_IOS = Platform.OS === 'ios';
 
 const DATE_SHORTCUTS = [
   { value: 'today', label: 'Today' },
@@ -299,18 +302,51 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   const sheetHeight = Math.max(windowHeight, 640);
   const translateY = useSharedValue(reducedMotion ? 0 : sheetHeight);
   const backdropOpacity = useSharedValue(reducedMotion ? 1 : 0);
+  const isClosingSV = useSharedValue(false);
+  const headerPanActiveSV = useSharedValue(false);
+  const heroPanActiveSV = useSharedValue(false);
   const closingRef = useRef(false);
+  const didFinishCloseRef = useRef(false);
+  const closeFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const finishClose = useCallback(() => {
+    if (IS_IOS) {
+      if (didFinishCloseRef.current) return;
+      didFinishCloseRef.current = true;
+      if (closeFallbackTimerRef.current) {
+        clearTimeout(closeFallbackTimerRef.current);
+        closeFallbackTimerRef.current = null;
+      }
+    }
     safeGoBack('/(tabs)');
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (closeFallbackTimerRef.current) {
+        clearTimeout(closeFallbackTimerRef.current);
+        closeFallbackTimerRef.current = null;
+      }
+    };
   }, []);
 
   const closeWithAnimation = useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
+    if (IS_IOS) {
+      isClosingSV.set(true);
+      Keyboard.dismiss();
+    }
     if (reducedMotion) {
       finishClose();
       return;
+    }
+    if (IS_IOS) {
+      cancelAnimation(backdropOpacity);
+      cancelAnimation(translateY);
+      closeFallbackTimerRef.current = setTimeout(() => {
+        finishClose();
+      }, 320);
     }
     backdropOpacity.set(withTiming(0, { duration: 190 }));
     translateY.set(
@@ -318,13 +354,14 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         sheetHeight,
         { duration: 220, easing: Easing.in(Easing.cubic) },
         (finished) => {
-          if (finished) {
+          'worklet';
+          if (finished || IS_IOS) {
             scheduleOnRN(finishClose);
           }
         },
       ),
     );
-  }, [backdropOpacity, finishClose, reducedMotion, sheetHeight, translateY]);
+  }, [backdropOpacity, finishClose, isClosingSV, reducedMotion, sheetHeight, translateY]);
 
   useEffect(() => {
     if (reducedMotion) {
@@ -1352,10 +1389,17 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
     () =>
       Gesture.Pan()
         .enabled(!submitting && !isWideLayout)
-        .activeOffsetY(10)
+        .activeOffsetY(IS_IOS ? 18 : 10)
         .failOffsetX([-20, 20])
+        .onStart(() => {
+          'worklet';
+          if (!IS_IOS) return;
+          if (isClosingSV.value) return;
+          headerPanActiveSV.set(true);
+        })
         .onUpdate((e) => {
           'worklet';
+          if (IS_IOS && (isClosingSV.value || !headerPanActiveSV.value)) return;
           if (e.translationY > 0) {
             translateY.set(e.translationY);
             backdropOpacity.set(Math.max(0, 1 - e.translationY / (sheetHeight * 0.7)));
@@ -1365,14 +1409,20 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         })
         .onEnd((e) => {
           'worklet';
+          if (IS_IOS) {
+            if (isClosingSV.value || !headerPanActiveSV.value) return;
+            headerPanActiveSV.set(false);
+          }
           if (e.translationY > 96 || (e.translationY > 32 && e.velocityY > 550)) {
+            if (IS_IOS) isClosingSV.set(true);
             backdropOpacity.set(withTiming(0, { duration: 180 }));
             translateY.set(
               withTiming(
                 sheetHeight,
                 { duration: 210, easing: Easing.in(Easing.cubic) },
                 (finished) => {
-                  if (finished) scheduleOnRN(finishSwipeDismiss);
+                  'worklet';
+                  if (finished || IS_IOS) scheduleOnRN(finishSwipeDismiss);
                 },
               ),
             );
@@ -1383,12 +1433,17 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         })
         .onFinalize((_, success) => {
           'worklet';
+          if (IS_IOS) {
+            const wasActive = headerPanActiveSV.value;
+            headerPanActiveSV.set(false);
+            if (!wasActive || isClosingSV.value) return;
+          }
           if (!success && translateY.value > 0) {
             translateY.set(withSpring(0, MOTION.springSnappy));
             backdropOpacity.set(withTiming(1, { duration: 160 }));
           }
         }),
-    [backdropOpacity, finishSwipeDismiss, isWideLayout, sheetHeight, submitting, translateY],
+    [backdropOpacity, finishSwipeDismiss, headerPanActiveSV, isClosingSV, isWideLayout, sheetHeight, submitting, translateY],
   );
 
   const heroDismissGesture = useMemo(
@@ -1397,8 +1452,15 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         .enabled(!submitting && !isWideLayout)
         .activeOffsetY(10)
         .failOffsetX([-20, 20])
+        .onStart(() => {
+          'worklet';
+          if (!IS_IOS) return;
+          if (isClosingSV.value) return;
+          heroPanActiveSV.set(true);
+        })
         .onUpdate((e) => {
           'worklet';
+          if (IS_IOS && (isClosingSV.value || !heroPanActiveSV.value)) return;
           if (e.translationY > 0) {
             translateY.set(e.translationY);
             backdropOpacity.set(Math.max(0, 1 - e.translationY / (sheetHeight * 0.7)));
@@ -1408,14 +1470,20 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         })
         .onEnd((e) => {
           'worklet';
+          if (IS_IOS) {
+            if (isClosingSV.value || !heroPanActiveSV.value) return;
+            heroPanActiveSV.set(false);
+          }
           if (e.translationY > 96 || (e.translationY > 32 && e.velocityY > 550)) {
+            if (IS_IOS) isClosingSV.set(true);
             backdropOpacity.set(withTiming(0, { duration: 180 }));
             translateY.set(
               withTiming(
                 sheetHeight,
                 { duration: 210, easing: Easing.in(Easing.cubic) },
                 (finished) => {
-                  if (finished) scheduleOnRN(finishSwipeDismiss);
+                  'worklet';
+                  if (finished || IS_IOS) scheduleOnRN(finishSwipeDismiss);
                 },
               ),
             );
@@ -1426,12 +1494,17 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         })
         .onFinalize((_, success) => {
           'worklet';
+          if (IS_IOS) {
+            const wasActive = heroPanActiveSV.value;
+            heroPanActiveSV.set(false);
+            if (!wasActive || isClosingSV.value) return;
+          }
           if (!success && translateY.value > 0) {
             translateY.set(withSpring(0, MOTION.springSnappy));
             backdropOpacity.set(withTiming(1, { duration: 160 }));
           }
         }),
-    [backdropOpacity, finishSwipeDismiss, isWideLayout, sheetHeight, submitting, translateY],
+    [backdropOpacity, finishSwipeDismiss, heroPanActiveSV, isClosingSV, isWideLayout, sheetHeight, submitting, translateY],
   );
 
   const wideDialogWidth = Math.min(880, Math.max(600, contentWidth - (isShortWide ? 24 : 48)));
@@ -1927,7 +2000,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                       haptics.selection();
                       closeWithAnimation();
                     }}
-                    hitSlop={10}
+                    hitSlop={IS_IOS ? 14 : 10}
                     accessibilityRole="button"
                     accessibilityLabel="Close"
                     style={[styles.closeBtn, { backgroundColor: colors.surfaceSubtle }]}

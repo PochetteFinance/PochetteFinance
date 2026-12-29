@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, us
 import {
   BackHandler,
   Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -67,12 +68,22 @@ const CARD_MAX_W = 440;
 const CARD_RADIUS = 26;
 const HALF_PI = Math.PI / 2;
 
+const IS_IOS = Platform.OS === 'ios';
+
 // Duration-based springs: predictable timing, no long settling tail, and they accept the
 // release velocity so the hand-off from finger to animation has no visible "hitch".
-const OPEN_SPRING = { duration: 480, dampingRatio: 0.88, energyThreshold: 2e-4 };
-const CLOSE_SPRING = { duration: 420, dampingRatio: 1, energyThreshold: 2e-4 };
-const LEAN_SPRING = { duration: 320, dampingRatio: 1, energyThreshold: 2e-4 };
-const MAX_P_VELOCITY = 7; // progress units / second
+const OPEN_SPRING = IS_IOS
+  ? { duration: 280, dampingRatio: 0.9, energyThreshold: 1.5e-3 }
+  : { duration: 480, dampingRatio: 0.88, energyThreshold: 2e-4 };
+const CLOSE_SPRING = IS_IOS
+  ? { duration: 240, dampingRatio: 1, energyThreshold: 1.5e-3 }
+  : { duration: 420, dampingRatio: 1, energyThreshold: 2e-4 };
+const LEAN_SPRING = IS_IOS
+  ? { duration: 180, dampingRatio: 1, energyThreshold: 1.5e-3 }
+  : { duration: 320, dampingRatio: 1, energyThreshold: 2e-4 };
+const REDUCED_MOTION_DURATION = IS_IOS ? 120 : 160;
+const MAX_P_VELOCITY = IS_IOS ? 9 : 7; // progress units / second
+const FLICK_LOOKAHEAD = IS_IOS ? 0.2 : 0.16;
 
 /** Geometry of the quarter arc for a given container width and card height. */
 function arcGeom(W: number, tabTop: number, cardH: number) {
@@ -193,7 +204,7 @@ export function MorphingNoteTab({
     markOpen();
     if (reducedMotion) {
       progress.set(
-        withTiming(1, { duration: 160 }, (fin) => {
+        withTiming(1, { duration: REDUCED_MOTION_DURATION }, (fin) => {
           'worklet';
           if (fin) scheduleOnRN(focusNote);
         }),
@@ -221,7 +232,9 @@ export function MorphingNoteTab({
     cancelAnimation(leanY);
     leanX.set(withSpring(0, LEAN_SPRING));
     leanY.set(withSpring(0, LEAN_SPRING));
-    progress.set(reducedMotion ? withTiming(0, { duration: 160 }) : withSpring(0, CLOSE_SPRING));
+    progress.set(
+      reducedMotion ? withTiming(0, { duration: REDUCED_MOTION_DURATION }) : withSpring(0, CLOSE_SPRING),
+    );
   }, [dragging, isOpenSV, leanX, leanY, onOpenChange, progress, reducedMotion]);
 
   useImperativeHandle(ref, () => ({ open: animateOpen, close: animateClose }), [
@@ -256,7 +269,7 @@ export function MorphingNoteTab({
     (enabled: boolean, fromOpen: boolean) =>
       Gesture.Pan()
         .enabled(enabled)
-        .minDistance(fromOpen ? 8 : 10)
+        .minDistance(IS_IOS ? (fromOpen ? 6 : 8) : fromOpen ? 8 : 10)
         .onStart(() => {
           'worklet';
           if (fromOpen !== isOpenSV.get()) return;
@@ -277,15 +290,23 @@ export function MorphingNoteTab({
           const fx = sx - rx * Math.sin(t0) + e.translationX;
           const fy = ey - dy * Math.cos(t0) + e.translationY;
           let theta: number;
-          if (Math.abs(dy) >= 12) {
-            theta = Math.atan2((sx - fx) / rx, (ey - fy) / dy);
-            if (theta < -HALF_PI) theta = HALF_PI;
-            theta = Math.min(HALF_PI, Math.max(0, theta));
+          let p: number;
+          if (IS_IOS) {
+            const sy = ey - dy;
+            const denom = Math.max(1, rx * rx + dy * dy);
+            p = Math.min(1, Math.max(0, ((sx - fx) * rx + (fy - sy) * dy) / denom));
+            theta = p * HALF_PI;
           } else {
-            const pLinear = Math.min(1, Math.max(0, (sx - fx) / rx));
-            theta = pLinear * HALF_PI;
+            if (Math.abs(dy) >= 12) {
+              theta = Math.atan2((sx - fx) / rx, (ey - fy) / dy);
+              if (theta < -HALF_PI) theta = HALF_PI;
+              theta = Math.min(HALF_PI, Math.max(0, theta));
+            } else {
+              const pLinear = Math.min(1, Math.max(0, (sx - fx) / rx));
+              theta = pLinear * HALF_PI;
+            }
+            p = theta / HALF_PI;
           }
-          const p = theta / HALF_PI;
           progress.set(p);
           // Elastic lean toward the finger so it feels glued to it.
           const ax = sx - rx * Math.sin(theta);
@@ -307,7 +328,7 @@ export function MorphingNoteTab({
           // Exact velocity along the arc (projected onto its tangent), used both to
           // decide flicks and to seed the spring so motion continues seamlessly.
           const pv = progressVelocity(p, e.velocityX, e.velocityY, rx, dy);
-          const projected = p + pv * 0.16;
+          const projected = p + pv * FLICK_LOOKAHEAD;
           leanX.set(withSpring(0, { ...LEAN_SPRING, velocity: 0 }));
           leanY.set(withSpring(0, { ...LEAN_SPRING, velocity: 0 }));
           if (projected >= 0.5) {
@@ -356,10 +377,10 @@ export function MorphingNoteTab({
         cancelAnimation(leanY);
         leanX.set(0);
         leanY.set(0);
-        scheduleOnRN(markOpen);
+        if (!IS_IOS) scheduleOnRN(markOpen);
         if (reducedMotionSV.get()) {
           progress.set(
-            withTiming(1, { duration: 160 }, (fin) => {
+            withTiming(1, { duration: REDUCED_MOTION_DURATION }, (fin) => {
               'worklet';
               if (fin) scheduleOnRN(focusNote);
             }),
@@ -372,6 +393,7 @@ export function MorphingNoteTab({
             }),
           );
         }
+        if (IS_IOS) scheduleOnRN(markOpen);
       });
     return Gesture.Race(buildPan(!open, false), tap);
   }, [buildPan, dragging, focusNote, isOpenSV, leanX, leanY, markOpen, open, progress, reducedMotionSV]);
