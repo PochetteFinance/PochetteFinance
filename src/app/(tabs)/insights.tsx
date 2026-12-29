@@ -1,5 +1,5 @@
 import { openScreen } from '@/utils/openScreen';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -242,6 +242,8 @@ export default function InsightsScreen() {
   const overviewScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const overviewStackYRef = useRef(0);
   const comparisonChartYRef = useRef(0);
+  const pendingChartScrollRef = useRef(false);
+  const [chartScrollNonce, setChartScrollNonce] = useState(0);
   const [drilldown, setDrilldown] = useState<DrilldownState | null>(null);
   const [drilldownTab, setDrilldownTab] = useState<'subcategories' | 'transactions'>('subcategories');
   const [drilldownSubFilterId, setDrilldownSubFilterId] = useState<string | null>(null);
@@ -321,6 +323,18 @@ export default function InsightsScreen() {
     [scrollToComparisonChart],
   );
 
+  useEffect(() => {
+    if (!pendingChartScrollRef.current || activeTab !== 'overview') return;
+    const timer = setTimeout(() => {
+      if (!pendingChartScrollRef.current) return;
+      if (comparisonChartYRef.current > 0) {
+        pendingChartScrollRef.current = false;
+        scrollToComparisonChart();
+      }
+    }, 160);
+    return () => clearTimeout(timer);
+  }, [activeTab, chartScrollNonce, scrollToComparisonChart]);
+
   useFocusEffect(useCallback(() => {
     const requestedChart = COMPARISON_METRICS.find((m) => m === chart);
     const targetSection = requestedChart
@@ -329,16 +343,14 @@ export default function InsightsScreen() {
         ? 'insights'
         : INSIGHTS_TABS.find((tab) => tab === section);
     if (!targetSection && !requestedChart) return;
-    let scrollTimer: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => {
       if (targetSection) {
         switchTab(targetSection);
       }
       if (requestedChart) {
         setComparisonMetric(requestedChart);
-        scrollTimer = setTimeout(() => {
-          scrollToComparisonChart();
-        }, 120);
+        pendingChartScrollRef.current = true;
+        setChartScrollNonce((n) => n + 1);
       }
       router.setParams({
         ...(section ? { section: undefined } : {}),
@@ -347,9 +359,8 @@ export default function InsightsScreen() {
     });
     return () => {
       cancelAnimationFrame(frame);
-      if (scrollTimer) clearTimeout(scrollTimer);
     };
-  }, [chart, router, scrollToComparisonChart, section, switchTab]));
+  }, [chart, router, section, switchTab]));
 
   const tabIndicatorStyle = useAnimatedStyle(() => {
     const innerW = tabBarWidth.value - TAB_TRACK_INSET * 2;
@@ -1029,6 +1040,12 @@ export default function InsightsScreen() {
                     <View
                       onLayout={(e) => {
                         comparisonChartYRef.current = e.nativeEvent.layout.y;
+                        if (pendingChartScrollRef.current && e.nativeEvent.layout.y > 0) {
+                          pendingChartScrollRef.current = false;
+                          requestAnimationFrame(() => {
+                            scrollToComparisonChart();
+                          });
+                        }
                       }}
                     >
                       <ChartCard
