@@ -2,6 +2,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppState,
+  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -56,11 +57,13 @@ export function AppLockGate({ children }: AppLockGateProps) {
   );
   const [lockVisible, setLockVisible] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
+  const [hasMountedApp, setHasMountedApp] = useState(false);
   const [voiceUnlocked, setVoiceUnlocked] = useState(false);
   const voiceUnlockedRef = useRef(false);
   const allowVoice = useCallback((allowed: boolean) => {
     voiceUnlockedRef.current = allowed;
     setVoiceUnlocked(allowed);
+    if (allowed) setHasMountedApp(true);
   }, []);
   const [pinConfigured, setPinConfigured] = useState(false);
   const [biometricCap, setBiometricCap] = useState<BiometricCapability>({
@@ -259,39 +262,28 @@ export function AppLockGate({ children }: AppLockGateProps) {
   const showBiometricButton = biometricsEnabled && biometricCap.enrolled;
   const isFaceId = biometricCap.label.toLowerCase().includes('face');
   const showApp = isHydrated && (!appLockEnabled || (initialCheckDone && isForeground && !isLocked));
-  const keepAppMounted =
-    showApp || (isHydrated && initialCheckDone && (!isLocked || receiptScanActive));
 
-  return (
-    <View style={[styles.root, { backgroundColor: colors.background }]}>
-      <VoiceAccess.Provider value={{
-        unlocked: !appLockEnabled || (voiceUnlocked && isForeground && !isLocked),
-        check: () => !useFinanceStore.getState().settings.appLockEnabled ||
-          (appStateRef.current === 'active' && voiceUnlockedRef.current),
-      }}>
-        {keepAppMounted && (
-          <View
-            style={[styles.root, !showApp && styles.hiddenContent]}
-            pointerEvents={showApp ? 'auto' : 'none'}
-            importantForAccessibility={showApp ? 'auto' : 'no-hide-descendants'}
-            accessibilityElementsHidden={!showApp}
-          >
-            {children}
-          </View>
-        )}
-      </VoiceAccess.Provider>
-      {isLocked && (
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            styles.overlay,
-            { backgroundColor: colors.background },
-          ]}
-          onLayout={() => {
-            SplashScreen.hideAsync().catch(() => {}).finally(() => setLockVisible(true));
-          }}
-          accessibilityViewIsModal
-        >
+  // On iOS, never unmount an already-mounted navigator when locking: a native
+  // transparentModal (such as transaction/new) is presented in a separate UIKit
+  // view controller, and tearing down RNSScreenStack underneath it can freeze UIKit.
+  const keepAppMounted =
+    showApp ||
+    (isHydrated &&
+      initialCheckDone &&
+      (!isLocked || receiptScanActive || (Platform.OS === 'ios' && hasMountedApp)));
+
+  const lockOverlayContent = (
+    <View
+      style={[
+        StyleSheet.absoluteFill,
+        styles.overlay,
+        { backgroundColor: colors.background },
+      ]}
+      onLayout={() => {
+        SplashScreen.hideAsync().catch(() => {}).finally(() => setLockVisible(true));
+      }}
+      accessibilityViewIsModal
+    >
           <SafeAreaView style={styles.safeArea}>
             <View style={styles.topSection}>
               <View
@@ -453,7 +445,43 @@ export function AppLockGate({ children }: AppLockGateProps) {
             </View>
           </SafeAreaView>
         </View>
-      )}
+  );
+
+  return (
+    <View style={[styles.root, { backgroundColor: colors.background }]}>
+      <VoiceAccess.Provider value={{
+        unlocked: !appLockEnabled || (voiceUnlocked && isForeground && !isLocked),
+        check: () => !useFinanceStore.getState().settings.appLockEnabled ||
+          (appStateRef.current === 'active' && voiceUnlockedRef.current),
+      }}>
+        {keepAppMounted && (
+          <View
+            style={[
+              styles.root,
+              !showApp && (Platform.OS === 'ios' ? styles.hiddenContentIOS : styles.hiddenContent),
+            ]}
+            pointerEvents={showApp ? 'auto' : 'none'}
+            importantForAccessibility={showApp ? 'auto' : 'no-hide-descendants'}
+            accessibilityElementsHidden={!showApp}
+          >
+            {children}
+          </View>
+        )}
+      </VoiceAccess.Provider>
+      {isLocked &&
+        (Platform.OS === 'ios' ? (
+          <Modal
+            visible
+            transparent={false}
+            animationType="none"
+            presentationStyle="overFullScreen"
+            statusBarTranslucent
+          >
+            {lockOverlayContent}
+          </Modal>
+        ) : (
+          lockOverlayContent
+        ))}
     </View>
   );
 }
@@ -461,6 +489,9 @@ export function AppLockGate({ children }: AppLockGateProps) {
 const styles = StyleSheet.create({
   hiddenContent: {
     display: 'none',
+  },
+  hiddenContentIOS: {
+    opacity: 0,
   },
   root: {
     flex: 1,

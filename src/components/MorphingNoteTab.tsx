@@ -120,6 +120,9 @@ export function MorphingNoteTab({
   const boxW = useSharedValue(0);
   const cardHSV = useSharedValue(CARD_H);
   const tabTopSV = useSharedValue(tabTop);
+  const isOpenSV = useSharedValue(false);
+  const reducedMotionSV = useSharedValue(reducedMotion);
+  const dragging = useSharedValue(false);
   const startP = useSharedValue(0);
   const leanX = useSharedValue(0);
   const leanY = useSharedValue(0);
@@ -135,6 +138,10 @@ export function MorphingNoteTab({
   useEffect(() => {
     cardHSV.set(cardH);
   }, [cardH, cardHSV]);
+
+  useEffect(() => {
+    reducedMotionSV.set(reducedMotion);
+  }, [reducedMotion, reducedMotionSV]);
 
   const hasContent = merchant.trim().length > 0 || notes.trim().length > 0;
 
@@ -176,6 +183,8 @@ export function MorphingNoteTab({
   }, []);
 
   const animateOpen = useCallback(() => {
+    isOpenSV.set(true);
+    dragging.set(false);
     cancelAnimation(progress);
     cancelAnimation(leanX);
     cancelAnimation(leanY);
@@ -183,14 +192,26 @@ export function MorphingNoteTab({
     leanY.set(0);
     markOpen();
     if (reducedMotion) {
-      progress.set(withTiming(1, { duration: 160 }, (fin) => fin && scheduleOnRN(focusNote)));
+      progress.set(
+        withTiming(1, { duration: 160 }, (fin) => {
+          'worklet';
+          if (fin) scheduleOnRN(focusNote);
+        }),
+      );
     } else {
-      progress.set(withSpring(1, OPEN_SPRING, (fin) => fin && scheduleOnRN(focusNote)));
+      progress.set(
+        withSpring(1, OPEN_SPRING, (fin) => {
+          'worklet';
+          if (fin) scheduleOnRN(focusNote);
+        }),
+      );
     }
-  }, [focusNote, leanX, leanY, markOpen, progress, reducedMotion]);
+  }, [dragging, focusNote, isOpenSV, leanX, leanY, markOpen, progress, reducedMotion]);
 
   const animateClose = useCallback(() => {
     Keyboard.dismiss();
+    isOpenSV.set(false);
+    dragging.set(false);
     setFocusRequest(0);
     setOpen(false);
     onOpenChange?.(false);
@@ -201,7 +222,7 @@ export function MorphingNoteTab({
     leanX.set(withSpring(0, LEAN_SPRING));
     leanY.set(withSpring(0, LEAN_SPRING));
     progress.set(reducedMotion ? withTiming(0, { duration: 160 }) : withSpring(0, CLOSE_SPRING));
-  }, [leanX, leanY, onOpenChange, progress, reducedMotion]);
+  }, [dragging, isOpenSV, leanX, leanY, onOpenChange, progress, reducedMotion]);
 
   useImperativeHandle(ref, () => ({ open: animateOpen, close: animateClose }), [
     animateOpen,
@@ -220,7 +241,7 @@ export function MorphingNoteTab({
 
   // One-time "peek" nudge so the user discovers the arc.
   useEffect(() => {
-    if (reducedMotion || hasContent || box.w === 0) return;
+    if (reducedMotion || hasContent || box.w === 0 || open) return;
     progress.set(
       withSequence(
         withDelay(650, withTiming(0.08, { duration: 280 })),
@@ -235,21 +256,21 @@ export function MorphingNoteTab({
     (enabled: boolean, fromOpen: boolean) =>
       Gesture.Pan()
         .enabled(enabled)
-        .minDistance(fromOpen ? 8 : 6)
-        .onBegin(() => {
+        .minDistance(fromOpen ? 8 : 10)
+        .onStart(() => {
           'worklet';
+          if (fromOpen !== isOpenSV.get()) return;
+          dragging.set(true);
           cancelAnimation(progress);
           cancelAnimation(leanX);
           cancelAnimation(leanY);
           startP.set(Math.min(1, Math.max(0, progress.get())));
           pastHalf.set(startP.get() >= 0.5);
-        })
-        .onStart(() => {
-          'worklet';
           if (fromOpen) scheduleOnRN(beginDragBack);
         })
         .onUpdate((e) => {
           'worklet';
+          if (!dragging.get()) return;
           const { sx, ey, rx, dy } = arcGeom(boxW.get(), tabTopSV.get(), cardHSV.get());
           // Anchor = point on arc where the drag started; finger = anchor + translation.
           const t0 = startP.get() * HALF_PI;
@@ -279,6 +300,8 @@ export function MorphingNoteTab({
         })
         .onEnd((e) => {
           'worklet';
+          if (!dragging.get()) return;
+          dragging.set(false);
           const { rx, dy } = arcGeom(boxW.get(), tabTopSV.get(), cardHSV.get());
           const p = progress.get();
           // Exact velocity along the arc (projected onto its tangent), used both to
@@ -288,37 +311,70 @@ export function MorphingNoteTab({
           leanX.set(withSpring(0, { ...LEAN_SPRING, velocity: 0 }));
           leanY.set(withSpring(0, { ...LEAN_SPRING, velocity: 0 }));
           if (projected >= 0.5) {
+            isOpenSV.set(true);
             if (!fromOpen) scheduleOnRN(markOpen);
             progress.set(
-              withSpring(1, { ...OPEN_SPRING, velocity: Math.max(0, pv) }, (fin) => fin && scheduleOnRN(focusNote)),
+              withSpring(1, { ...OPEN_SPRING, velocity: Math.max(0, pv) }, (fin) => {
+                'worklet';
+                if (fin) scheduleOnRN(focusNote);
+              }),
             );
           } else {
+            isOpenSV.set(false);
             progress.set(withSpring(0, { ...CLOSE_SPRING, velocity: Math.min(0, pv) }));
             scheduleOnRN(markClosed);
           }
         })
         .onFinalize((_e, success) => {
           'worklet';
-          if (!success) {
+          const wasDragging = dragging.get();
+          dragging.set(false);
+          if (!success && wasDragging) {
             leanX.set(withSpring(0, LEAN_SPRING));
             leanY.set(withSpring(0, LEAN_SPRING));
             if (progress.get() > 0 && progress.get() < 1) {
+              isOpenSV.set(fromOpen);
               progress.set(withSpring(fromOpen ? 1 : 0, fromOpen ? OPEN_SPRING : CLOSE_SPRING));
+              if (!fromOpen) scheduleOnRN(markClosed);
             }
           }
         }),
-    [beginDragBack, boxW, cardHSV, focusNote, leanX, leanY, markClosed, markOpen, pastHalf, progress, startP, tabTopSV, tick],
+    [beginDragBack, boxW, cardHSV, dragging, focusNote, isOpenSV, leanX, leanY, markClosed, markOpen, pastHalf, progress, startP, tabTopSV, tick],
   );
 
   const tabGesture = useMemo(() => {
     const tap = Gesture.Tap()
       .enabled(!open)
+      .maxDistance(10)
       .onEnd((_e, success) => {
         'worklet';
-        if (success) scheduleOnRN(animateOpen);
+        if (!success || isOpenSV.get()) return;
+        isOpenSV.set(true);
+        dragging.set(false);
+        cancelAnimation(progress);
+        cancelAnimation(leanX);
+        cancelAnimation(leanY);
+        leanX.set(0);
+        leanY.set(0);
+        scheduleOnRN(markOpen);
+        if (reducedMotionSV.get()) {
+          progress.set(
+            withTiming(1, { duration: 160 }, (fin) => {
+              'worklet';
+              if (fin) scheduleOnRN(focusNote);
+            }),
+          );
+        } else {
+          progress.set(
+            withSpring(1, OPEN_SPRING, (fin) => {
+              'worklet';
+              if (fin) scheduleOnRN(focusNote);
+            }),
+          );
+        }
       });
-    return Gesture.Exclusive(buildPan(!open, false), tap);
-  }, [animateOpen, buildPan, open]);
+    return Gesture.Race(buildPan(!open, false), tap);
+  }, [buildPan, dragging, focusNote, isOpenSV, leanX, leanY, markOpen, open, progress, reducedMotionSV]);
 
   const headerGesture = useMemo(() => buildPan(open, true), [buildPan, open]);
 

@@ -1,6 +1,6 @@
 import { SelectionLabel } from '@/components/ui/SelectionLabel';
 import React, { useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import { Text } from '@/components/Typography';
 import Animated, { interpolate, useAnimatedStyle } from 'react-native-reanimated';
 import Svg, { Circle, G } from 'react-native-svg';
@@ -9,9 +9,6 @@ import { RADII, SPACING, TABULAR_NUMS, TYPOGRAPHY, useTheme } from '@/theme';
 import { haptics } from '@/utils/haptics';
 import { formatMoney, formatPercentage } from '@/utils/money';
 import { useChartReveal } from './useChartReveal';
-
-// Web needs DOM click events on SVG shapes instead of native responders.
-const Segment = Platform.OS === 'web' ? 'circle' : Circle;
 
 export interface SpendingDonutChartProps {
   items: readonly CategoryBreakdownItem[];
@@ -66,10 +63,12 @@ export function SpendingDonutChart({
 
     return items.map((item, idx) => {
       const fraction = Math.max(0, item.amountMinor) / totalMinor;
+      const startFraction = cumulativeFraction;
+      const endFraction = cumulativeFraction + fraction;
       const rawLength = fraction * circumference;
       const dashLength = Math.max(2, rawLength - gapLen);
-      const rotationDeg = cumulativeFraction * 360 - 90;
-      cumulativeFraction += fraction;
+      const rotationDeg = startFraction * 360 - 90;
+      cumulativeFraction = endFraction;
 
       const color = colors.chartSeries[idx % colors.chartSeries.length];
       return {
@@ -77,6 +76,8 @@ export function SpendingDonutChart({
         color,
         dashLength,
         rotationDeg,
+        startFraction,
+        endFraction,
       };
     });
   }, [items, totalMinor, circumference, colors.chartSeries]);
@@ -90,6 +91,39 @@ export function SpendingDonutChart({
       setInternalSelectedId(next?.categoryId ?? null);
     }
     onSelectCategory?.(next);
+  };
+
+  // Hit-test the donut ring by polar angle instead of per-Circle onPress:
+  // each SVG Circle spans 360° (masked only visually by strokeDasharray), so
+  // native SVG hit-testing always routes taps to the last (smallest) circle.
+  const handleRingPress = (event: GestureResponderEvent) => {
+    if (segments.length === 0) return;
+    const nativeEvent = event.nativeEvent as GestureResponderEvent['nativeEvent'] & {
+      offsetX?: number;
+      offsetY?: number;
+    };
+    const x = typeof nativeEvent.locationX === 'number' ? nativeEvent.locationX : nativeEvent.offsetX;
+    const y = typeof nativeEvent.locationY === 'number' ? nativeEvent.locationY : nativeEvent.offsetY;
+    if (typeof x !== 'number' || typeof y !== 'number') return;
+
+    const dx = x - center;
+    const dy = y - center;
+    const dist = Math.hypot(dx, dy);
+    const innerHit = Math.max(0, radius - strokeWidth / 2 - 10);
+    const outerHit = radius + strokeWidth / 2 + 10;
+    if (dist < innerHit || dist > outerHit) return;
+
+    let deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+    if (deg < 0) deg += 360;
+    const tapFraction = (deg % 360) / 360;
+
+    const hit =
+      segments.find(
+        (seg) => tapFraction >= seg.startFraction && tapFraction < seg.endFraction,
+      ) ?? segments[segments.length - 1];
+    if (hit) {
+      handleToggleSelect(hit.item);
+    }
   };
 
   if (items.length === 0 || totalMinor <= 0) {
@@ -111,42 +145,46 @@ export function SpendingDonutChart({
         accessible
         accessibilityLabel={`Spending breakdown donut chart. Total ${formatMoney(totalMinor, currencyCode, { masked: hideBalances })}. Top category ${items[0].categoryName} at ${formatPercentage(items[0].sharePct, 0)}.`}
       >
-        <Animated.View style={ringAnimStyle}>
-          <Svg width={size} height={size}>
-          <Circle
-            cx={center}
-            cy={center}
-            r={radius}
-            fill="none"
-            stroke={colors.surfaceSubtle}
-            strokeWidth={strokeWidth}
-          />
-          <G>
-            {segments.map((seg) => {
-              const isSelected = activeId === seg.item.categoryId;
-              const isDimmed = activeId !== null && !isSelected;
-              return (
-                <Segment
-                  key={seg.item.categoryId}
-                  cx={center}
-                  cy={center}
-                  r={radius}
-                  fill="none"
-                  stroke={seg.color}
-                  strokeWidth={isSelected ? strokeWidth + 3.5 : strokeWidth}
-                  strokeDasharray={`${seg.dashLength} ${circumference}`}
-                  strokeLinecap="butt"
-                  opacity={isDimmed ? 0.3 : 1}
-                  transform={`rotate(${seg.rotationDeg} ${center} ${center})`}
-                  {...(Platform.OS === 'web'
-                    ? { onClick: () => handleToggleSelect(seg.item) }
-                    : { onPress: () => handleToggleSelect(seg.item) })}
-                />
-              );
-            })}
-          </G>
-          </Svg>
-        </Animated.View>
+        <Pressable
+          onPress={handleRingPress}
+          style={{ width: size, height: size }}
+          accessibilityRole="button"
+          accessibilityLabel="Select a spending category on the chart"
+        >
+          <Animated.View style={ringAnimStyle} pointerEvents="none">
+            <Svg width={size} height={size}>
+              <Circle
+                cx={center}
+                cy={center}
+                r={radius}
+                fill="none"
+                stroke={colors.surfaceSubtle}
+                strokeWidth={strokeWidth}
+              />
+              <G>
+                {segments.map((seg) => {
+                  const isSelected = activeId === seg.item.categoryId;
+                  const isDimmed = activeId !== null && !isSelected;
+                  return (
+                    <Circle
+                      key={seg.item.categoryId}
+                      cx={center}
+                      cy={center}
+                      r={radius}
+                      fill="none"
+                      stroke={seg.color}
+                      strokeWidth={isSelected ? strokeWidth + 3.5 : strokeWidth}
+                      strokeDasharray={`${seg.dashLength} ${circumference}`}
+                      strokeLinecap="butt"
+                      opacity={isDimmed ? 0.3 : 1}
+                      transform={`rotate(${seg.rotationDeg} ${center} ${center})`}
+                    />
+                  );
+                })}
+              </G>
+            </Svg>
+          </Animated.View>
+        </Pressable>
 
         <Pressable
           onPress={() => {

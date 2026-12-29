@@ -15,7 +15,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -35,6 +35,7 @@ import { useLocalSearchParams } from 'expo-router';
 import {
   AlertTriangle,
   ArrowRight,
+  ArrowUpDown,
   Calendar,
   Car,
   Check,
@@ -1379,6 +1380,13 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
             translateY.set(withSpring(0, MOTION.springSnappy));
             backdropOpacity.set(withTiming(1, { duration: 160 }));
           }
+        })
+        .onFinalize((_, success) => {
+          'worklet';
+          if (!success && translateY.value > 0) {
+            translateY.set(withSpring(0, MOTION.springSnappy));
+            backdropOpacity.set(withTiming(1, { duration: 160 }));
+          }
         }),
     [backdropOpacity, finishSwipeDismiss, isWideLayout, sheetHeight, submitting, translateY],
   );
@@ -1412,6 +1420,13 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
               ),
             );
           } else {
+            translateY.set(withSpring(0, MOTION.springSnappy));
+            backdropOpacity.set(withTiming(1, { duration: 160 }));
+          }
+        })
+        .onFinalize((_, success) => {
+          'worklet';
+          if (!success && translateY.value > 0) {
             translateY.set(withSpring(0, MOTION.springSnappy));
             backdropOpacity.set(withTiming(1, { duration: 160 }));
           }
@@ -1644,8 +1659,169 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
       </View>
     ) : null;
 
+  const quickAttacherPillsNode = (
+    <>
+      {txType === 'expense'
+        ? (() => {
+            const activeSplits = resolveSplitParticipantsForAmount(
+              splitConfig,
+              parsedAmountMinor ?? 0,
+            );
+            const splitCount = activeSplits.length;
+            const owedMinor = activeSplits.reduce((s, p) => s + p.amountMinor, 0);
+            const overTotal =
+              splitCount > 0 && (parsedAmountMinor ?? 0) > 0 && owedMinor > (parsedAmountMinor ?? 0);
+            return (
+              <Animated.View
+                layout={
+                  reducedMotion
+                    ? undefined
+                    : LinearTransition.duration(220).easing(Easing.out(Easing.cubic))
+                }
+              >
+                <Pressable
+                  onPress={() => {
+                    haptics.selection();
+                    setSplitSheetOpen(true);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    splitCount > 0
+                      ? `Split with ${splitCount} ${splitCount === 1 ? 'person' : 'people'}`
+                      : 'Split expense'
+                  }
+                  style={({ pressed }) => [
+                    styles.quickVehiclePill,
+                    {
+                      marginTop: 0,
+                      backgroundColor: overTotal
+                        ? colors.expenseSoft
+                        : splitCount > 0
+                          ? colors.accentSoft
+                          : pressed
+                            ? colors.surfacePressed
+                            : colors.surfaceSubtle,
+                      borderColor: overTotal
+                        ? colors.expense
+                        : splitCount > 0
+                          ? colors.accent
+                          : colors.border,
+                    },
+                  ]}
+                >
+                  <Users
+                    size={12}
+                    color={
+                      overTotal
+                        ? colors.expense
+                        : splitCount > 0
+                          ? colors.accent
+                          : colors.textSecondary
+                    }
+                    strokeWidth={1.9}
+                  />
+                  <Text
+                    style={[
+                      TYPOGRAPHY.caption,
+                      {
+                        color: overTotal
+                          ? colors.expense
+                          : splitCount > 0
+                            ? colors.accent
+                            : colors.textPrimary,
+                        fontWeight: splitCount > 0 ? '600' : '500',
+                      },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {overTotal
+                      ? 'Split exceeds'
+                      : splitCount > 0
+                        ? `Split · ${splitCount}`
+                        : 'Split'}
+                  </Text>
+                  <ChevronDown
+                    size={12}
+                    color={
+                      overTotal
+                        ? colors.expense
+                        : splitCount > 0
+                          ? colors.accent
+                          : colors.textTertiary
+                    }
+                    strokeWidth={2}
+                  />
+                </Pressable>
+              </Animated.View>
+            );
+          })()
+        : null}
+
+      {showQuickVehiclePill ? (
+        <Animated.View
+          entering={reducedMotion ? undefined : FadeIn.duration(180)}
+          exiting={reducedMotion ? undefined : FadeOut.duration(140)}
+          layout={
+            reducedMotion
+              ? undefined
+              : LinearTransition.duration(220).easing(Easing.out(Easing.cubic))
+          }
+        >
+          <Pressable
+            onPress={() => {
+              haptics.selection();
+              setVehiclePickerOpen(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={
+              selectedVehicle ? `Vehicle, ${selectedVehicle.name}` : 'Link a vehicle'
+            }
+            style={({ pressed }) => [
+              styles.quickVehiclePill,
+              {
+                marginTop: 0,
+                maxWidth: 160,
+                backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <Car
+              size={12}
+              color={selectedVehicle ? colors.textSecondary : colors.textTertiary}
+              strokeWidth={1.9}
+            />
+            <Text
+              style={[
+                TYPOGRAPHY.caption,
+                {
+                  color: selectedVehicle ? colors.textPrimary : colors.textTertiary,
+                  fontWeight: '500',
+                },
+              ]}
+              numberOfLines={1}
+            >
+              {selectedVehicle
+                ? selectedVehicle.name
+                : activeVehicles.length === 0
+                  ? 'Link a vehicle'
+                  : 'No vehicle'}
+            </Text>
+            <ChevronDown size={12} color={colors.textTertiary} strokeWidth={2} />
+          </Pressable>
+        </Animated.View>
+      ) : null}
+    </>
+  );
+
   return (
-    <View style={[styles.modalRoot, isWideLayout && styles.desktopModalRoot, isShortWide && styles.shortWideModalRoot]}>
+    <GestureHandlerRootView
+      style={[
+        styles.modalRoot,
+        isWideLayout && styles.desktopModalRoot,
+        isShortWide && styles.shortWideModalRoot,
+      ]}
+    >
       <Animated.View
         pointerEvents={isWideLayout ? 'auto' : 'none'}
         style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, backdropAnimStyle]}
@@ -3194,32 +3370,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                     {currencyCode.toUpperCase()}
                   </Text>
                 </Pressable>
-                {txType === 'transfer' ? (
-                  <Pressable
-                    onPress={() => {
-                      haptics.selection();
-                      setDatePickerOpen(true);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Date, ${quickDateLabel}`}
-                    style={[
-                      styles.datePill,
-                      {
-                        backgroundColor: isCustomDate ? colors.accentSoft : colors.surfaceSubtle,
-                        borderColor: isCustomDate ? colors.accent : colors.border,
-                      },
-                    ]}
-                  >
-                    <Calendar
-                      size={12}
-                      color={isCustomDate ? colors.accent : colors.textSecondary}
-                      strokeWidth={2}
-                    />
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
-                      {quickDateLabel}
-                    </Text>
-                  </Pressable>
-                ) : null}
+                {Platform.OS === 'ios' ? quickAttacherPillsNode : null}
               </View>
 
               <Text
@@ -3284,12 +3435,9 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
               </Text>
             ) : null}
 
-            {/* Account Selector ("Pay from" / "Deposit to" / "From → To") */}
+            {/* Account Selector ("Pay from" / "Deposit to") + Date Pill */}
             <View
-              style={[
-                styles.quickAccountRow,
-                txType === 'transfer' && styles.quickAccountRowTransfer,
-              ]}
+              style={styles.quickAccountRow}
               onLayout={(e) => {
                 if (noteOpen || keyboardHeight > 0 || lockedNoteTabTopRef.current !== undefined) return;
                 const { y, height } = e.nativeEvent.layout;
@@ -3299,112 +3447,75 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 setNoteTabTop((prev) => (prev === alignedTop ? prev : alignedTop));
               }}
             >
-              <Pressable
-                onPress={() => {
-                  haptics.selection();
-                  setAccountPickerTarget('from');
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  txType === 'income'
-                    ? 'Select deposit account'
-                    : txType === 'transfer'
-                      ? 'Select source account'
-                      : 'Select payment account'
-                }
-                style={[
-                  styles.accountChip,
-                  { backgroundColor: colors.surface, borderColor: colors.borderStrong },
-                ]}
-              >
-                <AppIcon
-                  name={selectedAccount?.icon ?? 'wallet'}
-                  size={15}
-                  color={colors.accent}
-                />
-                <View style={styles.accountChipCopy}>
-                  <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
-                    {txType === 'income' ? 'Deposit to' : txType === 'transfer' ? 'From' : 'Pay from'}
-                  </Text>
-                  <Text
-                    style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
-                    numberOfLines={1}
-                  >
-                    {selectedAccount?.name ?? 'Select Account'}
-                  </Text>
-                </View>
-                <ChevronDown size={14} color={colors.textTertiary} strokeWidth={2} />
-              </Pressable>
-
-              {txType === 'transfer' ? (
-                <>
-                  <ArrowRight size={15} color={colors.textTertiary} />
-                  <Pressable
-                    onPress={() => {
-                      haptics.selection();
-                      setAccountPickerTarget('to');
-                    }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Select destination account"
-                    style={[
-                      styles.accountChip,
-                      { backgroundColor: colors.surface, borderColor: colors.borderStrong },
-                    ]}
-                  >
-                    <AppIcon
-                      name={selectedToAccount?.icon ?? 'landmark'}
-                      size={15}
-                      color={colors.transfer}
-                    />
-                    <View style={styles.accountChipCopy}>
-                      <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
-                        To
-                      </Text>
-                      <Text
-                        style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
-                        numberOfLines={1}
-                      >
-                        {selectedToAccount?.name ?? 'Select'}
-                      </Text>
-                    </View>
-                    <ChevronDown size={14} color={colors.textTertiary} strokeWidth={2} />
-                  </Pressable>
-                </>
-              ) : (
+              {txType !== 'transfer' ? (
                 <Pressable
                   onPress={() => {
                     haptics.selection();
-                    setDatePickerOpen(true);
+                    setAccountPickerTarget('from');
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel={`Date, ${quickDateLabel}`}
+                  accessibilityLabel={
+                    txType === 'income' ? 'Select deposit account' : 'Select payment account'
+                  }
                   style={[
                     styles.accountChip,
-                    {
-                      backgroundColor: isCustomDate ? colors.accentSoft : colors.surface,
-                      borderColor: isCustomDate ? colors.accent : colors.borderStrong,
-                    },
+                    { backgroundColor: colors.surface, borderColor: colors.borderStrong },
                   ]}
                 >
-                  <Calendar
+                  <AppIcon
+                    name={selectedAccount?.icon ?? 'wallet'}
                     size={15}
-                    color={isCustomDate ? colors.accent : colors.textSecondary}
-                    strokeWidth={1.9}
+                    color={colors.accent}
                   />
                   <View style={styles.accountChipCopy}>
                     <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
-                      Date
+                      {txType === 'income' ? 'Deposit to' : 'Pay from'}
                     </Text>
                     <Text
                       style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
                       numberOfLines={1}
                     >
-                      {quickDateLabel}
+                      {selectedAccount?.name ?? 'Select Account'}
                     </Text>
                   </View>
                   <ChevronDown size={14} color={colors.textTertiary} strokeWidth={2} />
                 </Pressable>
-              )}
+              ) : null}
+
+              <Pressable
+                onPress={() => {
+                  haptics.selection();
+                  setDatePickerOpen(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Date, ${quickDateLabel}`}
+                style={[
+                  styles.accountChip,
+                  txType === 'transfer' && styles.transferDateChip,
+                  {
+                    backgroundColor: isCustomDate ? colors.accentSoft : colors.surface,
+                    borderColor: isCustomDate ? colors.accent : colors.borderStrong,
+                  },
+                ]}
+              >
+                <Calendar
+                  size={15}
+                  color={isCustomDate ? colors.accent : colors.textSecondary}
+                  strokeWidth={1.9}
+                />
+                <View style={styles.accountChipCopy}>
+                  <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]} numberOfLines={1}>
+                    Date
+                  </Text>
+                  <Text
+                    style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
+                    numberOfLines={1}
+                  >
+                    {quickDateLabel}
+                  </Text>
+                </View>
+                <ChevronDown size={14} color={colors.textTertiary} strokeWidth={2} />
+              </Pressable>
             </View>
 
             {/* Compact preview pill when a merchant or note is attached */}
@@ -3427,6 +3538,113 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                     {[merchant.trim(), notes.trim()].filter(Boolean).join(', ')}
                   </Text>
                 </Pressable>
+              </View>
+            ) : null}
+
+            {/* Transfer Route Card (occupies the Category Dock slot so Hero Amount stays anchored) */}
+            {txType === 'transfer' ? (
+              <View style={styles.transferRouteWrap}>
+                <View
+                  style={[
+                    styles.transferRouteCard,
+                    { backgroundColor: colors.surface, borderColor: colors.borderStrong },
+                  ]}
+                >
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      setAccountPickerTarget('from');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Select source account"
+                    style={({ pressed }) => [
+                      styles.transferRouteRow,
+                      pressed && { backgroundColor: colors.surfacePressed },
+                    ]}
+                  >
+                    <View style={[styles.transferRouteIcon, { backgroundColor: colors.accentSoft }]}>
+                      <AppIcon
+                        name={selectedAccount?.icon ?? 'wallet'}
+                        size={15}
+                        color={colors.accent}
+                      />
+                    </View>
+                    <View style={styles.transferRouteCopy}>
+                      <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]}>
+                        From
+                      </Text>
+                      <Text
+                        style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}
+                        numberOfLines={1}
+                      >
+                        {selectedAccount?.name ?? 'Select Account'}
+                      </Text>
+                    </View>
+                    <ChevronDown size={15} color={colors.textTertiary} strokeWidth={2} />
+                  </Pressable>
+
+                  <View style={styles.transferRouteDividerWrap}>
+                    <View style={[styles.transferRouteDivider, { backgroundColor: colors.border }]} />
+                    {accountId && toAccountId && accountId !== toAccountId ? (
+                      <Pressable
+                        onPress={() => {
+                          haptics.selection();
+                          const nextFrom = selectedToAccount;
+                          setAccountId(toAccountId);
+                          setToAccountId(accountId);
+                          if (nextFrom && !capture && !receiptReview) {
+                            setCurrencyCode(nextFrom.currencyCode);
+                          }
+                        }}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel="Swap source and destination accounts"
+                        style={({ pressed }) => [
+                          styles.transferSwapBtn,
+                          {
+                            backgroundColor: pressed ? colors.surfacePressed : colors.surfaceElevated,
+                            borderColor: colors.borderStrong,
+                          },
+                        ]}
+                      >
+                        <ArrowUpDown size={14} color={colors.transfer} strokeWidth={2.1} />
+                      </Pressable>
+                    ) : null}
+                  </View>
+
+                  <Pressable
+                    onPress={() => {
+                      haptics.selection();
+                      setAccountPickerTarget('to');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Select destination account"
+                    style={({ pressed }) => [
+                      styles.transferRouteRow,
+                      pressed && { backgroundColor: colors.surfacePressed },
+                    ]}
+                  >
+                    <View style={[styles.transferRouteIcon, { backgroundColor: colors.transferSoft }]}>
+                      <AppIcon
+                        name={selectedToAccount?.icon ?? 'landmark'}
+                        size={15}
+                        color={colors.transfer}
+                      />
+                    </View>
+                    <View style={styles.transferRouteCopy}>
+                      <Text style={[styles.accountChipLabel, { color: colors.textTertiary }]}>
+                        To
+                      </Text>
+                      <Text
+                        style={[TYPOGRAPHY.callout, { color: colors.textPrimary, fontWeight: '600' }]}
+                        numberOfLines={1}
+                      >
+                        {selectedToAccount?.name ?? 'Select Destination'}
+                      </Text>
+                    </View>
+                    <ChevronDown size={15} color={colors.textTertiary} strokeWidth={2} />
+                  </Pressable>
+                </View>
               </View>
             ) : null}
 
@@ -3456,156 +3674,9 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                   </Pressable>
                 </View>
 
-                <View style={styles.quickAttachersRow}>
-                  {txType === 'expense' ? (() => {
-                    const activeSplits = resolveSplitParticipantsForAmount(
-                      splitConfig,
-                      parsedAmountMinor ?? 0,
-                    );
-                    const splitCount = activeSplits.length;
-                    const owedMinor = activeSplits.reduce((s, p) => s + p.amountMinor, 0);
-                    const overTotal =
-                      splitCount > 0 && (parsedAmountMinor ?? 0) > 0 && owedMinor > (parsedAmountMinor ?? 0);
-                    return (
-                      <Animated.View
-                        layout={
-                          reducedMotion
-                            ? undefined
-                            : LinearTransition.duration(220).easing(Easing.out(Easing.cubic))
-                        }
-                      >
-                        <Pressable
-                          onPress={() => {
-                            haptics.selection();
-                            setSplitSheetOpen(true);
-                          }}
-                          accessibilityRole="button"
-                          accessibilityLabel={
-                            splitCount > 0
-                              ? `Split with ${splitCount} ${splitCount === 1 ? 'person' : 'people'}`
-                              : 'Split expense'
-                          }
-                          style={({ pressed }) => [
-                            styles.quickVehiclePill,
-                            {
-                              marginTop: 0,
-                              backgroundColor: overTotal
-                                ? colors.expenseSoft
-                                : splitCount > 0
-                                  ? colors.accentSoft
-                                  : pressed
-                                    ? colors.surfacePressed
-                                    : colors.surfaceSubtle,
-                              borderColor: overTotal
-                                ? colors.expense
-                                : splitCount > 0
-                                  ? colors.accent
-                                  : colors.border,
-                            },
-                          ]}
-                        >
-                          <Users
-                            size={12}
-                            color={
-                              overTotal
-                                ? colors.expense
-                                : splitCount > 0
-                                  ? colors.accent
-                                  : colors.textSecondary
-                            }
-                            strokeWidth={1.9}
-                          />
-                          <Text
-                            style={[
-                              TYPOGRAPHY.caption,
-                              {
-                                color: overTotal
-                                  ? colors.expense
-                                  : splitCount > 0
-                                    ? colors.accent
-                                    : colors.textPrimary,
-                                fontWeight: splitCount > 0 ? '600' : '500',
-                              },
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {overTotal
-                              ? 'Split exceeds'
-                              : splitCount > 0
-                                ? `Split · ${splitCount}`
-                                : 'Split'}
-                          </Text>
-                          <ChevronDown
-                            size={12}
-                            color={
-                              overTotal
-                                ? colors.expense
-                                : splitCount > 0
-                                  ? colors.accent
-                                  : colors.textTertiary
-                            }
-                            strokeWidth={2}
-                          />
-                        </Pressable>
-                      </Animated.View>
-                    );
-                  })() : null}
-
-                  {showQuickVehiclePill ? (
-                    <Animated.View
-                      entering={reducedMotion ? undefined : FadeIn.duration(180)}
-                      exiting={reducedMotion ? undefined : FadeOut.duration(140)}
-                      layout={
-                        reducedMotion
-                          ? undefined
-                          : LinearTransition.duration(220).easing(Easing.out(Easing.cubic))
-                      }
-                    >
-                      <Pressable
-                        onPress={() => {
-                          haptics.selection();
-                          setVehiclePickerOpen(true);
-                        }}
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          selectedVehicle ? `Vehicle, ${selectedVehicle.name}` : 'Link a vehicle'
-                        }
-                        style={({ pressed }) => [
-                          styles.quickVehiclePill,
-                          {
-                            marginTop: 0,
-                            maxWidth: 160,
-                            backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
-                            borderColor: colors.border,
-                          },
-                        ]}
-                      >
-                        <Car
-                          size={12}
-                          color={selectedVehicle ? colors.textSecondary : colors.textTertiary}
-                          strokeWidth={1.9}
-                        />
-                        <Text
-                          style={[
-                            TYPOGRAPHY.caption,
-                            {
-                              color: selectedVehicle ? colors.textPrimary : colors.textTertiary,
-                              fontWeight: '500',
-                            },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {selectedVehicle
-                            ? selectedVehicle.name
-                            : activeVehicles.length === 0
-                              ? 'Link a vehicle'
-                              : 'No vehicle'}
-                        </Text>
-                        <ChevronDown size={12} color={colors.textTertiary} strokeWidth={2} />
-                      </Pressable>
-                    </Animated.View>
-                  ) : null}
-                </View>
+                {Platform.OS !== 'ios' ? (
+                  <View style={styles.quickAttachersRow}>{quickAttacherPillsNode}</View>
+                ) : null}
               </View>
             ) : null}
           </KeyboardAwareScrollView>
@@ -4932,7 +5003,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         </ScreenContainer>
         {receiptScan.processing && <ReceiptProcessingOverlay />}
       </Animated.View>
-    </View>
+    </GestureHandlerRootView>
   );
 }
 
@@ -5069,6 +5140,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    flexWrap: 'wrap',
     gap: 6,
     marginBottom: 6,
   },
@@ -5116,9 +5188,56 @@ const styles = StyleSheet.create({
     paddingHorizontal: 56,
     marginBottom: SPACING.sm,
   },
-  quickAccountRowTransfer: {
-    paddingLeft: SPACING.md,
-    paddingRight: 58,
+  transferDateChip: {
+    maxWidth: '100%',
+  },
+  transferRouteWrap: {
+    paddingHorizontal: SPACING.md,
+    marginTop: 2,
+  },
+  transferRouteCard: {
+    borderRadius: RADII.lg,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  transferRouteRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  transferRouteIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  transferRouteCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
+  transferRouteDividerWrap: {
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  transferRouteDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 55,
+    marginRight: 14,
+  },
+  transferSwapBtn: {
+    position: 'absolute',
+    right: 40,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
   },
   accountChip: {
     flexDirection: 'row',
