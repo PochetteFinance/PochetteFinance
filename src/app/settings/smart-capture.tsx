@@ -4,7 +4,7 @@ import { AppState, Platform, StyleSheet, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import { Text } from '@/components/Typography';
 import { ResponsiveHeader } from '@/components/web/DesktopPage';
-import { Button, Card, InputField, ScreenContainer } from '@/components/ui';
+import { Button, Card, EmptyState, InputField, ScreenContainer } from '@/components/ui';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { SPACING, TYPOGRAPHY, useTheme } from '@/theme';
 import { useMembershipAccess } from '@/membership/access';
@@ -96,7 +96,23 @@ export default function SmartCaptureScreen() {
             <Button title="View Pro" onPress={() => openScreen('/settings/membership?plan=pro')} />
           </Card>
         ) : !scope || hidden ? (
-          <Card><Text style={{ color: colors.textSecondary }}>{hidden ? 'Turn off Hide Balances to review receipts.' : 'Unlock Pochette to open your inbox.'}</Text></Card>
+          <Card>
+            <EmptyState
+              icon={hidden ? 'eye-off' : 'lock'}
+              title={hidden ? 'Balances Are Hidden' : 'Unlock Pochette'}
+              description={
+                hidden
+                  ? 'Turn off Hide Balances to review detected receipts and payment amounts in your Smart Capture inbox.'
+                  : 'Unlock Pochette with Face ID, Fingerprint, or your PIN to open your private Smart Capture inbox.'
+              }
+              actionLabel={hidden ? 'Turn Off Hide Balances' : undefined}
+              onAction={
+                hidden
+                  ? () => void useFinanceStore.getState().updateSettings({ hideBalances: false })
+                  : undefined
+              }
+            />
+          </Card>
         ) : (
           <>
             <Card style={styles.card}>
@@ -168,7 +184,15 @@ export default function SmartCaptureScreen() {
                 </Card>
               );
             })}
-            {inbox?.enabled && Platform.OS === 'android' && inbox.items.length === 0 && <Text style={{ color: colors.textSecondary }}>Approve the app that sends your alerts. If its notification only shows a subject or a preview, share or paste the full receipt here.</Text>}
+            {inbox?.enabled && Platform.OS === 'android' && inbox.items.length === 0 && (
+              <Card>
+                <EmptyState
+                  icon="receipt"
+                  title="No Receipts Captured Yet"
+                  description="Approve the app that sends your payment alerts. If a notification only shows a short preview, share or paste the full receipt below."
+                />
+              </Card>
+            )}
             {!!inbox && (inbox.items.length > 0 || inbox.walletHistory.length > 0) && <Button title="Clear capture history" variant="secondary" disabled={busy}
               onPress={() => void perform(async () => {
                 await iosCapture?.discard(scope);
