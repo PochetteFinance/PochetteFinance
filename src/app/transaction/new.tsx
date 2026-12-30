@@ -3444,7 +3444,6 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                     {currencyCode.toUpperCase()}
                   </Text>
                 </Pressable>
-                {Platform.OS === 'ios' ? quickAttacherPillsNode : null}
               </View>
 
               <Text
@@ -3748,9 +3747,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                   </Pressable>
                 </View>
 
-                {Platform.OS !== 'ios' ? (
-                  <View style={styles.quickAttachersRow}>{quickAttacherPillsNode}</View>
-                ) : null}
+                <View style={styles.quickAttachersRow}>{quickAttacherPillsNode}</View>
               </View>
             ) : null}
           </KeyboardAwareScrollView>
