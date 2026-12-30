@@ -1,7 +1,7 @@
 import { computeBudgetStatuses, computeCategoryBreakdown, computePeriodSummary } from '@/services/analytics/engine';
 import { toDateKey } from '@/utils/date';
 import { convertMinorAmount, formatMoney, resolveExchangeRate } from '@/utils/money';
-import { dateRange, matchCategory, matchNamed, normalize, periodPattern } from './language';
+import { currencyCodesInText, dateRange, matchCategory, matchNamed, money, normalize, numberValue, periodPattern } from './language';
 import { budgetMatch } from './operations';
 import { vehicleFor, vehicleKinds } from './transactions';
 import { type Context, Missing, query, type Reply, VoiceError } from './types';
@@ -127,7 +127,85 @@ function service(ctx: Context) {
   return found ? answer(found.merchant + ' · ' + toDateKey(found.occurredAt), [formatMoney(found.amountMinor, found.currencyCode)]) : answer('No recorded maintenance.');
 }
 
+function fxConvert(ctx: Context) {
+  const { text, state } = ctx;
+  const codes = currencyCodesInText(text);
+  if (codes.length < 2) {
+    if (codes.length === 1 && codes[0] !== state.settings.baseCurrency) {
+      codes.push(state.settings.baseCurrency);
+    } else {
+      return answer('Specify two currencies, for example “Convert $50 to LBP” or “What is the USD to LBP rate?”');
+    }
+  }
+  const [from, to] = codes;
+  const resolved = resolveExchangeRate(from, to, state.exchangeRates);
+  if (!resolved) {
+    return answer('No exchange rate saved between ' + from + ' and ' + to + '. Say “Set the ' + from + ' to ' + to + ' rate” to add one.');
+  }
+  const hasAmount = /\bcents?\b/.test(text) || Boolean(numberValue(text));
+  if (!hasAmount || /\b(?:exchange rate|rate)\b/.test(text)) {
+    return answer('1 ' + from + ' = ' + resolved.rate + ' ' + to, ['Source · ' + (resolved.source === 'online' ? 'online rate' : 'saved rate')]);
+  }
+  const rawSegment = text.replace(new RegExp('\\b(?:to|in|into)\\s+(?:[a-z ]*\\b)?(?:' + to.toLowerCase() + '|dollars?|euros?|pounds?|lebanese pounds?|lebanese liras?|dirhams?|riyals?)\\b.*$'), '').trim();
+  const amountMinor = money(rawSegment || text, from);
+  const converted = convertMinorAmount(amountMinor, from, to, resolved.rate);
+  if (converted == null) return answer('Could not convert between ' + from + ' and ' + to + '.');
+  return answer(
+    formatMoney(amountMinor, from) + ' ≈ ' + formatMoney(converted, to),
+    ['Rate · 1 ' + from + ' = ' + resolved.rate + ' ' + to],
+  );
+}
+
+function investmentsStatus(ctx: Context) {
+  const portfolio = ctx.getPortfolio?.();
+  if (!portfolio || !portfolio.hasAnyInvestments) {
+    return answer('No investments recorded yet.');
+  }
+  const base = ctx.state.settings.baseCurrency;
+  const queryText = ctx.text;
+  const specific = portfolio.valuedManualItems.find(entry => {
+    const name = normalize(entry.item.name);
+    const symbol = entry.item.symbol ? normalize(entry.item.symbol) : '';
+    return (name && queryText.includes(name)) || (symbol && new RegExp('\\b' + symbol + '\\b').test(queryText));
+  });
+  if (specific) {
+    const valueLabel = formatMoney(specific.valueBaseMinor, base);
+    const details: string[] = [];
+    if (specific.item.quantity != null) details.push('Quantity · ' + specific.item.quantity);
+    if (specific.gainBaseMinor != null && specific.gainPct != null) {
+      const sign = specific.gainBaseMinor >= 0 ? '+' : '-';
+      details.push('P&L · ' + sign + formatMoney(Math.abs(specific.gainBaseMinor), base) + ' (' + sign + Math.abs(specific.gainPct).toFixed(1) + '%)');
+    }
+    return answer(specific.item.name + ' · ' + valueLabel, details.length ? details : undefined);
+  }
+  const totalLabel = formatMoney(portfolio.totalBaseMinor, base);
+  const details: string[] = [];
+  if (portfolio.totalGainBaseMinor != null && portfolio.totalGainPct != null) {
+    const sign = portfolio.totalGainBaseMinor >= 0 ? '+' : '-';
+    details.push('Total P&L · ' + sign + formatMoney(Math.abs(portfolio.totalGainBaseMinor), base) + ' (' + sign + Math.abs(portfolio.totalGainPct).toFixed(1) + '%)');
+  }
+  for (const bucket of portfolio.allocation.slice(0, 4)) {
+    details.push(bucket.label + ' · ' + formatMoney(bucket.valueBaseMinor, base) + ' (' + Math.round(bucket.sharePct) + '%)');
+  }
+  return answer('Portfolio · ' + totalLabel, details.length ? details : undefined);
+}
+
 export const queries = [
+  query({ id: 'fx.convert', category: 'Currencies', description: 'Check an exchange rate or convert an amount between currencies.',
+    examples: ['What is the USD to LBP rate?', 'Convert $50 to LBP', 'How much is 500,000 LBP in dollars?'],
+    patterns: [
+      /^(?:convert|exchange)\b/,
+      /^(?:what|whats)\b.*\b(?:exchange rate|rate)\b/,
+      /^how much is (?:[$€£¥]|\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|a |half ).+ in .+$/,
+    ],
+    required: [], run: fxConvert }),
+  query({ id: 'investments.status', category: 'Investments', description: 'Check your investment portfolio value and performance.',
+    examples: ['What is my portfolio worth?', 'How are my investments doing?'],
+    patterns: [
+      /^(?:what|whats|how|show|check)\b.*\b(?:portfolio|investments?|crypto|holdings?|stocks?|etfs?|shares?|bitcoin|btc|ethereum|eth|solana|sol|gold|silver)\b/,
+      /^how much .+ do i (?:hold|own)$/,
+    ],
+    required: [], run: investmentsStatus }),
   query({ id: 'balance', category: 'Accounts and wallets', description: 'Check balances or your net worth.',
     examples: ['How much money do I have?', 'What’s my cash balance?', 'Show my bank account', 'What’s my total net worth?', 'How much do I have across all accounts?'],
     patterns: [/^(?:how much|what|whats|show)\b.*\b(?:balance|net worth|account|across all accounts)\b/, /^how much (?:money )?do i have(?: in .+)?$/],

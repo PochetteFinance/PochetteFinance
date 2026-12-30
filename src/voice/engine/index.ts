@@ -1,6 +1,7 @@
 import { repairAsrTranscript } from './asrNormalize';
 import { datePattern, isExpenseLabel, normalize, numberValue, periodPattern, stripMoney } from './language';
 import { interpretPhrasing, uncertainWrite } from './intent';
+import { iouDefinitions } from './ious';
 import { destinations, operations } from './operations';
 import { scoreCommand } from './scoring';
 import { queries } from './queries';
@@ -8,7 +9,7 @@ import { history, transactions } from './transactions';
 import { type Context, type Definition, type Field, Missing, type Plan, type Reply, type SessionOptions, type Undo, VoiceError } from './types';
 
 export type { Definition, Reply, SessionOptions } from './types';
-export const registry: Definition[] = [...destinations, ...operations, ...transactions, ...queries, history];
+export const registry: Definition[] = [...destinations, ...operations, ...iouDefinitions, ...transactions, ...queries, history];
 
 type Draft = { entry: Definition; text: string; fields: Context['fields']; question?: Field; choices?: string[]; preview?: string; manual?: boolean; inferred?: boolean };
 const failure = (message: string): Reply => ({ kind: 'error', message });
@@ -112,7 +113,7 @@ function correct(text: string, draft: Draft): Draft | undefined {
 }
 
 function followUpValue(field: Field, text: string, choices?: string[]) {
-  if (choices?.length && ['account', 'destination', 'category', 'vehicle'].includes(field)) {
+  if (choices?.length && ['account', 'destination', 'category', 'vehicle', 'person', 'recurring', 'budget', 'goal'].includes(field)) {
     const ordinal = text.match(/^(?:(?:use|choose|pick) )?(?:the )?(first|second|third|fourth|fifth)(?: one| option)?$/)?.[1];
     if (ordinal) return choices[['first', 'second', 'third', 'fourth', 'fifth'].indexOf(ordinal)] ?? text;
   }
@@ -194,7 +195,7 @@ export function createSession(options: SessionOptions) {
     let response: Reply | Plan;
     try {
       response = draft.entry.validate({
-        ...draft, state, prefs: options.preferences(), now: now(), navigate: options.navigate, goBack: options.goBack,
+        ...draft, state, getPortfolio: options.getPortfolio, prefs: options.preferences(), now: now(), navigate: options.navigate, goBack: options.goBack,
       });
     } catch (error) {
       if (!(error instanceof Missing) || confirming || review) throw error;
@@ -254,6 +255,7 @@ export function createSession(options: SessionOptions) {
         draft.entry.validate({
           ...draft,
           state,
+          getPortfolio: options.getPortfolio,
           prefs: options.preferences(),
           now: now(),
           // Dry-run validation must never trigger navigation side effects.
@@ -432,17 +434,46 @@ export function createSession(options: SessionOptions) {
       }
       previous = undefined;
       remaining = [];
-      const commands = text.split(/\s+(?:and then|and|then) (?=(?:i )?(?:spent|paid|received|earned|add|put|record|log|transfer|create|change|increase|show|find|open|what|how|set|delete|remove|go)\b)/);
+      let commands = text.split(/\s+(?:and then|and|then) (?=(?:i )?(?:spent|paid|received|earned|add|put|record|log|transfer|create|change|increase|show|find|open|what|how|set|delete|remove|go|split|mark|skip|convert|repeat)\b)/);
+      // Also split implicit chained purchases like "I spent $10 on coffee and $5 on parking".
+      if (commands.length === 1 && /^(?:i )?(?:spent|paid|bought|purchased)\b/.test(text)) {
+        const implicitParts = text.split(/\s+and\s+(?=(?:[$€£¥]|\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|a |half ).+?\b(?:on|for|at)\b)/);
+        if (implicitParts.length > 1) {
+          commands = [implicitParts[0], ...implicitParts.slice(1).map(part => 'i spent ' + part)];
+        }
+      }
       if (commands.length > 4) throw new VoiceError('Try up to four commands at a time.');
       const state = options.authorized() ? options.getState() : undefined;
-      const drafts = commands.map(item => {
-        const draft = classify(item, state?.settings.hideBalances ? undefined : state?.categories);
-        // Any write picked from a secondary ASR hypothesis must always be reviewed before saving.
-        if ((usedAlternative || preparedRaw !== chosenRaw.trim()) && draft.entry.confirmation !== 'never') {
-          draft.manual = true;
+      let drafts: Draft[];
+      try {
+        drafts = commands.map(item => {
+          const draft = classify(item, state?.settings.hideBalances ? undefined : state?.categories);
+          // Any write picked from a secondary ASR hypothesis must always be reviewed before saving.
+          if ((usedAlternative || preparedRaw !== chosenRaw.trim()) && draft.entry.confirmation !== 'never') {
+            draft.manual = true;
+          }
+          return draft;
+        });
+      } catch (err) {
+        if (err instanceof UnknownCommand && commands.length === 1) {
+          const cleaned = cleanCommand(text);
+          const isReadOnlyQuestion = /^(?:can i afford|will i|why|what|whats|how|which|where|when|am i|compare|summarize|summary|forecast|do i spend|is my)\b/.test(cleaned)
+            && /\b(?:afford|money|spend|spent|spending|expense|expenses|income|earn|salary|budget|budgets|save|saving|savings|bill|bills|subscription|subscriptions|recurring|balance|account|wallet|owe|owes|split|splits|iou|invest|investments|portfolio|crypto|stocks|car|vehicle|merchant|category|month|week|year|weekday|weekend|runway|forecast|summary|overview|reduce|increase|average|most|biggest)\b/.test(cleaned)
+            && !/\b(?:add|create|delete|remove|transfer|pay|set|edit|update|log|record|spend \$|spent \$|split \$)\b/.test(text);
+          if (isReadOnlyQuestion && options.askOffline && !options.allowedIntents) {
+            guard();
+            const offline = options.askOffline(preparedRaw.trim());
+            if (offline?.message) {
+              return { kind: 'answer', message: offline.message, details: offline.details };
+            }
+          }
+          if (isReadOnlyQuestion) {
+            cancel();
+            return { ...failure(err.message), retryable: true, canAskAi: true };
+          }
         }
-        return draft;
-      });
+        throw err;
+      }
       if (drafts.length > 1) {
         if (drafts.some(d => d.entry.risk === 'navigation' || d.entry.risk === 'destructive')) throw new VoiceError('Give navigation or deletion commands separately.');
         drafts.forEach(d => { d.manual = true; });

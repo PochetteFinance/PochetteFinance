@@ -17,6 +17,7 @@ const labels: Record<keyof AssistantInputs, string> = {
   amount: 'Amount', currency: 'Currency code', account: 'Wallet', destination: 'Receiving wallet',
   category: 'Category', date: 'Date', note: 'Note', vehicle: 'Vehicle', budget: 'Budget', goal: 'Savings goal',
   period: 'Period', name: 'Name', frequency: 'Frequency', transaction: 'Transaction',
+  person: 'Person', recurring: 'Recurring payment', rate: 'Exchange rate',
 };
 const close = () => safeGoBack('/(tabs)');
 

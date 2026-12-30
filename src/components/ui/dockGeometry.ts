@@ -19,3 +19,11 @@ export function dockBottom(inset: number) {
 export function dockClearance(inset: number) {
   return dockBottom(inset) + 86;
 }
+
+export function iosNativeTabBarHeight(inset: number) {
+  return Math.max(inset, 12) + 66;
+}
+
+export function voiceDockTabClearance(inset: number, usesNativeIosTabBar: boolean) {
+  return usesNativeIosTabBar ? iosNativeTabBarHeight(inset) + 12 : dockClearance(inset) + 6;
+}

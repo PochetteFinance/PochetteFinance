@@ -242,8 +242,15 @@ export async function listen(callbacks: Callbacks, wakePhrase = false, hints?: s
     speech.start({
       lang: language === 'unknown' ? 'en-US' : language,
       requiresOnDeviceRecognition: true,
-      ...(Platform.OS === 'android' && wakePhrase
-        ? { androidIntentOptions: { EXTRA_MASK_OFFENSIVE_WORDS: false } }
+      ...(Platform.OS === 'android'
+        ? {
+            androidIntentOptions: wakePhrase
+              ? { EXTRA_MASK_OFFENSIVE_WORDS: false }
+              : {
+                  EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS: 2200,
+                  EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS: 1500,
+                },
+          }
         : {}),
       interimResults: true,
       continuous: wakePhrase,

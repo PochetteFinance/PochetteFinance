@@ -199,11 +199,18 @@ function Assistant({ profile, listenOnOpen }: {
                     ) : (
                       <Text selectable key={index} style={[TYPOGRAPHY.amountMd, { color: colors.textSecondary }]}>{detail}</Text>
                     ))}
-                    {(pending || reply.canUndo) && (
+                    {(pending || reply.canUndo || reply.canAskAi) && (
                       <View style={styles.actions}>
                         {pending && <Action label="Cancel" onPress={voice.reset} secondary />}
+                        {reply.kind === 'confirm' && reply.spokenConfirmation && !drafting && (
+                          <Action label="Edit in form" onPress={() => {
+                            voice.reset();
+                            openScreen(('/transaction/new?type=' + reply.spokenConfirmation) as Href);
+                          }} secondary />
+                        )}
                         {reply.kind === 'confirm' && !drafting && <Action label="Confirm" onPress={voice.confirm} />}
                         {reply.canUndo && <Action label="Undo" onPress={voice.undo} secondary />}
+                        {reply.canAskAi && <Action label="Ask Pochette AI" onPress={() => openScreen('/assistant')} secondary />}
                       </View>
                     )}
                   </Card>

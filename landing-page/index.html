@@ -18,6 +18,11 @@
     />
     <link rel="canonical" href="https://pochette.dev/" />
 
+    <!-- Preload LCP hero backdrop and primary hero fonts -->
+    <link rel="preload" as="image" href="/assets/light-rocks.webp" type="image/webp" fetchpriority="high" />
+    <link rel="preload" as="font" href="/assets/fonts/Montserrat_800ExtraBold.woff2" type="font/woff2" crossorigin />
+    <link rel="preload" as="font" href="/assets/fonts/DMSans_400Regular.woff2" type="font/woff2" crossorigin />
+
     <!-- Icons & Web Manifest -->
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
@@ -113,16 +118,47 @@
       }
     </script>
 
-    <!-- Analytics -->
-    <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-NQWG68QV"></script>
+    <!-- Deferred Analytics (loaded after initial paint / idle to avoid blocking LCP & TBT) -->
     <script>
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
+      (function () {
+        var loaded = false;
+        function loadGtm() {
+          if (loaded) return;
+          loaded = true;
+          var s = document.createElement('script');
+          s.async = true;
+          s.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-NQWG68QV';
+          document.head.appendChild(s);
+        }
+        window.addEventListener('load', function () {
+          if ('requestIdleCallback' in window) {
+            window.requestIdleCallback(loadGtm, { timeout: 2500 });
+          } else {
+            window.setTimeout(loadGtm, 1500);
+          }
+        }, { once: true });
+        ['pointerdown', 'keydown', 'scroll'].forEach(function (evt) {
+          window.addEventListener(evt, loadGtm, { once: true, passive: true });
+        });
+      })();
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main style="max-width:720px;margin:0 auto;padding:64px 20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;text-align:center">
+        <h1>All your wallets, one Pochette — Personal Finance &amp; Expense Tracker</h1>
+        <p>Track cash, cards, and multi-currency balances with budgets, voice logging, smart capture, and AI insights. No bank login required.</p>
+        <ul style="list-style:none;padding:0;margin:24px 0 0;line-height:1.7">
+          <li>Offline-first multi-currency wallets for cash, bank accounts, and cards</li>
+          <li>On-device Pochette Voice for hands-free expense logging, budgets, splits, and queries</li>
+          <li>Smart capture, recurring bill reminders, savings goals, and investment tracking</li>
+          <li>Private AI financial advisor with optional encrypted cloud sync across iOS, Android, and Web</li>
+        </ul>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

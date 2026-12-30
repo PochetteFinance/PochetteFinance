@@ -255,7 +255,12 @@ test('Android keeps the dedicated on-device recognizer and forwards command alte
   }));
   const options = (mockSpeech.start.mock.calls[0] as unknown[])[0];
   expect(options).not.toHaveProperty('androidRecognitionServicePackage');
-  expect(options).not.toHaveProperty('androidIntentOptions');
+  expect(options).toMatchObject({
+    androidIntentOptions: {
+      EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS: 2200,
+      EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS: 1500,
+    },
+  });
   mockEvents.get('result')?.({
     results: [{ transcript: 'spent 15 on few' }, { transcript: 'spent 15 on fuel' }],
     isFinal: true,

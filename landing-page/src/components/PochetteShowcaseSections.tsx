@@ -97,7 +97,7 @@ const ATELIER_FINISHES: Record<
   leather: {
     label: 'Leather',
     isLight: false,
-    texture: '/assets/hero-cards/leather-espresso.jpg',
+    texture: '/assets/hero-cards/leather-espresso.webp',
     text: '#FAF6F0',
     muted: 'rgba(250,246,240,0.74)',
     border: 'rgba(214,175,138,0.28)',
@@ -212,6 +212,10 @@ export function MiniWalletCard({
             src={finish.texture}
             alt=""
             aria-hidden="true"
+            width={720}
+            height={480}
+            loading="lazy"
+            decoding="async"
             className="pointer-events-none absolute inset-0 w-full h-full object-cover"
           />
           <div

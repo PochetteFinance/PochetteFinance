@@ -1,15 +1,25 @@
 import { openScreen } from '@/utils/openScreen';
+import { openTransactionEditor } from '@/utils/openTransactionEditor';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useSegments } from 'expo-router';
+import { useSegments, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { interpolate, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring } from 'react-native-reanimated';
-import { ArrowUp, AudioLines, Keyboard as KeyboardIcon, Mic, Square, X } from 'lucide-react-native';
+import Animated, {
+  interpolate,
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+  withSpring,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { ArrowUp, AudioLines, Keyboard as KeyboardIcon, Mic, Pencil, Sparkles, Square, Volume2, VolumeX, X } from 'lucide-react-native';
 import { Text, TextInput } from '@/components/Typography';
 import { KeyboardClearanceView } from '@/components/KeyboardClearanceView';
 import { useKeyboardFrame } from '@/components/KeyboardAwareScrollView';
 import { CloudPullGlowOverlay } from '@/components/ui';
-import { dockClearance } from '@/components/ui/dockGeometry';
+import { voiceDockTabClearance } from '@/components/ui/dockGeometry';
+import { useFinanceStore } from '@/store/useFinanceStore';
 import { getElevation, TYPOGRAPHY, useTheme } from '@/theme';
 import { canContinueVoice, FOLLOW_UP_LISTEN_MS, shouldWaitForWake } from '@/voice/conversation';
 import { useVoicePreferences } from '@/voice/preferences';
@@ -24,7 +34,31 @@ export const useOpenVoice = () => useContext(OpenVoice);
 const VoicePreview = createContext((_playing: boolean) => {});
 export const useSetVoicePreview = () => useContext(VoicePreview);
 const mobile = Platform.OS === 'ios' || Platform.OS === 'android';
+const USES_NATIVE_IOS_TAB_BAR =
+  Platform.OS === 'ios' && parseInt(String(Platform.Version), 10) >= 26;
 const micSize = 48;
+const dockWaveAmplitudes = [0.35, 0.78, 1, 0.68, 0.32];
+
+function DockWaveBar({ level, amplitude, color }: {
+  level: SharedValue<number>;
+  amplitude: number;
+  color: string;
+}) {
+  const motion = useAnimatedStyle(() => ({
+    transform: [{ scaleY: withTiming(0.2 + amplitude * (0.18 + 0.62 * level.get()), { duration: 90 }) }],
+  }));
+  return <Animated.View style={[styles.waveBar, { backgroundColor: color }, motion]} />;
+}
+
+function DockLevelBars({ level, color }: { level: SharedValue<number>; color: string }) {
+  return (
+    <View style={styles.waveRow} pointerEvents="none">
+      {dockWaveAmplitudes.map((amplitude, i) => (
+        <DockWaveBar key={i} level={level} amplitude={amplitude} color={color} />
+      ))}
+    </View>
+  );
+}
 
 export function VoiceDockProvider({ children }: { children: ReactNode }) {
   const profile = useVoicePreferences();
@@ -214,7 +248,12 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
     }
   }
 
-  const bottom = keyboard ? 8 : tab ? dockClearance(insets.bottom) + 6 : insets.bottom + 14;
+  const hideBalances = useFinanceStore(state => state.settings.hideBalances);
+  const bottom = keyboard
+    ? 8
+    : tab
+      ? voiceDockTabClearance(insets.bottom, USES_NATIVE_IOS_TAB_BAR)
+      : insets.bottom + 14;
   const animatedBottom = useSharedValue(bottom);
   useEffect(() => {
     animatedBottom.set(
@@ -237,9 +276,35 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
   const visibleReply = phase === 'processing' ? undefined : reply;
   const spokenReview = reply?.kind === 'confirm' ? reply.spokenConfirmation : undefined;
   const showReviewActions = reply?.kind === 'confirm' && phase !== 'processing' && (!typing || !voice.input.trim());
+  const showAskAi = Boolean(!busy && visibleReply?.canAskAi);
+  const showRecentChips = typing && !voice.input.trim() && !hideBalances && profile.entries.length > 0;
   const note = voice.notice || (!recording && reply?.retryNotice) || voice.unavailable || wake.notice;
   const iconColor = colors.textPrimary;
   const glow = active && phase === 'listening' ? 1 : 0;
+
+  function editLastCommand() {
+    if (!voice.lastCommand) return;
+    setContinuing(false);
+    voice.edit(voice.lastCommand);
+    setTyping(true);
+  }
+
+  function toggleSpoken() {
+    const next = !profile.preferences.spoken;
+    if (!next && phase === 'speaking') voice.interrupt();
+    profile.update({ spoken: next });
+  }
+
+  function openInForm() {
+    const draftType = reply?.spokenConfirmation;
+    close();
+    openTransactionEditor((draftType ? '/transaction/new?type=' + draftType : '/transaction/new') as Href);
+  }
+
+  function openAskAi() {
+    close();
+    openScreen('/assistant');
+  }
 
   return (
     <>
@@ -260,7 +325,11 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
                   <Pressable accessibilityRole="button" accessibilityLabel={recording ? 'Finish listening' : phase === 'speaking' ? 'Stop reading aloud' : 'Start listening'}
                     onPress={pressMic} disabled={phase === 'processing'}
                     style={[styles.icon, { backgroundColor: recording ? colors.accent : colors.accentSoft }]}>
-                    {recording ? <Square size={15} color={colors.onAccent} /> : <Mic size={19} color={colors.accent} />}
+                    {phase === 'listening' && !reducedMotion
+                      ? <DockLevelBars level={voice.level} color={colors.onAccent} />
+                      : recording
+                        ? <Square size={15} color={colors.onAccent} />
+                        : <Mic size={19} color={colors.accent} />}
                   </Pressable>
                   <View style={styles.status}>
                     <Text accessibilityLiveRegion="polite" style={[TYPOGRAPHY.bodyMedium, { color: iconColor }]}>{status}</Text>
@@ -270,11 +339,20 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
                       </Text>
                     )}
                   </View>
+                  {!hideBalances && (
+                    <Pressable accessibilityRole="button"
+                      accessibilityLabel={profile.preferences.spoken ? 'Mute spoken responses' : 'Enable spoken responses'}
+                      style={styles.icon} onPress={toggleSpoken}>
+                      {profile.preferences.spoken
+                        ? <Volume2 size={18} color={colors.accent} />
+                        : <VolumeX size={18} color={colors.textSecondary} />}
+                    </Pressable>
+                  )}
                   <Pressable accessibilityRole="button" accessibilityLabel="Type a command" style={styles.icon} onPress={() => {
                     setContinuing(false);
                     voice.interrupt();
                     setTyping(value => !value);
-                  }}><KeyboardIcon size={19} color={iconColor} /></Pressable>
+                  }}><KeyboardIcon size={19} color={typing ? colors.accent : iconColor} /></Pressable>
                   <Pressable accessibilityRole="button" accessibilityLabel="Close Voice" style={styles.icon} onPress={close}>
                     <X size={20} color={iconColor} />
                   </Pressable>
@@ -282,6 +360,16 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
                 {(visibleReply || note || (voice.input && !typing)) && (
                   <ScrollView style={styles.result} contentContainerStyle={styles.resultContent}
                     keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+                    {!!visibleReply && !!voice.lastCommand && !recording && (
+                      <Pressable accessibilityRole="button" accessibilityHint="Edit what Pochette heard"
+                        onPress={editLastCommand}
+                        style={({ pressed }) => [styles.heardRow, pressed && { opacity: 0.65 }]}>
+                        <Text numberOfLines={2} style={[TYPOGRAPHY.caption, styles.heardText, { color: colors.textSecondary }]}>
+                          “{voice.lastCommand}”
+                        </Text>
+                        <Pencil size={13} color={colors.textSecondary} />
+                      </Pressable>
+                    )}
                     {visibleReply?.title && <Text style={[TYPOGRAPHY.headline, { color: iconColor }]}>{visibleReply.title}</Text>}
                     {visibleReply && <Text style={[TYPOGRAPHY.body, { color: iconColor }]}>{visibleReply.message}</Text>}
                     {visibleReply?.spokenConfirmation && (
@@ -305,21 +393,45 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
                     )}
                   </ScrollView>
                 )}
-                {(showReviewActions || (!busy && reply?.canUndo)) && (
+                {(showReviewActions || (!busy && reply?.canUndo) || showAskAi) && (
                   <View style={styles.actions}>
-                    {reply.kind === 'confirm' ? <>
+                    {showReviewActions && reply.kind === 'confirm' ? <>
+                      {reply.spokenConfirmation && (
+                        <Pressable accessibilityRole="button" style={[styles.action, styles.actionLeading]} onPress={openInForm}>
+                          <Text style={[TYPOGRAPHY.callout, { color: colors.textSecondary }]}>Edit in form</Text>
+                        </Pressable>
+                      )}
                       <Pressable accessibilityRole="button" style={styles.action} onPress={reset}>
                         <Text style={[TYPOGRAPHY.bodyMedium, { color: iconColor }]}>Cancel</Text>
                       </Pressable>
                       <Pressable accessibilityRole="button" style={[styles.action, { backgroundColor: colors.accent }]} onPress={voice.confirm}>
                         <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.onAccent }]}>Confirm</Text>
                       </Pressable>
-                    </> : (
+                    </> : showAskAi ? (
+                      <Pressable accessibilityRole="button" style={[styles.action, styles.askAiAction, { backgroundColor: colors.accentSoft }]} onPress={openAskAi}>
+                        <Sparkles size={15} color={colors.accent} />
+                        <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.accent }]}>Ask Pochette AI</Text>
+                      </Pressable>
+                    ) : (
                       <Pressable accessibilityRole="button" style={styles.action} onPress={voice.undo}>
                         <Text style={[TYPOGRAPHY.bodyMedium, { color: colors.accent }]}>Undo</Text>
                       </Pressable>
                     )}
                   </View>
+                )}
+                {showRecentChips && (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+                    style={styles.recentRow} contentContainerStyle={styles.recentContent}>
+                    {profile.entries.map((entry, idx) => (
+                      <Pressable key={idx} accessibilityRole="button" onPress={() => voice.submit(entry)}
+                        style={({ pressed }) => [styles.recentChip, {
+                          backgroundColor: pressed ? colors.surfacePressed : colors.surfaceSubtle,
+                          borderColor: colors.border,
+                        }]}>
+                        <Text numberOfLines={1} style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>{entry}</Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
                 )}
                 {typing && <View style={[styles.row, styles.composer, { borderColor: colors.border }]}>
                   <TextInput autoFocus accessibilityLabel="Voice command" placeholder="Type a command" placeholderTextColor={colors.textSecondary}
@@ -361,12 +473,21 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   status: { flex: 1, minWidth: 0 },
   icon: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  waveRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2.5, height: 20 },
+  waveBar: { width: 2.5, height: 18, borderRadius: 1.5 },
   result: { maxHeight: 230, flexShrink: 1, marginHorizontal: 9, marginBottom: 5 },
   resultContent: { paddingVertical: 3, gap: 5 },
+  heardRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 2 },
+  heardText: { flex: 1 },
   choice: { minHeight: 44, justifyContent: 'center', paddingVertical: 8, paddingHorizontal: 12, borderRadius: 12 },
   detail: { paddingVertical: 4 },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 5 },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 5, flexWrap: 'wrap' },
   action: { minHeight: 44, paddingHorizontal: 15, borderRadius: 22, justifyContent: 'center' },
+  actionLeading: { marginRight: 'auto', paddingHorizontal: 10 },
+  askAiAction: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  recentRow: { maxHeight: 38, marginHorizontal: 4 },
+  recentContent: { gap: 6, alignItems: 'center', paddingHorizontal: 4 },
+  recentChip: { maxWidth: 220, minHeight: 32, paddingHorizontal: 11, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, justifyContent: 'center' },
   composer: { borderTopWidth: StyleSheet.hairlineWidth },
   input: { flex: 1, minHeight: 44, paddingHorizontal: 10 },
 });

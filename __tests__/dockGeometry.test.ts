@@ -1,5 +1,12 @@
 import { describe, expect, test } from '@jest/globals';
-import { dockBottom, dockClearance, dockDestination, dockPosition } from '../src/components/ui/dockGeometry';
+import {
+  dockBottom,
+  dockClearance,
+  dockDestination,
+  dockPosition,
+  iosNativeTabBarHeight,
+  voiceDockTabClearance,
+} from '../src/components/ui/dockGeometry';
 
 describe('floating navigation', () => {
   test.each([278, 348, 450])('selects by position within a %i pt track', (width) => {
@@ -16,5 +23,8 @@ describe('floating navigation', () => {
   test.each([0, 24, 34, 48, 72])('leaves room for the dock above a %i pt inset', (inset) => {
     expect(dockBottom(inset)).toBeGreaterThan(inset);
     expect(dockClearance(inset)).toBeGreaterThanOrEqual(dockBottom(inset) + 66 + 16);
+    expect(voiceDockTabClearance(inset, false)).toBe(dockClearance(inset) + 6);
+    expect(voiceDockTabClearance(inset, true)).toBe(iosNativeTabBarHeight(inset) + 12);
+    expect(voiceDockTabClearance(inset, true)).toBeGreaterThan(iosNativeTabBarHeight(inset));
   });
 });

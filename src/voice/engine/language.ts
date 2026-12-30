@@ -14,9 +14,38 @@ const units = 'zero one two three four five six seven eight nine ten eleven twel
 const tens = 'x x twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
 const powers: Record<string, number> = { thousand: 1000, million: 1000000, billion: 1000000000 };
 const numberTokens = [...units, ...tens.slice(2), ...Object.keys(powers), 'hundred', 'point', 'and'].join('|');
-const numbers = new RegExp('(?:\\b(?:' + numberTokens + ')\\b|\\d[\\d,]*(?:\\.\\d+)?|\\.\\d+)', 'g');
+const numbers = new RegExp('(?:\\b(?:' + numberTokens + ')\\b|\\d[\\d,]*(?:\\.\\d+)?[km]?(?=\\b|[^a-z0-9.])|\\.\\d+)', 'g');
+
+function formatScaledDecimal(value: number) {
+  if (!Number.isFinite(value) || value < 0) throw new VoiceError('Say one clear amount, for example “twenty five dollars”.');
+  const rounded = Math.round(value * 1000) / 1000;
+  return String(rounded);
+}
 
 function spoken(input: string[]) {
+  // Colloquial two-part decimals like "twelve fifty" (12.50) or "four twenty five" (4.25)
+  if (input.length === 2 || input.length === 3) {
+    const firstUnit = units.indexOf(input[0]);
+    const firstTen = tens.indexOf(input[0]);
+    if (firstUnit >= 1 && firstUnit <= 19) {
+      if (input.length === 2) {
+        const secondTen = tens.indexOf(input[1]);
+        const secondUnit = units.indexOf(input[1]);
+        if (secondTen >= 2) return firstUnit + '.' + String(secondTen * 10);
+        if (secondUnit >= 10 && secondUnit <= 19) return firstUnit + '.' + String(secondUnit);
+      } else if (input.length === 3) {
+        const secondTen = tens.indexOf(input[1]);
+        const thirdUnit = units.indexOf(input[2]);
+        if (secondTen >= 2 && thirdUnit >= 1 && thirdUnit <= 9) {
+          return firstUnit + '.' + String(secondTen * 10 + thirdUnit);
+        }
+      }
+    } else if (firstTen >= 2 && input.length === 2) {
+      // e.g. "twenty fifty" -> 20.50
+      const secondTen = tens.indexOf(input[1]);
+      if (secondTen >= 2) return String(firstTen * 10) + '.' + String(secondTen * 10);
+    }
+  }
   let sum = 0;
   let part = 0;
   let previousPower = Infinity;
@@ -52,24 +81,45 @@ function spoken(input: string[]) {
       if (afterNumber && !(tens.includes(previous) && unit > 0 && unit < 10)) invalid();
       if (unit >= 0) part += unit;
       else if (tens.includes(word)) part += tens.indexOf(word) * 10;
-      else if (/^\d+$/.test(word)) part += Number(word);
-      else invalid();
+      else if (/^\d+(?:\.\d+)?$/.test(word)) {
+        // Allow decimal multiplier before a power word, e.g. "1.5 million" or "2.5 thousand"
+        if (word.includes('.') && (!input[i + 1] || !powers[input[i + 1]])) invalid();
+        part += Number(word);
+      } else invalid();
     }
     previous = word;
   }
-  return String(sum + part);
+  return formatScaledDecimal(sum + part);
 }
 
-export function numberValue(value: string): string | undefined {
+function preprocessSpokenAmount(raw: string): string {
+  return raw
+    .replace(/\bhalf (?:a )?(thousand|million|billion)\b/g, (_, unit: string) => {
+      const scale = unit === 'thousand' ? 500 : unit === 'million' ? 500000 : 500000000;
+      return String(scale);
+    })
+    .replace(/\ba (hundred|thousand|million|billion)\b/g, 'one $1')
+    .replace(/\ba (dollar|buck|euro|pound|lira|riyal|dirham|dinar|franc)\b/g, 'one $1');
+}
+
+export function numberValue(rawValue: string): string | undefined {
+  const value = preprocessSpokenAmount(rawValue);
   if (/[-−]\s*[$£€]?\s*\d|\b(minus|negative)\b/.test(value)) throw new VoiceError('Use a positive amount.');
   const matches = Array.from(value.matchAll(numbers)).filter(m => m[0] !== 'and' && m[0] !== 'point');
   if (!matches.length) return;
   const start = matches[0].index!;
   const last = matches[matches.length - 1];
   const number = value.slice(start, last.index! + last[0].length);
+  const trailing = value[last.index! + last[0].length] ?? '';
   if ((/\d(?:,\d+)+/.test(number) && !/^\d{1,3}(,\d{3})+(?:\.\d+)?$/.test(number)) ||
-      /\d[.,]$/.test(number) || /[a-z0-9.]/.test(value[last.index! + last[0].length] ?? '') ||
+      /\d[.,]$/.test(number) || /[a-z0-9.]/.test(trailing) ||
       /[a-z.]/.test(value[start - 1] ?? '')) throw new VoiceError('Please enter one amount with a decimal point if needed.');
+  const suffixed = number.match(/^(\d[\d,]*(?:\.\d+)?)([km])$/);
+  if (suffixed) {
+    const base = Number(suffixed[1].replace(/,/g, ''));
+    const mult = suffixed[2] === 'k' ? 1000 : 1000000;
+    return formatScaledDecimal(base * mult);
+  }
   if (/^(?:\d[\d,]*|\.\d+)(?:\.\d+)?$/.test(number)) return number.replace(/,/g, '');
   return spoken(number.split(' '));
 }
@@ -77,9 +127,12 @@ export function numberValue(value: string): string | undefined {
 const moneyWords: Record<string, string> = {
   'lebanese pounds': 'LBP', 'lebanese pound': 'LBP', 'lebanese lira': 'LBP', 'lebanese liras': 'LBP',
   'british pounds': 'GBP', 'british pound': 'GBP', 'us dollars': 'USD', 'us dollar': 'USD',
-  'canadian dollars': 'CAD', 'australian dollars': 'AUD', 'kuwaiti dinars': 'KWD', 'jordanian dinars': 'JOD',
-  'egyptian pounds': 'EGP', 'turkish lira': 'TRY', 'saudi riyals': 'SAR', 'swiss francs': 'CHF',
-  'uae dirhams': 'AED', dirhams: 'AED', dollars: 'USD', dollar: 'USD', buck: 'USD', bucks: 'USD',
+  'canadian dollars': 'CAD', 'canadian dollar': 'CAD', 'australian dollars': 'AUD', 'australian dollar': 'AUD',
+  'kuwaiti dinars': 'KWD', 'kuwaiti dinar': 'KWD', 'jordanian dinars': 'JOD', 'jordanian dinar': 'JOD',
+  'egyptian pounds': 'EGP', 'egyptian pound': 'EGP', 'turkish lira': 'TRY', 'turkish liras': 'TRY',
+  'saudi riyals': 'SAR', 'saudi riyal': 'SAR', 'swiss francs': 'CHF', 'swiss franc': 'CHF',
+  'uae dirhams': 'AED', 'uae dirham': 'AED', dirhams: 'AED', dirham: 'AED', riyals: 'SAR', riyal: 'SAR',
+  dollars: 'USD', dollar: 'USD', buck: 'USD', bucks: 'USD',
   euros: 'EUR', euro: 'EUR', pounds: 'GBP', pound: 'GBP', yen: 'JPY', 'ca$': 'CAD', 'a$': 'AUD',
   '$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY',
 };
@@ -93,6 +146,15 @@ export function currency(text: string) {
     throw new VoiceError('Use a currency supported by Pochette.');
   }
   return Array.from(codes)[0];
+}
+
+export function currencyCodesInText(text: string): string[] {
+  const found: string[] = [];
+  for (const token of text.match(currencyPattern) ?? []) {
+    const code = moneyWords[token.toLowerCase()] ?? token.toUpperCase();
+    if (!found.includes(code)) found.push(code);
+  }
+  return found;
 }
 
 export function money(text: string, code: string): number {
@@ -122,16 +184,35 @@ export function money(text: string, code: string): number {
 }
 
 export function stripMoney(value: string) {
-  return value.replace(currencyPattern, ' ').replace(numbers, ' ').replace(/\bcents?\b/g, ' ').replace(/\s+/g, ' ').trim();
+  return preprocessSpokenAmount(value).replace(currencyPattern, ' ').replace(numbers, ' ').replace(/\bcents?\b/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-export const datePattern = /\b(?:today|yesterday(?:s)?|tomorrow|(?:last|this|next) (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{4}-\d\d-\d\d|(?:\d+|one|two|three|four|five|six|seven) days? ago)\b/;
-export const periodPattern = /\b(?:(?:last|this|past|previous|current) (?:week|month|quarter|year|(?:\d{1,3}|seven|thirty) days)|today|yesterdays?|tomorrow|\d{4}-\d\d-\d\d)\b/;
+const monthNames: Record<string, number> = {
+  january: 0, jan: 0, february: 1, feb: 1, march: 2, mar: 2, april: 3, apr: 3, may: 4,
+  june: 5, jun: 5, july: 6, jul: 6, august: 7, aug: 7, september: 8, sep: 8, sept: 8,
+  october: 9, oct: 9, november: 10, nov: 10, december: 11, dec: 11,
+};
+const monthPatternSource = '(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)';
+const dayCountPattern = '(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty)';
+
+export const datePattern = new RegExp(
+  '\\b(?:' +
+    '(?:the )?day before yesterday|' +
+    'today|yesterday(?:s)?|tomorrow|' +
+    'a week ago|' +
+    '(?:last|this|next) (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|' +
+    '\\d{4}-\\d\\d-\\d\\d|' +
+    monthPatternSource + ' \\d{1,2}(?:st|nd|rd|th)?(?: \\d{4})?|' +
+    '(?:the )?\\d{1,2}(?:st|nd|rd|th)? (?:of )?' + monthPatternSource + '(?: \\d{4})?|' +
+    dayCountPattern + ' days? ago' +
+  ')\\b',
+);
+export const periodPattern = /\b(?:(?:last|this|past|previous|current) (?:week|month|quarter|year|(?:\d{1,3}|seven|fourteen|thirty|ninety) days)|(?:the )?day before yesterday|today|yesterdays?|tomorrow|\d{4}-\d\d-\d\d)\b/;
 
 function offsetDay(now: Date, days: number) {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, now.getHours(), now.getMinutes(), now.getSeconds());
 }
-export function singleDay(text: string, now: Date) {
+export function singleDay(text: string, now: Date, preferFuture = false) {
   const matches = text.match(new RegExp(datePattern, 'g'));
   if (!matches) return undefined;
   if (matches.length > 1) throw new VoiceError('Please specify one date.');
@@ -140,6 +221,42 @@ export function singleDay(text: string, now: Date) {
     const parsed = new Date(day + 'T12:00:00');
     if (toDateKey(parsed) !== day) throw new VoiceError('That calendar date is invalid.');
     return parsed;
+  }
+  if (day === 'day before yesterday' || day === 'the day before yesterday') {
+    return offsetDay(now, -2);
+  }
+  if (day === 'a week ago') {
+    return offsetDay(now, -7);
+  }
+  const monthFirst = day.match(new RegExp('^(' + monthPatternSource + ') (\\d{1,2})(?:st|nd|rd|th)?(?: (\\d{4}))?$'));
+  const dayFirst = !monthFirst
+    ? day.match(new RegExp('^(?:the )?(\\d{1,2})(?:st|nd|rd|th)? (?:of )?(' + monthPatternSource + ')(?: (\\d{4}))?$'))
+    : null;
+  if (monthFirst || dayFirst) {
+    const monthIdx = monthNames[monthFirst ? monthFirst[1] : dayFirst![2]];
+    const dayNum = Number(monthFirst ? monthFirst[2] : dayFirst![1]);
+    const explicitYear = monthFirst ? monthFirst[3] : dayFirst![3];
+    let year = explicitYear ? Number(explicitYear) : now.getFullYear();
+    const buildDate = (y: number) => new Date(y, monthIdx, dayNum, 12, 0, 0);
+    let candidate = buildDate(year);
+    if (candidate.getMonth() !== monthIdx || candidate.getDate() !== dayNum) {
+      throw new VoiceError('That calendar date is invalid.');
+    }
+    if (!explicitYear) {
+      const todayKey = toDateKey(now);
+      const candKey = toDateKey(candidate);
+      if (preferFuture && candKey < todayKey) {
+        year += 1;
+        candidate = buildDate(year);
+      } else if (!preferFuture && candKey > todayKey) {
+        year -= 1;
+        candidate = buildDate(year);
+      }
+      if (candidate.getMonth() !== monthIdx || candidate.getDate() !== dayNum) {
+        throw new VoiceError('That calendar date is invalid.');
+      }
+    }
+    return candidate;
   }
   if (day.endsWith('ago')) {
     const offset = Number(numberValue(day));
@@ -158,7 +275,7 @@ export function singleDay(text: string, now: Date) {
 export function dateRange(text: string, now: Date): DateRange {
   const day = singleDay(text, now);
   if (day) return { startIso: startOfDayIso(day), endIso: endOfDayIso(day), preset: 'custom', label: toDateKey(day) };
-  const days = text.match(/\b(?:last|past) (\d{1,3}|seven|thirty) days\b/);
+  const days = text.match(/\b(?:last|past) (\d{1,3}|seven|fourteen|thirty|ninety) days\b/);
   if (days) {
     const count = Number(numberValue(days[1]));
     if (!count) throw new VoiceError('Use a positive number of days.');
@@ -262,13 +379,18 @@ const aliases: Record<string, string[]> = {
   'bills & utilities': ['electricity', 'water bill', 'internet'], 'car insurance': ['insurance'],
 };
 
+export function isCategoryAlias(value: string, category: Category) {
+  if (!value) return false;
+  const name = normalize(category.name);
+  return name === value || Boolean(aliases[name]?.includes(value));
+}
+
 // Fragments without a verb must name a whole category or alias. Fuzzy
 // substrings are useful inside a purchase, but too broad to infer one.
 export function isExpenseLabel(value: string, categories: readonly Category[]) {
   return !!value && categories.some(item => {
     if (item.deletedAt || item.isArchived || item.kind !== 'expense') return false;
-    const name = normalize(item.name);
-    return name === value || aliases[name]?.includes(value);
+    return isCategoryAlias(value, item);
   });
 }
 

@@ -3,6 +3,9 @@ import { AppState, Keyboard, Platform } from 'react-native';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { useSharedValue } from 'react-native-reanimated';
 import { useFinanceStore } from '@/store/useFinanceStore';
+import { useInvestmentStore } from '@/store/useInvestmentStore';
+import { computePortfolioSummary } from '@/services/investments/portfolioEngine';
+import { answerFinancialQuestionOffline } from '@/services/ai/assistant';
 import { haptics } from '@/utils/haptics';
 import { isCloseVoiceCommand, recognitionHints } from '@/voice/conversation';
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
@@ -75,6 +78,46 @@ export function useVoiceSession(
   const getSession = useCallback(() => {
     engine.current ??= lesson ? createPracticeSession(lesson, authorized) : createSession({
       getState: useFinanceStore.getState,
+      getPortfolio: () => {
+        const finance = useFinanceStore.getState();
+        const inv = useInvestmentStore.getState();
+        if (!inv.isHydrated) return null;
+        return computePortfolioSummary({
+          investments: inv.investments,
+          quotes: inv.quotes,
+          binance: inv.binance,
+          snapshots: inv.snapshots,
+          baseCurrency: finance.settings.baseCurrency,
+          exchangeRates: finance.exchangeRates,
+        });
+      },
+      askOffline: (question: string) => {
+        const finance = useFinanceStore.getState();
+        if (finance.settings.hideBalances) return null;
+        const msg = answerFinancialQuestionOffline(question, {
+          accounts: finance.accounts,
+          categories: finance.categories,
+          transactions: finance.transactions,
+          budgets: finance.budgets,
+          recurringRules: finance.recurringRules,
+          savingsGoals: finance.savingsGoals,
+          vehicles: finance.vehicles,
+          exchangeRates: finance.exchangeRates,
+          baseCurrency: finance.settings.baseCurrency,
+          goalContributions: finance.goalContributions,
+          recurringOccurrences: finance.recurringOccurrences,
+          iouPeople: finance.iouPeople,
+          iouItems: finance.iouItems,
+          includeIousInNetWorth: finance.settings.includeIousInNetWorth,
+        });
+        const cleanLines = msg.content
+          .replace(/\*\*/g, '')
+          .split('\n')
+          .map(line => line.replace(/^•\s*/, '').trim())
+          .filter(Boolean);
+        if (!cleanLines.length) return null;
+        return { message: cleanLines[0], details: cleanLines.slice(1, 5) };
+      },
       authorized,
       requireTapToConfirm: true,
       allowSpokenConfirmation: true,
@@ -262,6 +305,8 @@ export function useVoiceSession(
               accounts: ledgerState.accounts,
               categories: ledgerState.categories,
               vehicles: ledgerState.vehicles,
+              iouPeople: ledgerState.iouPeople,
+              recurringRules: ledgerState.recurringRules,
             },
       );
       await listen({

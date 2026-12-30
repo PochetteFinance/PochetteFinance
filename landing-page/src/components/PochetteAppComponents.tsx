@@ -684,7 +684,7 @@ const WALLET_EDITIONS: Record<
     isLight: false,
     chipFill: ['#E7CF9B', '#B89452'],
     chipStroke: '#3A2B12',
-    texture: '/assets/hero-cards/leather-espresso.jpg',
+    texture: '/assets/hero-cards/leather-espresso.webp',
     text: '#FAF6F0',
     muted: 'rgba(250,246,240,0.72)',
     border: 'rgba(214,175,138,0.26)',
@@ -739,6 +739,9 @@ export const PochetteWalletCardShowcase: React.FC = () => {
               src={current.texture}
               alt=""
               aria-hidden="true"
+              width={720}
+              height={480}
+              decoding="async"
               className="pointer-events-none absolute inset-0 w-full h-full object-cover"
             />
             <div

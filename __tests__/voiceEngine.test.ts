@@ -190,12 +190,25 @@ function setup() {
     categories: DEFAULT_CATEGORIES.map(c => ({ ...c, deletedAt: null })),
     transactions: [], recurringRules: [], exchangeRates: [],
     budgets: [{ name: 'Entertainment', id: 'fun', period: 'monthly', isActive: true, amountMinor: 15000,
-      categoryId: 'cat_entertainment', currencyCode: 'USD', version: 1, deletedAt: null }],
+      categoryIds: ['cat_entertainment'], currencyCode: 'USD', version: 1, deletedAt: null }],
     vehicles: [{ name: 'Mazda', id: 'mazda', model: 'CX', make: 'Mazda', mileageUnit: 'km', currentOdometerKm: 500, version: 1 }],
     savingsGoals: [{ name: 'Vacation', id: 'vacation', targetAmountMinor: 100000, currentAmountMinor: 20000, currencyCode: 'USD', version: 1 }],
+    iouPeople: [],
+    iouItems: [],
     addAccount: jest.fn(), addBudget: jest.fn(), updateBudget: jest.fn(), addSavingsGoal: jest.fn(), updateSavingsGoal: jest.fn(),
     recordGoalContribution: jest.fn(), addRecurringRule: jest.fn(), updateVehicle: jest.fn(), updateSettings: jest.fn(),
     deleteTransaction: jest.fn(), restoreTransaction: jest.fn(),
+    reconcileAccountBalance: jest.fn(),
+    duplicateTransaction: jest.fn(),
+    confirmRecurringOccurrence: jest.fn(),
+    undoRecurringConfirmation: jest.fn(),
+    skipRecurringOccurrence: jest.fn(),
+    setExchangeRate: jest.fn(),
+    addIouPerson: jest.fn(),
+    addStandaloneIou: jest.fn(),
+    addTransactionWithSplits: jest.fn(),
+    settleIouItem: jest.fn(),
+    deleteIouItem: jest.fn(),
   } as unknown as FinanceStoreState;
   function common() {
     return { accounts: state.accounts, baseCurrency: 'USD', exchangeRates: [], nowIso: now.toISOString() };
@@ -506,7 +519,7 @@ describe('local ledger integration', () => {
   test('budgets, savings and wallet use existing store actions', async () => {
     const { state, session, approve } = setup();
     await approve('Set my food budget to $300');
-    expect(state.addBudget).toHaveBeenCalledWith(expect.objectContaining({ categoryId: 'cat_groceries', amountMinor: 30000 }));
+    expect(state.addBudget).toHaveBeenCalledWith(expect.objectContaining({ categoryIds: ['cat_groceries'], amountMinor: 30000 }));
     await approve('Increase my entertainment budget by $50');
     expect(state.updateBudget).toHaveBeenCalledWith('fun', { amountMinor: 20000 });
     expect((await session.submit('Create a savings goal for a new laptop')).kind).toBe('question');
@@ -894,5 +907,198 @@ describe('read-only commands, context and security', () => {
     });
     // Must never auto-save when a secondary hypothesis was chosen.
     expect(state.addTransaction).not.toHaveBeenCalled();
+  });
+
+  test('understands shorthand numbers, natural dates, singular currencies, and non-greedy prepositions', async () => {
+    const { session, state, preferences, approve } = setup();
+    preferences.expenseAccount = 'cash';
+    expect(money(normalize('500k LBP'), 'LBP')).toBe(500000);
+    expect(money(normalize('1.5 million LBP'), 'LBP')).toBe(1500000);
+    expect(money(normalize('half a million LBP'), 'LBP')).toBe(500000);
+    expect(money(normalize('a hundred dollars'), 'USD')).toBe(10000);
+    expect(money(normalize('twelve fifty dollars'), 'USD')).toBe(1250);
+    expect(money(normalize('50 dirham'), 'AED')).toBe(5000);
+    expect(money(normalize('100 saudi riyal'), 'SAR')).toBe(10000);
+    expect(money(normalize('200 turkish liras'), 'TRY')).toBe(20000);
+
+    const ref = new Date('2026-12-13T12:00:00');
+    expect(toDateKey(singleDay('may 5', ref)!)).toBe('2026-05-05');
+    expect(toDateKey(singleDay('15th of november', ref)!)).toBe('2026-11-15');
+    expect(toDateKey(singleDay('day before yesterday', ref)!)).toBe('2026-12-11');
+    expect(toDateKey(singleDay('a week ago', ref)!)).toBe('2026-12-06');
+    expect(toDateKey(singleDay('eight days ago', ref)!)).toBe('2026-12-05');
+
+    await approve('I spent $20 on dinner with friends from Cash');
+    expect(state.transactions[0]).toMatchObject({ amountMinor: 2000, accountId: 'cash', categoryId: 'cat_restaurants' });
+
+    await approve('I spent $15 on lunch at May Bakery from Cash');
+    expect(state.transactions[0]).toMatchObject({ amountMinor: 1500, accountId: 'cash' });
+
+    await approve('I spent 500k liras on groceries from Lira');
+    expect(state.transactions[0]).toMatchObject({ amountMinor: 500000, currencyCode: 'LBP', accountId: 'lira' });
+  });
+
+  test('splits implicit chained purchases and allows alias auto-save when enabled', async () => {
+    const { session, state, preferences } = setup();
+    Object.assign(preferences, { expenseAccount: 'cash', autoSave: true });
+    // Exact alias auto-saves when user opted in
+    expect((await session.submit('I spent $5 on coffee')).kind).toBe('success');
+    expect(state.transactions[0]).toMatchObject({ amountMinor: 500, categoryId: 'cat_restaurants' });
+
+    // Implicit chained expense splits cleanly and requires review for each item
+    expect((await session.submit('I spent $10 on coffee and $8 on groceries')).kind).toBe('confirm');
+    expect((await session.confirm()).kind).toBe('confirm');
+    expect((await session.confirm()).kind).toBe('success');
+    expect(state.transactions).toHaveLength(3);
+  });
+
+  test('edits category, wallet, merchant, date, repeats transactions, and reconciles balance', async () => {
+    const { session, state, approve } = setup();
+    await approve('I spent $20 on coffee from Cash');
+    await approve('Change my last expense category to Groceries');
+    expect(state.transactions[0].categoryId).toBe('cat_groceries');
+    await approve('Move my last expense to Bank');
+    expect(state.transactions[0].accountId).toBe('bank');
+    await approve('Rename my last expense to Starbucks');
+    expect(state.transactions[0].merchant).toBe('Starbucks');
+    await approve('Change my last expense date to May 5');
+    expect(toDateKey(new Date(state.transactions[0].occurredAt))).toBe('2026-05-05');
+
+    state.duplicateTransaction = jest.fn(async () => ({ ...state.transactions[0], id: 'tx_dup', version: 1 }));
+    await approve('Repeat my last expense');
+    expect(state.duplicateTransaction).toHaveBeenCalledWith('tx0');
+
+    state.reconcileAccountBalance = jest.fn(async () => null);
+    await approve('Set my Cash balance to $120');
+    expect(state.reconcileAccountBalance).toHaveBeenCalledWith('cash', 12000, expect.any(String));
+  });
+
+  test('supports goal wallet linking, withdrawals, rich wallets, vehicle miles and fuel liters', async () => {
+    const { state, approve } = setup();
+    await approve('Add $100 to my vacation savings from Cash');
+    expect(state.recordGoalContribution).toHaveBeenCalledWith({ goalId: 'vacation', amountMinor: 10000, accountId: 'cash' });
+    await approve('Withdraw $50 from my vacation savings into Cash');
+    expect(state.recordGoalContribution).toHaveBeenCalledWith({ goalId: 'vacation', amountMinor: -5000, accountId: 'cash' });
+
+    await approve('Create a bank account called Blom with $500');
+    expect(state.addAccount).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Blom', type: 'bank', openingBalanceMinor: 50000, currencyCode: 'USD',
+    }));
+
+    state.vehicles[0].mileageUnit = 'mi';
+    await approve('Record my Mazda mileage at 1000 miles');
+    expect(state.updateVehicle).toHaveBeenCalledWith('mazda', { currentOdometerKm: 1609 });
+
+    await approve('I spent $50 on 40 liters of fuel full tank for my Mazda from Cash');
+    expect(state.transactions[0]).toMatchObject({
+      vehicleId: 'mazda', vehicleExpenseKind: 'fuel', fuelLiters: 40, isFullTank: true, amountMinor: 5000,
+    });
+  });
+
+  test('supports IOUs, splits, settlements, recurring confirm/skip, FX rates, investments, and offline Q&A', async () => {
+    const { session, state, options, approve } = setup();
+    const alex = {
+      id: 'p_alex', name: 'Alex', notes: null, avatarColor: '#34A87E', isArchived: false,
+      createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', version: 1, deletedAt: null,
+    };
+    const openIou = {
+      id: 'iou_1', personId: 'p_alex', direction: 'owed_to_me' as const,
+      originalAmountMinor: 2500, remainingAmountMinor: 2500, currencyCode: 'USD',
+      sourceTransactionId: null, note: 'dinner', status: 'open' as const,
+      occurredAt: '2026-12-10T12:00:00Z', createdAt: '2026-12-10T12:00:00Z', updatedAt: '2026-12-10T12:00:00Z',
+      version: 1, deletedAt: null,
+    };
+    state.iouPeople = [alex];
+    state.iouItems = [openIou];
+    state.addIouPerson = jest.fn(async (name: string) => ({ ...alex, id: 'p_' + name.toLowerCase(), name }));
+    state.addStandaloneIou = jest.fn(async () => ({ item: openIou, transaction: null }));
+    state.addTransactionWithSplits = jest.fn(async () => ({
+      transaction: { id: 'tx_split', version: 1 } as unknown as FinanceStoreState['transactions'][0],
+      iouItems: [],
+    }));
+    state.settleIouItem = jest.fn(async () => ({ item: openIou, settlement: {} as never, transaction: null }));
+
+    expect((await session.submit('Who owes me money?')).message).toContain('$25.00');
+    expect((await session.submit('How much does Alex owe me?')).message).toContain('Alex owes you $25.00');
+
+    await approve('Alex owes me $30 for concert');
+    expect(state.addStandaloneIou).toHaveBeenCalledWith(expect.objectContaining({
+      personId: 'p_alex', direction: 'owed_to_me', amountMinor: 3000, currencyCode: 'USD',
+    }));
+
+    await approve('Split $60 for dinner with Alex and Sam from Cash');
+    expect(state.addTransactionWithSplits).toHaveBeenCalledWith(
+      expect.objectContaining({ amountMinor: 6000, accountId: 'cash' }),
+      expect.arrayContaining([
+        expect.objectContaining({ personId: 'p_alex', amountMinor: 2000 }),
+        expect.objectContaining({ personId: 'p_sam', amountMinor: 2000 }),
+      ]),
+    );
+
+    await approve('Alex paid me back $25 into Cash');
+    expect(state.settleIouItem).toHaveBeenCalledWith(expect.objectContaining({
+      iouItemId: 'iou_1', amountMinor: 2500, paymentCurrencyCode: 'USD', accountId: 'cash',
+    }));
+
+    // Recurring confirm & skip
+    state.recurringRules = [{
+      id: 'rec_1', title: 'Netflix', type: 'expense', amountMinor: 1500, currencyCode: 'USD',
+      categoryId: 'cat_subscriptions', accountId: 'cash', toAccountId: null, frequency: 'monthly',
+      customIntervalDays: null, startDate: '2026-12-01', nextDueDate: '2026-12-15', endDate: null,
+      reminderDaysBefore: 1, isPaused: false, isSubscription: true, notes: null,
+      createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', version: 1, deletedAt: null,
+    }];
+    state.confirmRecurringOccurrence = jest.fn(async () => ({ id: 'tx_rec', version: 1 } as never));
+    await approve('Mark Netflix as paid');
+    expect(state.confirmRecurringOccurrence).toHaveBeenCalledWith('rec_1', '2026-12-15');
+    await approve('Skip my Netflix payment');
+    expect(state.skipRecurringOccurrence).toHaveBeenCalledWith('rec_1', '2026-12-15');
+
+    // FX rate set, query & conversion
+    state.exchangeRates = [{
+      id: 'fx_1', fromCurrency: 'USD', toCurrency: 'LBP', rate: 89500, rateDate: '2026-12-13',
+      source: 'manual', updatedAt: '2026-12-13T00:00:00Z', deletedAt: null,
+    }];
+    expect((await session.submit('What is the USD to LBP rate?')).message).toContain('89500');
+    expect((await session.submit('Convert $10 to LBP')).message).toContain('895,000');
+    await approve('Set the USD to LBP rate to 90,000');
+    expect(state.setExchangeRate).toHaveBeenCalledWith('USD', 'LBP', 90000, 'manual');
+
+    // New routes
+    await session.submit('Open splits');
+    await session.submit('Open investments');
+    await session.submit('Open Ask Pochette');
+    await session.submit('Scan a receipt');
+    expect(options.navigate).toHaveBeenCalledWith('/ious');
+    expect(options.navigate).toHaveBeenCalledWith('/investments/overview');
+    expect(options.navigate).toHaveBeenCalledWith('/assistant');
+    expect(options.navigate).toHaveBeenCalledWith('/transaction/new?mode=detailed');
+
+    // Investments & offline NLU fallback
+    const richSession = createSession({
+      ...options,
+      getPortfolio: () => ({
+        totalBaseMinor: 1250000, totalUsd: 12500, binanceBaseMinor: 0, manualBaseMinor: 1250000,
+        totalCostBasisBaseMinor: 1000000, totalGainBaseMinor: 250000, totalGainPct: 25,
+        valuedManualItems: [{
+          item: {
+            id: 'inv1', name: 'Bitcoin', symbol: 'BTC', assetClass: 'crypto', quantity: 0.2,
+            avgBuyPriceUsd: 50000, currentValueMinor: 1250000, costBasisMinor: 1000000, currencyCode: 'USD',
+            notes: null, createdAt: '2026-01-01', updatedAt: '2026-12-13', version: 1, deletedAt: null,
+          } as never,
+          valueUsd: 12500, valueBaseMinor: 1250000, costBasisBaseMinor: 1000000,
+          gainBaseMinor: 250000, gainPct: 25, livePriceUsd: 62500, change24hPct: 2, isLivePriced: true,
+        }],
+        allocation: [{ assetClass: 'crypto', label: 'Crypto', valueBaseMinor: 1250000, sharePct: 100, color: '#F7931A' }],
+        trendPoints: [], hasAnyInvestments: true, missingUsdRate: false,
+      }),
+      askOffline: (q) => q.toLowerCase().includes('afford')
+        ? { message: 'Yes, you can comfortably afford $300 based on your available balance.' }
+        : null,
+    });
+    expect((await richSession.submit('What is my portfolio worth?')).message).toContain('$12,500.00');
+    expect((await richSession.submit('How much Bitcoin do I have?')).message).toContain('Bitcoin');
+    expect((await richSession.submit('Can I afford a $300 trip?')).message).toContain('comfortably afford');
+    expect((await richSession.submit('What is the weather today?')).kind).toBe('error');
   });
 });

@@ -1,4 +1,5 @@
 import type { FinanceStoreState } from '@/types/store';
+import type { PortfolioSummary } from '@/services/investments/portfolioEngine';
 
 export type Reply = {
   kind: 'answer' | 'question' | 'confirm' | 'success' | 'error';
@@ -6,6 +7,7 @@ export type Reply = {
   title?: string;
   details?: string[];
   canUndo?: boolean;
+  canAskAi?: boolean;
   spokenConfirmation?: 'expense' | 'income' | 'transfer';
   retryNotice?: string;
   retryable?: boolean;
@@ -14,6 +16,8 @@ export type Reply = {
 
 export interface SessionOptions {
   getState: () => FinanceStoreState;
+  getPortfolio?: () => PortfolioSummary | null;
+  askOffline?: (question: string) => { message: string; details?: string[] } | null;
   authorized: () => boolean;
   navigate: (path: string) => void;
   goBack?: () => boolean;
@@ -30,10 +34,11 @@ export interface SessionOptions {
   now?: () => Date;
 }
 
-export type Field = 'account' | 'destination' | 'amount' | 'currency' | 'category' | 'goal' | 'vehicle' | 'date' | 'note' | 'frequency' | 'name' | 'transaction' | 'budget';
+export type Field = 'account' | 'destination' | 'amount' | 'currency' | 'category' | 'goal' | 'vehicle' | 'date' | 'note' | 'frequency' | 'name' | 'transaction' | 'budget' | 'person' | 'recurring' | 'rate';
 export type Context = {
   text: string;
   state: FinanceStoreState;
+  getPortfolio?: SessionOptions['getPortfolio'];
   now: Date;
   fields: Partial<Record<Field, string>>;
   prefs: ReturnType<SessionOptions['preferences']>;

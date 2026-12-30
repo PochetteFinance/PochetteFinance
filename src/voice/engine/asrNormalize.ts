@@ -50,11 +50,20 @@ export function repairAsrTranscript(raw: string, accounts: readonly Account[] = 
     .replace(/^what did i spent\b/i, 'how much did i spend');
 
   // Map "cache" -> "cash" after an account preposition only when an active Cash wallet exists.
-  const hasCashAccount = accounts.some(
-    (a) => !a.deletedAt && !a.isArchived && a.name.toLowerCase().includes('cash'),
-  );
+  const activeAccounts = accounts.filter((a) => !a.deletedAt && !a.isArchived);
+  const hasCashAccount = activeAccounts.some((a) => a.name.toLowerCase().includes('cash'));
   if (hasCashAccount) {
     text = text.replace(/\b(from|using|with|into|to|in|via|out of)\s+(my\s+|the\s+)?cache\b/gi, '$1 $2cash');
+  }
+
+  // Map bare "<amount> lira/liras/l.l." -> "<amount> lbp" when the ledger uses LBP (and not TRY).
+  const hasLbp = activeAccounts.some((a) => a.currencyCode === 'LBP');
+  const hasTry = activeAccounts.some((a) => a.currencyCode === 'TRY');
+  if (hasLbp && !hasTry) {
+    text = text.replace(
+      new RegExp(`\\b(${NUMBER_WORD_OR_DIGIT}[km]?)\\s+(?:liras?|l\\.\\s*l\\.?)\\b`, 'gi'),
+      '$1 lbp',
+    );
   }
 
   return text.replace(/\s+/g, ' ').trim();

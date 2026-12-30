@@ -383,6 +383,10 @@ export const LaunchFilmSection: React.FC<{ onOpenModal: () => void }> = ({ onOpe
               <img
                 src="/assets/pochette-film-poster.webp?v=5dd1eb5"
                 alt="Pochette launch film preview frame"
+                width={1920}
+                height={1080}
+                loading="lazy"
+                decoding="async"
                 className="w-full h-full object-cover opacity-55 scale-[1.02]"
               />
               <div
@@ -469,7 +473,7 @@ const MEMBERSHIP_PLANS: readonly {
     id: 'free',
     shortLabel: 'Free',
     title: 'Pochette Free',
-    texture: '/assets/hero-cards/leather-espresso.jpg',
+    texture: '/assets/hero-cards/leather-espresso.webp',
     face: '#E6D8C8',
     edge: '#FFF6EC',
     iconInk: '#F2E3D2',
@@ -488,7 +492,7 @@ const MEMBERSHIP_PLANS: readonly {
     id: 'plus',
     shortLabel: 'Plus',
     title: 'Pochette Plus',
-    texture: '/assets/hero-cards/leather-black.jpg',
+    texture: '/assets/hero-cards/leather-black.webp',
     tint: 'rgba(20, 42, 78, 0.44)',
     face: '#B9C1CE',
     edge: '#EDF1F7',
@@ -510,7 +514,7 @@ const MEMBERSHIP_PLANS: readonly {
     id: 'pro',
     shortLabel: 'Pro',
     title: 'Pochette Pro',
-    texture: '/assets/hero-cards/leather-black.jpg',
+    texture: '/assets/hero-cards/leather-black.webp',
     face: '#D4A84E',
     edge: '#F8E3AA',
     iconInk: '#F0D095',
@@ -918,6 +922,10 @@ export const MembershipPrivacyFaqSection: React.FC<{
                     src={plan.texture}
                     alt=""
                     aria-hidden="true"
+                    width={720}
+                    height={480}
+                    loading="lazy"
+                    decoding="async"
                     className="membership-plan-texture pointer-events-none absolute inset-0 w-full h-full object-cover"
                   />
 

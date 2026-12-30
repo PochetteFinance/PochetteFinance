@@ -979,14 +979,19 @@ const HeroSection: React.FC<HeroSectionProps> = ({ onOpenApp, onTryDemo }) => {
 };
 
 /* Rocky Landscape Parallax Backdrop (exact same rocks: Light vs Dark snow-dusted) */
-const ROCKY_LANDSCAPE_LIGHT_URL = '/assets/light-rocks.jpg';
-const ROCKY_LANDSCAPE_DARK_URL = '/assets/dark-snow-rocks.jpg';
+const ROCKY_LANDSCAPE_LIGHT_URL = '/assets/light-rocks.webp';
+const ROCKY_LANDSCAPE_DARK_URL = '/assets/dark-snow-rocks.webp';
 
 const RockyLandscape: React.FC<{ pageTheme: 'light' | 'dark' }> = ({ pageTheme }) => {
   const parallaxRef = useRef<HTMLDivElement | null>(null);
   const [lightFailed, setLightFailed] = useState(false);
   const [darkFailed, setDarkFailed] = useState(false);
+  const [loadDarkLayer, setLoadDarkLayer] = useState(pageTheme === 'dark');
   const isDark = pageTheme === 'dark';
+
+  useEffect(() => {
+    if (isDark && !loadDarkLayer) setLoadDarkLayer(true);
+  }, [isDark, loadDarkLayer]);
 
   useEffect(() => {
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -1035,6 +1040,10 @@ const RockyLandscape: React.FC<{ pageTheme: 'light' | 'dark' }> = ({ pageTheme }
           <img
             src={ROCKY_LANDSCAPE_LIGHT_URL}
             alt=""
+            width={1672}
+            height={941}
+            fetchPriority="high"
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setLightFailed(true)}
             className="absolute inset-0 w-full h-full object-cover object-bottom"
@@ -1043,28 +1052,33 @@ const RockyLandscape: React.FC<{ pageTheme: 'light' | 'dark' }> = ({ pageTheme }
           <div className="absolute inset-0 w-full h-full bg-[#eaeae7]" />
         )}
 
-        {/* Unified Full-Hero Dark Sky + Snow-Dusted Rocks (single synchronized crossfade) */}
-        {!darkFailed ? (
-          <img
-            src={ROCKY_LANDSCAPE_DARK_URL}
-            alt=""
-            onError={() => setDarkFailed(true)}
-            className="absolute inset-0 w-full h-full object-cover object-bottom"
-            style={{
-              opacity: isDark ? 1 : 0,
-              transition: 'opacity 550ms cubic-bezier(0.22, 1, 0.36, 1)',
-              willChange: 'opacity',
-            }}
-          />
-        ) : (
-          <div
-            className="absolute inset-0 w-full h-full bg-[#0b0c0e]"
-            style={{
-              opacity: isDark ? 1 : 0,
-              transition: 'opacity 550ms cubic-bezier(0.22, 1, 0.36, 1)',
-            }}
-          />
-        )}
+        {/* Unified Full-Hero Dark Sky + Snow-Dusted Rocks (lazy-mounted on first dark toggle) */}
+        {loadDarkLayer ? (
+          !darkFailed ? (
+            <img
+              src={ROCKY_LANDSCAPE_DARK_URL}
+              alt=""
+              width={1672}
+              height={941}
+              decoding="async"
+              onError={() => setDarkFailed(true)}
+              className="absolute inset-0 w-full h-full object-cover object-bottom"
+              style={{
+                opacity: isDark ? 1 : 0,
+                transition: 'opacity 550ms cubic-bezier(0.22, 1, 0.36, 1)',
+                willChange: 'opacity',
+              }}
+            />
+          ) : (
+            <div
+              className="absolute inset-0 w-full h-full bg-[#0b0c0e]"
+              style={{
+                opacity: isDark ? 1 : 0,
+                transition: 'opacity 550ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+            />
+          )
+        ) : null}
       </div>
 
       {/* Smooth edge fade into the next section */}
@@ -1087,6 +1101,47 @@ export const PochetteLanding: React.FC<PochetteLandingProps> = ({ className }) =
   const [filmModalOpen, setFilmModalOpen] = useState(false);
   const [getAppModalOpen, setGetAppModalOpen] = useState(false);
   const [legalDoc, setLegalDoc] = useState<'privacy' | 'terms' | null>(null);
+  const [belowFoldReady, setBelowFoldReady] = useState(false);
+  const pendingJumpRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (belowFoldReady) return;
+    let done = false;
+    const activate = () => {
+      if (done) return;
+      done = true;
+      setBelowFoldReady(true);
+    };
+    const onScroll = () => activate();
+    window.addEventListener('scroll', onScroll, { once: true, passive: true });
+    const idleId =
+      typeof window.requestIdleCallback === 'function'
+        ? window.requestIdleCallback(activate, { timeout: 1800 })
+        : window.setTimeout(activate, 1200);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      } else {
+        window.clearTimeout(idleId);
+      }
+    };
+  }, [belowFoldReady]);
+
+  useEffect(() => {
+    if (!belowFoldReady || !pendingJumpRef.current) return;
+    const id = pendingJumpRef.current;
+    pendingJumpRef.current = null;
+    const timer = window.setTimeout(() => {
+      const target = document.getElementById(id);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+        target.focus({ preventScroll: true });
+      }
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [belowFoldReady]);
 
   useEffect(() => {
     const trackedIds = NAV_SECTIONS.map((s) => s.id);
@@ -1120,7 +1175,10 @@ export const PochetteLanding: React.FC<PochetteLandingProps> = ({ className }) =
         target.setAttribute('tabindex', '-1');
       }
       target.focus({ preventScroll: true });
+      return;
     }
+    pendingJumpRef.current = id;
+    setBelowFoldReady(true);
   };
 
   const APP_WEB_URL = import.meta.env.VITE_APP_WEB_URL || '/app/';
@@ -1172,40 +1230,48 @@ export const PochetteLanding: React.FC<PochetteLandingProps> = ({ className }) =
           </main>
         </div>
 
-        {/* Below-the-fold sections code-split for faster initial mobile paint */}
+        {/* Below-the-fold sections deferred until scroll or browser idle for fast initial LCP/TBT */}
+        {belowFoldReady ? (
+          <Suspense fallback={null}>
+            {/* 01 · Accounts & Card Atelier */}
+            <AccountsAtelierSection />
+
+            {/* 02 · Pochette Voice — Interactive Voice-to-Ledger Simulator */}
+            <VoiceStageSection />
+
+            {/* 03 · Clarity, Ledger & Goals */}
+            <InsightsLedgerSection />
+
+            {/* 04 · Live Product Sandbox (Phone Preview) */}
+            <ExperienceSandboxSection onOpenApp={handleOpenApp} />
+
+            {/* 05 · Launch Film */}
+            <LaunchFilmSection onOpenModal={() => setFilmModalOpen(true)} />
+
+            {/* 06 · Membership, 07 · Privacy & Ownership, 08 · FAQ */}
+            <MembershipPrivacyFaqSection
+              onOpenLegal={setLegalDoc}
+              onGetApp={() => setGetAppModalOpen(true)}
+            />
+
+            {/* Finale CTA & Minimal Footer */}
+            <FinaleAndFooter
+              onOpenApp={handleOpenApp}
+              onGetApp={() => setGetAppModalOpen(true)}
+              onOpenLegal={setLegalDoc}
+            />
+          </Suspense>
+        ) : null}
+
+        {/* Accessible Modals */}
         <Suspense fallback={null}>
-          {/* 01 · Accounts & Card Atelier */}
-          <AccountsAtelierSection />
-
-          {/* 02 · Pochette Voice — Interactive Voice-to-Ledger Simulator */}
-          <VoiceStageSection />
-
-          {/* 03 · Clarity, Ledger & Goals */}
-          <InsightsLedgerSection />
-
-          {/* 04 · Live Product Sandbox (Phone Preview) */}
-          <ExperienceSandboxSection onOpenApp={handleOpenApp} />
-
-          {/* 05 · Launch Film */}
-          <LaunchFilmSection onOpenModal={() => setFilmModalOpen(true)} />
-
-          {/* 06 · Membership, 07 · Privacy & Ownership, 08 · FAQ */}
-          <MembershipPrivacyFaqSection
-            onOpenLegal={setLegalDoc}
-            onGetApp={() => setGetAppModalOpen(true)}
-          />
-
-          {/* Finale CTA & Minimal Footer */}
-          <FinaleAndFooter
-            onOpenApp={handleOpenApp}
-            onGetApp={() => setGetAppModalOpen(true)}
-            onOpenLegal={setLegalDoc}
-          />
-
-          {/* Accessible Modals */}
-          <GetAppModal open={getAppModalOpen} onClose={() => setGetAppModalOpen(false)} />
-          <FilmModal open={filmModalOpen} onClose={() => setFilmModalOpen(false)} />
-          <LegalModal doc={legalDoc} onClose={() => setLegalDoc(null)} />
+          {getAppModalOpen ? (
+            <GetAppModal open={getAppModalOpen} onClose={() => setGetAppModalOpen(false)} />
+          ) : null}
+          {filmModalOpen ? (
+            <FilmModal open={filmModalOpen} onClose={() => setFilmModalOpen(false)} />
+          ) : null}
+          {legalDoc ? <LegalModal doc={legalDoc} onClose={() => setLegalDoc(null)} /> : null}
         </Suspense>
       </div>
     </MotionConfig>

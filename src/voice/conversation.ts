@@ -1,4 +1,4 @@
-import type { Account, Category, Vehicle } from '@/types/domain';
+import type { Account, Category, IouPerson, RecurringRule, Vehicle } from '@/types/domain';
 import type { Reply } from './engine/types';
 
 export const FOLLOW_UP_LISTEN_MS = 14_000;
@@ -7,6 +7,8 @@ export type RecognitionLedgerContext = {
   accounts?: readonly Pick<Account, 'name' | 'currencyCode' | 'isArchived' | 'deletedAt'>[];
   categories?: readonly Pick<Category, 'name' | 'isArchived' | 'deletedAt'>[];
   vehicles?: readonly Pick<Vehicle, 'name' | 'make' | 'model' | 'isArchived' | 'deletedAt'>[];
+  iouPeople?: readonly Pick<IouPerson, 'name' | 'isArchived' | 'deletedAt'>[];
+  recurringRules?: readonly Pick<RecurringRule, 'title' | 'isPaused' | 'deletedAt'>[];
 };
 
 const BASE_FINANCIAL_HINTS: readonly string[] = [
@@ -28,6 +30,7 @@ const BASE_FINANCIAL_HINTS: readonly string[] = [
   'pharmacy',
   'Lebanese pounds',
   'LBP',
+  'lira',
   'dollars',
   'USD',
   'euros',
@@ -39,6 +42,19 @@ const BASE_FINANCIAL_HINTS: readonly string[] = [
   'budgets',
   'goals',
   'recurring',
+  'mark paid',
+  'skip',
+  'split',
+  'owes me',
+  'paid me back',
+  'lent',
+  'borrowed',
+  'portfolio',
+  'investments',
+  'exchange rate',
+  'convert',
+  'reconcile',
+  'repeat',
   'insights',
   'activity',
   'accounts',
@@ -73,7 +89,7 @@ export function shouldWaitForWake(captureQuiet: boolean, reply?: Reply, previous
 // recognizer towards an approval, or include sensitive balances/amounts.
 export function recognitionHints(reply?: Reply, ledger?: RecognitionLedgerContext): string[] {
   if (reply?.kind === 'question' && reply.details?.length &&
-    (reply.field === 'account' || reply.field === 'destination' || reply.field === 'category' || reply.field === 'vehicle')) {
+    (reply.field === 'account' || reply.field === 'destination' || reply.field === 'category' || reply.field === 'vehicle' || reply.field === 'person' || reply.field === 'recurring')) {
     return reply.details.filter(value => value.length <= 60).slice(0, 32);
   }
   if (reply?.spokenConfirmation) {
@@ -107,9 +123,15 @@ export function recognitionHints(reply?: Reply, ledger?: RecognitionLedgerContex
       push(vehicle.model);
     }
   }
+  for (const person of ledger?.iouPeople ?? []) {
+    if (!person.deletedAt && !person.isArchived) push(person.name);
+  }
+  for (const rule of ledger?.recurringRules ?? []) {
+    if (!rule.deletedAt && !rule.isPaused) push(rule.title);
+  }
   for (const term of BASE_FINANCIAL_HINTS) {
     push(term);
   }
 
-  return hints.slice(0, 80);
+  return hints.slice(0, 96);
 }

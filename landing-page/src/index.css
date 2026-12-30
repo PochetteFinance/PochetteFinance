@@ -2,7 +2,9 @@
 
 @font-face {
   font-family: "PochetteSans";
-  src: url("/assets/fonts/DMSans_400Regular.ttf") format("truetype");
+  src:
+    url("/assets/fonts/DMSans_400Regular.woff2") format("woff2"),
+    url("/assets/fonts/DMSans_400Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -10,7 +12,9 @@
 
 @font-face {
   font-family: "PochetteSans";
-  src: url("/assets/fonts/DMSans_500Medium.ttf") format("truetype");
+  src:
+    url("/assets/fonts/DMSans_500Medium.woff2") format("woff2"),
+    url("/assets/fonts/DMSans_500Medium.ttf") format("truetype");
   font-weight: 500;
   font-style: normal;
   font-display: swap;
@@ -18,7 +22,9 @@
 
 @font-face {
   font-family: "PochetteSans";
-  src: url("/assets/fonts/DMSans_600SemiBold.ttf") format("truetype");
+  src:
+    url("/assets/fonts/DMSans_600SemiBold.woff2") format("woff2"),
+    url("/assets/fonts/DMSans_600SemiBold.ttf") format("truetype");
   font-weight: 600;
   font-style: normal;
   font-display: swap;
@@ -26,7 +32,9 @@
 
 @font-face {
   font-family: "PochetteSans";
-  src: url("/assets/fonts/DMSans_700Bold.ttf") format("truetype");
+  src:
+    url("/assets/fonts/DMSans_700Bold.woff2") format("woff2"),
+    url("/assets/fonts/DMSans_700Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
@@ -34,7 +42,9 @@
 
 @font-face {
   font-family: "PochetteDisplay";
-  src: url("/assets/fonts/Montserrat_700Bold.ttf") format("truetype");
+  src:
+    url("/assets/fonts/Montserrat_700Bold.woff2") format("woff2"),
+    url("/assets/fonts/Montserrat_700Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
@@ -42,7 +52,9 @@
 
 @font-face {
   font-family: "PochetteDisplay";
-  src: url("/assets/fonts/Montserrat_800ExtraBold.ttf") format("truetype");
+  src:
+    url("/assets/fonts/Montserrat_800ExtraBold.woff2") format("woff2"),
+    url("/assets/fonts/Montserrat_800ExtraBold.ttf") format("truetype");
   font-weight: 800;
   font-style: normal;
   font-display: swap;

@@ -292,6 +292,9 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   const { isWideLayout: wideViewport, contentWidth, width: windowWidth, height: windowHeight } = useResponsive();
   const keyboardHeight = useKeyboardHeight();
   const useRoomyKeypad = windowWidth >= 768;
+  // Standard portrait phones (including iPhone 12/13/14/15/16 at 844-852pt) need
+  // compact keypad & hero vertical rhythm so Split and Car pills always sit cleanly above the keypad.
+  const compactMobileQuick = !useRoomyKeypad && windowHeight <= 860;
   const screen = Dimensions.get('screen');
   // The IME can make a portrait tablet's window wider than it is tall.
   // Keep its amount form in the same layout while the keyboard resizes it.
@@ -3421,6 +3424,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
             style={styles.flex}
             contentContainerStyle={[
               styles.quickTopStage,
+              compactMobileQuick && styles.quickTopStageCompactMobile,
               windowHeight < 640 && styles.quickTopStageCompact,
             ]}
             keyboardShouldPersistTaps="handled"
@@ -3428,7 +3432,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
           >
             {/* Hero Amount + Currency & Date Pills */}
             <GestureDetector gesture={heroDismissGesture}>
-              <View style={styles.heroAmountWrap}>
+              <View style={[styles.heroAmountWrap, compactMobileQuick && styles.heroAmountWrapCompact]}>
               <View style={styles.quickHeroPills}>
                 <Pressable
                   onPress={() => {
@@ -3510,7 +3514,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
 
             {/* Account Selector ("Pay from" / "Deposit to") + Date Pill */}
             <View
-              style={styles.quickAccountRow}
+              style={[styles.quickAccountRow, compactMobileQuick && styles.quickAccountRowCompact]}
               onLayout={(e) => {
                 if (noteOpen || keyboardHeight > 0 || lockedNoteTabTopRef.current !== undefined) return;
                 const { y, height } = e.nativeEvent.layout;
@@ -3747,7 +3751,9 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                   </Pressable>
                 </View>
 
-                <View style={styles.quickAttachersRow}>{quickAttacherPillsNode}</View>
+                <View style={[styles.quickAttachersRow, compactMobileQuick && styles.quickAttachersRowCompact]}>
+                  {quickAttacherPillsNode}
+                </View>
               </View>
             ) : null}
           </KeyboardAwareScrollView>
@@ -3768,6 +3774,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
               value={amountInput}
               currencyCode={currencyCode}
               onChange={setAmountInput}
+              compact={compactMobileQuick}
               spacious={useRoomyKeypad}
               style={[styles.mobileKeypad, useRoomyKeypad && styles.tabletKeypad]}
             />
@@ -5092,6 +5099,9 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 8,
   },
+  quickAttachersRowCompact: {
+    marginTop: 2,
+  },
   splitBarPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -5190,6 +5200,10 @@ const styles = StyleSheet.create({
     paddingTop: 2,
     paddingBottom: SPACING.xs,
   },
+  quickTopStageCompactMobile: {
+    gap: 4,
+    paddingBottom: 6,
+  },
   quickNoteWrap: {
     paddingHorizontal: SPACING.xl,
   },
@@ -5206,6 +5220,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: SPACING.md,
     paddingHorizontal: SPACING.md,
+  },
+  heroAmountWrapCompact: {
+    paddingVertical: SPACING.xs,
   },
   quickHeroPills: {
     flexDirection: 'row',
@@ -5258,6 +5275,9 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 56,
     marginBottom: SPACING.sm,
+  },
+  quickAccountRowCompact: {
+    marginBottom: 4,
   },
   transferDateChip: {
     maxWidth: '100%',
