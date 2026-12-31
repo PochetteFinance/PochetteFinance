@@ -8,6 +8,7 @@ export interface SchemaMigration {
 
 export const SQLITE_PRAGMAS: readonly string[] = [
   'PRAGMA journal_mode = WAL;',
+  'PRAGMA busy_timeout = 5000;',
   'PRAGMA foreign_keys = ON;',
   'PRAGMA synchronous = NORMAL;',
   'PRAGMA temp_store = MEMORY;',

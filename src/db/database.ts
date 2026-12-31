@@ -1634,6 +1634,27 @@ export class SqliteRepository implements DatabaseRepository {
   readonly backend = 'sqlite' as const;
   private db: SQLiteDB | null = null;
   private initPromise: Promise<void> | null = null;
+  private txQueue: Promise<void> = Promise.resolve();
+
+  private runSerializedTransaction(
+    db: SQLiteDB,
+    task: () => Promise<void>,
+  ): Promise<void> {
+    const run = () => db.withTransactionAsync(task);
+    const next = this.txQueue.then(run, run);
+    this.txQueue = next.catch(() => {});
+    return next;
+  }
+
+  private runSerializedExclusiveTransaction(
+    db: SQLiteDB,
+    task: (txn: Parameters<Parameters<SQLiteDB['withExclusiveTransactionAsync']>[0]>[0]) => Promise<void>,
+  ): Promise<void> {
+    const run = () => db.withExclusiveTransactionAsync(task);
+    const next = this.txQueue.then(run, run);
+    this.txQueue = next.catch(() => {});
+    return next;
+  }
 
   private async getDb(): Promise<SQLiteDB> {
     if (!this.db) {
@@ -1671,7 +1692,7 @@ export class SqliteRepository implements DatabaseRepository {
 
       for (const migration of SCHEMA_MIGRATIONS) {
         if (applied.has(migration.version)) continue;
-        await db.withTransactionAsync(async () => {
+        await this.runSerializedTransaction(db, async () => {
           for (const stmt of migration.statements) {
             await db.execAsync(stmt);
           }
@@ -1690,7 +1711,7 @@ export class SqliteRepository implements DatabaseRepository {
       const existingCatIds = new Set(existingCatRows.map((r) => r.id));
       const missingDefaults = buildDefaultCategories().filter((c) => !existingCatIds.has(c.id));
       if (missingDefaults.length > 0) {
-        await db.withTransactionAsync(async () => {
+        await this.runSerializedTransaction(db, async () => {
           for (const c of missingDefaults) {
             await this.runUpsertCategory(db, c);
           }
@@ -2526,7 +2547,7 @@ export class SqliteRepository implements DatabaseRepository {
   private async saveRowWithOutbox(saveRow: (db: SQLiteDB) => Promise<void>, outboxItems: SyncOutboxItem[]): Promise<void> {
     const db = await this.getDb();
     if (!outboxItems.length) return saveRow(db);
-    await db.withExclusiveTransactionAsync(async (transaction) => {
+    await this.runSerializedExclusiveTransaction(db, async (transaction) => {
       await saveRow(transaction);
       for (const item of outboxItems) await this.runUpsertOutbox(transaction, item);
     });
@@ -2538,7 +2559,7 @@ export class SqliteRepository implements DatabaseRepository {
 
   async upsertAccounts(accounts: Account[]): Promise<void> {
     const db = await this.getDb();
-    await db.withTransactionAsync(async () => {
+    await this.runSerializedTransaction(db, async () => {
       for (const acc of accounts) {
         await this.runUpsertAccount(db, acc);
       }
@@ -2547,7 +2568,7 @@ export class SqliteRepository implements DatabaseRepository {
 
   async saveAccountOrder(accounts: Account[], outboxItems: SyncOutboxItem[] = []): Promise<void> {
     const db = await this.getDb();
-    await db.withExclusiveTransactionAsync(async (transaction) => {
+    await this.runSerializedExclusiveTransaction(db, async (transaction) => {
       for (const account of accounts) {
         const result = await transaction.runAsync(
           `UPDATE accounts SET sort_order = ?, updated_at = ?, version = ?
@@ -2569,7 +2590,7 @@ export class SqliteRepository implements DatabaseRepository {
 
   async upsertCategories(categories: Category[]): Promise<void> {
     const db = await this.getDb();
-    await db.withTransactionAsync(async () => {
+    await this.runSerializedTransaction(db, async () => {
       for (const cat of categories) {
         await this.runUpsertCategory(db, cat);
       }
@@ -2634,7 +2655,7 @@ export class SqliteRepository implements DatabaseRepository {
     extras?: TransactionExtras,
   ): Promise<void> {
     const db = await this.getDb();
-    await db.withTransactionAsync(async () => {
+    await this.runSerializedTransaction(db, async () => {
       if (extras) await this.saveSettings(extras.settings);
       if (extras?.vehicle) await this.runUpsertVehicle(db, extras.vehicle);
       await this.runUpsertTransaction(db, tx);
@@ -2653,7 +2674,7 @@ export class SqliteRepository implements DatabaseRepository {
     outboxItems: SyncOutboxItem[] = [],
   ): Promise<void> {
     const db = await this.getDb();
-    await db.withTransactionAsync(async () => {
+    await this.runSerializedTransaction(db, async () => {
       for (const tx of txs) {
         await this.runUpsertTransaction(db, tx);
       }
@@ -2680,7 +2701,7 @@ export class SqliteRepository implements DatabaseRepository {
     outboxItems: SyncOutboxItem[] = [],
   ): Promise<void> {
     const db = await this.getDb();
-    await db.withTransactionAsync(async () => {
+    await this.runSerializedTransaction(db, async () => {
       await this.runUpsertGoal(db, updatedGoal);
       await this.runUpsertGoalContribution(db, contribution);
       for (const item of outboxItems) {
@@ -2704,7 +2725,7 @@ export class SqliteRepository implements DatabaseRepository {
 
   async deleteRecurringOccurrence(id: string, outboxItems?: SyncOutboxItem[]): Promise<void> {
     const db = await this.getDb();
-    await db.withTransactionAsync(async () => {
+    await this.runSerializedTransaction(db, async () => {
       await db.runAsync('DELETE FROM recurring_occurrences WHERE id = ?', [id]);
       for (const item of outboxItems ?? []) {
         await this.runUpsertOutbox(db, item);
@@ -2720,7 +2741,7 @@ export class SqliteRepository implements DatabaseRepository {
     outboxItems?: SyncOutboxItem[];
   }): Promise<void> {
     const db = await this.getDb();
-    await db.withTransactionAsync(async () => {
+    await this.runSerializedTransaction(db, async () => {
       await this.runUpsertRecurringRule(db, params.rule);
       await this.runUpsertTransaction(db, params.transaction);
       await this.runUpsertRecurringOccurrence(db, params.occurrence);
@@ -2754,7 +2775,7 @@ export class SqliteRepository implements DatabaseRepository {
     extras?: TransactionExtras;
   }): Promise<void> {
     const db = await this.getDb();
-    await db.withExclusiveTransactionAsync(async (transaction) => {
+    await this.runSerializedExclusiveTransaction(db, async (transaction) => {
       await this.runUpsertTransaction(transaction, params.tx);
       for (const acc of params.updatedAccounts) {
         await this.runUpsertAccount(transaction, acc);
@@ -2789,7 +2810,7 @@ export class SqliteRepository implements DatabaseRepository {
     outboxItems?: SyncOutboxItem[];
   }): Promise<void> {
     const db = await this.getDb();
-    await db.withExclusiveTransactionAsync(async (transaction) => {
+    await this.runSerializedExclusiveTransaction(db, async (transaction) => {
       if (params.transaction) {
         await this.runUpsertTransaction(transaction, params.transaction);
       }
@@ -2825,7 +2846,7 @@ export class SqliteRepository implements DatabaseRepository {
   async upsertMonthlyReports(reports: MonthlyReport[]): Promise<void> {
     if (reports.length === 0) return;
     const db = await this.getDb();
-    await db.withTransactionAsync(async () => {
+    await this.runSerializedTransaction(db, async () => {
       for (const report of reports) {
         await this.runUpsertMonthlyReport(db, report);
       }
@@ -2843,7 +2864,7 @@ export class SqliteRepository implements DatabaseRepository {
   async enqueueOutbox(items: SyncOutboxItem[]): Promise<void> {
     if (items.length === 0) return;
     const db = await this.getDb();
-    await db.withTransactionAsync(async () => {
+    await this.runSerializedTransaction(db, async () => {
       for (const item of items) {
         await this.runUpsertOutbox(db, item);
       }
@@ -2870,7 +2891,7 @@ export class SqliteRepository implements DatabaseRepository {
   async removeOutboxItems(ids: string[]): Promise<void> {
     if (ids.length === 0) return;
     const db = await this.getDb();
-    await db.withTransactionAsync(async () => {
+    await this.runSerializedTransaction(db, async () => {
       for (const id of ids) {
         await db.runAsync('DELETE FROM sync_outbox WHERE id = ?', [id]);
       }
@@ -2898,7 +2919,7 @@ export class SqliteRepository implements DatabaseRepository {
       snapshot.transactions,
     );
 
-    await db.withTransactionAsync(async () => {
+    await this.runSerializedTransaction(db, async () => {
       // Delete in child-before-parent FK order
       await db.execAsync(`
         DELETE FROM iou_settlements;
