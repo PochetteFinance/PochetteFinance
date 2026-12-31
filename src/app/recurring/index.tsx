@@ -542,10 +542,34 @@ export default function RecurringScreen() {
   const [moreOptionsOpen, setMoreOptionsOpen] = useState(false);
 
   // Reschedule & Action sheets
+  const modalSwapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [rescheduleTarget, setRescheduleTarget] = useState<{ rule: RecurringRule; dueDate: string } | null>(null);
   const [actionTarget, setActionTarget] = useState<{ key: string; rule: RecurringRule; dueDate: string; isOverdue: boolean } | null>(null);
   const [newDueDate, setNewDueDate] = useState('');
   const [rescheduleError, setRescheduleError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (modalSwapTimerRef.current) clearTimeout(modalSwapTimerRef.current);
+    };
+  }, []);
+
+  const scheduleAfterActionSheetClose = useCallback(
+    (openNext: () => void) => {
+      if (modalSwapTimerRef.current) clearTimeout(modalSwapTimerRef.current);
+      setActionTarget(null);
+      const delay = Platform.OS === 'ios' ? (reducedMotion ? 50 : 280) : 0;
+      if (delay === 0) {
+        openNext();
+      } else {
+        modalSwapTimerRef.current = setTimeout(() => {
+          modalSwapTimerRef.current = null;
+          openNext();
+        }, delay);
+      }
+    },
+    [reducedMotion],
+  );
 
   const todayKey = toDateKey(new Date());
 
@@ -1888,10 +1912,11 @@ export default function RecurringScreen() {
                 <Pressable
                   onPress={() => {
                     const target = actionTarget;
-                    setActionTarget(null);
-                    setRescheduleTarget({ rule: target.rule, dueDate: target.dueDate });
-                    setNewDueDate(target.dueDate);
-                    setRescheduleError(null);
+                    scheduleAfterActionSheetClose(() => {
+                      setRescheduleTarget({ rule: target.rule, dueDate: target.dueDate });
+                      setNewDueDate(target.dueDate);
+                      setRescheduleError(null);
+                    });
                   }}
                   style={({ pressed }) => [
                     styles.actionSheetRow,
@@ -1948,8 +1973,7 @@ export default function RecurringScreen() {
             <Pressable
               onPress={() => {
                 const target = actionTarget;
-                setActionTarget(null);
-                openEdit(target.rule);
+                scheduleAfterActionSheetClose(() => openEdit(target.rule));
               }}
               style={({ pressed }) => [
                 styles.actionSheetRow,
