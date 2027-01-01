@@ -37,6 +37,7 @@ import {
   formatMoney,
   formatPercentage,
   resolveExchangeRate,
+  safeDivide,
 } from '@/utils/money';
 import {
   computeAnalyticsBundle,
@@ -873,8 +874,10 @@ export function answerFinancialQuestionOffline(
         }
       }
 
+      const expDeltaRatio = safeDivide(currExp - prevExp, prevExp);
+      const expDeltaPct = expDeltaRatio !== null ? expDeltaRatio * 100 : null;
       return buildOfflineMessage(
-        `Your spending decreased this month: ${formatMoney(currExp, cur)} in ${thisMonthRange.label} vs ${formatMoney(prevExp, cur)} in ${lastMonthRange.label} (${formatMoney(decreaseMinor, cur)} less${thisMonthBundle.summary.expenseDeltaPct !== null ? `, ${formatPercentage(thisMonthBundle.summary.expenseDeltaPct, 1, true)}` : ''}).${
+        `Your spending decreased this month: ${formatMoney(currExp, cur)} in ${thisMonthRange.label} vs ${formatMoney(prevExp, cur)} in ${lastMonthRange.label} (${formatMoney(decreaseMinor, cur)} less${expDeltaPct !== null ? `, ${formatPercentage(expDeltaPct, 1, true)}` : ''}).${
           increasingCats.length > 0
             ? ` The only notable category increase was ${increasingCats[0].categoryName} (+${formatMoney(increasingCats[0].amountMinor - increasingCats[0].previousAmountMinor, cur)}).`
             : ''
@@ -899,9 +902,11 @@ export function answerFinancialQuestionOffline(
     ).slice(0, 2);
     for (const item of topExpenses) supportingIds.push(item.tx.id);
 
+    const riseDeltaRatio = safeDivide(currExp - prevExp, prevExp);
+    const riseDeltaPct = riseDeltaRatio !== null ? riseDeltaRatio * 100 : 0;
     const header =
       prevExp > 0
-        ? `Expenses rose by ${formatMoney(diff, cur)} (${formatPercentage(thisMonthBundle.summary.expenseDeltaPct ?? 0, 1, true)}) from ${formatMoney(prevExp, cur)} in ${lastMonthRange.label} to ${formatMoney(currExp, cur)} in ${thisMonthRange.label}.`
+        ? `Expenses rose by ${formatMoney(diff, cur)} (${formatPercentage(riseDeltaPct, 1, true)}) from ${formatMoney(prevExp, cur)} in ${lastMonthRange.label} to ${formatMoney(currExp, cur)} in ${thisMonthRange.label}.`
         : `You have spent ${formatMoney(currExp, cur)} in ${thisMonthRange.label} (no expenses were recorded in ${lastMonthRange.label}).`;
 
     const lines = [header];
@@ -945,10 +950,14 @@ export function answerFinancialQuestionOffline(
       ...prevTxs.slice(0, 10).map((e) => e.tx.id),
     ];
 
+    const fullExpRatio = safeDivide(expDiff, prevS.expenseMinor);
+    const fullExpPct = fullExpRatio !== null ? fullExpRatio * 100 : null;
+    const fullIncRatio = safeDivide(incDiff, prevS.incomeMinor);
+    const fullIncPct = fullIncRatio !== null ? fullIncRatio * 100 : null;
     const lines = [
       `${thisMonthRange.label} vs ${lastMonthRange.label}:`,
-      `• Expenses: ${formatMoney(curS.expenseMinor, cur)} vs ${formatMoney(prevS.expenseMinor, cur)} (${formatMoney(expDiff, cur, { showSign: true })}${curS.expenseDeltaPct !== null ? `, ${formatPercentage(curS.expenseDeltaPct, 1, true)}` : ''})`,
-      `• Income: ${formatMoney(curS.incomeMinor, cur)} vs ${formatMoney(prevS.incomeMinor, cur)} (${formatMoney(incDiff, cur, { showSign: true })}${curS.incomeDeltaPct !== null ? `, ${formatPercentage(curS.incomeDeltaPct, 1, true)}` : ''})`,
+      `• Expenses: ${formatMoney(curS.expenseMinor, cur)} vs ${formatMoney(prevS.expenseMinor, cur)} (${formatMoney(expDiff, cur, { showSign: true })}${fullExpPct !== null ? `, ${formatPercentage(fullExpPct, 1, true)}` : ''})`,
+      `• Income: ${formatMoney(curS.incomeMinor, cur)} vs ${formatMoney(prevS.incomeMinor, cur)} (${formatMoney(incDiff, cur, { showSign: true })}${fullIncPct !== null ? `, ${formatPercentage(fullIncPct, 1, true)}` : ''})`,
       `• Net Savings: ${formatMoney(curS.netSavingsMinor, cur)} vs ${formatMoney(prevS.netSavingsMinor, cur)}`,
     ];
 

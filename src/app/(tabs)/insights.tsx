@@ -81,6 +81,7 @@ import {
   computePeriodComparison,
   computeVehicleAnalytics,
   getTransactionBaseAmountMinor,
+  resolveSmartPeriodOffset,
 } from '@/services/analytics/engine';
 import { applyNetShareToTransactions } from '@/services/ious/engine';
 import { formatMoney, formatPercentage } from '@/utils/money';
@@ -233,7 +234,21 @@ export default function InsightsScreen() {
   const settings = useFinanceStore((s) => s.settings);
 
   const [preset, setPreset] = useState<SelectablePeriodPreset>('month');
-  const [offset, setOffset] = useState(0);
+  const [manualOffset, setManualOffset] = useState<number | null>(null);
+  const smartOffset = useMemo(
+    () => resolveSmartPeriodOffset(transactions, preset),
+    [transactions, preset],
+  );
+  const offset = manualOffset ?? smartOffset;
+
+  const handlePresetChange = useCallback((next: SelectablePeriodPreset) => {
+    setPreset(next);
+    setManualOffset(null);
+  }, []);
+
+  const handleOffsetChange = useCallback((nextOffset: number) => {
+    setManualOffset(nextOffset);
+  }, []);
   const [activeTab, setActiveTab] = useState<InsightsTab>('overview');
   const [visitedIndices, setVisitedIndices] = useState<Set<number>>(() => new Set([0, 1]));
   const [pageWidth, setPageWidth] = useState(windowWidth);
@@ -766,10 +781,11 @@ export default function InsightsScreen() {
                 variant="plain"
                 layout="inline"
                 preset={preset}
-                onPresetChange={setPreset}
+                onPresetChange={handlePresetChange}
                 label={range.label}
                 offset={offset}
-                onOffsetChange={setOffset}
+                onOffsetChange={handleOffsetChange}
+                resetOffsetOnPresetChange={false}
               />
             </View>
 
@@ -805,10 +821,11 @@ export default function InsightsScreen() {
             <PeriodSelector
               variant="plain"
               preset={preset}
-              onPresetChange={setPreset}
+              onPresetChange={handlePresetChange}
               label={range.label}
               offset={offset}
-              onOffsetChange={setOffset}
+              onOffsetChange={handleOffsetChange}
+              resetOffsetOnPresetChange={false}
             />
 
             {/* Unconverted FX Notice */}

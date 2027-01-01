@@ -14,7 +14,6 @@ import { KeyboardAwareScrollView, useKeyboardFrame } from '@/components/Keyboard
 import { Text } from '@/components/Typography';
 import Animated, {
   Easing,
-  LinearTransition,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -272,11 +271,6 @@ export function BottomSheet({
               const h = e.nativeEvent.layout.height;
               if (h > 0) sheetHeightSV.set(h);
             }}
-            layout={
-              Platform.OS !== 'android' && !reducedMotion && !keyboardFrame && !isDesktop
-                ? LinearTransition.duration(200).easing(Easing.out(Easing.cubic))
-                : undefined
-            }
             style={[
               styles.sheet,
               isDesktop && styles.desktopDialog,

@@ -19,6 +19,7 @@ import {
   type AccountType,
   type Budget,
   type Category,
+  type DatePeriodPreset,
   type DateRange,
   type ExchangeRate,
   type IouItem,
@@ -31,6 +32,7 @@ import {
   daysBetween,
   endOfDayIso,
   formatShortDate,
+  getPeriodRange,
   getPreviousPeriodRange,
   startOfDayIso,
   toDateKey,
@@ -111,6 +113,43 @@ function computeElapsedDaysInRange(range: DateRange, now: Date): number {
   return Math.max(1, totalDays);
 }
 
+/**
+ * When viewing the current calendar period (offset 0) and no reportable income or
+ * expense has been logged yet (e.g. on Jan 1–2 of a new year or the 1st of a month),
+ * returns -1 if the immediately preceding period has reportable activity so KPI cards
+ * show recent data instead of empty $0 states. Returns 0 otherwise.
+ */
+export function resolveSmartPeriodOffset(
+  transactions: readonly Transaction[],
+  preset: Exclude<DatePeriodPreset, 'custom'>,
+  now = new Date(),
+): 0 | -1 {
+  const currentRange = getPeriodRange(preset, 0, undefined, undefined, now);
+  const curStartMs = new Date(currentRange.startIso).getTime();
+  const curEndMs = new Date(currentRange.endIso).getTime();
+  const prevRange = getPeriodRange(preset, -1, undefined, undefined, now);
+  const prevStartMs = new Date(prevRange.startIso).getTime();
+  const prevEndMs = new Date(prevRange.endIso).getTime();
+
+  let hasCurrent = false;
+  let hasPrevious = false;
+
+  for (const tx of transactions) {
+    if (!isReportableTransaction(tx)) continue;
+    if (tx.type !== 'income' && tx.type !== 'expense') continue;
+    const ts = new Date(tx.occurredAt).getTime();
+    if (ts >= curStartMs && ts <= curEndMs) {
+      hasCurrent = true;
+      break;
+    }
+    if (ts >= prevStartMs && ts <= prevEndMs) {
+      hasPrevious = true;
+    }
+  }
+
+  return !hasCurrent && hasPrevious ? -1 : 0;
+}
+
 export interface ComputePeriodSummaryParams {
   accounts: readonly Account[];
   transactions: readonly Transaction[];
@@ -136,9 +175,27 @@ export function computePeriodSummary(params: ComputePeriodSummaryParams): Period
   const transactions = applyNetShareToTransactions(rawTransactions, iouItems);
   const startMs = new Date(range.startIso).getTime();
   const endMs = new Date(range.endIso).getTime();
+  const nowMs = now.getTime();
+  const isOngoing = nowMs >= startMs && nowMs <= endMs;
+  const elapsedDays = computeElapsedDaysInRange(range, now);
   const prevRange = getPreviousPeriodRange(range);
   const prevStartMs = new Date(prevRange.startIso).getTime();
-  const prevEndMs = new Date(prevRange.endIso).getTime();
+  const fullPrevEndMs = new Date(prevRange.endIso).getTime();
+  let prevEndMs = fullPrevEndMs;
+  if (isOngoing) {
+    // Compare period-to-date against the same elapsed number of days in the prior period
+    const prevStartDate = new Date(prevStartMs);
+    const paceEndMs = new Date(
+      prevStartDate.getFullYear(),
+      prevStartDate.getMonth(),
+      prevStartDate.getDate() + elapsedDays - 1,
+      23,
+      59,
+      59,
+      999,
+    ).getTime();
+    prevEndMs = Math.min(fullPrevEndMs, paceEndMs);
+  }
 
   let availableBalanceMinor = 0;
   let totalAssetsMinor = 0;
@@ -226,13 +283,18 @@ export function computePeriodSummary(params: ComputePeriodSummaryParams): Period
   const savingsRateRatio = safeDivide(netSavingsMinor, incomeMinor);
   const savingsRatePct = savingsRateRatio !== null ? savingsRateRatio * 100 : null;
 
-  const elapsedDays = computeElapsedDaysInRange(range, now);
   const averageDailyExpenseMinor = Math.round(expenseMinor / elapsedDays);
 
-  const expenseDeltaRatio = safeDivide(expenseMinor - prevExpenseMinor, prevExpenseMinor);
+  const expenseDeltaRatio =
+    isOngoing && expenseMinor === 0
+      ? null
+      : safeDivide(expenseMinor - prevExpenseMinor, prevExpenseMinor);
   const expenseDeltaPct = expenseDeltaRatio !== null ? expenseDeltaRatio * 100 : null;
 
-  const incomeDeltaRatio = safeDivide(incomeMinor - prevIncomeMinor, prevIncomeMinor);
+  const incomeDeltaRatio =
+    isOngoing && incomeMinor === 0
+      ? null
+      : safeDivide(incomeMinor - prevIncomeMinor, prevIncomeMinor);
   const incomeDeltaPct = incomeDeltaRatio !== null ? incomeDeltaRatio * 100 : null;
 
   return {
@@ -820,10 +882,59 @@ interface TimeBucket {
   dateIso: string;
 }
 
+function resolveBalanceHistoryRange(range: DateRange, now: Date): DateRange {
+  const startMs = new Date(range.startIso).getTime();
+  const endMs = new Date(range.endIso).getTime();
+  const nowMs = now.getTime();
+  if (nowMs < startMs || nowMs > endMs) {
+    return range;
+  }
+
+  const elapsedDays = computeElapsedDaysInRange(range, now);
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  if (range.preset === 'week' && elapsedDays < 2) {
+    const start = new Date(todayStart.getFullYear(), todayStart.getMonth(), todayStart.getDate() - 6);
+    return {
+      ...range,
+      startIso: startOfDayIso(start),
+      endIso: endOfDayIso(todayStart),
+    };
+  }
+
+  if (range.preset === 'month' && elapsedDays < 7) {
+    const start = new Date(todayStart.getFullYear(), todayStart.getMonth(), todayStart.getDate() - 29);
+    return {
+      ...range,
+      startIso: startOfDayIso(start),
+      endIso: endOfDayIso(todayStart),
+    };
+  }
+
+  if (range.preset === 'quarter' && elapsedDays < 14) {
+    const start = new Date(todayStart.getFullYear(), todayStart.getMonth(), todayStart.getDate() - 89);
+    return {
+      ...range,
+      startIso: startOfDayIso(start),
+      endIso: endOfDayIso(todayStart),
+    };
+  }
+
+  if (range.preset === 'year' && elapsedDays < 32) {
+    const start = new Date(todayStart.getFullYear(), todayStart.getMonth() - 11, 1);
+    return {
+      ...range,
+      startIso: startOfDayIso(start),
+      endIso: endOfDayIso(todayStart),
+    };
+  }
+
+  return range;
+}
+
 function buildTimeBuckets(range: DateRange, clampEndAtNow?: Date): TimeBucket[] {
   const start = new Date(range.startIso);
   const rawEnd = new Date(range.endIso);
-  const totalDays = daysBetween(range.startIso, range.endIso);
 
   let end = rawEnd;
   if (clampEndAtNow) {
@@ -841,6 +952,7 @@ function buildTimeBuckets(range: DateRange, clampEndAtNow?: Date): TimeBucket[] 
     }
   }
 
+  const totalDays = daysBetween(range.startIso, end.toISOString());
   const buckets: TimeBucket[] = [];
 
   if (totalDays <= 45) {
@@ -922,7 +1034,8 @@ export interface ComputeNetWorthHistoryParams {
 
 export function computeNetWorthHistory(params: ComputeNetWorthHistoryParams): TimeSeriesPoint[] {
   const { accounts, transactions, exchangeRates, baseCurrency, range, now = new Date() } = params;
-  const buckets = buildTimeBuckets(range, now);
+  const effectiveRange = resolveBalanceHistoryRange(range, now);
+  const buckets = buildTimeBuckets(effectiveRange, now);
   if (buckets.length === 0) return [];
 
   const includedAccountIds = new Set<string>();
@@ -1022,7 +1135,8 @@ export function computeAccountBalanceHistory(
   params: ComputeAccountBalanceHistoryParams,
 ): TimeSeriesPoint[] {
   const { account, transactions, range, now = new Date() } = params;
-  const buckets = buildTimeBuckets(range, now);
+  const effectiveRange = resolveBalanceHistoryRange(range, now);
+  const buckets = buildTimeBuckets(effectiveRange, now);
   if (buckets.length === 0) return [];
 
   const nowMs = now.getTime();

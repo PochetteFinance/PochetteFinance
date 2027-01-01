@@ -29,6 +29,8 @@ export interface PeriodSelectorProps {
   offset: number;
   onOffsetChange: (nextOffset: number) => void;
   allowFuture?: boolean;
+  /** Reset offset to 0 when switching presets (default true). Set false when the caller resolves offset itself. */
+  resetOffsetOnPresetChange?: boolean;
   variant?: 'segmented' | 'plain';
   /** 'inline' places preset tabs and date navigation on a single compact row for wide screens */
   layout?: 'stacked' | 'inline';
@@ -42,6 +44,7 @@ export function PeriodSelector({
   offset,
   onOffsetChange,
   allowFuture = false,
+  resetOffsetOnPresetChange = true,
   variant = 'segmented',
   layout = 'stacked',
   style,
@@ -106,7 +109,7 @@ export function PeriodSelector({
                   onPress={() => {
                     haptics.selection();
                     onPresetChange(option.value);
-                    onOffsetChange(0);
+                    if (resetOffsetOnPresetChange) onOffsetChange(0);
                   }}
                   style={[styles.periodOption, isInline && styles.periodOptionInline]}
                 >
@@ -144,7 +147,7 @@ export function PeriodSelector({
             value={preset}
             onChange={(next) => {
               onPresetChange(next);
-              if (offset !== 0) onOffsetChange(0);
+              if (resetOffsetOnPresetChange && offset !== 0) onOffsetChange(0);
             }}
             size="sm"
           />

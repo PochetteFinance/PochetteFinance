@@ -17,7 +17,7 @@ export interface SubscriptionBrandBadgeProps {
   size?: number;
 }
 
-export function SubscriptionBrandBadge({
+export const SubscriptionBrandBadge = React.memo(function SubscriptionBrandBadge({
   title,
   isSubscription = false,
   fallbackIcon = 'repeat',
@@ -132,7 +132,7 @@ export function SubscriptionBrandBadge({
       backgroundColor={fallbackColor ? `${fallbackColor}1E` : colors.accentSoft}
     />
   );
-}
+});
 
 const styles = StyleSheet.create({
   badge: {

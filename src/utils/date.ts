@@ -119,6 +119,18 @@ export function getPreviousPeriodRange(range: DateRange): DateRange {
     };
   }
 
+  if (range.preset === 'quarter') {
+    const prevStart = new Date(start.getFullYear(), start.getMonth() - 3, 1);
+    const prevEnd = new Date(prevStart.getFullYear(), prevStart.getMonth() + 3, 0);
+    const q = Math.floor(prevStart.getMonth() / 3) + 1;
+    return {
+      startIso: startOfDayIso(prevStart),
+      endIso: endOfDayIso(prevEnd),
+      label: `Q${q} ${prevStart.getFullYear()}`,
+      preset: 'quarter',
+    };
+  }
+
   if (range.preset === 'year') {
     const prevYear = start.getFullYear() - 1;
     return {

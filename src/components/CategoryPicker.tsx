@@ -111,6 +111,7 @@ export function CategoryPicker({
 
   const search = query.trim().toLocaleLowerCase();
   const all = useMemo(() => {
+    if (!visible) return [];
     if (search) {
       return [...categories]
         .filter((item) => {
@@ -153,7 +154,7 @@ export function CategoryPicker({
     orphans.sort((a, b) => a.name.localeCompare(b.name));
     ordered.push(...orphans);
     return ordered;
-  }, [categories, categoryNameById, search]);
+  }, [visible, categories, categoryNameById, search]);
 
   function close() {
     setQuery('');
@@ -274,6 +275,8 @@ export function CategoryPicker({
       );
     });
   }
+
+  if (!visible) return null;
 
   if (isWideLayout) {
     const dialogWidth = Math.min(680, Math.max(520, windowWidth - 48));
@@ -636,25 +639,27 @@ export function CategorySelectField({
         <ChevronRight size={17} color={colors.textTertiary} strokeWidth={2} />
       </Pressable>
 
-      <CategoryPicker
-        visible={open}
-        categories={categories}
-        kind={kind}
-        includeSubcategories={includeSubcategories}
-        selectedId={selectedId}
-        excludeId={excludeId}
-        allowNone={allowNone}
-        noneLabel={noneLabel}
-        onClose={() => setOpen(false)}
-        onSelect={(id) => {
-          onSelect(id);
-          setOpen(false);
-        }}
-        onSelectNone={() => {
-          onSelect(null);
-          setOpen(false);
-        }}
-      />
+      {open ? (
+        <CategoryPicker
+          visible={open}
+          categories={categories}
+          kind={kind}
+          includeSubcategories={includeSubcategories}
+          selectedId={selectedId}
+          excludeId={excludeId}
+          allowNone={allowNone}
+          noneLabel={noneLabel}
+          onClose={() => setOpen(false)}
+          onSelect={(id) => {
+            onSelect(id);
+            setOpen(false);
+          }}
+          onSelectNone={() => {
+            onSelect(null);
+            setOpen(false);
+          }}
+        />
+      ) : null}
     </View>
   );
 }

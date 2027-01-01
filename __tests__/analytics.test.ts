@@ -11,6 +11,7 @@ import {
   computeSpendingHeatmap,
   computeVehicleAnalytics,
   computeYearlyMonthlyComparison,
+  resolveSmartPeriodOffset,
 } from '@/services/analytics/engine';
 import type {
   Account,
@@ -20,7 +21,7 @@ import type {
   Transaction,
   Vehicle,
 } from '@/types/domain';
-import { getPeriodRange } from '@/utils/date';
+import { getPeriodRange, getPreviousPeriodRange } from '@/utils/date';
 
 const NOW = new Date('2026-06-18T12:00:00.000Z');
 const JUNE_RANGE = getPeriodRange('month', 0, undefined, undefined, NOW);
@@ -658,4 +659,184 @@ test('computeYearlyMonthlyComparison returns all 12 months with expenses, income
   // July 2026 is after NOW (June 18, 2026)
   expect(result.months[6].isFuture).toBe(true);
   expect(result.months[5].isFuture).toBe(false);
+});
+
+describe('New-year & early-period KPI rollover (Jan 2, 2027)', () => {
+  const JAN2_2027 = new Date(2027, 0, 2, 12, 0, 0, 0);
+
+  test('getPreviousPeriodRange maps Q1 2027 cleanly to full Q4 2026', () => {
+    const q1 = getPeriodRange('quarter', 0, undefined, undefined, JAN2_2027);
+    const q4 = getPreviousPeriodRange(q1);
+    expect(q1.label).toBe('Q1 2027');
+    expect(q4.label).toBe('Q4 2026');
+    const q4Start = new Date(q4.startIso);
+    const q4End = new Date(q4.endIso);
+    expect(q4Start.getFullYear()).toBe(2026);
+    expect(q4Start.getMonth()).toBe(9); // October
+    expect(q4Start.getDate()).toBe(1);
+    expect(q4End.getFullYear()).toBe(2026);
+    expect(q4End.getMonth()).toBe(11); // December
+    expect(q4End.getDate()).toBe(31);
+  });
+
+  test('resolveSmartPeriodOffset falls back to Dec 2026 / Q4 2026 / 2026 until 2027 has activity', () => {
+    const decOnlyTxs: Transaction[] = [
+      makeTx({
+        id: 'tx_dec',
+        type: 'expense',
+        amountMinor: 12_000,
+        convertedBaseAmountMinor: 12_000,
+        occurredAt: new Date(2026, 11, 20, 10, 0, 0).toISOString(),
+      }),
+    ];
+
+    expect(resolveSmartPeriodOffset(decOnlyTxs, 'month', JAN2_2027)).toBe(-1);
+    expect(resolveSmartPeriodOffset(decOnlyTxs, 'quarter', JAN2_2027)).toBe(-1);
+    expect(resolveSmartPeriodOffset(decOnlyTxs, 'year', JAN2_2027)).toBe(-1);
+    // No data anywhere stays at 0
+    expect(resolveSmartPeriodOffset([], 'month', JAN2_2027)).toBe(0);
+
+    // Once a Jan 2027 reportable transaction exists, snaps back to 0
+    const withJanTx: Transaction[] = [
+      ...decOnlyTxs,
+      makeTx({
+        id: 'tx_jan',
+        type: 'expense',
+        amountMinor: 2_500,
+        convertedBaseAmountMinor: 2_500,
+        occurredAt: new Date(2027, 0, 2, 9, 0, 0).toISOString(),
+      }),
+    ];
+    expect(resolveSmartPeriodOffset(withJanTx, 'month', JAN2_2027)).toBe(0);
+    expect(resolveSmartPeriodOffset(withJanTx, 'quarter', JAN2_2027)).toBe(0);
+    expect(resolveSmartPeriodOffset(withJanTx, 'year', JAN2_2027)).toBe(0);
+  });
+
+  test('computePeriodSummary hides -100% delta on empty ongoing period and uses pace-matched prior days when active', () => {
+    const janRange = getPeriodRange('month', 0, undefined, undefined, JAN2_2027);
+    const decTxs: Transaction[] = [
+      // Dec 1 expense ($50) — inside 2-day pace window (Dec 1–2)
+      makeTx({
+        id: 'dec_early',
+        type: 'expense',
+        amountMinor: 5_000,
+        convertedBaseAmountMinor: 5_000,
+        occurredAt: new Date(2026, 11, 1, 14, 0, 0).toISOString(),
+      }),
+      // Dec 20 expense ($200) — outside 2-day pace window
+      makeTx({
+        id: 'dec_late',
+        type: 'expense',
+        amountMinor: 20_000,
+        convertedBaseAmountMinor: 20_000,
+        occurredAt: new Date(2026, 11, 20, 14, 0, 0).toISOString(),
+      }),
+    ];
+
+    // Empty Jan 2027: must NOT report -100% vs prior
+    const emptyJan = computePeriodSummary({
+      accounts: [makeAccount()],
+      transactions: decTxs,
+      exchangeRates: [],
+      baseCurrency: 'USD',
+      range: janRange,
+      now: JAN2_2027,
+    });
+    expect(emptyJan.expenseMinor).toBe(0);
+    expect(emptyJan.expenseDeltaPct).toBeNull();
+    expect(emptyJan.incomeDeltaPct).toBeNull();
+
+    // Active Jan 2027 ($75 spent on Jan 2): compares against Dec 1–2 ($50) => +50%
+    const activeJan = computePeriodSummary({
+      accounts: [makeAccount()],
+      transactions: [
+        ...decTxs,
+        makeTx({
+          id: 'jan_2',
+          type: 'expense',
+          amountMinor: 7_500,
+          convertedBaseAmountMinor: 7_500,
+          occurredAt: new Date(2027, 0, 2, 10, 0, 0).toISOString(),
+        }),
+      ],
+      exchangeRates: [],
+      baseCurrency: 'USD',
+      range: janRange,
+      now: JAN2_2027,
+    });
+    expect(activeJan.expenseMinor).toBe(7_500);
+    expect(activeJan.expenseDeltaPct).toBeCloseTo(50, 2);
+    expect(activeJan.incomeDeltaPct).toBeNull();
+
+    // Completed Dec 2026 compares full Dec ($250) vs full Nov ($100) => +150%
+    const decRange = getPeriodRange('month', -1, undefined, undefined, JAN2_2027);
+    const completedDec = computePeriodSummary({
+      accounts: [makeAccount()],
+      transactions: [
+        ...decTxs,
+        makeTx({
+          id: 'nov_15',
+          type: 'expense',
+          amountMinor: 10_000,
+          convertedBaseAmountMinor: 10_000,
+          occurredAt: new Date(2026, 10, 15, 10, 0, 0).toISOString(),
+        }),
+      ],
+      exchangeRates: [],
+      baseCurrency: 'USD',
+      range: decRange,
+      now: JAN2_2027,
+    });
+    expect(completedDec.expenseMinor).toBe(25_000);
+    expect(completedDec.expenseDeltaPct).toBeCloseTo(150, 2);
+  });
+
+  test('net worth and account balance histories look back across 2026 on Jan 2, 2027 instead of collapsing to 1–2 points', () => {
+    const account = makeAccount({ id: 'acc_checking', currentBalanceMinor: 200_000 });
+    const txs: Transaction[] = [
+      makeTx({
+        id: 'dec_spend',
+        type: 'expense',
+        amountMinor: 50_000,
+        convertedBaseAmountMinor: 50_000,
+        occurredAt: new Date(2026, 11, 20, 12, 0, 0).toISOString(),
+      }),
+    ];
+
+    const janMonth = getPeriodRange('month', 0, undefined, undefined, JAN2_2027);
+    const monthNw = computeNetWorthHistory({
+      accounts: [account],
+      transactions: txs,
+      exchangeRates: [],
+      baseCurrency: 'USD',
+      range: janMonth,
+      now: JAN2_2027,
+    });
+    expect(monthNw).toHaveLength(30);
+    expect(monthNw[0].key).toBe('2026-12-04');
+    expect(monthNw[0].valueMinor).toBe(250_000); // before Dec 20 -$500 spend
+    expect(monthNw[monthNw.length - 1].key).toBe('2027-01-02');
+    expect(monthNw[monthNw.length - 1].valueMinor).toBe(200_000);
+
+    const janYear = getPeriodRange('year', 0, undefined, undefined, JAN2_2027);
+    const yearNw = computeNetWorthHistory({
+      accounts: [account],
+      transactions: txs,
+      exchangeRates: [],
+      baseCurrency: 'USD',
+      range: janYear,
+      now: JAN2_2027,
+    });
+    expect(yearNw).toHaveLength(12);
+    expect(yearNw[0].key).toBe('2026-02');
+    expect(yearNw[yearNw.length - 1].key).toBe('2027-01');
+
+    const accYear = computeAccountBalanceHistory({
+      account,
+      transactions: txs,
+      range: janYear,
+      now: JAN2_2027,
+    });
+    expect(accYear).toHaveLength(12);
+  });
 });

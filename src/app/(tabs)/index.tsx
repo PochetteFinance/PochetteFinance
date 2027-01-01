@@ -37,7 +37,11 @@ import { useResponsive } from '@/hooks/useResponsive';
 import { AnimatedPageTitle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import type { RecurringRule } from '@/types/domain';
-import { computeAnalyticsBundle, computeNetWorthHistory } from '@/services/analytics/engine';
+import {
+  computeAnalyticsBundle,
+  computeNetWorthHistory,
+  resolveSmartPeriodOffset,
+} from '@/services/analytics/engine';
 import { computeGlobalIouSummary } from '@/services/ious/engine';
 import { formatMoney, formatPercentage } from '@/utils/money';
 import { getGoalCurrentMinor } from '@/utils/goals';
@@ -356,7 +360,21 @@ export default function HomeDashboardScreen() {
   const [balanceMode, setBalanceMode] = useState<BalanceMode>('available');
   const [heroStyleSheetOpen, setHeroStyleSheetOpen] = useState(false);
   const [periodPreset, setPeriodPreset] = useState<SelectablePeriodPreset>('month');
-  const [periodOffset, setPeriodOffset] = useState(0);
+  const [manualPeriodOffset, setManualPeriodOffset] = useState<number | null>(null);
+  const smartPeriodOffset = useMemo(
+    () => resolveSmartPeriodOffset(transactions, periodPreset),
+    [transactions, periodPreset],
+  );
+  const periodOffset = manualPeriodOffset ?? smartPeriodOffset;
+
+  const handlePeriodPresetChange = useCallback((next: SelectablePeriodPreset) => {
+    setPeriodPreset(next);
+    setManualPeriodOffset(null);
+  }, []);
+
+  const handlePeriodOffsetChange = useCallback((nextOffset: number) => {
+    setManualPeriodOffset(nextOffset);
+  }, []);
   const { firstExpense } = useLocalSearchParams<{ firstExpense?: string }>();
   const [hasConfirmedOnce, setHasConfirmedOnce] = useState(false);
   const [firstExpenseOpen, setFirstExpenseOpen] = useState(false);
@@ -883,11 +901,19 @@ export default function HomeDashboardScreen() {
               progress={primaryBudget.utilizationPct}
               height={9}
               showTicks
-              markerPct={(() => {
-                const now = new Date();
-                const totalDays = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-                return Math.round((now.getDate() / totalDays) * 100);
-              })()}
+              markerPct={
+                primaryBudget.daysRemaining > 0
+                  ? (() => {
+                      const now = new Date();
+                      const totalDays = new Date(
+                        now.getFullYear(),
+                        now.getMonth() + 1,
+                        0,
+                      ).getDate();
+                      return Math.round((now.getDate() / totalDays) * 100);
+                    })()
+                  : undefined
+              }
               tone={
                 primaryBudget.health === 'exceeded'
                   ? 'expense'
@@ -1283,10 +1309,11 @@ export default function HomeDashboardScreen() {
             <View style={styles.desktopHeaderRight}>
               <PeriodSelector
                 preset={periodPreset}
-                onPresetChange={setPeriodPreset}
+                onPresetChange={handlePeriodPresetChange}
                 label={range.label}
                 offset={periodOffset}
-                onOffsetChange={setPeriodOffset}
+                onOffsetChange={handlePeriodOffsetChange}
+                resetOffsetOnPresetChange={false}
               />
             </View>
           </View>
@@ -1377,10 +1404,11 @@ export default function HomeDashboardScreen() {
 
           <PeriodSelector
             preset={periodPreset}
-            onPresetChange={setPeriodPreset}
+            onPresetChange={handlePeriodPresetChange}
             label={range.label}
             offset={periodOffset}
-            onOffsetChange={setPeriodOffset}
+            onOffsetChange={handlePeriodOffsetChange}
+            resetOffsetOnPresetChange={false}
             style={{ marginTop: SPACING.md }}
           />
 
