@@ -1,7 +1,9 @@
 import { openScreen } from '@/utils/openScreen';
 import { openTransactionEditor } from '@/utils/openTransactionEditor';
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { AppState, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSegments, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
@@ -13,6 +15,7 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { ArrowUp, AudioLines, Keyboard as KeyboardIcon, Mic, Pencil, Sparkles, Square, Volume2, VolumeX, X } from 'lucide-react-native';
 import { Text, TextInput } from '@/components/Typography';
 import { KeyboardClearanceView } from '@/components/KeyboardClearanceView';
@@ -21,12 +24,16 @@ import { CloudPullGlowOverlay } from '@/components/ui';
 import { voiceDockTabClearance } from '@/components/ui/dockGeometry';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { getElevation, TYPOGRAPHY, useTheme } from '@/theme';
+import { haptics } from '@/utils/haptics';
 import { canContinueVoice, FOLLOW_UP_LISTEN_MS, shouldWaitForWake } from '@/voice/conversation';
 import { useVoicePreferences } from '@/voice/preferences';
 import { reportWakePanelOpened } from '@/voice/wakeCheck';
 import { useVoiceSession } from './useQuickVoice';
 import { useWakePhrase } from './useWakePhrase';
 import type { Reply } from '@/voice/engine';
+
+const VOICE_DOCK_POS_STORAGE_KEY = 'pochette_voice_dock_edge_pos_v1';
+const EDGE_SNAP_SPRING = { damping: 24, stiffness: 280, mass: 0.85 };
 
 type VoiceRequest = { listen: boolean };
 const OpenVoice = createContext((_options?: VoiceRequest) => openScreen('/voice'));
@@ -101,6 +108,7 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
 }) {
   const { colors, isDark, reducedMotion } = useTheme();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [open, setOpen] = useState(false);
   const [typing, setTyping] = useState(false);
   const [continuing, setContinuing] = useState(false);
@@ -110,8 +118,15 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
   const [activation, setActivation] = useState<{ command: string; prompt: boolean }>();
   const active = available && open;
   const morph = useSharedValue(0);
-  const panelWidth = useSharedValue(micSize);
+  const panelWidth = useSharedValue(Math.min(Math.max(micSize, windowWidth - insets.left - insets.right - 28), 390));
   const panelHeight = useSharedValue(64);
+  const dockedEdge = useSharedValue<'left' | 'right'>('right');
+  const dragX = useSharedValue(0);
+  const dragY = useSharedValue(0);
+  const dragStartX = useSharedValue(0);
+  const dragStartY = useSharedValue(0);
+  const dragScale = useSharedValue(1);
+  const maxUpwardTravel = useSharedValue(Math.max(0, windowHeight - insets.top - insets.bottom - 160));
   useEffect(() => {
     const goal = active ? 1 : 0;
     morph.set(reducedMotion ? goal : withSpring(goal, {
@@ -120,31 +135,65 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
     }));
   }, [active, morph, reducedMotion]);
 
+  const persistDockPos = useCallback((edge: 'left' | 'right', yOffset: number) => {
+    void AsyncStorage.setItem(VOICE_DOCK_POS_STORAGE_KEY, JSON.stringify({ edge, yOffset })).catch(() => {});
+  }, []);
+
+  const triggerDragHaptic = useCallback((kind: 'start' | 'snap') => {
+    if (kind === 'start') haptics.medium();
+    else haptics.light();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void AsyncStorage.getItem(VOICE_DOCK_POS_STORAGE_KEY)
+      .then((raw) => {
+        if (cancelled || !raw) return;
+        const parsed = JSON.parse(raw) as { edge?: unknown; yOffset?: unknown };
+        const edge: 'left' | 'right' = parsed.edge === 'left' ? 'left' : 'right';
+        const minX = -Math.max(0, panelWidth.get() - micSize);
+        const y = typeof parsed.yOffset === 'number' && Number.isFinite(parsed.yOffset)
+          ? Math.max(-maxUpwardTravel.get(), Math.min(0, parsed.yOffset))
+          : 0;
+        dockedEdge.set(edge);
+        dragX.set(edge === 'left' ? minX : 0);
+        dragY.set(y);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [dockedEdge, dragX, dragY, maxUpwardTravel, panelWidth]);
+
   const lift = useDerivedValue(() => interpolate(morph.get(), [0, 0.38, 0.72, 1], [0, -10, -5, 0], 'clamp'));
   const surfaceMotion = useAnimatedStyle(() => {
     const progress = Math.max(0, Math.min(1, morph.get()));
     const height = micSize + (panelHeight.get() - micSize) * progress;
     // Let the mic lift as a rounded bubble before it stretches into the panel.
     const width = micSize + (panelWidth.get() - micSize) * progress ** 1.8;
+    const tx = dragX.get() * (1 - progress);
+    const ty = lift.get() + dragY.get() * (1 - progress);
     return {
       width,
       height,
       borderRadius: interpolate(progress, [0, 0.55, 1], [micSize / 2, Math.min(height / 2, 34), 26]),
-      transform: [{ translateY: lift.get() }],
+      transform: [{ translateX: tx }, { translateY: ty }, { scale: dragScale.get() }],
     };
   });
   const panelMotion = useAnimatedStyle(() => ({
     opacity: interpolate(morph.get(), [0.64, 0.96], [0, 1], 'clamp'),
     transform: [{ translateY: lift.get() + interpolate(morph.get(), [0.64, 1], [5, 0], 'clamp') }],
   }));
-  const micMotion = useAnimatedStyle(() => ({
-    opacity: interpolate(morph.get(), [0, 0.52], [1, 0], 'clamp'),
-    transform: [
-      { translateY: lift.get() },
-      { translateX: interpolate(morph.get(), [0, 0.52], [0, -12], 'clamp') },
-      { scale: interpolate(morph.get(), [0, 0.52], [1, 0.92], 'clamp') },
-    ],
-  }));
+  const micMotion = useAnimatedStyle(() => {
+    const progress = Math.max(0, Math.min(1, morph.get()));
+    const tx = dragX.get() * (1 - progress) + interpolate(progress, [0, 0.52], [0, -12], 'clamp');
+    const ty = lift.get() + dragY.get() * (1 - progress);
+    const scale = interpolate(progress, [0, 0.52], [1, 0.92], 'clamp') * dragScale.get();
+    return {
+      opacity: interpolate(progress, [0, 0.52], [1, 0], 'clamp'),
+      transform: [{ translateX: tx }, { translateY: ty }, { scale }],
+    };
+  });
   const closePanel = useCallback(() => {
     Keyboard.dismiss();
     setOpen(false);
@@ -254,6 +303,61 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
     : tab
       ? voiceDockTabClearance(insets.bottom, USES_NATIVE_IOS_TAB_BAR)
       : insets.bottom + 14;
+  useEffect(() => {
+    const travel = Math.max(0, windowHeight - insets.top - 16 - bottom - micSize);
+    maxUpwardTravel.set(travel);
+    if (dragY.get() < -travel) {
+      dragY.set(-travel);
+    }
+  }, [bottom, dragY, insets.top, maxUpwardTravel, windowHeight]);
+  const dragLauncherGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(!active)
+        .activateAfterLongPress(220)
+        .onStart(() => {
+          'worklet';
+          dragStartX.set(dragX.value);
+          dragStartY.set(dragY.value);
+          dragScale.set(reducedMotion ? 1.06 : withSpring(1.12, EDGE_SNAP_SPRING));
+          scheduleOnRN(triggerDragHaptic, 'start');
+        })
+        .onUpdate((e) => {
+          'worklet';
+          const minX = -Math.max(0, panelWidth.value - micSize);
+          const minY = -maxUpwardTravel.value;
+          const nextX = Math.max(minX, Math.min(0, dragStartX.value + e.translationX));
+          const nextY = Math.max(minY, Math.min(0, dragStartY.value + e.translationY));
+          dragX.set(nextX);
+          dragY.set(nextY);
+        })
+        .onEnd((e) => {
+          'worklet';
+          const minX = -Math.max(0, panelWidth.value - micSize);
+          const minY = -maxUpwardTravel.value;
+          const projectedX = dragX.value + e.velocityX * 0.08;
+          const edge: 'left' | 'right' = projectedX < minX / 2 ? 'left' : 'right';
+          const targetX = edge === 'left' ? minX : 0;
+          const targetY = Math.max(minY, Math.min(0, dragY.value));
+          dockedEdge.set(edge);
+          if (reducedMotion) {
+            dragX.set(targetX);
+            dragY.set(targetY);
+            dragScale.set(1);
+          } else {
+            dragX.set(withSpring(targetX, EDGE_SNAP_SPRING));
+            dragY.set(withSpring(targetY, EDGE_SNAP_SPRING));
+            dragScale.set(withSpring(1, EDGE_SNAP_SPRING));
+          }
+          scheduleOnRN(triggerDragHaptic, 'snap');
+          scheduleOnRN(persistDockPos, edge, targetY);
+        })
+        .onFinalize(() => {
+          'worklet';
+          dragScale.set(reducedMotion ? 1 : withSpring(1, EDGE_SNAP_SPRING));
+        }),
+    [active, dockedEdge, dragScale, dragStartX, dragStartY, dragX, dragY, maxUpwardTravel, panelWidth, persistDockPos, reducedMotion, triggerDragHaptic],
+  );
   const animatedBottom = useSharedValue(bottom);
   useEffect(() => {
     animatedBottom.set(
@@ -313,7 +417,13 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
         <KeyboardClearanceView pointerEvents="box-none" style={styles.overlay}>
           <View pointerEvents="box-none" style={[styles.anchor, { paddingLeft: insets.left + 14, paddingRight: insets.right + 14 }]}>
             <Animated.View pointerEvents="box-none" style={[styles.morphHost, dockPositionMotion]}
-              onLayout={event => panelWidth.set(event.nativeEvent.layout.width)}>
+              onLayout={event => {
+                const w = event.nativeEvent.layout.width;
+                panelWidth.set(w);
+                if (dockedEdge.get() === 'left') {
+                  dragX.set(-Math.max(0, w - micSize));
+                }
+              }}>
               <Animated.View pointerEvents="none" style={[styles.surface, Platform.OS === 'android' ? {
                 boxShadow: isDark ? '0px 5px 16px rgba(0, 0, 0, 0.45)' : '0px 5px 16px rgba(9, 9, 11, 0.14)',
               } : getElevation(2, isDark),
@@ -445,14 +555,16 @@ function VoiceDock({ profile, available, tab, showLauncher, request, consume }: 
               </Animated.View>
               )}
               {showLauncher && !keyboard && (
-                <Animated.View pointerEvents={active ? 'none' : 'box-none'} importantForAccessibility={active ? 'no-hide-descendants' : 'auto'}
-                  accessibilityElementsHidden={active} style={[styles.micPosition, micMotion]}>
-                  <Pressable accessibilityRole="button" accessibilityLabel={wake.waiting ? 'Open Voice. Wake phrase listening' : 'Start Pochette Voice'}
-                    accessibilityHint={wake.notice || undefined} onPress={launch} onLongPress={() => openScreen('/settings/voice')}
-                    style={({ pressed }) => [styles.launcher, { opacity: pressed ? 0.7 : 1 }]}>
-                    {wake.waiting ? <AudioLines size={20} color={colors.accent} /> : <Mic size={20} color={iconColor} />}
-                  </Pressable>
-                </Animated.View>
+                <GestureDetector gesture={dragLauncherGesture}>
+                  <Animated.View pointerEvents={active ? 'none' : 'box-none'} importantForAccessibility={active ? 'no-hide-descendants' : 'auto'}
+                    accessibilityElementsHidden={active} style={[styles.micPosition, micMotion]}>
+                    <Pressable accessibilityRole="button" accessibilityLabel={wake.waiting ? 'Open Voice. Wake phrase listening' : 'Start Pochette Voice'}
+                      accessibilityHint={wake.notice || 'Hold and drag to move along the screen edge'} onPress={launch}
+                      style={({ pressed }) => [styles.launcher, { opacity: pressed ? 0.7 : 1 }]}>
+                      {wake.waiting ? <AudioLines size={20} color={colors.accent} /> : <Mic size={20} color={iconColor} />}
+                    </Pressable>
+                  </Animated.View>
+                </GestureDetector>
               )}
             </Animated.View>
           </View>
