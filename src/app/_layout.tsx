@@ -42,8 +42,10 @@ import { clearInterruptedReceiptScan } from '@/receipt/native';
 import { DesktopShell } from '@/components/web/DesktopShell';
 import { seedIsolatedWebDemo } from '@/components/landing/seedDemoApp';
 import { captureError, initSentry, wrapWithSentry } from '@/services/monitoring/sentry';
+import { initRevenueCatBilling } from '@/membership/revenueCatAdapter';
 
 initSentry();
+initRevenueCatBilling();
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const INITIAL_WEB_DEMO_IFRAME =
