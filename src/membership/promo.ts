@@ -326,3 +326,89 @@ export async function validatePromoCodeWithServer(params: {
     };
   }
 }
+
+export interface AccessCodeRedemptionResult {
+  readonly ok: boolean;
+  readonly outcome:
+    | 'redeemed'
+    | 'not_found'
+    | 'invalid'
+    | 'expired'
+    | 'exhausted'
+    | 'already_used'
+    | 'rate_limited'
+    | 'unauthenticated'
+    | 'unavailable';
+  readonly tier?: PaidPlanTier;
+  readonly expiresAt?: string | null;
+  readonly message: string;
+}
+
+/**
+ * Redeems a server-verified tester/family access promo code (Pro or Plus).
+ * All verification and entitlement grants happen strictly server-side in Postgres.
+ */
+export async function redeemAccessCodeWithServer(rawCode: string): Promise<AccessCodeRedemptionResult> {
+  const normalized = normalizePromoCode(rawCode);
+  if (!normalized) {
+    return { ok: false, outcome: 'invalid', message: 'Enter a promo code.' };
+  }
+
+  const client = getSupabaseClient();
+  const { url, anonKey } = getSupabaseEnvConfig();
+  if (!client || !url || !anonKey) {
+    return {
+      ok: false,
+      outcome: 'unavailable',
+      message: 'Promo-code redemption requires a connected Pochette backend.',
+    };
+  }
+
+  const session = (await client.auth.getSession()).data.session;
+  if (!session?.access_token) {
+    return {
+      ok: false,
+      outcome: 'unauthenticated',
+      message: 'Sign in first to redeem a promo code.',
+    };
+  }
+
+  try {
+    const res = await fetch(`${url.replace(/\/+$/, '')}/functions/v1/monetization`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: anonKey,
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({
+        action: 'redeem_access_code',
+        code: normalized,
+      }),
+    });
+
+    if (res.status === 429) {
+      return {
+        ok: false,
+        outcome: 'rate_limited',
+        message: 'Too many promo attempts. Please wait a few minutes and try again.',
+      };
+    }
+
+    const data = (await res.json().catch(() => null)) as AccessCodeRedemptionResult | null;
+    if (!res.ok || !data?.outcome) {
+      return {
+        ok: false,
+        outcome: 'unavailable',
+        message: 'Promo-code redemption is temporarily unavailable.',
+      };
+    }
+    return data;
+  } catch {
+    return {
+      ok: false,
+      outcome: 'unavailable',
+      message: 'Could not reach the server. Check your connection and try again.',
+    };
+  }
+}

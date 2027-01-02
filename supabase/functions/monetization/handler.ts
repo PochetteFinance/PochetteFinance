@@ -125,7 +125,7 @@ export function createMonetizationHandler(env: Env, send: FetchLike = fetch) {
     // ------------------------------------------------------------------------
     if (action === 'get_status') {
       const nowIso = new Date().toISOString();
-      const [entRes, grantsRes, campaignRes, activePromoRes] = await Promise.all([
+      const [entRes, grantsRes, campaignRes, activePromoRes, activeAccessCodeRes] = await Promise.all([
         send(
           `${supabaseUrl}/rest/v1/user_entitlements?user_id=eq.${encodeURIComponent(user.id)}&select=tier,status,provider,product_id,provider_product_id,has_plus_lifetime,will_renew,starts_at,expires_at,management_url&limit=1`,
           { headers: serviceHeaders, signal },
@@ -140,6 +140,10 @@ export function createMonetizationHandler(env: Env, send: FetchLike = fetch) {
         ),
         send(
           `${supabaseUrl}/rest/v1/promo_codes?status=eq.active&select=id&limit=1`,
+          { headers: serviceHeaders, signal },
+        ),
+        send(
+          `${supabaseUrl}/rest/v1/access_promo_codes?status=eq.active&select=id&limit=1`,
           { headers: serviceHeaders, signal },
         ),
       ]);
@@ -260,7 +264,11 @@ export function createMonetizationHandler(env: Env, send: FetchLike = fetch) {
         : [];
 
       const activePromos = activePromoRes.ok ? ((await activePromoRes.json()) as unknown[]) : [];
-      const promoCodesConfigured = billingConfigured && activePromos.length > 0;
+      const activeAccessCodes = activeAccessCodeRes.ok
+        ? ((await activeAccessCodeRes.json()) as unknown[])
+        : [];
+      const promoCodesConfigured =
+        activeAccessCodes.length > 0 || (billingConfigured && activePromos.length > 0);
 
       return reply(200, {
         ok: true,
@@ -273,6 +281,61 @@ export function createMonetizationHandler(env: Env, send: FetchLike = fetch) {
           plusLifetimeLaunchOffer: resolveCampaignStatus('plus_lifetime_launch', campaigns),
         },
       });
+    }
+
+    // ------------------------------------------------------------------------
+    // 1b. redeem_access_code — Rate-limited tester/family access promo code
+    // ------------------------------------------------------------------------
+    if (action === 'redeem_access_code') {
+      const nowMs = Date.now();
+      for (const [k, v] of promoAttempts) if (v.resetAt <= nowMs) promoAttempts.delete(k);
+      const bucket = promoAttempts.get(user.id) ?? {
+        count: 0,
+        resetAt: nowMs + PROMO_RATE_LIMIT_WINDOW_MS,
+      };
+      if (bucket.count >= PROMO_RATE_LIMIT_MAX) {
+        return reply(429, {
+          ok: false,
+          outcome: 'rate_limited',
+          message: 'Too many promo attempts. Please try again later.',
+        });
+      }
+      bucket.count += 1;
+      promoAttempts.set(user.id, bucket);
+
+      const code = normalizeCode(body.code);
+      if (!code) {
+        return reply(200, {
+          ok: false,
+          outcome: 'invalid',
+          message: 'Enter a promo code.',
+        });
+      }
+
+      const rpcRes = await send(`${supabaseUrl}/rest/v1/rpc/redeem_access_promo_code`, {
+        method: 'POST',
+        headers: serviceHeaders,
+        body: JSON.stringify({ p_user_id: user.id, p_code: code }),
+        signal,
+      });
+
+      if (!rpcRes.ok) {
+        return reply(503, {
+          ok: false,
+          outcome: 'unavailable',
+          message: 'Promo-code redemption is temporarily unavailable.',
+        });
+      }
+
+      const result = (await rpcRes.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!result || typeof result.outcome !== 'string') {
+        return reply(503, {
+          ok: false,
+          outcome: 'unavailable',
+          message: 'Promo-code redemption is temporarily unavailable.',
+        });
+      }
+      return reply(200, result);
     }
 
     // ------------------------------------------------------------------------

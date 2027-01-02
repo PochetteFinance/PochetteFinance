@@ -32,6 +32,7 @@ import { getBillingAdapter } from '@/membership/billingAdapter';
 import { isPaywallEnforced, useEntitlements } from '@/membership/access';
 import {
   normalizePromoCode,
+  redeemAccessCodeWithServer,
   validatePromoCodeWithServer,
   type PromoValidationResult,
 } from '@/membership/promo';
@@ -380,6 +381,41 @@ export default function Membership() {
     if (!paidPlan || !promoInput.trim()) return;
     setPromoBusy(true);
     setPromoResult(null);
+
+    // 1. Check server-verified tester/family access codes first (Pro / Plus grants).
+    const accessRes = await redeemAccessCodeWithServer(promoInput);
+    if (accessRes.ok && accessRes.outcome === 'redeemed') {
+      setPromoInput('');
+      setPromoResult({
+        outcome: 'valid',
+        code: normalizePromoCode(promoInput),
+        message: accessRes.message,
+        checkoutRedeemable: false,
+      });
+      await billing('refresh');
+      setPromoBusy(false);
+      return;
+    }
+    if (accessRes.outcome !== 'not_found') {
+      setPromoBusy(false);
+      setPromoResult({
+        outcome:
+          accessRes.outcome === 'already_used' ||
+          accessRes.outcome === 'expired' ||
+          accessRes.outcome === 'exhausted' ||
+          accessRes.outcome === 'rate_limited' ||
+          accessRes.outcome === 'unauthenticated' ||
+          accessRes.outcome === 'unavailable'
+            ? accessRes.outcome
+            : 'invalid',
+        code: normalizePromoCode(promoInput),
+        message: accessRes.message,
+        checkoutRedeemable: false,
+      });
+      return;
+    }
+
+    // 2. Otherwise fall back to checkout discount promo validation.
     const res = await validatePromoCodeWithServer({
       code: promoInput,
       targetPlan: paidPlan,
@@ -617,7 +653,7 @@ export default function Membership() {
                     </Text>
                   </Animated.View>
 
-                  {promoCodesConfigured && billingConfigured && (
+                  {promoCodesConfigured && (
                     <View style={styles.promoRow}>
                       <Tag size={14} color={colors.textTertiary} />
                       <TextInput
