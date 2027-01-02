@@ -6,7 +6,17 @@ import type {
 } from '@/types/domain';
 import type { CreateTransactionInput } from '@/types/store';
 import { generateId } from '@/utils/id';
-import { convertMinorAmount, resolveExchangeRate } from '@/utils/money';
+import {
+  convertMinorAmount,
+  resolveExchangeRate,
+  resolveTransactionAccountAmountMinor,
+  resolveTransactionDestinationAmountMinor,
+} from '@/utils/money';
+
+export {
+  resolveTransactionAccountAmountMinor,
+  resolveTransactionDestinationAmountMinor,
+};
 
 export class LedgerValidationError extends Error {
   constructor(message: string) {
@@ -66,34 +76,62 @@ export function isExpenseClassification(tx: Pick<Transaction, 'type'>): boolean 
 /**
  * Computes exact integer minor-unit balance deltas for a single transaction.
  * - Soft-deleted transactions produce zero deltas.
- * - Income increases account balance (+amountMinor).
- * - Expense decreases account balance (-amountMinor). For liability accounts (credit_card, loan)
+ * - When `accounts` (or a map) is provided and `tx.currencyCode !== account.currencyCode`,
+ *   the delta is converted into the account's currency minor units (never mixing raw minor units!).
+ * - Income increases account balance (+accountAmountMinor).
+ * - Expense decreases account balance (-accountAmountMinor). For liability accounts (credit_card, loan)
  *   where debt is stored as negative minor units, an expense makes the balance more negative.
- * - Transfer debits source (-amountMinor) and credits destination (+(toAmountMinor ?? amountMinor)),
+ * - Transfer debits source (-sourceAmountMinor) and credits destination (+destAmountMinor),
  *   supporting both cross-currency transfers and credit-card repayments without double-counting expenses.
- * - Adjustment applies (adjustmentSign ?? 1) * amountMinor and is never classified as income/expense.
+ * - Adjustment applies (adjustmentSign ?? 1) * accountAmountMinor and is never classified as income/expense.
  */
 export function computeTransactionBalanceDeltas(
   tx: Pick<
     Transaction,
-    'type' | 'amountMinor' | 'adjustmentSign' | 'accountId' | 'toAccountId' | 'toAmountMinor' | 'deletedAt'
+    | 'type'
+    | 'amountMinor'
+    | 'adjustmentSign'
+    | 'currencyCode'
+    | 'baseCurrencyCode'
+    | 'exchangeRate'
+    | 'convertedBaseAmountMinor'
+    | 'accountId'
+    | 'toAccountId'
+    | 'toAmountMinor'
+    | 'toCurrencyCode'
+    | 'deletedAt'
   >,
+  accountsOrMap?: readonly Account[] | ReadonlyMap<string, Account>,
+  exchangeRates: readonly ExchangeRate[] = [],
 ): BalanceDelta[] {
   if (tx.deletedAt != null) {
     return [];
   }
 
-  const amount = assertNonNegativeMinor(tx.amountMinor, 'amountMinor');
-  if (amount === 0) {
+  const rawAmount = assertNonNegativeMinor(tx.amountMinor, 'amountMinor');
+  if (rawAmount === 0) {
     return [];
   }
 
+  const findAccount = (id: string): Account | undefined => {
+    if (!accountsOrMap) return undefined;
+    if (accountsOrMap instanceof Map) return accountsOrMap.get(id);
+    return (accountsOrMap as readonly Account[]).find((a) => a.id === id);
+  };
+
+  const sourceAccount = findAccount(tx.accountId);
+  const resolvedSourceAmount = sourceAccount
+    ? resolveTransactionAccountAmountMinor(tx, sourceAccount.currencyCode, exchangeRates)
+    : rawAmount;
+
   switch (tx.type) {
     case 'income':
-      return [{ accountId: tx.accountId, deltaMinor: amount }];
+      if (resolvedSourceAmount == null || resolvedSourceAmount === 0) return [];
+      return [{ accountId: tx.accountId, deltaMinor: resolvedSourceAmount }];
 
     case 'expense':
-      return [{ accountId: tx.accountId, deltaMinor: -amount }];
+      if (resolvedSourceAmount == null || resolvedSourceAmount === 0) return [];
+      return [{ accountId: tx.accountId, deltaMinor: -resolvedSourceAmount }];
 
     case 'transfer': {
       if (!tx.toAccountId) {
@@ -102,14 +140,20 @@ export function computeTransactionBalanceDeltas(
       if (tx.toAccountId === tx.accountId) {
         throw new LedgerValidationError('Transfer source and destination accounts must be different.');
       }
-      const creditAmount =
-        tx.toAmountMinor != null
+      const destAccount = findAccount(tx.toAccountId);
+      const creditAmount = destAccount
+        ? resolveTransactionDestinationAmountMinor(tx, destAccount.currencyCode, exchangeRates)
+        : tx.toAmountMinor != null
           ? assertNonNegativeMinor(tx.toAmountMinor, 'toAmountMinor')
-          : amount;
-      return [
-        { accountId: tx.accountId, deltaMinor: -amount },
-        { accountId: tx.toAccountId, deltaMinor: creditAmount },
-      ];
+          : rawAmount;
+      const deltas: BalanceDelta[] = [];
+      if (resolvedSourceAmount != null && resolvedSourceAmount !== 0) {
+        deltas.push({ accountId: tx.accountId, deltaMinor: -resolvedSourceAmount });
+      }
+      if (creditAmount != null && creditAmount !== 0) {
+        deltas.push({ accountId: tx.toAccountId, deltaMinor: creditAmount });
+      }
+      return deltas;
     }
 
     case 'adjustment': {
@@ -117,7 +161,8 @@ export function computeTransactionBalanceDeltas(
       if (sign !== 1 && sign !== -1) {
         throw new LedgerValidationError('Adjustment sign must be 1 or -1.');
       }
-      return [{ accountId: tx.accountId, deltaMinor: sign * amount }];
+      if (resolvedSourceAmount == null || resolvedSourceAmount === 0) return [];
+      return [{ accountId: tx.accountId, deltaMinor: sign * resolvedSourceAmount }];
     }
   }
 }
@@ -156,9 +201,13 @@ export function mergeBalanceDeltas(deltas: readonly BalanceDelta[]): BalanceDelt
 export function computeEditBalanceDeltas(
   previousTx: Transaction,
   nextTx: Transaction,
+  accounts?: readonly Account[] | ReadonlyMap<string, Account>,
+  exchangeRates: readonly ExchangeRate[] = [],
 ): BalanceDelta[] {
-  const reversePrev = reverseBalanceDeltas(computeTransactionBalanceDeltas(previousTx));
-  const applyNext = computeTransactionBalanceDeltas(nextTx);
+  const reversePrev = reverseBalanceDeltas(
+    computeTransactionBalanceDeltas(previousTx, accounts, exchangeRates),
+  );
+  const applyNext = computeTransactionBalanceDeltas(nextTx, accounts, exchangeRates);
   return mergeBalanceDeltas([...reversePrev, ...applyNext]);
 }
 
@@ -213,11 +262,14 @@ export function applyBalanceDeltasToAccounts(
 export function recalculateAccountBalance(
   account: Account,
   transactions: readonly Transaction[],
+  exchangeRates: readonly ExchangeRate[] = [],
 ): number {
   let balance = assertSafeMinorInteger(account.openingBalanceMinor, 'openingBalanceMinor');
+  const accountMap = new Map<string, Account>([[account.id, account]]);
   for (const tx of transactions) {
     if (tx.deletedAt != null) continue;
-    const deltas = computeTransactionBalanceDeltas(tx);
+    if (tx.accountId !== account.id && tx.toAccountId !== account.id) continue;
+    const deltas = computeTransactionBalanceDeltas(tx, accountMap, exchangeRates);
     for (const d of deltas) {
       if (d.accountId === account.id) {
         balance += d.deltaMinor;
@@ -230,11 +282,16 @@ export function recalculateAccountBalance(
 export function recalculateAllAccountBalances(
   accounts: readonly Account[],
   transactions: readonly Transaction[],
+  exchangeRates: readonly ExchangeRate[] = [],
 ): Account[] {
+  const accountMap = new Map<string, Account>();
+  for (const acc of accounts) {
+    accountMap.set(acc.id, acc);
+  }
   const deltaByAccount = new Map<string, number>();
   for (const tx of transactions) {
     if (tx.deletedAt != null) continue;
-    const deltas = computeTransactionBalanceDeltas(tx);
+    const deltas = computeTransactionBalanceDeltas(tx, accountMap, exchangeRates);
     for (const d of deltas) {
       deltaByAccount.set(d.accountId, (deltaByAccount.get(d.accountId) ?? 0) + d.deltaMinor);
     }
@@ -391,19 +448,35 @@ export function buildTransactionRecord(params: {
   let toCurrencyCode: string | null = null;
 
   if (input.type === 'transfer' && destAccount) {
-    toCurrencyCode = (input.toCurrencyCode || destAccount.currencyCode).toUpperCase();
+    const destCurrency = destAccount.currencyCode.toUpperCase();
+    toCurrencyCode = destCurrency;
+    const inputToCur = (input.toCurrencyCode || destCurrency).toUpperCase();
     if (input.toAmountMinor != null) {
-      toAmountMinor = assertPositiveMinor(input.toAmountMinor, 'toAmountMinor');
-    } else if (toCurrencyCode === currencyCode) {
+      const parsedTo = assertPositiveMinor(input.toAmountMinor, 'toAmountMinor');
+      if (inputToCur === destCurrency) {
+        toAmountMinor = parsedTo;
+      } else {
+        const fx = resolveExchangeRate(inputToCur, destCurrency, exchangeRates);
+        const convertedDest = fx
+          ? convertMinorAmount(parsedTo, inputToCur, destCurrency, fx.rate)
+          : null;
+        if (convertedDest == null || convertedDest <= 0) {
+          throw new LedgerValidationError(
+            `Cross-currency transfer to ${destCurrency} requires a destination amount in ${destCurrency} or a stored exchange rate.`,
+          );
+        }
+        toAmountMinor = convertedDest;
+      }
+    } else if (destCurrency === currencyCode) {
       toAmountMinor = input.amountMinor;
     } else {
-      const fx = resolveExchangeRate(currencyCode, toCurrencyCode, exchangeRates);
+      const fx = resolveExchangeRate(currencyCode, destCurrency, exchangeRates);
       const convertedDest = fx
-        ? convertMinorAmount(input.amountMinor, currencyCode, toCurrencyCode, fx.rate)
+        ? convertMinorAmount(input.amountMinor, currencyCode, destCurrency, fx.rate)
         : null;
       if (convertedDest == null || convertedDest <= 0) {
         throw new LedgerValidationError(
-          `Cross-currency transfer from ${currencyCode} to ${toCurrencyCode} requires an explicit destination amount or stored exchange rate.`,
+          `Cross-currency transfer from ${currencyCode} to ${destCurrency} requires an explicit destination amount or stored exchange rate.`,
         );
       }
       toAmountMinor = convertedDest;
@@ -451,7 +524,21 @@ export function buildTransactionRecord(params: {
     deletedAt: null,
   };
 
-  const deltas = computeTransactionBalanceDeltas(transaction);
+  // Validate cross-currency source account conversion so we NEVER mix raw minor units across currencies.
+  if (currencyCode !== sourceAccount.currencyCode.toUpperCase()) {
+    const convertedForSource = resolveTransactionAccountAmountMinor(
+      transaction,
+      sourceAccount.currencyCode,
+      exchangeRates,
+    );
+    if (convertedForSource == null) {
+      throw new LedgerValidationError(
+        `Transaction in ${currencyCode} on ${sourceAccount.currencyCode.toUpperCase()} account "${sourceAccount.name}" requires an exchange rate from ${currencyCode} to ${sourceAccount.currencyCode.toUpperCase()}.`,
+      );
+    }
+  }
+
+  const deltas = computeTransactionBalanceDeltas(transaction, accounts, exchangeRates);
   return { transaction, deltas };
 }
 
@@ -485,6 +572,35 @@ export function buildUpdatedTransactionRecord(params: {
         ? undefined
         : existing.exchangeRate;
 
+  const destAccountChanged =
+    mergedType === 'transfer' &&
+    mergedToAccountId !== existing.toAccountId;
+  const amountChanged = mergedAmount !== existing.amountMinor;
+  const nextDestAccount =
+    mergedType === 'transfer' && mergedToAccountId
+      ? accounts.find((a) => a.id === mergedToAccountId && a.deletedAt == null) ?? null
+      : null;
+
+  const resolvedTransferToCurrency =
+    mergedType === 'transfer'
+      ? (patch.toCurrencyCode !== undefined
+          ? patch.toCurrencyCode
+          : destAccountChanged && nextDestAccount
+            ? nextDestAccount.currencyCode
+            : existing.toCurrencyCode)
+      : null;
+
+  const resolvedTransferToAmount =
+    mergedType === 'transfer'
+      ? (patch.toAmountMinor !== undefined
+          ? patch.toAmountMinor
+          : destAccountChanged || currencyChanged || amountChanged
+            ? (resolvedTransferToCurrency?.toUpperCase() === mergedCurrency
+                ? mergedAmount
+                : null)
+            : existing.toAmountMinor)
+      : null;
+
   const mergedInput: CreateTransactionInput = {
     type: mergedType,
     amountMinor: mergedAmount,
@@ -496,18 +612,8 @@ export function buildUpdatedTransactionRecord(params: {
     exchangeRate: explicitRate,
     accountId: mergedAccountId,
     toAccountId: mergedToAccountId,
-    toAmountMinor:
-      mergedType === 'transfer'
-        ? (patch.toAmountMinor !== undefined
-            ? patch.toAmountMinor
-            : patch.amountMinor !== undefined && existing.toCurrencyCode === mergedCurrency
-              ? patch.amountMinor
-              : existing.toAmountMinor)
-        : null,
-    toCurrencyCode:
-      mergedType === 'transfer'
-        ? (patch.toCurrencyCode !== undefined ? patch.toCurrencyCode : existing.toCurrencyCode)
-        : null,
+    toAmountMinor: resolvedTransferToAmount,
+    toCurrencyCode: resolvedTransferToCurrency,
     categoryId: patch.categoryId !== undefined ? patch.categoryId : existing.categoryId,
     subcategoryId: patch.subcategoryId !== undefined ? patch.subcategoryId : existing.subcategoryId,
     merchant: patch.merchant !== undefined ? patch.merchant : existing.merchant,
@@ -562,13 +668,15 @@ export function buildUpdatedTransactionRecord(params: {
     deletedAt: existing.deletedAt,
   };
 
-  const deltas = computeEditBalanceDeltas(existing, updated);
+  const deltas = computeEditBalanceDeltas(existing, updated, accounts, exchangeRates);
   return { transaction: updated, deltas };
 }
 
 export function buildSoftDeletedTransaction(
   existing: Transaction,
   nowIso = new Date().toISOString(),
+  accounts?: readonly Account[],
+  exchangeRates: readonly ExchangeRate[] = [],
 ): { transaction: Transaction; deltas: BalanceDelta[] } {
   if (existing.deletedAt != null) {
     return { transaction: existing, deltas: [] };
@@ -579,7 +687,7 @@ export function buildSoftDeletedTransaction(
     updatedAt: nowIso,
     version: existing.version + 1,
   };
-  const deltas = computeEditBalanceDeltas(existing, deleted);
+  const deltas = computeEditBalanceDeltas(existing, deleted, accounts, exchangeRates);
   return { transaction: deleted, deltas };
 }
 
@@ -587,6 +695,8 @@ export function buildRestoredTransaction(
   existing: Transaction,
   existingTransactions: readonly Transaction[] = [],
   nowIso = new Date().toISOString(),
+  accounts?: readonly Account[],
+  exchangeRates: readonly ExchangeRate[] = [],
 ): { transaction: Transaction; deltas: BalanceDelta[] } {
   if (existing.deletedAt == null) {
     return { transaction: existing, deltas: [] };
@@ -603,7 +713,7 @@ export function buildRestoredTransaction(
     updatedAt: nowIso,
     version: existing.version + 1,
   };
-  const deltas = computeEditBalanceDeltas(existing, restored);
+  const deltas = computeEditBalanceDeltas(existing, restored, accounts, exchangeRates);
   return { transaction: restored, deltas };
 }
 

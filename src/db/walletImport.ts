@@ -213,7 +213,11 @@ export function readWallet(file: Row, existing?: DatabaseSnapshot) {
   }
   warnings.unshift(`${records.length} rows include ${paired} paired transfers. Each pair counts once.`);
   if (unmatched) warnings.push(`${unmatched} unmatched transfer(s) will be recorded as balance adjustments, excluded from spending.`);
-  snapshot.accounts = recalculateAllAccountBalances(accounts, snapshot.transactions);
+  snapshot.accounts = recalculateAllAccountBalances(
+    accounts,
+    snapshot.transactions,
+    snapshot.exchangeRates,
+  );
   if (snapshot.accounts.some(account => !Number.isSafeInteger(account.currentBalanceMinor))) {
     throw new Error('Wallet account balance exceeds the supported range.');
   }

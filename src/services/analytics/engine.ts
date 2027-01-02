@@ -37,7 +37,13 @@ import {
   startOfDayIso,
   toDateKey,
 } from '@/utils/date';
-import { convertMinorAmount, resolveExchangeRate, safeDivide } from '@/utils/money';
+import {
+  convertMinorAmount,
+  resolveExchangeRate,
+  resolveTransactionAccountAmountMinor,
+  resolveTransactionDestinationAmountMinor,
+  safeDivide,
+} from '@/utils/money';
 import { generateOfflineInsights } from '@/services/insights/engine';
 import { applyNetShareToTransactions, computeGlobalIouSummary } from '@/services/ious/engine';
 
@@ -1071,16 +1077,17 @@ export function computeNetWorthHistory(params: ComputeNetWorthHistoryParams): Ti
       if (fromIncluded === toIncluded) continue;
 
       const baseAmt = getTransactionBaseAmountMinor(tx, baseCurrency);
-      if (baseAmt === null) continue;
       if (fromIncluded && !toIncluded) {
+        if (baseAmt === null) continue;
         deltas.push({ ts, deltaMinor: -baseAmt });
       } else if (!fromIncluded && toIncluded) {
         const destAmt = tx.toAmountMinor ?? tx.amountMinor;
-        const destCur = tx.toCurrencyCode ?? tx.currencyCode;
+        const destCur = (tx.toCurrencyCode ?? tx.currencyCode).toUpperCase();
         const destConverted =
-          destCur.toUpperCase() === baseCurrency.toUpperCase()
-            ? destAmt
+          destCur === baseCurrency.toUpperCase()
+            ? Math.round(destAmt)
             : baseAmt;
+        if (destConverted === null) continue;
         deltas.push({ ts, deltaMinor: destConverted });
       }
       continue;
@@ -1127,6 +1134,7 @@ export function computeNetWorthHistory(params: ComputeNetWorthHistoryParams): Ti
 export interface ComputeAccountBalanceHistoryParams {
   account: Account;
   transactions: readonly Transaction[];
+  exchangeRates?: readonly ExchangeRate[];
   range: DateRange;
   now?: Date;
 }
@@ -1134,7 +1142,7 @@ export interface ComputeAccountBalanceHistoryParams {
 export function computeAccountBalanceHistory(
   params: ComputeAccountBalanceHistoryParams,
 ): TimeSeriesPoint[] {
-  const { account, transactions, range, now = new Date() } = params;
+  const { account, transactions, exchangeRates = [], range, now = new Date() } = params;
   const effectiveRange = resolveBalanceHistoryRange(range, now);
   const buckets = buildTimeBuckets(effectiveRange, now);
   if (buckets.length === 0) return [];
@@ -1150,12 +1158,33 @@ export function computeAccountBalanceHistory(
 
     let delta = 0;
     if (tx.type === 'transfer') {
-      if (tx.accountId === account.id) delta -= tx.amountMinor;
-      if (tx.toAccountId === account.id) delta += tx.toAmountMinor ?? tx.amountMinor;
+      if (tx.accountId === account.id) {
+        const sourceAmt = resolveTransactionAccountAmountMinor(
+          tx,
+          account.currencyCode,
+          exchangeRates,
+        );
+        if (sourceAmt != null) delta -= sourceAmt;
+      }
+      if (tx.toAccountId === account.id) {
+        const destAmt = resolveTransactionDestinationAmountMinor(
+          tx,
+          account.currencyCode,
+          exchangeRates,
+        );
+        if (destAmt != null) delta += destAmt;
+      }
     } else if (tx.accountId === account.id) {
-      if (tx.type === 'income') delta = tx.amountMinor;
-      else if (tx.type === 'expense') delta = -tx.amountMinor;
-      else if (tx.type === 'adjustment') delta = (tx.adjustmentSign ?? 1) * tx.amountMinor;
+      const accountAmt = resolveTransactionAccountAmountMinor(
+        tx,
+        account.currencyCode,
+        exchangeRates,
+      );
+      if (accountAmt != null) {
+        if (tx.type === 'income') delta = accountAmt;
+        else if (tx.type === 'expense') delta = -accountAmt;
+        else if (tx.type === 'adjustment') delta = (tx.adjustmentSign ?? 1) * accountAmt;
+      }
     }
 
     if (delta !== 0) {
@@ -1837,6 +1866,7 @@ export function computeAnalyticsBundle(
     categories,
     recurringRules,
     savingsGoals,
+    exchangeRates,
     baseCurrency,
     now,
   });

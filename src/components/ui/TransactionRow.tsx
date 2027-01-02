@@ -16,6 +16,7 @@ import {
 import type { Account, Category, Transaction } from '@/types/domain';
 import { useTheme, RADII, SPACING, TYPOGRAPHY } from '@/theme';
 import { formatMoney } from '@/utils/money';
+import { getTransactionBaseAmountMinor } from '@/services/analytics/engine';
 import { formatTime } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import {
@@ -145,12 +146,18 @@ export const TransactionRow = React.memo(function TransactionRow({
   const isForeign =
     transaction.currencyCode.toUpperCase() !== baseCurrency.toUpperCase();
 
+  const baseConvertedMinor = isForeign
+    ? getTransactionBaseAmountMinor(transaction, baseCurrency)
+    : null;
+
   const convertedLabel = isForeign
-    ? transaction.convertedBaseAmountMinor !== null
+    ? baseConvertedMinor !== null
       ? `≈ ${formatMoney(
           transaction.type === 'expense'
-            ? -transaction.convertedBaseAmountMinor
-            : transaction.convertedBaseAmountMinor,
+            ? -baseConvertedMinor
+            : transaction.type === 'adjustment'
+              ? (transaction.adjustmentSign ?? 1) * baseConvertedMinor
+              : baseConvertedMinor,
           baseCurrency,
           { masked },
         )}`
@@ -260,7 +267,7 @@ export const TransactionRow = React.memo(function TransactionRow({
             styles.convertedText,
             {
               color:
-                transaction.convertedBaseAmountMinor === null
+                baseConvertedMinor === null
                   ? colors.warning
                   : colors.textTertiary,
             },

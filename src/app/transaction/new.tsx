@@ -453,6 +453,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
   const [currencyCode, setCurrencyCode] = useState(
     capture?.currency ?? defaultAccount?.currencyCode ?? settings.lastUsedCurrency ?? settings.baseCurrency,
   );
+  const [currencyManuallyChosen, setCurrencyManuallyChosen] = useState(Boolean(capture));
   const [accountId, setAccountId] = useState(defaultAccountId);
   const [toAccountId, setToAccountId] = useState(
     activeAccounts.find((a) => a.id !== defaultAccountId)?.id ?? '',
@@ -557,7 +558,10 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
     const live = useFinanceStore.getState().categories;
     const selected = resolveReceiptCategory(live, kind, category?.subcategoryId ?? category?.categoryId ?? null);
     setAmountInput(draft.amount ?? '');
-    if (draft.currency) setCurrencyCode(draft.currency);
+    if (draft.currency) {
+      setCurrencyCode(draft.currency);
+      setCurrencyManuallyChosen(true);
+    }
     setMerchant(draft.merchant ?? '');
     setDateKey(draft.date ?? toDateKey(new Date()));
     setCategoryId(selected?.categoryId ?? null);
@@ -683,31 +687,76 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
       .map(([name]) => name);
   }, [transactions, txType, merchant]);
 
-  // FX rate resolution
+  // FX rate resolution (both against baseCurrency for reporting and against selectedAccount for balance debit/credit)
   const baseCurrency = settings.baseCurrency;
+  const accountCurrency = selectedAccount?.currencyCode ?? baseCurrency;
   const isForeignCurrency = currencyCode.toUpperCase() !== baseCurrency.toUpperCase();
+  const isAccountCrossCurrency =
+    Boolean(selectedAccount) &&
+    currencyCode.toUpperCase() !== accountCurrency.toUpperCase();
+
   const resolvedRateObj = useMemo(() => {
     if (!isForeignCurrency) return null;
     return resolveExchangeRate(currencyCode, baseCurrency, exchangeRates);
   }, [isForeignCurrency, currencyCode, baseCurrency, exchangeRates]);
+
+  const resolvedAccountRateObj = useMemo(() => {
+    if (!isAccountCrossCurrency) return null;
+    return resolveExchangeRate(currencyCode, accountCurrency, exchangeRates);
+  }, [isAccountCrossCurrency, currencyCode, accountCurrency, exchangeRates]);
+
+  const needsFxPrompt =
+    (isAccountCrossCurrency && !resolvedAccountRateObj) ||
+    (isForeignCurrency && !resolvedRateObj);
+  const fxPromptTargetCurrency =
+    isAccountCrossCurrency && !resolvedAccountRateObj ? accountCurrency : baseCurrency;
 
   const parsedCustomRate = useMemo(() => {
     const n = Number.parseFloat(customRateInput.replace(/,/g, '').trim());
     return Number.isFinite(n) && n > 0 ? n : null;
   }, [customRateInput]);
 
-  // If currency is LBP and base is USD, users naturally type "89500" meaning 1 USD = 89500 LBP
+  // If currency is LBP and target is a major currency (e.g. USD, EUR), users naturally type "89500" meaning 1 USD = 89500 LBP
   const isInverseNaturalRate =
-    currencyCode.toUpperCase() === 'LBP' && baseCurrency.toUpperCase() === 'USD';
+    currencyCode.toUpperCase() === 'LBP' &&
+    ['USD', 'EUR', 'GBP', 'AED', 'SAR', 'CAD', 'CHF', 'AUD'].includes(
+      fxPromptTargetCurrency.toUpperCase(),
+    );
+
+  const customRateNormalized = useMemo(() => {
+    if (parsedCustomRate === null) return null;
+    return isInverseNaturalRate ? 1 / parsedCustomRate : parsedCustomRate;
+  }, [parsedCustomRate, isInverseNaturalRate]);
 
   const effectiveRateToBase = useMemo(() => {
     if (!isForeignCurrency) return 1;
     if (resolvedRateObj) return resolvedRateObj.rate;
-    if (parsedCustomRate !== null) {
-      return isInverseNaturalRate ? 1 / parsedCustomRate : parsedCustomRate;
+    if (
+      customRateNormalized !== null &&
+      fxPromptTargetCurrency.toUpperCase() === baseCurrency.toUpperCase()
+    ) {
+      return customRateNormalized;
     }
     return null;
-  }, [isForeignCurrency, resolvedRateObj, parsedCustomRate, isInverseNaturalRate]);
+  }, [isForeignCurrency, resolvedRateObj, customRateNormalized, fxPromptTargetCurrency, baseCurrency]);
+
+  const effectiveRateToAccount = useMemo(() => {
+    if (!isAccountCrossCurrency) return 1;
+    if (resolvedAccountRateObj) return resolvedAccountRateObj.rate;
+    if (
+      customRateNormalized !== null &&
+      fxPromptTargetCurrency.toUpperCase() === accountCurrency.toUpperCase()
+    ) {
+      return customRateNormalized;
+    }
+    return null;
+  }, [
+    isAccountCrossCurrency,
+    resolvedAccountRateObj,
+    customRateNormalized,
+    fxPromptTargetCurrency,
+    accountCurrency,
+  ]);
 
   const parsedAmountMinor = useMemo(
     () => parseAmountToMinor(amountInput, currencyCode) ?? 0,
@@ -718,6 +767,22 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
     if (!isForeignCurrency || parsedAmountMinor <= 0) return null;
     return convertMinorAmount(parsedAmountMinor, currencyCode, baseCurrency, effectiveRateToBase);
   }, [isForeignCurrency, parsedAmountMinor, currencyCode, baseCurrency, effectiveRateToBase]);
+
+  const previewAccountMinor = useMemo(() => {
+    if (!isAccountCrossCurrency || parsedAmountMinor <= 0) return null;
+    return convertMinorAmount(
+      parsedAmountMinor,
+      currencyCode,
+      accountCurrency,
+      effectiveRateToAccount,
+    );
+  }, [
+    isAccountCrossCurrency,
+    parsedAmountMinor,
+    currencyCode,
+    accountCurrency,
+    effectiveRateToAccount,
+  ]);
 
   const VEHICLE_CATEGORY_IDS = new Set([
     'cat_fuel',
@@ -899,6 +964,13 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         return;
       }
     }
+    if (isAccountCrossCurrency && effectiveRateToAccount === null) {
+      haptics.error();
+      setErrorMsg(
+        `Enter an exchange rate (${currencyCode} → ${accountCurrency}) or choose a ${currencyCode} account.`,
+      );
+      return;
+    }
 
     if (capture) {
       if (!acquireCaptureReview(capture.ledgerId)) return;
@@ -908,12 +980,16 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
     if (receiptReview) receiptSaving.current = true;
     setSubmitting(true);
     try {
-      // Save custom FX rate if user entered one and toggled persistence
-      if (isForeignCurrency && !resolvedRateObj && parsedCustomRate !== null && saveCustomRate) {
+      // Save custom FX rate if user entered one and toggled persistence (or needed for non-base account conversion)
+      const mustPersistForAccount =
+        isAccountCrossCurrency &&
+        !resolvedAccountRateObj &&
+        fxPromptTargetCurrency.toUpperCase() !== baseCurrency.toUpperCase();
+      if (needsFxPrompt && parsedCustomRate !== null && (saveCustomRate || mustPersistForAccount)) {
         if (isInverseNaturalRate) {
-          await setExchangeRate(baseCurrency, currencyCode, parsedCustomRate, 'manual');
+          await setExchangeRate(fxPromptTargetCurrency, currencyCode, parsedCustomRate, 'manual');
         } else {
-          await setExchangeRate(currencyCode, baseCurrency, parsedCustomRate, 'manual');
+          await setExchangeRate(currencyCode, fxPromptTargetCurrency, parsedCustomRate, 'manual');
         }
       }
 
@@ -952,15 +1028,20 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
             const pairRate = resolveExchangeRate(
               currencyCode,
               selectedToAccount.currencyCode,
-              exchangeRates,
+              useFinanceStore.getState().exchangeRates,
             );
-            toAmountMinor =
-              convertMinorAmount(
-                parsedAmountMinor,
-                currencyCode,
-                selectedToAccount.currencyCode,
-                pairRate?.rate,
-              ) ?? parsedAmountMinor;
+            const convertedDest = convertMinorAmount(
+              parsedAmountMinor,
+              currencyCode,
+              selectedToAccount.currencyCode,
+              pairRate?.rate,
+            );
+            if (convertedDest == null || convertedDest <= 0) {
+              throw new Error(
+                `Enter the destination amount in ${selectedToAccount.currencyCode} or save an exchange rate from ${currencyCode} to ${selectedToAccount.currencyCode}.`,
+              );
+            }
+            toAmountMinor = convertedDest;
           }
         } else {
           toAmountMinor = parsedAmountMinor;
@@ -1090,11 +1171,14 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
           setReceiptCurrencyConfirmed(false);
           setDateKey(toDateKey(new Date()));
           setCurrencyCode(selectedAccount?.currencyCode ?? settings.lastUsedCurrency ?? settings.baseCurrency);
+          setCurrencyManuallyChosen(false);
           setCategoryId(null);
           setSubcategoryId(null);
           receiptScan.clearError();
         }
         setAmountInput('');
+        setCustomRateInput('');
+        setCurrencyManuallyChosen(false);
         setMerchant('');
         setNotes('');
         setToAmountInput('');
@@ -2189,7 +2273,11 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                   {formattedHeroAmount}
                 </Text>
 
-                {isForeignCurrency && previewBaseMinor !== null ? (
+                {isAccountCrossCurrency && previewAccountMinor !== null ? (
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}>
+                    ≈ {formatMoney(previewAccountMinor, accountCurrency)} ({selectedAccount?.name})
+                  </Text>
+                ) : isForeignCurrency && previewBaseMinor !== null ? (
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}>
                     ≈ {formatMoney(previewBaseMinor, baseCurrency)}
                   </Text>
@@ -2197,7 +2285,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
               </View>
 
               {/* Inline missing exchange rate prompt — NEVER guesses! */}
-              {isForeignCurrency && !resolvedRateObj ? (
+              {needsFxPrompt ? (
                 <View
                   style={[
                     styles.fxAlertBox,
@@ -2208,14 +2296,14 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                   <View style={styles.fxAlertTop}>
                     <AlertTriangle size={15} color={colors.warning} strokeWidth={2} />
                     <Text style={[TYPOGRAPHY.caption, { color: colors.warning, flex: 1 }]}>
-                      No {currencyCode}→{baseCurrency} rate saved. Enter rate to convert:
+                      No {currencyCode}→{fxPromptTargetCurrency} rate saved. Enter rate to convert:
                     </Text>
                   </View>
                   <InputField
                     placeholder={
                       isInverseNaturalRate
-                        ? `1 ${baseCurrency} in ${currencyCode} (e.g. 89500)`
-                        : `1 ${currencyCode} in ${baseCurrency}`
+                        ? `1 ${fxPromptTargetCurrency} in ${currencyCode} (e.g. 89500)`
+                        : `1 ${currencyCode} in ${fxPromptTargetCurrency}`
                     }
                     keyboardType="decimal-pad"
                     value={customRateInput}
@@ -2754,14 +2842,30 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
               ) : null}
 
               {/* FX Status / Missing Rate */}
-              {isForeignCurrency ? (
-                resolvedRateObj ? (
+              {isForeignCurrency || isAccountCrossCurrency ? (
+                !needsFxPrompt ? (
                   <View style={styles.fxResolvedRow}>
-                    <Badge
-                      label={`1 ${currencyCode} = ${resolvedRateObj.rate.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')} ${baseCurrency}`}
-                      tone="neutral"
-                    />
-                    {previewBaseMinor !== null ? (
+                    {resolvedAccountRateObj ? (
+                      <Badge
+                        label={`1 ${currencyCode} = ${resolvedAccountRateObj.rate.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')} ${accountCurrency}`}
+                        tone="neutral"
+                      />
+                    ) : resolvedRateObj ? (
+                      <Badge
+                        label={`1 ${currencyCode} = ${resolvedRateObj.rate.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')} ${baseCurrency}`}
+                        tone="neutral"
+                      />
+                    ) : null}
+                    {isAccountCrossCurrency && previewAccountMinor !== null ? (
+                      <Text
+                        style={[
+                          TYPOGRAPHY.amountSm,
+                          { color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+                        ]}
+                      >
+                        ≈ {formatMoney(previewAccountMinor, accountCurrency)}
+                      </Text>
+                    ) : previewBaseMinor !== null ? (
                       <Text
                         style={[
                           TYPOGRAPHY.amountSm,
@@ -2783,14 +2887,14 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                     <View style={styles.fxAlertTop}>
                       <AlertTriangle size={15} color={colors.warning} strokeWidth={2} />
                       <Text style={[TYPOGRAPHY.caption, { color: colors.warning, flex: 1 }]}>
-                        Exchange rate needed ({currencyCode} → {baseCurrency}).
+                        Exchange rate needed ({currencyCode} → {fxPromptTargetCurrency}).
                       </Text>
                     </View>
                     <InputField
                       placeholder={
                         isInverseNaturalRate
-                          ? `1 ${baseCurrency} in ${currencyCode} (e.g. 89500)`
-                          : `1 ${currencyCode} in ${baseCurrency}`
+                          ? `1 ${fxPromptTargetCurrency} in ${currencyCode} (e.g. 89500)`
+                          : `1 ${currencyCode} in ${fxPromptTargetCurrency}`
                       }
                       keyboardType="decimal-pad"
                       value={customRateInput}
@@ -3469,7 +3573,11 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 {formattedHeroAmount}
               </Text>
 
-              {isForeignCurrency && previewBaseMinor !== null ? (
+              {isAccountCrossCurrency && previewAccountMinor !== null ? (
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}>
+                  ≈ {formatMoney(previewAccountMinor, accountCurrency)} ({selectedAccount?.name})
+                </Text>
+              ) : isForeignCurrency && previewBaseMinor !== null ? (
                 <Text style={[TYPOGRAPHY.caption, { color: colors.textTertiary, marginTop: 2 }]}>
                   ≈ {formatMoney(previewBaseMinor, baseCurrency)}
                 </Text>
@@ -3478,7 +3586,7 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
             </GestureDetector>
 
             {/* Inline missing exchange rate prompt — NEVER guesses! */}
-            {isForeignCurrency && !resolvedRateObj ? (
+            {needsFxPrompt ? (
               <View
                 style={[
                   styles.fxAlertBox,
@@ -3488,14 +3596,14 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                 <View style={styles.fxAlertTop}>
                   <AlertTriangle size={15} color={colors.warning} strokeWidth={2} />
                   <Text style={[TYPOGRAPHY.caption, { color: colors.warning, flex: 1 }]}>
-                    No {currencyCode}→{baseCurrency} rate saved. Enter rate to convert:
+                    No {currencyCode}→{fxPromptTargetCurrency} rate saved. Enter rate to convert:
                   </Text>
                 </View>
                 <InputField
                   placeholder={
                     isInverseNaturalRate
-                      ? `1 ${baseCurrency} in ${currencyCode} (e.g. 89500)`
-                      : `1 ${currencyCode} in ${baseCurrency}`
+                      ? `1 ${fxPromptTargetCurrency} in ${currencyCode} (e.g. 89500)`
+                      : `1 ${currencyCode} in ${fxPromptTargetCurrency}`
                   }
                   keyboardType="decimal-pad"
                   value={customRateInput}
@@ -3976,14 +4084,30 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
             ) : null}
 
             {/* FX Conversion Status / Prompt */}
-            {isForeignCurrency ? (
-              resolvedRateObj ? (
+            {isForeignCurrency || isAccountCrossCurrency ? (
+              !needsFxPrompt ? (
                 <View style={styles.fxResolvedRow}>
-                  <Badge
-                    label={`1 ${currencyCode} = ${resolvedRateObj.rate.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')} ${baseCurrency}`}
-                    tone="neutral"
-                  />
-                  {previewBaseMinor !== null ? (
+                  {resolvedAccountRateObj ? (
+                    <Badge
+                      label={`1 ${currencyCode} = ${resolvedAccountRateObj.rate.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')} ${accountCurrency}`}
+                      tone="neutral"
+                    />
+                  ) : resolvedRateObj ? (
+                    <Badge
+                      label={`1 ${currencyCode} = ${resolvedRateObj.rate.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')} ${baseCurrency}`}
+                      tone="neutral"
+                    />
+                  ) : null}
+                  {isAccountCrossCurrency && previewAccountMinor !== null ? (
+                    <Text
+                      style={[
+                        TYPOGRAPHY.amountSm,
+                        { color: colors.textSecondary, fontVariant: ['tabular-nums'] },
+                      ]}
+                    >
+                      ≈ {formatMoney(previewAccountMinor, accountCurrency)}
+                    </Text>
+                  ) : previewBaseMinor !== null ? (
                     <Text
                       style={[
                         TYPOGRAPHY.amountSm,
@@ -4004,15 +4128,16 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                   <View style={styles.fxAlertTop}>
                     <AlertTriangle size={15} color={colors.warning} strokeWidth={2} />
                     <Text style={[TYPOGRAPHY.caption, { color: colors.warning, flex: 1 }]}>
-                      Exchange rate needed ({currencyCode} → {baseCurrency}). Leave blank to record
-                      without base conversion.
+                      {isAccountCrossCurrency
+                        ? `Exchange rate required (${currencyCode} → ${fxPromptTargetCurrency}) to update ${selectedAccount?.name ?? 'account'}.`
+                        : `Exchange rate needed (${currencyCode} → ${fxPromptTargetCurrency}). Leave blank to record without base conversion.`}
                     </Text>
                   </View>
                   <InputField
                     placeholder={
                       isInverseNaturalRate
-                        ? `1 ${baseCurrency} in ${currencyCode} (e.g. 89500)`
-                        : `1 ${currencyCode} in ${baseCurrency}`
+                        ? `1 ${fxPromptTargetCurrency} in ${currencyCode} (e.g. 89500)`
+                        : `1 ${currencyCode} in ${fxPromptTargetCurrency}`
                     }
                     keyboardType="decimal-pad"
                     value={customRateInput}
@@ -4097,7 +4222,9 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                       onPress={() => {
                         haptics.selection();
                         setAccountId(acc.id);
-                        if (!capture && !receiptReview) setCurrencyCode(acc.currencyCode);
+                        if (!capture && !receiptReview && !currencyManuallyChosen && !amountInput.trim()) {
+                          setCurrencyCode(acc.currencyCode);
+                        }
                       }}
                       style={[
                         styles.pillOption,
@@ -4691,7 +4818,12 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
         value={currencyCode}
         onSelect={(code) => {
           setCurrencyCode(code);
+          setCurrencyManuallyChosen(true);
           setReceiptCurrencyConfirmed(true);
+          if (getCurrencyInfo(code).minorUnitDigits === 0 && amountInput.includes('.')) {
+            const parsed = Number.parseFloat(amountInput);
+            setAmountInput(Number.isFinite(parsed) && parsed > 0 ? String(Math.round(parsed)) : '');
+          }
         }}
         onClose={() => setCurrencyPickerOpen(false)}
       />
@@ -5012,7 +5144,9 @@ function TransactionForm({ capture, captureScope, captureAuthorized, captureWall
                         setToAccountId(acc.id);
                       } else {
                         setAccountId(acc.id);
-                        if (!capture && !receiptReview) setCurrencyCode(acc.currencyCode);
+                        if (!capture && !receiptReview && !currencyManuallyChosen && !amountInput.trim()) {
+                          setCurrencyCode(acc.currencyCode);
+                        }
                       }
                       setAccountPickerTarget(null);
                     }}

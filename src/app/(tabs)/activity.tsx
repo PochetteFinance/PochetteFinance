@@ -41,6 +41,7 @@ import { useResponsive } from '@/hooks/useResponsive';
 import { AnimatedPageTitle } from '@/components/web/DesktopPage';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { formatMoney, parseAmountToMinor } from '@/utils/money';
+import { getTransactionBaseAmountMinor } from '@/services/analytics/engine';
 import { formatRelativeDayHeader, toDateKey } from '@/utils/date';
 import { haptics } from '@/utils/haptics';
 import { AppIcon } from '@/utils/icons';
@@ -222,13 +223,10 @@ export default function ActivityScreen() {
         continue;
       }
 
-      const comparableAmount =
-        tx.currencyCode.toUpperCase() === baseCurrency.toUpperCase()
-          ? tx.amountMinor
-          : tx.convertedBaseAmountMinor ?? tx.amountMinor;
+      const comparableAmount = getTransactionBaseAmountMinor(tx, baseCurrency);
 
-      if (minMinor !== null && comparableAmount < minMinor) continue;
-      if (maxMinor !== null && comparableAmount > maxMinor) continue;
+      if (minMinor !== null && (comparableAmount === null || comparableAmount < minMinor)) continue;
+      if (maxMinor !== null && (comparableAmount === null || comparableAmount > maxMinor)) continue;
 
       if (q) {
         const catName = tx.categoryId ? categoryMap.get(tx.categoryId)?.name ?? '' : '';
@@ -245,13 +243,13 @@ export default function ActivityScreen() {
         return a.occurredAt < b.occurredAt ? -1 : a.occurredAt > b.occurredAt ? 1 : 0;
       }
       if (sortBy === 'amount_desc') {
-        const va = a.convertedBaseAmountMinor ?? a.amountMinor;
-        const vb = b.convertedBaseAmountMinor ?? b.amountMinor;
+        const va = getTransactionBaseAmountMinor(a, baseCurrency) ?? -1;
+        const vb = getTransactionBaseAmountMinor(b, baseCurrency) ?? -1;
         return vb - va;
       }
       if (sortBy === 'amount_asc') {
-        const va = a.convertedBaseAmountMinor ?? a.amountMinor;
-        const vb = b.convertedBaseAmountMinor ?? b.amountMinor;
+        const va = getTransactionBaseAmountMinor(a, baseCurrency) ?? Number.MAX_SAFE_INTEGER;
+        const vb = getTransactionBaseAmountMinor(b, baseCurrency) ?? Number.MAX_SAFE_INTEGER;
         return va - vb;
       }
       return b.occurredAt < a.occurredAt ? -1 : b.occurredAt > a.occurredAt ? 1 : 0;

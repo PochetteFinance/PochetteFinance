@@ -1,4 +1,4 @@
-import type { ExchangeRate } from '@/types/domain';
+import type { ExchangeRate, Transaction } from '@/types/domain';
 import { getCurrencyInfo } from './currencies';
 
 /**
@@ -147,6 +147,102 @@ export function resolveExchangeRate(
   }
 
   return null;
+}
+
+/**
+ * Resolves a transaction's source-side amount in the source account's currency minor units.
+ * Preserves historical conversion whenever possible and NEVER mixes raw minor units across currencies.
+ * Returns null if currencies differ and no exchange rate is available.
+ */
+export function resolveTransactionAccountAmountMinor(
+  tx: Pick<
+    Transaction,
+    'amountMinor' | 'currencyCode' | 'baseCurrencyCode' | 'exchangeRate' | 'convertedBaseAmountMinor'
+  >,
+  accountCurrencyCode: string,
+  exchangeRates: readonly ExchangeRate[] = [],
+): number | null {
+  const amount = Math.round(tx.amountMinor);
+  if (!Number.isSafeInteger(amount) || amount < 0) return null;
+  if (amount === 0) return 0;
+
+  const txCur = tx.currencyCode.toUpperCase();
+  const accCur = accountCurrencyCode.toUpperCase();
+  if (txCur === accCur) {
+    return amount;
+  }
+
+  const baseCur = tx.baseCurrencyCode ? tx.baseCurrencyCode.toUpperCase() : '';
+  if (baseCur && accCur === baseCur) {
+    if (tx.convertedBaseAmountMinor != null && Number.isFinite(tx.convertedBaseAmountMinor)) {
+      return Math.round(tx.convertedBaseAmountMinor);
+    }
+    if (tx.exchangeRate != null && Number.isFinite(tx.exchangeRate) && tx.exchangeRate > 0) {
+      return convertMinorAmount(amount, txCur, accCur, tx.exchangeRate);
+    }
+  }
+
+  if (
+    baseCur &&
+    tx.convertedBaseAmountMinor != null &&
+    Number.isFinite(tx.convertedBaseAmountMinor) &&
+    exchangeRates.length > 0
+  ) {
+    const baseToAcc = resolveExchangeRate(baseCur, accCur, exchangeRates);
+    if (baseToAcc) {
+      const converted = convertMinorAmount(
+        Math.round(tx.convertedBaseAmountMinor),
+        baseCur,
+        accCur,
+        baseToAcc.rate,
+      );
+      if (converted !== null) return converted;
+    }
+  }
+
+  if (exchangeRates.length > 0) {
+    const direct = resolveExchangeRate(txCur, accCur, exchangeRates);
+    if (direct) {
+      return convertMinorAmount(amount, txCur, accCur, direct.rate);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Resolves a transfer's destination-side credit amount in the destination account's currency minor units.
+ * Returns null if currencies differ and no exchange rate is available.
+ */
+export function resolveTransactionDestinationAmountMinor(
+  tx: Pick<
+    Transaction,
+    | 'amountMinor'
+    | 'currencyCode'
+    | 'baseCurrencyCode'
+    | 'exchangeRate'
+    | 'convertedBaseAmountMinor'
+    | 'toAmountMinor'
+    | 'toCurrencyCode'
+  >,
+  destAccountCurrencyCode: string,
+  exchangeRates: readonly ExchangeRate[] = [],
+): number | null {
+  const destCur = destAccountCurrencyCode.toUpperCase();
+  const explicitToCur = (tx.toCurrencyCode || tx.currencyCode).toUpperCase();
+
+  if (tx.toAmountMinor != null) {
+    const toAmount = Math.round(tx.toAmountMinor);
+    if (!Number.isSafeInteger(toAmount) || toAmount < 0) return null;
+    if (explicitToCur === destCur) return toAmount;
+    if (exchangeRates.length > 0) {
+      const fx = resolveExchangeRate(explicitToCur, destCur, exchangeRates);
+      if (fx) return convertMinorAmount(toAmount, explicitToCur, destCur, fx.rate);
+    }
+    return null;
+  }
+
+  return resolveTransactionAccountAmountMinor(tx, destCur, exchangeRates);
 }
 
 export interface FormatMoneyOptions {

@@ -530,9 +530,10 @@ export default function AccountDetailScreen() {
     return computeAccountBalanceHistory({
       account,
       transactions,
+      exchangeRates,
       range: historyRange,
     });
-  }, [account, transactions, historyRange, contentReady]);
+  }, [account, transactions, exchangeRates, historyRange, contentReady]);
 
   const accountTransactions = useMemo(() => {
     if (!account || !contentReady) return [];

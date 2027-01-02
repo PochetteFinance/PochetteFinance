@@ -51,6 +51,7 @@ import {
   LedgerValidationError,
   mergeBalanceDeltas,
   recalculateAccountBalance,
+  recalculateAllAccountBalances,
 } from '@/db/ledger';
 import { getSupabaseUser, isSupabaseConfigured, signOutSupabase } from '@/services/sync/supabaseClient';
 import { clearAppPin } from '@/services/security/auth';
@@ -169,10 +170,51 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       const snapshot = await db.loadActiveSnapshot();
       const configured = isSupabaseConfigured();
 
+      // Auto-heal any account balances that drifted (e.g. from prior cross-currency transactions).
+      const reconciledAccounts = recalculateAllAccountBalances(
+        snapshot.accounts,
+        snapshot.transactions,
+        snapshot.exchangeRates,
+      );
+      const nowIso = new Date().toISOString();
+      const healedAccounts: Account[] = [];
+      const finalAccounts = snapshot.accounts.map((acc, idx) => {
+        const rec = reconciledAccounts[idx];
+        if (rec && rec.currentBalanceMinor !== acc.currentBalanceMinor) {
+          const healed: Account = {
+            ...acc,
+            currentBalanceMinor: rec.currentBalanceMinor,
+            updatedAt: nowIso,
+            version: acc.version + 1,
+          };
+          healedAccounts.push(healed);
+          return healed;
+        }
+        return acc;
+      });
+      const healOutbox =
+        healedAccounts.length > 0
+          ? makeOutboxIfEnabled(
+              snapshot.settings,
+              healedAccounts.map((a) => ({
+                entityType: 'accounts' as const,
+                entityId: a.id,
+                operation: 'upsert' as const,
+                payload: a,
+              })),
+            )
+          : [];
+      if (healedAccounts.length > 0) {
+        await db.upsertAccounts(healedAccounts);
+        if (healOutbox.length > 0) {
+          await db.enqueueOutbox(healOutbox);
+        }
+      }
+
       set({
         isHydrated: true,
         isLoading: false,
-        accounts: snapshot.accounts,
+        accounts: finalAccounts,
         categories: snapshot.categories,
         transactions: snapshot.transactions,
         budgets: snapshot.budgets,
@@ -190,7 +232,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         syncStatus: {
           isConfigured: configured,
           isSyncing: false,
-          pendingCount: snapshot.syncOutbox.length,
+          pendingCount: snapshot.syncOutbox.length + healOutbox.length,
           lastSyncedAt: snapshot.settings.lastSyncedAt,
           lastError: null,
           // RootLayout observes auth changes independently of local database startup.
@@ -767,9 +809,13 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       version: existing.version + 1,
     };
 
-    // If opening balance changed, preserve ledger invariant by recomputing current balance
-    if (patch.openingBalanceMinor !== undefined) {
-      draft.currentBalanceMinor = recalculateAccountBalance(draft, state.transactions);
+    // If opening balance or currency changed, preserve ledger invariant by recomputing current balance
+    if (patch.openingBalanceMinor !== undefined || patch.currencyCode !== undefined) {
+      draft.currentBalanceMinor = recalculateAccountBalance(
+        draft,
+        state.transactions,
+        state.exchangeRates,
+      );
     }
 
     const db = getDatabase();
@@ -1754,7 +1800,12 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     if (!existing) return;
 
     const nowIso = new Date().toISOString();
-    const { transaction: deleted, deltas } = buildSoftDeletedTransaction(existing, nowIso);
+    const { transaction: deleted, deltas } = buildSoftDeletedTransaction(
+      existing,
+      nowIso,
+      state.accounts,
+      state.exchangeRates,
+    );
     const { accounts: nextAccounts, updatedAccountIds } = applyBalanceDeltasToAccounts(
       state.accounts,
       deltas,
@@ -1842,7 +1893,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     const allDeltas = [];
 
     for (const tx of targets) {
-      const res = buildSoftDeletedTransaction(tx, nowIso);
+      const res = buildSoftDeletedTransaction(tx, nowIso, state.accounts, state.exchangeRates);
       deletedTxs.push(res.transaction);
       allDeltas.push(...res.deltas);
     }
@@ -1930,6 +1981,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       existing,
       state.transactions,
       nowIso,
+      state.accounts,
+      state.exchangeRates,
     );
 
     const { accounts: nextAccounts, updatedAccountIds } = applyBalanceDeltasToAccounts(
@@ -3174,7 +3227,12 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     const txOutbox: SyncOutboxItem[] = [];
     if (existingTx) {
       affectedMonth = toMonthYear(existingTx.occurredAt);
-      const { transaction: deletedTx, deltas } = buildSoftDeletedTransaction(existingTx, nowIso);
+      const { transaction: deletedTx, deltas } = buildSoftDeletedTransaction(
+        existingTx,
+        nowIso,
+        state.accounts,
+        state.exchangeRates,
+      );
       const applied = applyBalanceDeltasToAccounts(state.accounts, deltas, nowIso);
       nextAccounts = applied.accounts;
       const updatedAccounts = nextAccounts.filter((a) => applied.updatedAccountIds.includes(a.id));
@@ -3427,6 +3485,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       accounts: state.accounts,
       categories: state.categories,
       budgets: state.budgets,
+      exchangeRates: state.exchangeRates,
       existingReports: state.monthlyReports,
       baseCurrency: state.settings.baseCurrency,
       now,

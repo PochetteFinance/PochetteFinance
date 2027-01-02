@@ -12,6 +12,7 @@ import type {
   Transaction,
 } from '@/types/domain';
 import { daysBetween } from '@/utils/date';
+import { getGoalCurrentMinor } from '@/utils/goals';
 import {
   convertMinorAmount,
   formatMoney,
@@ -527,23 +528,37 @@ export function generateOfflineInsights(
   }
 
   // 12. Savings goal suggestion (only if active incomplete goals exist & positive savings)
-  const activeGoals = savingsGoals.filter(
-    (g) => g.deletedAt == null && !g.isArchived && !g.isCompleted && g.targetAmountMinor > g.currentAmountMinor,
-  );
+  const activeGoals = savingsGoals.filter((g) => {
+    if (g.deletedAt != null || g.isArchived || g.isCompleted) return false;
+    const current = getGoalCurrentMinor(g, params.accounts, exchangeRates);
+    return g.targetAmountMinor > current;
+  });
   if (activeGoals.length > 0 && summary.netSavingsMinor > 0) {
     const primaryGoal = activeGoals[0];
-    const remaining = primaryGoal.targetAmountMinor - primaryGoal.currentAmountMinor;
-    const monthsEstimate = Math.ceil(remaining / summary.netSavingsMinor);
-    if (monthsEstimate > 0 && monthsEstimate <= 120) {
-      insights.push({
-        id: `goal_pace_${primaryGoal.id}`,
-        kind: 'suggestion',
-        severity: 'positive',
-        priority: 62,
-        title: `${primaryGoal.name} goal outlook`,
-        body: `You need ${formatMoney(remaining, primaryGoal.currencyCode)} more for ${primaryGoal.name}. Directing your current monthly surplus could reach it in ~${monthsEstimate} month${monthsEstimate === 1 ? '' : 's'}.`,
-        metricLabel: `~${monthsEstimate} mo`,
-      });
+    const current = getGoalCurrentMinor(primaryGoal, params.accounts, exchangeRates);
+    const remaining = Math.max(0, primaryGoal.targetAmountMinor - current);
+    const remainingBase =
+      primaryGoal.currencyCode.toUpperCase() === baseCurrency.toUpperCase()
+        ? remaining
+        : convertMinorAmount(
+            remaining,
+            primaryGoal.currencyCode,
+            baseCurrency,
+            resolveExchangeRate(primaryGoal.currencyCode, baseCurrency, exchangeRates)?.rate,
+          );
+    if (remainingBase !== null && remainingBase > 0) {
+      const monthsEstimate = Math.ceil(remainingBase / summary.netSavingsMinor);
+      if (monthsEstimate > 0 && monthsEstimate <= 120) {
+        insights.push({
+          id: `goal_pace_${primaryGoal.id}`,
+          kind: 'suggestion',
+          severity: 'positive',
+          priority: 62,
+          title: `${primaryGoal.name} goal outlook`,
+          body: `You need ${formatMoney(remaining, primaryGoal.currencyCode)} more for ${primaryGoal.name}. Directing your current monthly surplus could reach it in ~${monthsEstimate} month${monthsEstimate === 1 ? '' : 's'}.`,
+          metricLabel: `~${monthsEstimate} mo`,
+        });
+      }
     }
   }
 

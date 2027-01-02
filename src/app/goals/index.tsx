@@ -53,7 +53,7 @@ import {
   InputField,
   SegmentedControl,
 } from '@/components/ui';
-import { formatMoney, parseAmountToMinor, convertMinorAmount, resolveExchangeRate } from '@/utils/money';
+import { formatMoney, minorToMajorNumber, parseAmountToMinor, convertMinorAmount, resolveExchangeRate } from '@/utils/money';
 import { getGoalCurrentMinor, isGoalCompleted } from '@/utils/goals';
 import { formatFullDate } from '@/utils/date';
 import { FEATURED_CURRENCIES } from '@/utils/currencies';
@@ -260,7 +260,7 @@ export default function SavingsGoalsScreen() {
     for (const g of activeGoalsList) {
       const currentMinor = getGoalCurrentMinor(g, accounts, exchangeRates);
       if (isGoalCompleted(g, currentMinor)) completedCount += 1;
-      if (g.currencyCode === settings.baseCurrency) {
+      if (g.currencyCode.toUpperCase() === settings.baseCurrency.toUpperCase()) {
         savedBase += currentMinor;
         targetBase += g.targetAmountMinor;
       } else {
@@ -305,12 +305,26 @@ export default function SavingsGoalsScreen() {
       const ninetyDaysAgo = referenceNowMs - 90 * 24 * 60 * 60 * 1000;
       let totalRecent = 0;
       if (goal.linkedAccountId) {
+        const goalCur = goal.currencyCode.toUpperCase();
         for (const tx of transactions) {
           if (tx.deletedAt || new Date(tx.occurredAt).getTime() < ninetyDaysAgo) continue;
+          let inflowMinor: number | null = null;
+          let inflowCur: string | null = null;
           if (tx.type === 'income' && tx.accountId === goal.linkedAccountId) {
-            totalRecent += tx.amountMinor;
+            inflowMinor = tx.amountMinor;
+            inflowCur = tx.currencyCode;
           } else if (tx.type === 'transfer' && tx.toAccountId === goal.linkedAccountId) {
-            totalRecent += tx.toAmountMinor ?? tx.amountMinor;
+            inflowMinor = tx.toAmountMinor ?? tx.amountMinor;
+            inflowCur = tx.toCurrencyCode ?? tx.currencyCode;
+          }
+          if (inflowMinor != null && inflowCur) {
+            if (inflowCur.toUpperCase() === goalCur) {
+              totalRecent += inflowMinor;
+            } else {
+              const rate = resolveExchangeRate(inflowCur, goalCur, exchangeRates);
+              const conv = convertMinorAmount(inflowMinor, inflowCur, goalCur, rate?.rate);
+              if (conv != null) totalRecent += conv;
+            }
           }
         }
       }
@@ -348,8 +362,7 @@ export default function SavingsGoalsScreen() {
   const openEditGoal = (goal: SavingsGoal) => {
     setEditingGoal(goal);
     setName(goal.name);
-    const digits = goal.currencyCode === 'LBP' || goal.currencyCode === 'JPY' ? 0 : 2;
-    setTargetInput(String(goal.targetAmountMinor / 10 ** digits));
+    setTargetInput(String(minorToMajorNumber(goal.targetAmountMinor, goal.currencyCode)));
     setCurrencyCode(goal.currencyCode);
     setTargetDate(goal.targetDate ?? '');
     setLinkedAccountId(goal.linkedAccountId);

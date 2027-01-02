@@ -48,7 +48,7 @@ import {
   TransactionRow,
 } from '@/components/ui';
 import { ChartCard, ScrubLineChart } from '@/components/charts';
-import { computeVehicleAnalytics } from '@/services/analytics/engine';
+import { computeVehicleAnalytics, getTransactionBaseAmountMinor } from '@/services/analytics/engine';
 import { formatMoney, parseAmountToMinor, resolveExchangeRate } from '@/utils/money';
 import { formatRelativeDayHeader, toDateKey } from '@/utils/date';
 import { FEATURED_CURRENCIES } from '@/utils/currencies';
@@ -325,10 +325,9 @@ export default function VehiclesScreen() {
         orderedKeys.push(dateKey);
       }
       group.items.push(tx);
-      if (tx.currencyCode === settings.baseCurrency) {
-        group.totalBaseMinor += tx.amountMinor;
-      } else if (tx.convertedBaseAmountMinor != null) {
-        group.totalBaseMinor += tx.convertedBaseAmountMinor;
+      const baseAmt = getTransactionBaseAmountMinor(tx, settings.baseCurrency);
+      if (baseAmt != null) {
+        group.totalBaseMinor += baseAmt;
       }
     }
     return orderedKeys.map((k) => groups.get(k)!);

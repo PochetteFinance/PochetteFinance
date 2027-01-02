@@ -827,6 +827,7 @@ export const useInvestmentStore = create<InvestmentStoreState>((set, get) => ({
       const txDelta = recalculateAccountBalance(
         { ...existing, openingBalanceMinor: 0 },
         finance.transactions,
+        finance.exchangeRates,
       );
       const nextOpeningMinor = targetMinor - txDelta;
       await finance.updateAccount(existing.id, {

@@ -1509,7 +1509,11 @@ export function previewAppImport(
   const allNewAccounts = Array.from(accountMap.values()).filter(
     (a) => !existingAccounts.some((ex) => ex.id === a.id),
   );
-  snapshot.accounts = recalculateAllAccountBalances(allNewAccounts, snapshot.transactions);
+  snapshot.accounts = recalculateAllAccountBalances(
+    allNewAccounts,
+    snapshot.transactions,
+    existingRates,
+  );
   snapshot.categories = Array.from(createdCategories.values());
 
   const warnings: string[] = [];
@@ -1582,6 +1586,7 @@ export async function commitAppImport(
   const recomputedAccounts = recalculateAllAccountBalances(
     updatedSnapshot.accounts,
     updatedSnapshot.transactions,
+    updatedSnapshot.exchangeRates,
   );
   for (const acc of recomputedAccounts) {
     const prev = updatedSnapshot.accounts.find((a) => a.id === acc.id);

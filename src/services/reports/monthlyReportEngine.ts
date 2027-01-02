@@ -2,6 +2,7 @@ import type {
   Account,
   Budget,
   Category,
+  ExchangeRate,
   MonthlyReport,
   MonthlyReportCategoryItem,
   MonthlyReportDailyPoint,
@@ -10,6 +11,7 @@ import type {
   Transaction,
 } from '@/types/domain';
 import { getTransactionBaseAmountMinor } from '@/services/analytics/engine';
+import { convertMinorAmount, resolveExchangeRate } from '@/utils/money';
 
 const FIXED_CATEGORY_IDS = new Set([
   'cat_housing',
@@ -147,9 +149,8 @@ function computeDeltaPct(current: number, previous: number): number | null {
   return Math.round(((current - previous) / previous) * 1000) / 10;
 }
 
-function getEffectiveAmountMinor(tx: Transaction, baseCurrency: string): number {
-  const converted = getTransactionBaseAmountMinor(tx, baseCurrency);
-  return converted != null ? converted : Math.round(tx.amountMinor);
+function getEffectiveAmountMinor(tx: Transaction, baseCurrency: string): number | null {
+  return getTransactionBaseAmountMinor(tx, baseCurrency);
 }
 
 export interface BuildMonthlyReportParams {
@@ -158,6 +159,7 @@ export interface BuildMonthlyReportParams {
   accounts: readonly Account[];
   categories: readonly Category[];
   budgets: readonly Budget[];
+  exchangeRates?: readonly ExchangeRate[];
   baseCurrency: string;
   isSeen: boolean;
   generatedAt?: string;
@@ -170,6 +172,7 @@ export function buildMonthlyReport(params: BuildMonthlyReportParams): MonthlyRep
     accounts,
     categories,
     budgets,
+    exchangeRates = [],
     baseCurrency,
     isSeen,
     generatedAt = new Date().toISOString(),
@@ -200,14 +203,24 @@ export function buildMonthlyReport(params: BuildMonthlyReportParams): MonthlyRep
     return current?.id ?? categoryId;
   };
 
-  // Active monthly budgets by top-level categoryId (matching baseCurrency or falling back to budget amount)
+  // Active monthly budgets by top-level categoryId converted into baseCurrency (skipping unconverted foreign budgets)
   const monthlyBudgetByCategory = new Map<string, number>();
   for (const b of budgets) {
     if (b.deletedAt != null || !b.isActive || b.period !== 'monthly' || b.categoryIds.length !== 1) continue;
+    const budgetAmtBase =
+      b.currencyCode.toUpperCase() === baseCurrency.toUpperCase()
+        ? Math.round(b.amountMinor)
+        : convertMinorAmount(
+            b.amountMinor,
+            b.currencyCode,
+            baseCurrency,
+            resolveExchangeRate(b.currencyCode, baseCurrency, exchangeRates)?.rate,
+          );
+    if (budgetAmtBase === null) continue;
     const catId = b.categoryIds[0];
     const rootBudgetCatId = resolveRootCategoryId(catId, catId);
     const prev = monthlyBudgetByCategory.get(rootBudgetCatId) ?? 0;
-    monthlyBudgetByCategory.set(rootBudgetCatId, prev + b.amountMinor);
+    monthlyBudgetByCategory.set(rootBudgetCatId, prev + budgetAmtBase);
   }
 
   // Filter all active non-deleted transactions in this month
@@ -234,6 +247,7 @@ export function buildMonthlyReport(params: BuildMonthlyReportParams): MonthlyRep
         tx.type === 'income' ? 'uncategorized_income' : 'uncategorized',
       );
       const amt = getEffectiveAmountMinor(tx, baseCurrency);
+      if (amt === null) continue;
       if (txMonth === prevMonthYear) {
         if (tx.type === 'expense') {
           prevExpenseByCategory.set(catId, (prevExpenseByCategory.get(catId) ?? 0) + amt);
@@ -315,6 +329,8 @@ export function buildMonthlyReport(params: BuildMonthlyReportParams): MonthlyRep
     const dayIdx = Math.max(0, Math.min(daysInMonth - 1, txDate.getDate() - 1));
     const dayBucket = dailyTrend[dayIdx];
     dayBucket.transactionCount += 1;
+
+    if (amt === null) continue;
 
     if (tx.type === 'transfer') {
       totalTransfersMinor += amt;
@@ -523,6 +539,7 @@ export interface SyncMonthlyReportsParams {
   accounts: readonly Account[];
   categories: readonly Category[];
   budgets: readonly Budget[];
+  exchangeRates?: readonly ExchangeRate[];
   existingReports: readonly MonthlyReport[];
   baseCurrency: string;
   now?: Date;
@@ -544,6 +561,7 @@ export function computeSyncedMonthlyReports(params: SyncMonthlyReportsParams): M
     accounts,
     categories,
     budgets,
+    exchangeRates = [],
     existingReports,
     baseCurrency,
     now = new Date(),
@@ -606,6 +624,7 @@ export function computeSyncedMonthlyReports(params: SyncMonthlyReportsParams): M
       accounts,
       categories,
       budgets,
+      exchangeRates,
       baseCurrency,
       isSeen: provisionalSeen,
       generatedAt: nowIso,

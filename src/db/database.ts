@@ -940,7 +940,11 @@ class LocalStoreRepository implements DatabaseRepository {
     if (copy.categories.length === 0) {
       copy.categories = buildDefaultCategories();
     }
-    copy.accounts = recalculateAllAccountBalances(copy.accounts, copy.transactions);
+    copy.accounts = recalculateAllAccountBalances(
+      copy.accounts,
+      copy.transactions,
+      copy.exchangeRates,
+    );
     this.state = copy;
     this.persist();
   }
@@ -1050,7 +1054,7 @@ class LocalStoreRepository implements DatabaseRepository {
     s.monthlyReports = Array.from(reportMap.values());
 
     // Recalculate account balances cleanly from opening balances + merged transactions
-    s.accounts = recalculateAllAccountBalances(s.accounts, s.transactions);
+    s.accounts = recalculateAllAccountBalances(s.accounts, s.transactions, s.exchangeRates);
     if (options?.seedCloud && (result.added || result.updated)) {
       s.settings.lastSyncedAt = null;
       if (updatedOutbox.length > 0) {
@@ -1178,7 +1182,7 @@ class LocalStoreRepository implements DatabaseRepository {
       result,
     );
 
-    s.accounts = recalculateAllAccountBalances(s.accounts, s.transactions);
+    s.accounts = recalculateAllAccountBalances(s.accounts, s.transactions, s.exchangeRates);
     if (s.transactions.every((t) => t.deletedAt != null)) {
       s.monthlyReports = [];
     }
@@ -2917,6 +2921,7 @@ export class SqliteRepository implements DatabaseRepository {
     const reconciledAccounts = recalculateAllAccountBalances(
       snapshot.accounts,
       snapshot.transactions,
+      snapshot.exchangeRates,
     );
 
     await this.runSerializedTransaction(db, async () => {

@@ -76,7 +76,7 @@ export function createPracticeSession(lesson: VoiceLessonId, authorized: () => b
     deleteTransaction: async (id: string) => {
       const entry = transactions.find(transaction => transaction.id === id);
       if (!entry) return;
-      const deltas = reverseBalanceDeltas(computeTransactionBalanceDeltas(entry));
+      const deltas = reverseBalanceDeltas(computeTransactionBalanceDeltas(entry, accounts));
       accounts = applyBalanceDeltasToAccounts(accounts, deltas, nowIso).accounts;
       transactions = transactions.filter(transaction => transaction.id !== id);
     },
